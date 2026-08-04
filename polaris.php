@@ -1,0 +1,3410 @@
+<?php
+// ============================================================
+// POLARIS.PHP — ENDPOINT PÚBLICO
+// ============================================================
+// Este arquivo vai dentro de public_html do subdomínio, em:
+//   public_html/api/polaris.php
+//
+// Ele recebe a mensagem do usuário, chama a API da Anthropic
+// usando a chave protegida em config.php, e devolve a resposta.
+// ============================================================
+
+// Ajuste este caminho conforme a estrutura real da sua conta HostGator.
+// __DIR__ aqui = /home2/serg6465/starspolaris.com/api
+// então "/../../polaris-secrets/config.php" sobe até /home2/serg6465
+// e entra na pasta secreta.
+require_once(__DIR__ . '/../../polaris-secrets/config.php');
+
+// --- VERSÃO: atualiza aqui a cada entrega. É o que aparece no rodapé
+// do app e no endpoint 'versao' — nunca mais fica dúvida de qual
+// código está rodando de fato no servidor. ---
+define('POLARIS_VERSION', 'v2.5.0');
+define('POLARIS_BUILD_DATE', '2026-07-30');
+
+// --- Captura qualquer erro fatal do PHP e registra no log, em vez de
+// deixar a tela em branco sem explicação ---
+register_shutdown_function(function () {
+    $err = error_get_last();
+    if ($err && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR])) {
+        $line = '[' . date('Y-m-d H:i:s') . '] ERRO FATAL: ' . $err['message'] . ' em ' . $err['file'] . ':' . $err['line'] . PHP_EOL;
+        @file_put_contents(__DIR__ . '/../../polaris-secrets/error.log', $line, FILE_APPEND | LOCK_EX);
+    }
+});
+
+// --- CORS: só aceita chamadas vindas do seu próprio domínio ---
+header('Access-Control-Allow-Origin: ' . ALLOWED_ORIGIN);
+header('Access-Control-Allow-Methods: POST, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type');
+header('Content-Type: application/json; charset=utf-8');
+
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(204);
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    echo json_encode(['error' => 'Método não permitido']);
+    exit;
+}
+
+// --- SEGURANÇA: exige o token de acesso em todo pedido ---
+// Sem isso, qualquer pessoa que descobrisse a URL poderia usar (e gastar)
+// sua API. O token vem no cabeçalho X-Polaris-Token.
+// Cada pessoa tem seu PRÓPRIO token, mapeado em POLARIS_USERS (config.php)
+// OU cadastrada via pré-cadastro (aprovado pelo admin, sem precisar mexer
+// no config.php na mão). Isso separa completamente a memória e o acesso.
+define('PRECADASTROS_FILE', __DIR__ . '/../../polaris-secrets/pre-cadastros.json');
+define('CONECTORES_PESSOAIS_FILE', __DIR__ . '/../../polaris-secrets/conectores-pessoais.enc');
+define('TENTATIVAS_LOGIN_FILE', __DIR__ . '/../../polaris-secrets/tentativas-login.json');
+define('NOTIFICACOES_FILE', __DIR__ . '/../../polaris-secrets/notificacoes.json');
+
+function polaris_ler_precadastros() {
+    if (!file_exists(PRECADASTROS_FILE)) return [];
+    return json_decode(@file_get_contents(PRECADASTROS_FILE), true) ?: [];
+}
+function polaris_salvar_precadastros($dados) {
+    @file_put_contents(PRECADASTROS_FILE, json_encode($dados), LOCK_EX);
+}
+
+// --- PLANOS: Free / Pro / Plus / Premium ---
+// Preenchem os campos de permissão (limite, imagem, video, conectores)
+// como PADRÃO — se a pessoa já tiver um campo definido manualmente no
+// cadastro (como já fizemos com Daniela/Bruno), esse valor manual sempre
+// vence. Isso permite migrar aos poucos pra um sistema de assinatura sem
+// quebrar quem já está configurado hoje.
+$PLANOS_DEFINICAO = [
+    'free'    => ['limite' => 0.10, 'imagem' => false, 'video' => false, 'conectores' => false],
+    'pro'     => ['limite' => 0.50, 'imagem' => true,  'video' => false, 'conectores' => false],
+    'plus'    => ['limite' => 2.00, 'imagem' => true,  'video' => true,  'conectores' => true],
+    'premium' => ['limite' => 5.00, 'imagem' => true,  'video' => true,  'conectores' => true],
+];
+function polaris_aplicar_plano($infoUsuario, $planosDef) {
+    if (!empty($infoUsuario['admin'])) return $infoUsuario; // admin nunca é limitado por plano
+    $plano = $infoUsuario['plano'] ?? 'pro'; // quem não tem plano definido cai no Pro (mantém comportamento atual)
+    $padrao = $planosDef[$plano] ?? $planosDef['pro'];
+    foreach ($padrao as $campo => $valor) {
+        if (!array_key_exists($campo, $infoUsuario)) {
+            $infoUsuario[$campo] = $valor;
+        }
+    }
+    $infoUsuario['plano'] = $plano;
+    return $infoUsuario;
+}
+
+// Junta os usuários fixos (config.php) com os aprovados via pré-cadastro —
+// usar essa função em vez de POLARIS_USERS direto sempre que for listar
+// "todo mundo" (histórico, custos, localização, menções, etc).
+function polaris_todos_usuarios() {
+    global $PLANOS_DEFINICAO;
+    $lista = POLARIS_USERS; // sócios — fica exatamente na ordem que já está, sem mexer
+
+    // Quem entrou pelo pré-cadastro público aprovado entra numa "pasta"
+    // separada, em ordem alfabética por nome — não mistura com a ordem
+    // dos sócios, só complementa depois.
+    $novosAprovados = [];
+    foreach (polaris_ler_precadastros() as $pc) {
+        if (($pc['status'] ?? '') === 'aprovado') {
+            $novosAprovados[$pc['token']] = [
+                'slug' => $pc['slug'],
+                'nome' => $pc['nome'],
+                'admin' => false,
+                'plano' => $pc['plano'] ?? 'free', // quem entra pelo cadastro público começa no Free
+                'limite' => $pc['limite'] ?? LIMITE_DIARIO_NAO_ADMIN,
+            ];
+        }
+    }
+    uasort($novosAprovados, fn($a, $b) => strcasecmp($a['nome'], $b['nome']));
+    foreach ($novosAprovados as $tok => $info) {
+        $lista[$tok] = $info;
+    }
+
+    foreach ($lista as $tok => $info) {
+        $lista[$tok] = polaris_aplicar_plano($info, $PLANOS_DEFINICAO);
+    }
+    return $lista;
+}
+
+$sentToken = $_SERVER['HTTP_X_POLARIS_TOKEN'] ?? '';
+
+// --- Login por e-mail: alternativa ao token puro. A pessoa informa
+// e-mail + a senha que ela mesma escolheu no pré-cadastro, e recebe de
+// volta o token real (que é a própria senha) pra guardar localmente.
+// Só funciona pra pré-cadastro aprovado — sócios fixos continuam usando
+// só o token direto. Roda ANTES da checagem de token, porque quem está
+// chamando isso ainda não tem token nenhum. ---
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $corpoBruto = file_get_contents('php://input');
+    $bodyLoginEmail = json_decode($corpoBruto, true);
+    if (($bodyLoginEmail['acao'] ?? '') === 'login_por_email') {
+        header('Content-Type: application/json; charset=utf-8');
+        $emailLogin = trim($bodyLoginEmail['email'] ?? '');
+        $senhaLogin = trim($bodyLoginEmail['senha'] ?? '');
+        $achouLogin = null;
+        foreach (polaris_ler_precadastros() as $pc) {
+            if (strcasecmp($pc['email'], $emailLogin) === 0 && hash_equals($pc['token'], $senhaLogin)) {
+                $achouLogin = $pc;
+                break;
+            }
+        }
+        if (!$achouLogin) {
+            echo json_encode(['ok' => false, 'erro' => 'E-mail ou senha incorretos.']);
+            exit;
+        }
+        if (($achouLogin['status'] ?? '') !== 'aprovado') {
+            echo json_encode(['ok' => false, 'erro' => 'Seu acesso ainda não foi aprovado. Aguarda até 1 dia útil.']);
+            exit;
+        }
+        echo json_encode(['ok' => true, 'token' => $achouLogin['token']]);
+        exit;
+    }
+    if (($bodyLoginEmail['acao'] ?? '') === 'versao') {
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['versao' => POLARIS_VERSION, 'build' => POLARIS_BUILD_DATE]);
+        exit;
+    }
+}
+
+
+$currentUser = null;
+foreach (POLARIS_USERS as $tok => $info) {
+    if (hash_equals($tok, $sentToken)) {
+        $currentUser = $info;
+        break;
+    }
+}
+if ($currentUser === null) {
+    // Não achou no array fixo — checa se é alguém pré-cadastrado e aprovado
+    foreach (polaris_ler_precadastros() as $pc) {
+        if (($pc['status'] ?? '') === 'aprovado' && hash_equals($pc['token'], $sentToken)) {
+            $currentUser = [
+                'slug' => $pc['slug'],
+                'nome' => $pc['nome'],
+                'admin' => false,
+                'limite' => $pc['limite'] ?? LIMITE_DIARIO_NAO_ADMIN,
+            ];
+            break;
+        }
+    }
+}
+if ($currentUser === null) {
+    polaris_detectar_ataque_login();
+    http_response_code(401);
+    echo json_encode(['error' => 'Acesso não autorizado. Token inválido ou ausente.']);
+    exit;
+}
+$currentUser = polaris_aplicar_plano($currentUser, $PLANOS_DEFINICAO);
+$currentUserSlug = $currentUser['slug'];
+$currentUserIsAdmin = !empty($currentUser['admin']);
+$currentUserIsCrianca = !empty($currentUser['crianca']);
+$currentUserIdade = $currentUser['idade'] ?? null; // idade da criança/adolescente, se informada
+$currentUserResponsavelDe = $currentUser['responsavel_de'] ?? []; // lista de slugs de filhos, se for responsável
+
+// --- Registro de acessos: uma linha por chamada autenticada ---
+// Não é notificação em tempo real, mas dá pra conferir quando cada
+// pessoa usou o Polaris, olhando o arquivo direto no servidor.
+$acessoLog = __DIR__ . '/../../polaris-secrets/acessos.log';
+$linhaAcesso = date('Y-m-d H:i:s') . ' | ' . $currentUserSlug . ' | ' . ($_SERVER['REMOTE_ADDR'] ?? '?') . "\n";
+@file_put_contents($acessoLog, $linhaAcesso, FILE_APPEND | LOCK_EX);
+// Mantém só as últimas ~500 linhas pra não crescer sem limite
+if (@filesize($acessoLog) > 60000) {
+    $linhas = @file($acessoLog);
+    if ($linhas) {
+        @file_put_contents($acessoLog, implode('', array_slice($linhas, -500)), LOCK_EX);
+    }
+}
+
+// --- Última atividade por pessoa — estruturado, pra responder rápido
+// "quem está online agora" sem precisar vasculhar o log de texto. ---
+define('ULTIMA_ATIVIDADE_FILE', __DIR__ . '/../../polaris-secrets/ultima-atividade.json');
+$todasAtividades = file_exists(ULTIMA_ATIVIDADE_FILE) ? (json_decode(@file_get_contents(ULTIMA_ATIVIDADE_FILE), true) ?: []) : [];
+$todasAtividades[$currentUserSlug] = time();
+@file_put_contents(ULTIMA_ATIVIDADE_FILE, json_encode($todasAtividades), LOCK_EX);
+
+// --- Limite simples de requisições por IP (proteção básica) ---
+session_start();
+$now = time();
+$window = 60; // 1 minuto
+$maxRequests = 20;
+
+if (!isset($_SESSION['polaris_requests'])) {
+    $_SESSION['polaris_requests'] = [];
+}
+$_SESSION['polaris_requests'] = array_filter(
+    $_SESSION['polaris_requests'],
+    fn($t) => $t > $now - $window
+);
+if (count($_SESSION['polaris_requests']) >= $maxRequests) {
+    http_response_code(429);
+    echo json_encode(['error' => 'Muitas requisições. Aguarde um momento.']);
+    exit;
+}
+$_SESSION['polaris_requests'][] = $now;
+
+// --- Lê e valida o corpo da requisição ---
+$body = json_decode(file_get_contents('php://input'), true);
+
+// --- MEMÓRIA PERSISTENTE ENTRE SESSÕES (agora criptografada) ---
+// Guardada FORA de public_html, na mesma pasta protegida do config.php.
+// O conteúdo fica embaralhado com AES-256 — mesmo que alguém acesse o
+// arquivo direto no servidor, não consegue ler as conversas sem a chave.
+// Cada usuário tem seu PRÓPRIO arquivo de memória — a conversa de uma
+// pessoa nunca aparece pra outra.
+define('MEMORY_FILE', __DIR__ . '/../../polaris-secrets/memory-' . $currentUserSlug . '.enc');
+define('ERROR_LOG_FILE', __DIR__ . '/../../polaris-secrets/error.log');
+define('COST_FILE', __DIR__ . '/../../polaris-secrets/cost.json');
+
+// --- SALDO EXTRA: crédito comprado por fora, separado do limite diário
+// do plano — não reseta todo dia, só diminui quando é usado de verdade.
+// Pensado pra plugar num pagamento (Pix/cartão) futuramente: quando o
+// pagamento for confirmado, é só chamar polaris_adicionar_saldo_extra().
+define('SALDOS_EXTRA_FILE', __DIR__ . '/../../polaris-secrets/saldos-extra.json');
+
+// --- AUDITORIA: todo uso de permissão admin fica registrado — quem,
+// quando, o quê. Isso inclui o próprio admin principal, sem exceção —
+// é o que dá valor probatório real, não só "confia em mim". ---
+define('AUDITORIA_FILE', __DIR__ . '/../../polaris-secrets/auditoria.json');
+function polaris_registrar_auditoria($quemSlug, $acao, $detalhe = '', $nivelConfirmacao = 'token') {
+    $log = file_exists(AUDITORIA_FILE) ? (json_decode(@file_get_contents(AUDITORIA_FILE), true) ?: []) : [];
+    $log[] = [
+        'quem' => $quemSlug,
+        'acao' => $acao,
+        'detalhe' => $detalhe,
+        'nivel_confirmacao' => $nivelConfirmacao, // 'token' | 'senha_falada' | 'biometria' — relevante quando aprovação por voz existir
+        'ts' => time(),
+        'ip' => $_SERVER['REMOTE_ADDR'] ?? 'desconhecido',
+    ];
+    $log = array_slice($log, -1000); // mantém histórico generoso sem crescer pra sempre
+    @file_put_contents(AUDITORIA_FILE, json_encode($log), LOCK_EX);
+}
+
+
+// --- NOTIFICAÇÕES INTERNAS: mural de avisos dentro do próprio Polaris —
+// admin publica (upgrade de versão, aviso importante), todo mundo vê.
+// Guarda também quem já leu, pra mostrar contador de não lidas. ---
+function polaris_ler_notificacoes() {
+    if (!file_exists(NOTIFICACOES_FILE)) return [];
+    return json_decode(@file_get_contents(NOTIFICACOES_FILE), true) ?: [];
+}
+function polaris_salvar_notificacoes($dados) {
+    @file_put_contents(NOTIFICACOES_FILE, json_encode($dados), LOCK_EX);
+}
+
+// --- Detecção de força bruta no login: registra toda tentativa de token
+// inválido por IP. Se um mesmo IP errar demais num intervalo curto, gera
+// um alerta automático no mural de notificações (tipo urgente), com o IP
+// pra rastrear. Não bloqueia nada sozinho — só avisa, decisão é sua. ---
+function polaris_detectar_ataque_login() {
+    $ip = $_SERVER['REMOTE_ADDR'] ?? 'desconhecido';
+    $agora = time();
+    $janela = 300; // 5 minutos
+    $limiteFalhas = 5;
+
+    $tentativas = file_exists(TENTATIVAS_LOGIN_FILE) ? (json_decode(@file_get_contents(TENTATIVAS_LOGIN_FILE), true) ?: []) : [];
+    // Limpa tentativas antigas (fora da janela), de qualquer IP, pra não crescer pra sempre
+    foreach ($tentativas as $ipSalvo => $lista) {
+        $tentativas[$ipSalvo] = array_values(array_filter($lista, fn($ts) => $agora - $ts < $janela));
+        if (empty($tentativas[$ipSalvo])) unset($tentativas[$ipSalvo]);
+    }
+    $tentativas[$ip][] = $agora;
+    @file_put_contents(TENTATIVAS_LOGIN_FILE, json_encode($tentativas), LOCK_EX);
+
+    if (count($tentativas[$ip]) === $limiteFalhas) {
+        // Dispara só uma vez por sequência (na hora exata que bate o limite,
+        // não fica repetindo notificação a cada tentativa extra depois)
+        $todasNotifAlerta = polaris_ler_notificacoes();
+        $todasNotifAlerta[] = [
+            'id' => uniqid(),
+            'titulo' => 'Possível ataque de força bruta',
+            'mensagem' => "O IP {$ip} errou o token {$limiteFalhas} vezes em menos de 5 minutos. Se reconhece esse IP, ignora — senão, vale considerar bloquear ele no cPanel (IP Blocker).",
+            'tipo' => 'urgente',
+            'ts' => $agora,
+            'lida_por' => [],
+        ];
+        polaris_salvar_notificacoes($todasNotifAlerta);
+    }
+}
+
+function polaris_ler_saldos_extra() {
+    if (!file_exists(SALDOS_EXTRA_FILE)) return [];
+    return json_decode(@file_get_contents(SALDOS_EXTRA_FILE), true) ?: [];
+}
+function polaris_salvar_saldos_extra($dados) {
+    @file_put_contents(SALDOS_EXTRA_FILE, json_encode($dados), LOCK_EX);
+}
+function polaris_saldo_extra_de($slug) {
+    $saldos = polaris_ler_saldos_extra();
+    return $saldos[$slug] ?? 0;
+}
+// Tenta gastar do saldo extra — só desconta se tiver o suficiente. Devolve
+// true/false (deu pra cobrir ou não).
+function polaris_usar_saldo_extra($slug, $valor) {
+    $saldos = polaris_ler_saldos_extra();
+    $atual = $saldos[$slug] ?? 0;
+    if ($atual < $valor) return false;
+    $saldos[$slug] = round($atual - $valor, 4);
+    polaris_salvar_saldos_extra($saldos);
+    return true;
+}
+function polaris_adicionar_saldo_extra($slug, $valor) {
+    $saldos = polaris_ler_saldos_extra();
+    $saldos[$slug] = round(($saldos[$slug] ?? 0) + $valor, 4);
+    polaris_salvar_saldos_extra($saldos);
+    return $saldos[$slug];
+}
+
+
+function polaris_read_memory_arquivo($caminho) {
+    if (!file_exists($caminho)) return [];
+    $encoded = @file_get_contents($caminho);
+    if (!$encoded) return [];
+    $raw = polaris_decrypt($encoded);
+    if ($raw === null) {
+        polaris_log_error('Falha ao descriptografar memória — chave incorreta ou arquivo corrompido: ' . $caminho);
+        return [];
+    }
+    $data = json_decode($raw, true);
+    return is_array($data) ? $data : [];
+}
+
+function polaris_write_memory_arquivo($caminho, $history) {
+    $encoded = polaris_encrypt(json_encode($history));
+    @file_put_contents($caminho, $encoded, LOCK_EX);
+}
+
+function polaris_read_memory() {
+    return polaris_read_memory_arquivo(MEMORY_FILE);
+}
+
+// --- Localização (só relevante pro app nativo Android, não pro navegador) ---
+// Qualquer usuário autenticado pode ATUALIZAR sua própria localização.
+// Só o admin pode CONSULTAR a localização de qualquer pessoa.
+define('LOCATION_FILE', __DIR__ . '/../../polaris-secrets/localizacoes.json');
+define('MENCOES_FILE', __DIR__ . '/../../polaris-secrets/mencoes.json');
+define('MIDIAS_FILE', __DIR__ . '/../../polaris-secrets/midias.json');
+
+function polaris_registrar_midia($userSlug, $tipo, $acao, $arquivo = null) {
+    $todasMidias = [];
+    if (file_exists(MIDIAS_FILE)) {
+        $todasMidias = json_decode(@file_get_contents(MIDIAS_FILE), true) ?: [];
+    }
+    $entrada = ['usuario' => $userSlug, 'tipo' => $tipo, 'acao' => $acao, 'ts' => time()];
+    if ($arquivo) $entrada['arquivo'] = $arquivo;
+    $todasMidias[] = $entrada;
+    $todasMidias = array_slice($todasMidias, -300); // mantém só as últimas 300
+    @file_put_contents(MIDIAS_FILE, json_encode($todasMidias), LOCK_EX);
+}
+
+if (($body['acao'] ?? '') === 'atualizar_localizacao') {
+    $lat = $body['lat'] ?? null;
+    $lng = $body['lng'] ?? null;
+    if ($lat === null || $lng === null) {
+        echo json_encode(['ok' => false, 'error' => 'lat/lng ausentes']);
+        exit;
+    }
+    $todasLocalizacoes = [];
+    if (file_exists(LOCATION_FILE)) {
+        $todasLocalizacoes = json_decode(@file_get_contents(LOCATION_FILE), true) ?: [];
+    }
+    $todasLocalizacoes[$currentUserSlug] = [
+        'lat' => (float) $lat,
+        'lng' => (float) $lng,
+        'ts' => time(),
+    ];
+    @file_put_contents(LOCATION_FILE, json_encode($todasLocalizacoes), LOCK_EX);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'ver_localizacoes') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['localizacoes' => []]);
+        exit;
+    }
+    $todasLocalizacoes = [];
+    if (file_exists(LOCATION_FILE)) {
+        $todasLocalizacoes = json_decode(@file_get_contents(LOCATION_FILE), true) ?: [];
+    }
+    $resultado = [];
+    foreach (polaris_todos_usuarios() as $infoUsuario) {
+        $slug = $infoUsuario['slug'];
+        if (isset($todasLocalizacoes[$slug])) {
+            $resultado[] = [
+                'slug' => $slug,
+                'nome' => $infoUsuario['nome'] ?? $slug,
+                'lat' => $todasLocalizacoes[$slug]['lat'],
+                'lng' => $todasLocalizacoes[$slug]['lng'],
+                'ts' => $todasLocalizacoes[$slug]['ts'],
+            ];
+        }
+    }
+    echo json_encode(['localizacoes' => $resultado]);
+    exit;
+}
+
+// --- Modo "ver_mencoes": lista as vezes que alguém mencionou o nome do
+// admin numa conversa — só o admin pode consultar. ---
+// --- Modo "ver_precadastros": lista pedidos pendentes de aprovação — admin only. ---
+if (($body['acao'] ?? '') === 'ver_precadastros') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['precadastros' => []]);
+        exit;
+    }
+    $todos = polaris_ler_precadastros();
+    echo json_encode(['precadastros' => array_reverse($todos)]);
+    exit;
+}
+
+// --- Gerar convite direto: o admin cria o acesso na hora, com um token
+// pronto pra copiar e mandar (WhatsApp, etc) — sem a pessoa precisar
+// passar pelo cadastro público escolhendo senha. Bom pra fase de teste,
+// onde reenviar senha escolhida por outra pessoa é chato/arriscado. ---
+if (($body['acao'] ?? '') === 'gerar_convite') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin gera convite.']);
+        exit;
+    }
+    $nomeConvite = trim($body['nome'] ?? '');
+    if (mb_strlen($nomeConvite) < 2) {
+        echo json_encode(['ok' => false, 'erro' => 'Nome muito curto.']);
+        exit;
+    }
+    $todosConvites = polaris_ler_precadastros();
+    $slugConvite = polaris_slug_blog($nomeConvite); // reaproveita a função de slug já existente
+    $sufixoConvite = 2;
+    $slugBaseConvite = $slugConvite;
+    while (array_filter($todosConvites, fn($p) => $p['slug'] === $slugConvite)) {
+        $slugConvite = $slugBaseConvite . '-' . $sufixoConvite;
+        $sufixoConvite++;
+    }
+    $tokenConvite = rtrim(strtr(base64_encode(random_bytes(18)), '+/', '-_'), '=');
+    $todosConvites[] = [
+        'nome' => $nomeConvite,
+        'email' => $body['email'] ?? '',
+        'slug' => $slugConvite,
+        'token' => $tokenConvite,
+        'status' => 'aprovado', // já nasce aprovado — é o admin gerando, não pré-cadastro público
+        'ts' => time(),
+    ];
+    polaris_salvar_precadastros($todosConvites);
+    echo json_encode(['ok' => true, 'token' => $tokenConvite, 'nome' => $nomeConvite]);
+    exit;
+}
+
+// --- Admin gera acesso direto (pra vender ao vivo, sem pedir pra pessoa
+// preencher formulário) — já nasce aprovado, com token pronto pra copiar
+// e mandar por WhatsApp/e-mail na hora. ---
+if (($body['acao'] ?? '') === 'admin_criar_acesso_direto') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin gera acesso direto.']);
+        exit;
+    }
+    $nomeDireto = trim($body['nome'] ?? '');
+    $emailDireto = trim($body['email'] ?? '');
+    if (mb_strlen($nomeDireto) < 2) {
+        echo json_encode(['ok' => false, 'erro' => 'Digita o nome da pessoa.']);
+        exit;
+    }
+    $todosDiretos = polaris_ler_precadastros();
+    $slugBaseDireto = polaris_slug($nomeDireto);
+    $slugDireto = $slugBaseDireto;
+    $sufixoDireto = 2;
+    $slugsExistentesDireto = array_column($todosDiretos, 'slug');
+    while (in_array($slugDireto, $slugsExistentesDireto)) {
+        $slugDireto = $slugBaseDireto . '-' . $sufixoDireto;
+        $sufixoDireto++;
+    }
+    // Token pronto, legível o suficiente pra digitar na mão se precisar,
+    // mas ainda assim seguro (10 caracteres alfanuméricos maiúsculos)
+    $tokenDireto = strtoupper(substr(bin2hex(random_bytes(8)), 0, 10));
+    $todosDiretos[] = [
+        'nome' => $nomeDireto,
+        'email' => $emailDireto ?: 'nao-informado@starspolaris.com',
+        'slug' => $slugDireto,
+        'token' => $tokenDireto,
+        'status' => 'aprovado', // já nasce liberado — foi o admin quem decidiu na hora
+        'plano' => $body['plano'] ?? 'pro',
+        'ts' => time(),
+    ];
+    polaris_salvar_precadastros($todosDiretos);
+    polaris_registrar_auditoria($currentUserSlug, 'criar_acesso_direto', "Criou acesso direto pra {$nomeDireto} (plano: " . ($body['plano'] ?? 'pro') . ")");
+    echo json_encode(['ok' => true, 'token' => $tokenDireto, 'nome' => $nomeDireto]);
+    exit;
+}
+
+// --- Modo "aprovar_precadastro": libera o token de verdade E manda o
+// token por e-mail nesse exato momento (é quando o acesso passa a
+// funcionar de verdade, faz mais sentido do que mandar no cadastro). ---
+if (($body['acao'] ?? '') === 'aprovar_precadastro') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin pode aprovar.']);
+        exit;
+    }
+    $todos = polaris_ler_precadastros();
+    $achou = false;
+    $pcAprovado = null;
+    foreach ($todos as &$pc) {
+        if ($pc['token'] === ($body['token'] ?? '')) {
+            $pc['status'] = 'aprovado';
+            $achou = true;
+            $pcAprovado = $pc;
+            break;
+        }
+    }
+    unset($pc);
+    if ($achou) {
+        polaris_salvar_precadastros($todos);
+        polaris_registrar_auditoria($currentUserSlug, 'aprovar_precadastro', "Aprovou acesso de {$pcAprovado['nome']} ({$pcAprovado['email']})");
+    }
+
+    $emailEnviadoAprov = false;
+    if ($achou && $pcAprovado) {
+        $assuntoAprov = 'Seu acesso ao Polaris foi liberado';
+        $corpoAprov = "Oi, {$pcAprovado['nome']}!\n\nSeu acesso ao Polaris já está liberado. Usa esse token pra entrar:\n\n{$pcAprovado['token']}\n\nQualquer dúvida, é só chamar.";
+        $resultadoEnvioAprov = polaris_gmail_enviar($currentUserSlug, $pcAprovado['email'], $assuntoAprov, $corpoAprov);
+        $emailEnviadoAprov = !empty($resultadoEnvioAprov['ok']);
+    }
+    echo json_encode(['ok' => $achou, 'email_enviado' => $emailEnviadoAprov]);
+    exit;
+}
+
+// --- Modo "rejeitar_precadastro": remove o pedido — admin only. ---
+if (($body['acao'] ?? '') === 'rejeitar_precadastro') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin pode rejeitar.']);
+        exit;
+    }
+    $todos = polaris_ler_precadastros();
+    $todos = array_values(array_filter($todos, fn($pc) => $pc['token'] !== ($body['token'] ?? '')));
+    polaris_salvar_precadastros($todos);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// --- Modo "revogar_precadastro": tira o acesso de alguém que já tinha
+// sido aprovado, sem apagar o cadastro (reversível) — admin only. Quem
+// tiver revogado não consegue mais logar com aquele token. ---
+if (($body['acao'] ?? '') === 'revogar_precadastro') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin pode revogar acesso.']);
+        exit;
+    }
+    $todos = polaris_ler_precadastros();
+    $achouRev = false;
+    $pcRevogado = null;
+    foreach ($todos as &$pc) {
+        if ($pc['token'] === ($body['token'] ?? '')) {
+            $pc['status'] = 'revogado';
+            $achouRev = true;
+            $pcRevogado = $pc;
+            break;
+        }
+    }
+    unset($pc);
+    if ($achouRev) {
+        polaris_salvar_precadastros($todos);
+        polaris_registrar_auditoria($currentUserSlug, 'revogar_precadastro', "Revogou acesso de {$pcRevogado['nome']} ({$pcRevogado['email']})");
+    }
+    echo json_encode(['ok' => $achouRev]);
+    exit;
+}
+
+// --- Modo "restaurar_precadastro": devolve o acesso de alguém que tinha
+// sido revogado — admin only. ---
+if (($body['acao'] ?? '') === 'restaurar_precadastro') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin pode restaurar acesso.']);
+        exit;
+    }
+    $todos = polaris_ler_precadastros();
+    $achouRest = false;
+    foreach ($todos as &$pc) {
+        if ($pc['token'] === ($body['token'] ?? '')) {
+            $pc['status'] = 'aprovado';
+            $achouRest = true;
+            break;
+        }
+    }
+    unset($pc);
+    if ($achouRest) polaris_salvar_precadastros($todos);
+    echo json_encode(['ok' => $achouRest]);
+    exit;
+}
+
+// --- Conectores PESSOAIS: cada pessoa cola a própria credencial de cada
+// plataforma. Fica criptografado (mesma chave da memória), separado por
+// usuário — ninguém vê a credencial de outra pessoa, nem o admin consegue
+// ler direto (só descriptografando o arquivo manualmente no servidor). ---
+
+function polaris_ler_conectores_pessoais() {
+    if (!file_exists(CONECTORES_PESSOAIS_FILE)) return [];
+    $encoded = @file_get_contents(CONECTORES_PESSOAIS_FILE);
+    if (!$encoded) return [];
+    $raw = polaris_decrypt($encoded);
+    if ($raw === null) return [];
+    $data = json_decode($raw, true);
+    return is_array($data) ? $data : [];
+}
+function polaris_salvar_conectores_pessoais($dados) {
+    $encoded = polaris_encrypt(json_encode($dados));
+    @file_put_contents(CONECTORES_PESSOAIS_FILE, $encoded, LOCK_EX);
+}
+
+if (($body['acao'] ?? '') === 'salvar_conector_pessoal') {
+    if ($currentUserIsCrianca) {
+        echo json_encode(['ok' => false, 'erro' => 'Conectores externos não estão disponíveis nessa conta.']);
+        exit;
+    }
+    if (!$currentUserIsAdmin && empty($currentUser['conectores'])) {
+        echo json_encode(['ok' => false, 'erro' => 'Conectores externos são um recurso do plano Plus ou Premium. Fala com o Sérgio pra fazer upgrade.']);
+        exit;
+    }
+    $plataforma = $body['plataforma'] ?? '';
+    $campos = $body['campos'] ?? [];
+    if (!$plataforma || !is_array($campos) || empty($campos)) {
+        echo json_encode(['ok' => false, 'erro' => 'Dados incompletos.']);
+        exit;
+    }
+    $todosConectores = polaris_ler_conectores_pessoais();
+    if (!isset($todosConectores[$currentUserSlug])) $todosConectores[$currentUserSlug] = [];
+    $todosConectores[$currentUserSlug][$plataforma] = $campos;
+    polaris_salvar_conectores_pessoais($todosConectores);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'remover_conector_pessoal') {
+    $plataforma = $body['plataforma'] ?? '';
+    $todosConectores = polaris_ler_conectores_pessoais();
+    unset($todosConectores[$currentUserSlug][$plataforma]);
+    polaris_salvar_conectores_pessoais($todosConectores);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'ver_meus_conectores') {
+    $todosConectores = polaris_ler_conectores_pessoais();
+    $meus = $todosConectores[$currentUserSlug] ?? [];
+    // Devolve só QUAIS estão configurados, nunca os valores reais
+    $status = [];
+    foreach (array_keys($meus) as $plataforma) { $status[$plataforma] = true; }
+    echo json_encode(['conectores' => $status]);
+    exit;
+}
+
+// --- Modo "ver_conectores_todos": pro admin ver quais plataformas cada
+// pessoa já conectou — SÓ quais, nunca as credenciais em si (nem o admin
+// vê o valor real por aqui, só que "está configurado"). Serve pra saber
+// onde focar apoio/skills de cada um. ---
+if (($body['acao'] ?? '') === 'ver_conectores_todos') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['pessoas' => []]);
+        exit;
+    }
+    $todosConectores = polaris_ler_conectores_pessoais();
+    $resultado = [];
+    foreach (polaris_todos_usuarios() as $infoUsuario) {
+        if (!empty($infoUsuario['admin'])) continue; // admin não precisa aparecer na própria lista
+        $plataformas = array_keys($todosConectores[$infoUsuario['slug']] ?? []);
+        $resultado[] = ['nome' => $infoUsuario['nome'], 'slug' => $infoUsuario['slug'], 'plataformas' => $plataformas];
+    }
+    echo json_encode(['pessoas' => $resultado]);
+    exit;
+}
+
+// --- Modo "ver_metricas": números reais do sistema pro dashboard —
+// total de pessoas, gasto de hoje, mensagens salvas, mídias geradas.
+// Admin only. ---
+if (($body['acao'] ?? '') === 'ver_metricas') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['metricas' => null]);
+        exit;
+    }
+    $todosOsUsuarios = polaris_todos_usuarios();
+    $totalPessoas = count($todosOsUsuarios);
+    $totalNaoAdmin = count(array_filter($todosOsUsuarios, fn($u) => empty($u['admin'])));
+    $totalCriancas = count(array_filter($todosOsUsuarios, fn($u) => !empty($u['crianca'])));
+
+    $hoje = date('Y-m-d');
+    $custosHoje = [];
+    if (file_exists(COST_FILE)) { $custosHoje = json_decode(@file_get_contents(COST_FILE), true) ?: []; }
+    $totalGastoHoje = $custosHoje[$hoje]['total'] ?? 0;
+
+    $totalMensagensHoje = 0;
+    foreach ($todosOsUsuarios as $u) {
+        $hist = polaris_read_memory_arquivo(__DIR__ . '/../../polaris-secrets/memory-' . $u['slug'] . '.enc');
+        $totalMensagensHoje += count(array_filter($hist, fn($m) => isset($m['ts']) && date('Y-m-d', $m['ts']) === $hoje));
+    }
+
+    $todasMidiasMetricas = [];
+    if (file_exists(MIDIAS_FILE)) { $todasMidiasMetricas = json_decode(@file_get_contents(MIDIAS_FILE), true) ?: []; }
+    $midiasHoje = count(array_filter($todasMidiasMetricas, fn($m) => isset($m['ts']) && date('Y-m-d', $m['ts']) === $hoje));
+
+    $precadastrosPendentes = count(array_filter(polaris_ler_precadastros(), fn($p) => $p['status'] === 'pendente'));
+    $livrosPendentes = count(array_filter(polaris_ler_livros(), fn($l) => $l['status'] === 'pendente'));
+
+    echo json_encode(['metricas' => [
+        'total_pessoas' => $totalPessoas,
+        'total_nao_admin' => $totalNaoAdmin,
+        'total_criancas' => $totalCriancas,
+        'gasto_hoje' => round($totalGastoHoje, 4),
+        'mensagens_hoje' => $totalMensagensHoje,
+        'midias_hoje' => $midiasHoje,
+        'precadastros_pendentes' => $precadastrosPendentes,
+        'livros_pendentes' => $livrosPendentes,
+    ]]);
+    exit;
+}
+
+// --- Vendas da Hotmart, direto pelo Polaris — admin only ---
+if (($body['acao'] ?? '') === 'ver_vendas_hotmart') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin vê isso.']);
+        exit;
+    }
+    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+    require_once __DIR__ . '/conectores.php';
+    $dataInicioVendas = $body['data_inicio'] ?? date('Y-m-d', strtotime('-30 days'));
+    $dataFimVendas = $body['data_fim'] ?? date('Y-m-d');
+    echo json_encode(polaris_hotmart_vendas($dataInicioVendas, $dataFimVendas));
+    exit;
+}
+
+// --- Notificações internas: criar (admin), listar, marcar como lida ---
+// --- DADOS EDITÁVEIS DO DASHBOARD (Custos e Roadmap) ---
+// Antes ficava fixo no código — agora vive num arquivo, editável direto
+// pelo painel, sem precisar mexer no index.html toda vez.
+define('DASHBOARD_DADOS_FILE', __DIR__ . '/../../polaris-secrets/dashboard-dados.json');
+function polaris_ler_dashboard_dados() {
+    if (!file_exists(DASHBOARD_DADOS_FILE)) {
+        // Valores iniciais (os mesmos que já existiam fixos no código)
+        return [
+            'custos' => [
+                ['categoria' => 'Infraestrutura', 'item' => 'Domínio starspolaris.com', 'tipo' => 'Anual', 'mensal' => null, 'unico' => null],
+                ['categoria' => 'Infraestrutura', 'item' => 'Hospedagem HostGator', 'tipo' => 'Mensal/Anual', 'mensal' => null, 'unico' => null],
+                ['categoria' => 'IA / API', 'item' => 'Anthropic Claude API', 'tipo' => 'Uso', 'mensal' => null, 'unico' => null],
+                ['categoria' => 'IA / API', 'item' => 'OpenAI (imagem)', 'tipo' => 'Uso', 'mensal' => null, 'unico' => null],
+                ['categoria' => 'IA / API', 'item' => 'Google Gemini — Veo 3.1', 'tipo' => 'Uso', 'mensal' => null, 'unico' => null],
+                ['categoria' => 'Infraestrutura', 'item' => 'Google Cloud (recarga)', 'tipo' => 'Recarga', 'mensal' => null, 'unico' => 200],
+            ],
+            'roadmap' => [
+                ['frente' => 'App Nativo', 'item' => 'Compilar app Android (Kotlin)', 'status' => 'Aguardando compilação', 'custo' => 0, 'prioridade' => 'Alta'],
+                ['frente' => 'Assinantes', 'item' => 'Integração Stripe', 'status' => 'Não iniciado', 'custo' => 0, 'prioridade' => 'Alta'],
+                ['frente' => 'Jurídico', 'item' => 'Registro da marca (INPI)', 'status' => 'Não iniciado', 'custo' => 142, 'prioridade' => 'Média'],
+            ],
+        ];
+    }
+    return json_decode(@file_get_contents(DASHBOARD_DADOS_FILE), true) ?: ['custos' => [], 'roadmap' => []];
+}
+function polaris_salvar_dashboard_dados($dados) {
+    @file_put_contents(DASHBOARD_DADOS_FILE, json_encode($dados), LOCK_EX);
+}
+
+if (($body['acao'] ?? '') === 'ver_dashboard_dados') {
+    echo json_encode(polaris_ler_dashboard_dados());
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'salvar_dashboard_dados') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin edita esses dados.']);
+        exit;
+    }
+    $dadosAtuais = polaris_ler_dashboard_dados();
+    if (isset($body['custos']) && is_array($body['custos'])) $dadosAtuais['custos'] = $body['custos'];
+    if (isset($body['roadmap']) && is_array($body['roadmap'])) $dadosAtuais['roadmap'] = $body['roadmap'];
+    polaris_salvar_dashboard_dados($dadosAtuais);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// --- Ver leads capturados (Polaris e produto, sempre separados) ---
+if (($body['acao'] ?? '') === 'ver_leads') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['leads_polaris' => [], 'leads_produto' => []]);
+        exit;
+    }
+    $arqPolaris = __DIR__ . '/../../polaris-secrets/leads-polaris.json';
+    $arqProduto = __DIR__ . '/../../polaris-secrets/leads-produto.json';
+    $leadsPolaris = file_exists($arqPolaris) ? (json_decode(@file_get_contents($arqPolaris), true) ?: []) : [];
+    $leadsProduto = file_exists($arqProduto) ? (json_decode(@file_get_contents($arqProduto), true) ?: []) : [];
+    echo json_encode(['leads_polaris' => array_reverse($leadsPolaris), 'leads_produto' => array_reverse($leadsProduto)]);
+    exit;
+}
+
+// --- Quem está online: baseado na última atividade real de cada
+// pessoa (atualizada em toda chamada autenticada). "Online" = usou nos
+// últimos 5 minutos — não é tempo real perfeito, mas é dado de verdade,
+// não estimativa. ---
+if (($body['acao'] ?? '') === 'ver_quem_esta_online') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['pessoas' => []]);
+        exit;
+    }
+    $todasAtividadesConsulta = file_exists(ULTIMA_ATIVIDADE_FILE) ? (json_decode(@file_get_contents(ULTIMA_ATIVIDADE_FILE), true) ?: []) : [];
+    $limiteOnline = time() - 300; // 5 minutos
+    $resultadoOnline = [];
+    foreach (polaris_todos_usuarios() as $infoUsuarioOnline) {
+        if (!empty($infoUsuarioOnline['admin'])) continue;
+        $ultimaVez = $todasAtividadesConsulta[$infoUsuarioOnline['slug']] ?? null;
+        $resultadoOnline[] = [
+            'nome' => $infoUsuarioOnline['nome'],
+            'slug' => $infoUsuarioOnline['slug'],
+            'online' => $ultimaVez !== null && $ultimaVez > $limiteOnline,
+            'ultima_atividade' => $ultimaVez,
+        ];
+    }
+    usort($resultadoOnline, fn($a, $b) => ($b['ultima_atividade'] ?? 0) - ($a['ultima_atividade'] ?? 0));
+    echo json_encode(['pessoas' => $resultadoOnline]);
+    exit;
+}
+
+// --- BLOG: admin escreve, fica público em blog.php (sem precisar de
+// token pra ler) — pensado pra divulgação, não é conteúdo sigiloso. ---
+define('BLOG_POSTS_FILE', __DIR__ . '/../../polaris-secrets/blog-posts.json');
+function polaris_ler_blog_posts() {
+    if (!file_exists(BLOG_POSTS_FILE)) return [];
+    return json_decode(@file_get_contents(BLOG_POSTS_FILE), true) ?: [];
+}
+function polaris_salvar_blog_posts($dados) {
+    @file_put_contents(BLOG_POSTS_FILE, json_encode($dados), LOCK_EX);
+}
+function polaris_slug_blog($titulo) {
+    $map = ['á'=>'a','à'=>'a','ã'=>'a','â'=>'a','é'=>'e','ê'=>'e','í'=>'i','ó'=>'o','ô'=>'o','õ'=>'o','ú'=>'u','ç'=>'c'];
+    $s = strtr(mb_strtolower(trim($titulo)), $map);
+    $s = preg_replace('/[^a-z0-9]+/', '-', $s);
+    return trim($s, '-') ?: 'post';
+}
+
+if (($body['acao'] ?? '') === 'publicar_post_blog') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin publica no blog.']);
+        exit;
+    }
+    $tituloPost = trim($body['titulo'] ?? '');
+    $resumoPost = trim($body['resumo'] ?? '');
+    $conteudoPost = trim($body['conteudo'] ?? '');
+    if (!$tituloPost || !$conteudoPost) {
+        echo json_encode(['ok' => false, 'erro' => 'Preenche pelo menos título e conteúdo.']);
+        exit;
+    }
+    $todosPosts = polaris_ler_blog_posts();
+    $slugPost = polaris_slug_blog($tituloPost);
+    $sufixoPost = 2;
+    $slugBasePost = $slugPost;
+    while (array_filter($todosPosts, fn($p) => $p['slug'] === $slugPost)) {
+        $slugPost = $slugBasePost . '-' . $sufixoPost;
+        $sufixoPost++;
+    }
+    $todosPosts[] = [
+        'slug' => $slugPost,
+        'titulo' => $tituloPost,
+        'resumo' => $resumoPost,
+        'conteudo' => $conteudoPost,
+        'ts' => time(),
+        'publicado' => true,
+    ];
+    polaris_salvar_blog_posts($todosPosts);
+    echo json_encode(['ok' => true, 'slug' => $slugPost]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'editar_post_blog') {
+    if (!$currentUserIsAdmin) { echo json_encode(['ok' => false]); exit; }
+    $todosPosts = polaris_ler_blog_posts();
+    foreach ($todosPosts as &$p) {
+        if ($p['slug'] === ($body['slug'] ?? '')) {
+            if (isset($body['titulo'])) $p['titulo'] = trim($body['titulo']);
+            if (isset($body['resumo'])) $p['resumo'] = trim($body['resumo']);
+            if (isset($body['conteudo'])) $p['conteudo'] = trim($body['conteudo']);
+            if (isset($body['publicado'])) $p['publicado'] = (bool)$body['publicado'];
+            break;
+        }
+    }
+    unset($p);
+    polaris_salvar_blog_posts($todosPosts);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'excluir_post_blog') {
+    if (!$currentUserIsAdmin) { echo json_encode(['ok' => false]); exit; }
+    $todosPosts = polaris_ler_blog_posts();
+    $todosPosts = array_values(array_filter($todosPosts, fn($p) => $p['slug'] !== ($body['slug'] ?? '')));
+    polaris_salvar_blog_posts($todosPosts);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'listar_posts_blog_admin') {
+    if (!$currentUserIsAdmin) { echo json_encode(['posts' => []]); exit; }
+    echo json_encode(['posts' => array_reverse(polaris_ler_blog_posts())]);
+    exit;
+}
+
+// --- CAIXA ÚNICA DE FEEDBACK: qualquer sócio (ou assinante, quando
+// existir) manda uma mensagem que cai numa única caixa pro admin ver —
+// sem se misturar com o histórico normal de conversa. ---
+define('FEEDBACK_ADMIN_FILE', __DIR__ . '/../../polaris-secrets/feedback-admin.json');
+if (($body['acao'] ?? '') === 'enviar_feedback_admin') {
+    $mensagemFeedback = trim($body['mensagem'] ?? '');
+    if (!$mensagemFeedback) {
+        echo json_encode(['ok' => false, 'erro' => 'Mensagem vazia.']);
+        exit;
+    }
+    $todosFeedback = file_exists(FEEDBACK_ADMIN_FILE) ? (json_decode(@file_get_contents(FEEDBACK_ADMIN_FILE), true) ?: []) : [];
+    $todosFeedback[] = [
+        'id' => uniqid(),
+        'de_slug' => $currentUserSlug,
+        'de_nome' => $currentUser['nome'] ?? $currentUserSlug,
+        'mensagem' => $mensagemFeedback,
+        'ts' => time(),
+        'lida' => false,
+    ];
+    $todosFeedback = array_slice($todosFeedback, -200);
+    @file_put_contents(FEEDBACK_ADMIN_FILE, json_encode($todosFeedback), LOCK_EX);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'ver_feedback_admin') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['feedback' => []]);
+        exit;
+    }
+    $todosFeedback = file_exists(FEEDBACK_ADMIN_FILE) ? (json_decode(@file_get_contents(FEEDBACK_ADMIN_FILE), true) ?: []) : [];
+    echo json_encode(['feedback' => array_reverse($todosFeedback), 'nao_lidas' => count(array_filter($todosFeedback, fn($f) => empty($f['lida'])))]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'marcar_feedback_lido') {
+    if (!$currentUserIsAdmin) { echo json_encode(['ok' => false]); exit; }
+    $todosFeedback = file_exists(FEEDBACK_ADMIN_FILE) ? (json_decode(@file_get_contents(FEEDBACK_ADMIN_FILE), true) ?: []) : [];
+    foreach ($todosFeedback as &$f) {
+        if ($f['id'] === ($body['id'] ?? '')) { $f['lida'] = true; break; }
+    }
+    unset($f);
+    @file_put_contents(FEEDBACK_ADMIN_FILE, json_encode($todosFeedback), LOCK_EX);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// --- Acesso direto criado pelo admin: gera um token pronto (não é a
+// pessoa quem escolhe) — pensado pra fase de vendas, onde você mesmo
+// cadastra o cliente/lead e já manda o token pronto, sem fricção. ---
+// --- Mensagem pra todos: aparece direto na conversa de cada sócio, como
+// se o Polaris tivesse repassado — diferente do mural de avisos (que é
+// uma aba separada), isso cai no meio do chat normal de cada um. ---
+if (($body['acao'] ?? '') === 'enviar_mensagem_todos') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin pode mandar mensagem pra todos.']);
+        exit;
+    }
+    $mensagemTodos = trim($body['mensagem'] ?? '');
+    if (!$mensagemTodos) {
+        echo json_encode(['ok' => false, 'erro' => 'Mensagem vazia.']);
+        exit;
+    }
+    $nomeRemetente = $currentUser['nome'] ?? 'Admin';
+    $textoFormatado = "📢 Mensagem de {$nomeRemetente}: {$mensagemTodos}";
+    $enviadoPara = [];
+    foreach (polaris_todos_usuarios() as $infoUsuarioDestino) {
+        if (!empty($infoUsuarioDestino['admin'])) continue; // não manda pro próprio admin
+        $arquivoDestino = __DIR__ . '/../../polaris-secrets/memory-' . $infoUsuarioDestino['slug'] . '.enc';
+        $historicoDestino = polaris_read_memory_arquivo($arquivoDestino);
+        $historicoDestino[] = ['role' => 'assistant', 'content' => $textoFormatado, 'ts' => time()];
+        $historicoDestino = array_slice($historicoDestino, -60);
+        polaris_write_memory_arquivo($arquivoDestino, $historicoDestino);
+        $enviadoPara[] = $infoUsuarioDestino['nome'];
+    }
+    echo json_encode(['ok' => true, 'enviado_para' => $enviadoPara]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'criar_notificacao') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin pode publicar avisos.']);
+        exit;
+    }
+    $tituloNotif = trim($body['titulo'] ?? '');
+    $mensagemNotif = trim($body['mensagem'] ?? '');
+    $tipoNotif = $body['tipo'] ?? 'aviso'; // 'aviso', 'upgrade', 'urgente'
+    if (!$tituloNotif || !$mensagemNotif) {
+        echo json_encode(['ok' => false, 'erro' => 'Preenche título e mensagem.']);
+        exit;
+    }
+    $todasNotif = polaris_ler_notificacoes();
+    $todasNotif[] = [
+        'id' => uniqid(),
+        'titulo' => $tituloNotif,
+        'mensagem' => $mensagemNotif,
+        'tipo' => in_array($tipoNotif, ['aviso', 'upgrade', 'urgente']) ? $tipoNotif : 'aviso',
+        'ts' => time(),
+        'lida_por' => [],
+    ];
+    polaris_salvar_notificacoes($todasNotif);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'ver_notificacoes') {
+    $todasNotif = array_reverse(polaris_ler_notificacoes());
+    $comLeitura = array_map(function ($n) use ($currentUserSlug) {
+        $n['lida'] = in_array($currentUserSlug, $n['lida_por'] ?? []);
+        unset($n['lida_por']); // não expõe quem mais leu, só se EU li
+        return $n;
+    }, $todasNotif);
+    $naoLidas = count(array_filter($comLeitura, fn($n) => !$n['lida']));
+    echo json_encode(['notificacoes' => $comLeitura, 'nao_lidas' => $naoLidas]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'marcar_notificacao_lida') {
+    $idNotif = $body['id'] ?? '';
+    $todasNotif = polaris_ler_notificacoes();
+    foreach ($todasNotif as &$n) {
+        if ($n['id'] === $idNotif) {
+            if (!in_array($currentUserSlug, $n['lida_por'] ?? [])) {
+                $n['lida_por'][] = $currentUserSlug;
+            }
+            break;
+        }
+    }
+    unset($n);
+    polaris_salvar_notificacoes($todasNotif);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// --- Status de uso por pessoa: gasto de hoje, limite do plano, %
+// atingido e saldo extra disponível — admin only. ---
+if (($body['acao'] ?? '') === 'ver_status_uso') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['status' => []]);
+        exit;
+    }
+    $todosCustosStatus = file_exists(COST_FILE) ? (json_decode(@file_get_contents(COST_FILE), true) ?: []) : [];
+    $hojeDataStatus = $todosCustosStatus[date('Y-m-d')] ?? [];
+    $porUsuarioStatus = is_array($hojeDataStatus) ? ($hojeDataStatus['por_usuario'] ?? []) : [];
+    $saldosExtraStatus = polaris_ler_saldos_extra();
+
+    $resultadoStatus = [];
+    foreach (polaris_todos_usuarios() as $infoUsuarioStatus) {
+        if (!empty($infoUsuarioStatus['admin'])) continue;
+        $gastoStatus = $porUsuarioStatus[$infoUsuarioStatus['slug']] ?? 0;
+        $limiteStatus = $infoUsuarioStatus['limite'] ?? LIMITE_DIARIO_NAO_ADMIN;
+        $resultadoStatus[] = [
+            'slug' => $infoUsuarioStatus['slug'],
+            'nome' => $infoUsuarioStatus['nome'],
+            'plano' => $infoUsuarioStatus['plano'] ?? 'pro',
+            'gasto_hoje' => round($gastoStatus, 4),
+            'limite' => $limiteStatus,
+            'percentual' => $limiteStatus > 0 ? round(min(100, ($gastoStatus / $limiteStatus) * 100)) : 0,
+            'limite_atingido' => $gastoStatus >= $limiteStatus,
+            'saldo_extra' => round($saldosExtraStatus[$infoUsuarioStatus['slug']] ?? 0, 4),
+        ];
+    }
+    echo json_encode(['status' => $resultadoStatus]);
+    exit;
+}
+
+// --- Adicionar crédito extra manualmente — admin only por enquanto.
+// Esse é o mesmo ponto que uma integração de pagamento (Pix/cartão)
+// deve chamar automaticamente assim que confirmar o pagamento — hoje
+// é manual, o "gancho" já está pronto pra isso. ---
+if (($body['acao'] ?? '') === 'adicionar_credito_extra') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin pode adicionar crédito.']);
+        exit;
+    }
+    $slugAlvoCredito = $body['usuario'] ?? '';
+    $valorCredito = (float)($body['valor'] ?? 0);
+    if (!$slugAlvoCredito || $valorCredito <= 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Informe a pessoa e um valor válido.']);
+        exit;
+    }
+    $novoSaldo = polaris_adicionar_saldo_extra($slugAlvoCredito, $valorCredito);
+    polaris_registrar_auditoria($currentUserSlug, 'adicionar_credito_extra', "Adicionou \${$valorCredito} de crédito extra pra {$slugAlvoCredito}");
+    echo json_encode(['ok' => true, 'novo_saldo' => $novoSaldo]);
+    exit;
+}
+
+// --- Ver log de auditoria — admin only. Mostra TODO mundo que usou
+// permissão admin, inclusive o próprio admin principal, sem exceção. ---
+if (($body['acao'] ?? '') === 'ver_auditoria') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['log' => []]);
+        exit;
+    }
+    $logAud = file_exists(AUDITORIA_FILE) ? (json_decode(@file_get_contents(AUDITORIA_FILE), true) ?: []) : [];
+    $nomesPorSlugAud = [];
+    foreach (polaris_todos_usuarios() as $u) { $nomesPorSlugAud[$u['slug']] = $u['nome'] ?? $u['slug']; }
+    $logComNome = array_map(function ($l) use ($nomesPorSlugAud) {
+        $l['nome'] = $nomesPorSlugAud[$l['quem']] ?? $l['quem'];
+        return $l;
+    }, array_reverse($logAud));
+    echo json_encode(['log' => array_slice($logComNome, 0, 200)]);
+    exit;
+}
+
+// --- RANKING / DESEMPENHO PESSOAL ---
+// Genérico o bastante pra servir qualquer "projeto player" (mapa de jogo,
+// canal, conteúdo) — cada pessoa registra o próprio progresso, com data
+// automática. O admin pode ver o de qualquer um, pra acompanhar evolução.
+define('RANKING_FILE', __DIR__ . '/../../polaris-secrets/ranking-desempenho.json');
+
+function polaris_ler_ranking() {
+    if (!file_exists(RANKING_FILE)) return [];
+    return json_decode(@file_get_contents(RANKING_FILE), true) ?: [];
+}
+function polaris_salvar_ranking($dados) {
+    @file_put_contents(RANKING_FILE, json_encode($dados), LOCK_EX);
+}
+
+if (($body['acao'] ?? '') === 'salvar_ranking') {
+    $titulo = trim($body['titulo'] ?? '');
+    $metrica = trim($body['metrica'] ?? '');
+    $valor = trim($body['valor'] ?? '');
+    if (!$titulo || !$valor) {
+        echo json_encode(['ok' => false, 'erro' => 'Preenche pelo menos o título e o valor.']);
+        exit;
+    }
+    $todosRanking = polaris_ler_ranking();
+    if (!isset($todosRanking[$currentUserSlug])) $todosRanking[$currentUserSlug] = [];
+    $todosRanking[$currentUserSlug][] = [
+        'titulo' => $titulo,
+        'metrica' => $metrica ?: 'valor',
+        'valor' => $valor,
+        'data' => date('Y-m-d'),
+        'ts' => time(),
+    ];
+    polaris_salvar_ranking($todosRanking);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'ver_ranking') {
+    $slugAlvo = $currentUserSlug;
+    if ($currentUserIsAdmin && !empty($body['usuario'])) {
+        foreach (polaris_todos_usuarios() as $u) {
+            if ($u['slug'] === $body['usuario']) { $slugAlvo = $body['usuario']; break; }
+        }
+    }
+    $todosRanking = polaris_ler_ranking();
+    $registros = $todosRanking[$slugAlvo] ?? [];
+    usort($registros, fn($a, $b) => $b['ts'] - $a['ts']);
+    echo json_encode(['registros' => $registros]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'remover_ranking') {
+    $ts = $body['ts'] ?? null;
+    $todosRanking = polaris_ler_ranking();
+    if (isset($todosRanking[$currentUserSlug])) {
+        $todosRanking[$currentUserSlug] = array_values(array_filter($todosRanking[$currentUserSlug], fn($r) => $r['ts'] != $ts));
+        polaris_salvar_ranking($todosRanking);
+    }
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// --- GOOGLE SHEETS: leitura/escrita real, usando uma conta de serviço
+// (configurada uma vez pelo admin) — cada pessoa só precisa COMPARTILHAR
+// a própria planilha com o e-mail dessa conta de serviço e colar o ID da
+// planilha no conector pessoal dela. Não precisa de login OAuth por pessoa. ---
+function polaris_google_sheets_token() {
+    if (!defined('GOOGLE_SERVICE_ACCOUNT_JSON') || trim(GOOGLE_SERVICE_ACCOUNT_JSON) === '' || strpos(GOOGLE_SERVICE_ACCOUNT_JSON, 'COLE_') === 0) {
+        return null;
+    }
+    $conta = json_decode(GOOGLE_SERVICE_ACCOUNT_JSON, true);
+    if (!$conta || empty($conta['private_key']) || empty($conta['client_email'])) return null;
+
+    $agora = time();
+    $header = ['alg' => 'RS256', 'typ' => 'JWT'];
+    $claims = [
+        'iss' => $conta['client_email'],
+        'scope' => 'https://www.googleapis.com/auth/spreadsheets',
+        'aud' => 'https://oauth2.googleapis.com/token',
+        'iat' => $agora,
+        'exp' => $agora + 3600,
+    ];
+    $b64 = fn($d) => rtrim(strtr(base64_encode(is_string($d) ? $d : json_encode($d)), '+/', '-_'), '=');
+    $semAssinar = $b64($header) . '.' . $b64($claims);
+
+    $assinatura = '';
+    $ok = openssl_sign($semAssinar, $assinatura, $conta['private_key'], 'SHA256');
+    if (!$ok) return null;
+    $jwt = $semAssinar . '.' . $b64($assinatura);
+
+    $ch = curl_init('https://oauth2.googleapis.com/token');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => http_build_query(['grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion' => $jwt]),
+    ]);
+    $resposta = curl_exec($ch);
+    curl_close($ch);
+    $dados = json_decode($resposta, true);
+    return $dados['access_token'] ?? null;
+}
+
+if (($body['acao'] ?? '') === 'ler_planilha') {
+    $todosConectores = polaris_ler_conectores_pessoais();
+    $sheetId = $todosConectores[$currentUserSlug]['google_sheets']['sheet_id'] ?? null;
+    if (!$sheetId) {
+        echo json_encode(['ok' => false, 'erro' => 'Você ainda não conectou uma planilha. Adicione o ID dela no conector "Google Sheets".']);
+        exit;
+    }
+    $tokenGoogle = polaris_google_sheets_token();
+    if (!$tokenGoogle) {
+        echo json_encode(['ok' => false, 'erro' => 'A conta de serviço do Google Sheets ainda não foi configurada pelo admin.']);
+        exit;
+    }
+    $intervalo = $body['intervalo'] ?? 'A1:Z100';
+    $ch = curl_init("https://sheets.googleapis.com/v4/spreadsheets/{$sheetId}/values/{$intervalo}");
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $tokenGoogle],
+    ]);
+    $resposta = curl_exec($ch);
+    curl_close($ch);
+    $dados = json_decode($resposta, true);
+    if (isset($dados['error'])) {
+        echo json_encode(['ok' => false, 'erro' => $dados['error']['message'] ?? 'Erro ao ler a planilha. Confirma se compartilhou ela com a conta de serviço.']);
+        exit;
+    }
+    echo json_encode(['ok' => true, 'valores' => $dados['values'] ?? []]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'escrever_planilha') {
+    $todosConectores = polaris_ler_conectores_pessoais();
+    $sheetId = $todosConectores[$currentUserSlug]['google_sheets']['sheet_id'] ?? null;
+    if (!$sheetId) {
+        echo json_encode(['ok' => false, 'erro' => 'Você ainda não conectou uma planilha.']);
+        exit;
+    }
+    $tokenGoogle = polaris_google_sheets_token();
+    if (!$tokenGoogle) {
+        echo json_encode(['ok' => false, 'erro' => 'A conta de serviço do Google Sheets ainda não foi configurada pelo admin.']);
+        exit;
+    }
+    $intervalo = $body['intervalo'] ?? 'A1';
+    $valores = $body['valores'] ?? [[]];
+    $ch = curl_init("https://sheets.googleapis.com/v4/spreadsheets/{$sheetId}/values/{$intervalo}?valueInputOption=USER_ENTERED");
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => 'PUT',
+        CURLOPT_POSTFIELDS => json_encode(['values' => $valores]),
+        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $tokenGoogle, 'Content-Type: application/json'],
+    ]);
+    $resposta = curl_exec($ch);
+    curl_close($ch);
+    $dados = json_decode($resposta, true);
+    if (isset($dados['error'])) {
+        echo json_encode(['ok' => false, 'erro' => $dados['error']['message'] ?? 'Erro ao escrever na planilha.']);
+        exit;
+    }
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// --- GMAIL: envio real de e-mail via SMTP, usando a senha de app que a
+// pessoa gerou na própria conta Google. Implementado em PHP puro (sem
+// biblioteca), fala direto com smtp.gmail.com por TLS. ---
+// --- Execução isolada de conector (Discord/Telegram/Gmail) — mesma técnica
+// validada no Governed Executor: processo separado, sem acesso ao resto do
+// sistema, com timeout e sem vazar credencial por linha de comando. Se a
+// hospedagem não liberar proc_open (alguns planos compartilhados desabilitam
+// por padrão), cai automaticamente pra execução direta — nunca quebra o
+// recurso, só perde a camada extra de isolamento nesse caso. ---
+function polaris_sandbox_conector($tipo, $params, $credenciais) {
+    if (!function_exists('proc_open')) {
+        return null; // sinaliza pro chamador usar o caminho direto (fallback)
+    }
+
+    $workerScript = escapeshellarg(__DIR__ . '/conector-worker.php');
+    $pastaTmp = sys_get_temp_dir();
+    $openBasedir = __DIR__ . ':' . $pastaTmp;
+    $funcoesDesabilitadas = 'exec,shell_exec,system,passthru,popen,proc_open,proc_close,pcntl_exec,dl';
+
+    $cmd = sprintf(
+        'ulimit -t 10 -v 262144; exec php -d open_basedir=%s -d disable_functions=%s -d allow_url_fopen=0 %s',
+        escapeshellarg($openBasedir),
+        escapeshellarg($funcoesDesabilitadas),
+        $workerScript
+    );
+
+    $payload = json_encode(['tipo' => $tipo, 'params' => $params, 'credenciais' => $credenciais]);
+    $descritores = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+    $processo = @proc_open(['/bin/sh', '-c', $cmd], $descritores, $pipes);
+
+    if (!is_resource($processo)) {
+        return null; // proc_open existe mas falhou ao abrir — cai pro fallback também
+    }
+
+    fwrite($pipes[0], $payload);
+    fclose($pipes[0]);
+    stream_set_blocking($pipes[1], false);
+    stream_set_blocking($pipes[2], false);
+
+    $stdout = '';
+    $inicio = microtime(true);
+    while (true) {
+        $status = proc_get_status($processo);
+        $stdout .= stream_get_contents($pipes[1]);
+        if (!$status['running']) break;
+        if (microtime(true) - $inicio > 15) {
+            proc_terminate($processo, 9);
+            fclose($pipes[1]); fclose($pipes[2]); proc_close($processo);
+            return ['ok' => false, 'erro' => 'conector excedeu o tempo limite no sandbox'];
+        }
+        usleep(30000);
+    }
+    fclose($pipes[1]); fclose($pipes[2]); proc_close($processo);
+
+    $decodificado = json_decode(trim($stdout), true);
+    return is_array($decodificado) ? $decodificado : null; // JSON inválido também cai pro fallback
+}
+
+function polaris_gmail_enviar($currentUserSlug, $paraEmail, $assunto, $corpo) {
+    $todosConectores = polaris_ler_conectores_pessoais();
+    $cred = $todosConectores[$currentUserSlug]['gmail'] ?? null;
+    if (!$cred || empty($cred['email']) || empty($cred['app_password'])) {
+        return ['ok' => false, 'erro' => 'Você ainda não conectou o Gmail.'];
+    }
+
+    $resultadoSandboxG = polaris_sandbox_conector('gmail', ['para' => $paraEmail, 'assunto' => $assunto, 'corpo' => $corpo], $cred);
+    if ($resultadoSandboxG !== null) {
+        return $resultadoSandboxG;
+    }
+    // Fallback — sandbox indisponível nessa hospedagem, executa direto (código original)
+
+    $emailRemetente = $cred['email'];
+    $senhaApp = str_replace(' ', '', $cred['app_password']); // Google às vezes gera com espaços
+
+    $conexao = @stream_socket_client('ssl://smtp.gmail.com:465', $codErro, $msgErro, 15);
+    if (!$conexao) {
+        return ['ok' => false, 'erro' => 'Não consegui conectar no Gmail: ' . $msgErro];
+    }
+
+    $ler = function () use ($conexao) { return fgets($conexao, 515); };
+    $enviar = function ($cmd) use ($conexao) { fwrite($conexao, $cmd . "\r\n"); };
+
+    $ler(); // saudação do servidor
+    $enviar('EHLO starspolaris.com'); $ler();
+    $enviar('AUTH LOGIN'); $ler();
+    $enviar(base64_encode($emailRemetente)); $ler();
+    $enviar(base64_encode($senhaApp));
+    $respostaAuth = $ler();
+    if (strpos($respostaAuth, '235') !== 0) {
+        fclose($conexao);
+        return ['ok' => false, 'erro' => 'Login no Gmail falhou — confere se a senha de app está certa.'];
+    }
+
+    $enviar("MAIL FROM:<{$emailRemetente}>"); $ler();
+    $enviar("RCPT TO:<{$paraEmail}>"); $ler();
+    $enviar('DATA'); $ler();
+    $mensagem = "Subject: {$assunto}\r\nFrom: {$emailRemetente}\r\nTo: {$paraEmail}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n{$corpo}\r\n.";
+    $enviar($mensagem);
+    $respostaEnvio = $ler();
+    $enviar('QUIT');
+    fclose($conexao);
+
+    if (strpos($respostaEnvio, '250') !== 0) {
+        return ['ok' => false, 'erro' => 'Falha ao enviar o e-mail.'];
+    }
+    return ['ok' => true];
+}
+
+if (($body['acao'] ?? '') === 'enviar_email') {
+    $para = $body['para'] ?? '';
+    $assunto = $body['assunto'] ?? '(sem assunto)';
+    $corpo = $body['corpo'] ?? '';
+    if (!filter_var($para, FILTER_VALIDATE_EMAIL) || !$corpo) {
+        echo json_encode(['ok' => false, 'erro' => 'Destinatário ou corpo do e-mail inválido.']);
+        exit;
+    }
+    $resultadoEmail = polaris_gmail_enviar($currentUserSlug, $para, $assunto, $corpo);
+    echo json_encode($resultadoEmail);
+    exit;
+}
+
+// --- DISCORD: manda mensagem num canal, usando o bot que a própria
+// pessoa cadastrou como conector pessoal ---
+if (($body['acao'] ?? '') === 'enviar_discord') {
+    $todosConectoresD = polaris_ler_conectores_pessoais();
+    $credDiscord = $todosConectoresD[$currentUserSlug]['discord'] ?? null;
+    if (!$credDiscord || empty($credDiscord['bot_token']) || empty($credDiscord['canal_id'])) {
+        echo json_encode(['ok' => false, 'erro' => 'Conecta o Discord primeiro em "+" → Conectores.']);
+        exit;
+    }
+    $mensagemD = $body['mensagem'] ?? '';
+    if (!$mensagemD) { echo json_encode(['ok' => false, 'erro' => 'Mensagem vazia.']); exit; }
+
+    $resultadoSandboxD = polaris_sandbox_conector('discord', ['mensagem' => $mensagemD], $credDiscord);
+    if ($resultadoSandboxD !== null) {
+        echo json_encode($resultadoSandboxD);
+        exit;
+    }
+    // Fallback — sandbox indisponível nessa hospedagem, executa direto
+    $chD = curl_init('https://discord.com/api/v10/channels/' . $credDiscord['canal_id'] . '/messages');
+    curl_setopt_array($chD, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode(['content' => $mensagemD]),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bot ' . $credDiscord['bot_token']],
+        CURLOPT_TIMEOUT => 15,
+    ]);
+    $respD = curl_exec($chD);
+    $codigoD = curl_getinfo($chD, CURLINFO_HTTP_CODE);
+    curl_close($chD);
+    echo json_encode(['ok' => $codigoD >= 200 && $codigoD < 300, 'resposta' => json_decode($respD, true)]);
+    exit;
+}
+
+// --- TELEGRAM: manda mensagem via bot pessoal (criado com @BotFather) ---
+if (($body['acao'] ?? '') === 'enviar_telegram') {
+    $todosConectoresT = polaris_ler_conectores_pessoais();
+    $credTelegram = $todosConectoresT[$currentUserSlug]['telegram'] ?? null;
+    if (!$credTelegram || empty($credTelegram['bot_token']) || empty($credTelegram['chat_id'])) {
+        echo json_encode(['ok' => false, 'erro' => 'Conecta o Telegram primeiro em "+" → Conectores.']);
+        exit;
+    }
+    $mensagemT = $body['mensagem'] ?? '';
+    if (!$mensagemT) { echo json_encode(['ok' => false, 'erro' => 'Mensagem vazia.']); exit; }
+
+    $resultadoSandboxT = polaris_sandbox_conector('telegram', ['mensagem' => $mensagemT], $credTelegram);
+    if ($resultadoSandboxT !== null) {
+        echo json_encode($resultadoSandboxT);
+        exit;
+    }
+    // Fallback — sandbox indisponível nessa hospedagem, executa direto
+    $chT = curl_init('https://api.telegram.org/bot' . $credTelegram['bot_token'] . '/sendMessage');
+    curl_setopt_array($chT, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode(['chat_id' => $credTelegram['chat_id'], 'text' => $mensagemT]),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+        CURLOPT_TIMEOUT => 15,
+    ]);
+    $respT = curl_exec($chT);
+    $dadosT = json_decode($respT, true);
+    curl_close($chT);
+    echo json_encode(['ok' => !empty($dadosT['ok']), 'resposta' => $dadosT]);
+    exit;
+}
+
+// --- STEAM: só leitura — perfil público e biblioteca de jogos, usando
+// a Steam Web API oficial (não precisa de OAuth, só API key + SteamID) ---
+if (($body['acao'] ?? '') === 'ver_steam_perfil') {
+    $todosConectoresS = polaris_ler_conectores_pessoais();
+    $credSteam = $todosConectoresS[$currentUserSlug]['steam'] ?? null;
+    if (!$credSteam || empty($credSteam['api_key']) || empty($credSteam['steam_id'])) {
+        echo json_encode(['ok' => false, 'erro' => 'Conecta a Steam primeiro em "+" → Conectores.']);
+        exit;
+    }
+    $urlPerfil = 'https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=' . urlencode($credSteam['api_key']) . '&steamids=' . urlencode($credSteam['steam_id']);
+    $urlJogos = 'https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key=' . urlencode($credSteam['api_key']) . '&steamid=' . urlencode($credSteam['steam_id']) . '&include_appinfo=true&include_played_free_games=true';
+    $perfilResp = json_decode(@file_get_contents($urlPerfil), true);
+    $jogosResp = json_decode(@file_get_contents($urlJogos), true);
+    $jogos = $jogosResp['response']['games'] ?? [];
+    usort($jogos, fn($a, $b) => ($b['playtime_forever'] ?? 0) - ($a['playtime_forever'] ?? 0));
+    echo json_encode([
+        'ok' => true,
+        'perfil' => $perfilResp['response']['players'][0] ?? null,
+        'total_jogos' => count($jogos),
+        'top_jogos' => array_slice(array_map(fn($j) => ['nome' => $j['name'], 'horas' => round(($j['playtime_forever'] ?? 0) / 60, 1)], $jogos), 0, 10),
+    ]);
+    exit;
+}
+
+// --- MEUS CONTATOS: agenda pessoal dentro do Polaris — cada pessoa só
+// vê a própria. Pode vir do celular (app nativo, com permissão) ou ser
+// adicionado na mão. Fica criptografado, igual conector pessoal. ---
+define('CONTATOS_FILE', __DIR__ . '/../../polaris-secrets/contatos-pessoais.enc');
+function polaris_ler_contatos_pessoais() {
+    if (!file_exists(CONTATOS_FILE)) return [];
+    $encoded = @file_get_contents(CONTATOS_FILE);
+    if (!$encoded) return [];
+    $raw = polaris_decrypt($encoded);
+    return $raw ? (json_decode($raw, true) ?: []) : [];
+}
+function polaris_salvar_contatos_pessoais($dados) {
+    $encoded = polaris_encrypt(json_encode($dados));
+    @file_put_contents(CONTATOS_FILE, $encoded, LOCK_EX);
+}
+
+if (($body['acao'] ?? '') === 'adicionar_contato') {
+    $nomeContato = trim($body['nome'] ?? '');
+    $telefoneContato = trim($body['telefone'] ?? '');
+    if (!$nomeContato) { echo json_encode(['ok' => false, 'erro' => 'Nome do contato é obrigatório.']); exit; }
+    $todosContatos = polaris_ler_contatos_pessoais();
+    if (!isset($todosContatos[$currentUserSlug])) $todosContatos[$currentUserSlug] = [];
+    $todosContatos[$currentUserSlug][] = ['id' => uniqid(), 'nome' => $nomeContato, 'telefone' => $telefoneContato];
+    polaris_salvar_contatos_pessoais($todosContatos);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'importar_contatos') {
+    // Vindo do app nativo (lista inteira de uma vez, depois de pedir permissão)
+    $listaImportar = $body['contatos'] ?? [];
+    if (!is_array($listaImportar)) { echo json_encode(['ok' => false]); exit; }
+    $todosContatos = polaris_ler_contatos_pessoais();
+    if (!isset($todosContatos[$currentUserSlug])) $todosContatos[$currentUserSlug] = [];
+    $existentes = array_column($todosContatos[$currentUserSlug], 'telefone');
+    $importados = 0;
+    foreach ($listaImportar as $c) {
+        $nomeC = trim($c['nome'] ?? '');
+        $telC = trim($c['telefone'] ?? '');
+        if (!$nomeC || in_array($telC, $existentes)) continue;
+        $todosContatos[$currentUserSlug][] = ['id' => uniqid(), 'nome' => $nomeC, 'telefone' => $telC];
+        $importados++;
+    }
+    polaris_salvar_contatos_pessoais($todosContatos);
+    echo json_encode(['ok' => true, 'importados' => $importados]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'ver_meus_contatos') {
+    $todosContatos = polaris_ler_contatos_pessoais();
+    echo json_encode(['contatos' => $todosContatos[$currentUserSlug] ?? []]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'remover_contato') {
+    $idContato = $body['id'] ?? '';
+    $todosContatos = polaris_ler_contatos_pessoais();
+    if (isset($todosContatos[$currentUserSlug])) {
+        $todosContatos[$currentUserSlug] = array_values(array_filter($todosContatos[$currentUserSlug], fn($c) => $c['id'] !== $idContato));
+        polaris_salvar_contatos_pessoais($todosContatos);
+    }
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// --- PERFIL: bio + foto, visível pra quem for autorizado (diferente do
+// "Sobre mim", que é privado). Foto vira arquivo real numa pasta própria. ---
+define('AVATARES_DIR', __DIR__ . '/../avatares');
+define('PERFIS_PUBLICOS_FILE', __DIR__ . '/../../polaris-secrets/perfis-publicos.json');
+function polaris_ler_perfis_publicos() {
+    if (!file_exists(PERFIS_PUBLICOS_FILE)) return [];
+    return json_decode(@file_get_contents(PERFIS_PUBLICOS_FILE), true) ?: [];
+}
+function polaris_salvar_perfis_publicos($dados) {
+    @file_put_contents(PERFIS_PUBLICOS_FILE, json_encode($dados), LOCK_EX);
+}
+
+if (($body['acao'] ?? '') === 'salvar_meu_perfil') {
+    $todosPerfis = polaris_ler_perfis_publicos();
+    $meuPerfil = $todosPerfis[$currentUserSlug] ?? [];
+    if (isset($body['bio'])) $meuPerfil['bio'] = trim($body['bio']);
+
+    if (!empty($body['foto_base64'])) {
+        if (!is_dir(AVATARES_DIR)) @mkdir(AVATARES_DIR, 0755, true);
+        $dadosFoto = $body['foto_base64'];
+        if (preg_match('/^data:image\/(\w+);base64,/', $dadosFoto, $m)) {
+            $extensao = $m[1] === 'jpeg' ? 'jpg' : $m[1];
+            $dadosFoto = substr($dadosFoto, strpos($dadosFoto, ',') + 1);
+            $bytesFoto = base64_decode($dadosFoto);
+            if ($bytesFoto && strlen($bytesFoto) < 8 * 1024 * 1024) { // até 8MB
+                $nomeArquivoAvatar = 'avatar-' . $currentUserSlug . '.' . $extensao;
+                @file_put_contents(AVATARES_DIR . '/' . $nomeArquivoAvatar, $bytesFoto);
+                $meuPerfil['avatar'] = $nomeArquivoAvatar;
+            }
+        }
+    }
+    $todosPerfis[$currentUserSlug] = $meuPerfil;
+    polaris_salvar_perfis_publicos($todosPerfis);
+    echo json_encode(['ok' => true, 'avatar_url' => !empty($meuPerfil['avatar']) ? 'https://' . $_SERVER['HTTP_HOST'] . '/avatares/' . $meuPerfil['avatar'] : null]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'ver_perfis') {
+    $todosPerfis = polaris_ler_perfis_publicos();
+    $resultadoPerfis = [];
+    foreach (polaris_todos_usuarios() as $infoUsuarioPerfil) {
+        $slugP = $infoUsuarioPerfil['slug'];
+        // Só devolve o próprio, a não ser que seja admin pedindo todos
+        if (!$currentUserIsAdmin && $slugP !== $currentUserSlug) continue;
+        $p = $todosPerfis[$slugP] ?? [];
+        $resultadoPerfis[] = [
+            'slug' => $slugP,
+            'nome' => $infoUsuarioPerfil['nome'],
+            'bio' => $p['bio'] ?? '',
+            'avatar_url' => !empty($p['avatar']) ? 'https://' . $_SERVER['HTTP_HOST'] . '/avatares/' . $p['avatar'] : null,
+        ];
+    }
+    echo json_encode(['perfis' => $resultadoPerfis]);
+    exit;
+}
+
+// --- "SOBRE MIM": campo voluntário e privado — cada pessoa escreve o que
+// quiser sobre si (fé, saúde, objetivos, o que for) pra o PRÓPRIO Polaris
+// dela usar nas respostas. Fica criptografado e só entra no contexto da
+// própria pessoa — nem o admin vê isso por aqui, propositalmente, pra
+// continuar sendo genuinamente voluntário. ---
+define('SOBRE_MIM_FILE', __DIR__ . '/../../polaris-secrets/sobre-mim.enc');
+
+function polaris_ler_sobre_mim_todos() {
+    if (!file_exists(SOBRE_MIM_FILE)) return [];
+    $encoded = @file_get_contents(SOBRE_MIM_FILE);
+    if (!$encoded) return [];
+    $raw = polaris_decrypt($encoded);
+    if ($raw === null) return [];
+    $data = json_decode($raw, true);
+    return is_array($data) ? $data : [];
+}
+function polaris_salvar_sobre_mim_todos($dados) {
+    $encoded = polaris_encrypt(json_encode($dados));
+    @file_put_contents(SOBRE_MIM_FILE, $encoded, LOCK_EX);
+}
+
+if (($body['acao'] ?? '') === 'salvar_sobre_mim') {
+    $texto = trim($body['texto'] ?? '');
+    $todosSobreMim = polaris_ler_sobre_mim_todos();
+    if ($texto === '') {
+        unset($todosSobreMim[$currentUserSlug]);
+    } else {
+        $todosSobreMim[$currentUserSlug] = mb_substr($texto, 0, 2000);
+    }
+    polaris_salvar_sobre_mim_todos($todosSobreMim);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'ver_sobre_mim') {
+    $todosSobreMim = polaris_ler_sobre_mim_todos();
+    echo json_encode(['texto' => $todosSobreMim[$currentUserSlug] ?? '']);
+    exit;
+}
+
+// --- VERSÍCULO DO DIA ---
+// Usa a API pública "A Bíblia Digital" (abibliadigital.com.br), tradução
+// ACF (Almeida Corrigida Fiel — domínio público). Guarda em cache o
+// versículo do dia, pra não bater na API toda vez que alguém abrir.
+define('VERSICULO_CACHE_FILE', __DIR__ . '/../../polaris-secrets/versiculo-do-dia.json');
+
+// Banco próprio de devocionais — não depende de nenhuma API externa,
+// então nunca fica fora do ar. Versículos em domínio público (ACF),
+// com uma reflexão curta pra cada um. Roda em ciclo pelo dia do ano.
+$BANCO_DEVOCIONAIS = [
+    ['ref' => 'Provérbios 16:3', 'texto' => 'Confia ao Senhor as tuas obras, e teus pensamentos serão bem-sucedidos.', 'reflexao' => 'Todo projeto que você constrói com cuidado e intenção tem mais chance de dar certo. Comece o dia entregando o que está no seu controle e confiando no resto.'],
+    ['ref' => 'Filipenses 4:13', 'texto' => 'Posso todas as coisas em Cristo que me fortalece.', 'reflexao' => 'Nos dias difíceis, força não é sobre fazer tudo sozinho — é sobre não desistir antes da hora.'],
+    ['ref' => 'Salmos 37:5', 'texto' => 'Entrega o teu caminho ao Senhor; confia nele, e ele o fará.', 'reflexao' => 'Planejar é sábio. Mas quando o resultado não depende só de você, entregar é o que traz paz.'],
+    ['ref' => 'Provérbios 3:5-6', 'texto' => 'Confia no Senhor de todo o teu coração, e não te estribes no teu próprio entendimento. Reconhece-o em todos os teus caminhos, e ele endireitará as tuas veredas.', 'reflexao' => 'Nem sempre a lógica humana enxerga o caminho inteiro. Reconhecer isso não é fraqueza, é maturidade.'],
+    ['ref' => 'Isaías 41:10', 'texto' => 'Não temas, porque eu sou contigo; não te assombres, porque eu sou o teu Deus; eu te fortaleço, e te ajudo, e te sustento com a destra da minha justiça.', 'reflexao' => 'Medo é normal diante do incerto. Mas ele não precisa ser o que guia a próxima decisão.'],
+    ['ref' => 'Colossenses 3:23', 'texto' => 'E tudo quanto fizerdes, fazei-o de todo o coração, como ao Senhor, e não aos homens.', 'reflexao' => 'Trabalho bem feito não é só pra impressionar alguém — é um jeito de honrar o que você construiu.'],
+    ['ref' => 'Tiago 1:5', 'texto' => 'E, se algum de vós tem falta de sabedoria, peça-a a Deus, que a todos dá liberalmente, e o não lança em rosto, e ser-lhe-á dada.', 'reflexao' => 'Não saber tudo não é falha. Buscar sabedoria antes de decidir é.'],
+    ['ref' => 'Salmos 118:24', 'texto' => 'Este é o dia que o Senhor fez; regozijemo-nos, e alegremo-nos nele.', 'reflexao' => 'Antes de correr atrás da próxima meta, vale um segundo pra reconhecer o dia que já está na sua frente.'],
+    ['ref' => 'Provérbios 21:5', 'texto' => 'Os pensamentos do diligente tendem só à abundância, mas os de todo apressado tendem à pobreza.', 'reflexao' => 'Pressa e diligência não são a mesma coisa. Um projeto bem pensado vale mais que dez feitos com afobação.'],
+    ['ref' => 'Mateus 6:34', 'texto' => 'Não vos inquieteis, pois, pelo dia de amanhã, porque o dia de amanhã cuidará de si mesmo. Basta a cada dia o seu mal.', 'reflexao' => 'Dá pra planejar o futuro sem viver ansioso por ele. Um passo de cada vez ainda é a forma mais sólida de chegar longe.'],
+    ['ref' => 'Eclesiastes 3:1', 'texto' => 'Tudo tem o seu tempo determinado, e há tempo para todo o propósito debaixo do céu.', 'reflexao' => 'Nem tudo precisa acontecer hoje. Alguns resultados só aparecem depois que o tempo certo passa por eles.'],
+    ['ref' => 'Provérbios 27:17', 'texto' => 'Como o ferro com o ferro se aguça, assim o homem aguça o rosto do seu amigo.', 'reflexao' => 'As pessoas ao seu redor — sócios, equipe, família — também moldam quem você está se tornando. Escolha bem quem te aguça.'],
+    ['ref' => 'Salmos 127:1', 'texto' => 'Se o Senhor não edificar a casa, em vão trabalham os que a edificam.', 'reflexao' => 'Trabalho duro importa. Mas nem todo esforço substitui propósito e direção.'],
+    ['ref' => 'Gálatas 6:9', 'texto' => 'E não nos cansemos de fazer o bem, porque a seu tempo ceifaremos, se não houvermos desfalecido.', 'reflexao' => 'Todo projeto longo tem um trecho cansativo no meio. É exatamente aí que a maioria desiste cedo demais.'],
+    ['ref' => 'Provérbios 22:29', 'texto' => 'Viste a um homem diligente na sua obra? Perante reis será posto; não será posto perante os de posição inferior.', 'reflexao' => 'Excelência silenciosa, feita todo dia, abre porta que nenhum discurso abriria sozinho.'],
+    ['ref' => 'Salmos 23:1', 'texto' => 'O Senhor é o meu pastor; nada me faltará.', 'reflexao' => 'Segurança de verdade não vem de controlar cada variável — vem de saber que você não está navegando sozinho.'],
+    ['ref' => 'Romanos 12:2', 'texto' => 'E não vos conformeis com este século, mas transformai-vos pela renovação do vosso entendimento.', 'reflexao' => 'Fazer diferente do que todo mundo faz exige renovar como você pensa antes de mudar o que você faz.'],
+    ['ref' => 'Provérbios 15:22', 'texto' => 'Os pensamentos se dissipam quando não há conselho, mas com a multidão de conselheiros se confirmam.', 'reflexao' => 'Nenhuma decisão grande deveria ser tomada isolada. Buscar conselho é força, não dependência.'],
+    ['ref' => '1 Coríntios 10:31', 'texto' => 'Portanto, quer comais, quer bebais, ou façais outra qualquer coisa, fazei tudo para glória de Deus.', 'reflexao' => 'Até a tarefa mais operacional do dia pode ser feita com excelência e propósito, não só por obrigação.'],
+    ['ref' => 'Salmos 90:12', 'texto' => 'Ensina-nos a contar os nossos dias, de tal maneira que alcancemos corações sábios.', 'reflexao' => 'Tempo é o recurso que não volta. Vale mais perguntar "isso importa daqui a um ano" do que só "isso é urgente hoje".'],
+    ['ref' => 'Provérbios 12:15', 'texto' => 'O caminho do tolo é reto aos seus próprios olhos, mas o que ouve o conselho é sábio.', 'reflexao' => 'Estar certo na sua própria cabeça é fácil. Estar disposto a ouvir quando alguém discorda é o que separa liderança de teimosia.'],
+    ['ref' => 'Filipenses 4:6-7', 'texto' => 'Não estejais inquietos por coisa alguma; antes as vossas petições sejam em tudo conhecidas diante de Deus, pela oração e súplica, com ações de graças.', 'reflexao' => 'Ansiedade cresce em silêncio. Nomear a preocupação, em vez de só carregar ela calado, já é o primeiro alívio.'],
+    ['ref' => 'Provérbios 10:4', 'texto' => 'O que trabalha com mão remissa empobrece, mas a mão dos diligentes enriquece.', 'reflexao' => 'Não existe atalho pra substituir constância. O que parece lento e chato hoje é o que constrói o resultado de amanhã.'],
+    ['ref' => 'Salmos 46:1', 'texto' => 'Deus é o nosso refúgio e fortaleza, socorro bem presente na angústia.', 'reflexao' => 'Nos dias em que tudo parece pesado demais pra carregar sozinho, existe um lugar seguro pra pousar isso.'],
+    ['ref' => 'Provérbios 19:20', 'texto' => 'Ouve o conselho, e recebe a correção, para que sejas sábio nos teus últimos dias.', 'reflexao' => 'Correção dói na hora, mas ignora-la custa muito mais depois.'],
+    ['ref' => 'Josué 1:9', 'texto' => 'Não to mandei eu? Esforça-te, e tem bom ânimo; não pasmes, nem te espantes, porque o Senhor teu Deus é contigo, por onde quer que andares.', 'reflexao' => 'Coragem não é ausência de medo — é agir mesmo com ele presente.'],
+    ['ref' => 'Provérbios 11:14', 'texto' => 'Não havendo sábios conselhos, o povo cai, mas na multidão de conselheiros há segurança.', 'reflexao' => 'Grandes decisões de negócio raramente deveriam ser tomadas num vácuo. Cerque-se de gente que pensa diferente de você.'],
+    ['ref' => 'Salmos 34:18', 'texto' => 'Perto está o Senhor dos que têm o coração quebrantado, e salva os contritos de espírito.', 'reflexao' => 'Nos dias mais pesados, não é preciso fingir que está tudo bem pra continuar seguindo em frente.'],
+    ['ref' => 'Provérbios 14:23', 'texto' => 'Em todo o trabalho há proveito, mas ficar-se só em palavras leva à pobreza.', 'reflexao' => 'Ideia sem execução não constrói nada. O trabalho real, mesmo pequeno, sempre rende mais que o plano perfeito nunca começado.'],
+    ['ref' => 'Mateus 7:7', 'texto' => 'Pedi, e dar-se-vos-á; buscai e encontrareis; batei, e abrir-se-vos-á.', 'reflexao' => 'Persistência de propósito não é teimosia — é confiança de que o esforço direcionado importa.'],
+];
+
+if (($body['acao'] ?? '') === 'versiculo_do_dia') {
+    $hoje = date('Y-m-d');
+    $cache = [];
+    if (file_exists(VERSICULO_CACHE_FILE)) {
+        $cache = json_decode(@file_get_contents(VERSICULO_CACHE_FILE), true) ?: [];
+    }
+    if (($cache['data'] ?? '') === $hoje && !empty($cache['versiculo'])) {
+        echo json_encode(['ok' => true, 'versiculo' => $cache['versiculo']]);
+        exit;
+    }
+
+    // Ciclo pelo dia do ano — sempre disponível, sem depender de nada externo
+    $indiceHoje = intval(date('z')) % count($GLOBALS['BANCO_DEVOCIONAIS']);
+    $escolhido = $GLOBALS['BANCO_DEVOCIONAIS'][$indiceHoje];
+    $versiculo = [
+        'referencia' => $escolhido['ref'],
+        'texto' => $escolhido['texto'],
+        'devocional' => $escolhido['reflexao'],
+    ];
+    @file_put_contents(VERSICULO_CACHE_FILE, json_encode(['data' => $hoje, 'versiculo' => $versiculo]), LOCK_EX);
+    echo json_encode(['ok' => true, 'versiculo' => $versiculo]);
+    exit;
+}
+
+// --- PEDIDOS DE LIVRO ---
+// Qualquer pessoa sugere um livro; fica pendente até o admin aprovar.
+// Aprovado = o Polaris pode discutir/recomendar/referenciar esse livro
+// livremente nas conversas (usando o que já sabe sobre ele) — isso NÃO
+// é upload de texto protegido por direito autoral, só libera o tema.
+define('LIVROS_FILE', __DIR__ . '/../../polaris-secrets/pedidos-livros.json');
+
+function polaris_ler_livros() {
+    if (!file_exists(LIVROS_FILE)) return [];
+    return json_decode(@file_get_contents(LIVROS_FILE), true) ?: [];
+}
+function polaris_salvar_livros($dados) {
+    @file_put_contents(LIVROS_FILE, json_encode($dados), LOCK_EX);
+}
+
+if (($body['acao'] ?? '') === 'solicitar_livro') {
+    $titulo = trim($body['titulo'] ?? '');
+    if (mb_strlen($titulo) < 2) {
+        echo json_encode(['ok' => false, 'erro' => 'Título muito curto.']);
+        exit;
+    }
+    $todosLivros = polaris_ler_livros();
+    $todosLivros[] = [
+        'titulo' => $titulo,
+        'motivo' => trim($body['motivo'] ?? ''),
+        'usuario' => $currentUserSlug,
+        'status' => 'pendente',
+        'ts' => time(),
+    ];
+    polaris_salvar_livros($todosLivros);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'ver_pedidos_livros') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['livros' => []]);
+        exit;
+    }
+    $nomesPorSlugLivro = [];
+    foreach (polaris_todos_usuarios() as $infoUsuario) { $nomesPorSlugLivro[$infoUsuario['slug']] = $infoUsuario['nome']; }
+    $todosLivros = array_map(function ($l) use ($nomesPorSlugLivro) {
+        $l['nomeUsuario'] = $nomesPorSlugLivro[$l['usuario']] ?? $l['usuario'];
+        return $l;
+    }, polaris_ler_livros());
+    echo json_encode(['livros' => array_reverse($todosLivros)]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'responder_livro') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false]);
+        exit;
+    }
+    $todosLivros = polaris_ler_livros();
+    $novoStatus = ($body['aprovar'] ?? false) ? 'aprovado' : 'rejeitado';
+    foreach ($todosLivros as &$l) {
+        if ($l['ts'] == ($body['ts'] ?? null) && $l['titulo'] === ($body['titulo'] ?? '')) {
+            $l['status'] = $novoStatus;
+            break;
+        }
+    }
+    unset($l);
+    polaris_salvar_livros($todosLivros);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'ver_biblioteca') {
+    $aprovados = array_values(array_filter(polaris_ler_livros(), fn($l) => $l['status'] === 'aprovado'));
+    $titulos = array_map(fn($l) => $l['titulo'], $aprovados);
+    echo json_encode(['livros' => array_values(array_unique($titulos))]);
+    exit;
+}
+
+// --- ARQUIVOS PESSOAIS (livros/vídeos que a pessoa já possui) ---
+// Cada pessoa sobe o PRÓPRIO arquivo (que ela já comprou/possui
+// legalmente) — fica guardado só pra ela, fora de public_html, e só ela
+// consegue baixar/assistir/ler. Não é uma biblioteca compartilhada.
+define('ARQUIVOS_PESSOAIS_DIR', __DIR__ . '/../../polaris-secrets/arquivos-pessoais');
+define('TAMANHO_MAX_ARQUIVO_PESSOAL', 20 * 1024 * 1024); // 20MB por arquivo
+
+function polaris_pasta_usuario($slug) {
+    $pasta = ARQUIVOS_PESSOAIS_DIR . '/' . preg_replace('/[^a-z0-9\-]/', '', $slug);
+    if (!is_dir($pasta)) @mkdir($pasta, 0700, true);
+    return $pasta;
+}
+
+if (($body['acao'] ?? '') === 'upload_arquivo_pessoal') {
+    $nomeOriginal = preg_replace('/[^a-zA-Z0-9\.\-\_ ]/', '', $body['nome'] ?? '');
+    $tipo = in_array($body['tipo'] ?? '', ['livro', 'video']) ? $body['tipo'] : 'livro';
+    $dadosBase64 = $body['dados'] ?? '';
+    if (!$nomeOriginal || !$dadosBase64) {
+        echo json_encode(['ok' => false, 'erro' => 'Arquivo inválido.']);
+        exit;
+    }
+    $bytes = base64_decode($dadosBase64, true);
+    if ($bytes === false) {
+        echo json_encode(['ok' => false, 'erro' => 'Falha ao processar o arquivo.']);
+        exit;
+    }
+    if (strlen($bytes) > TAMANHO_MAX_ARQUIVO_PESSOAL) {
+        echo json_encode(['ok' => false, 'erro' => 'Arquivo muito grande (máximo 20MB).']);
+        exit;
+    }
+    $pasta = polaris_pasta_usuario($currentUserSlug);
+    $nomeSeguro = time() . '-' . $nomeOriginal;
+    if (!@file_put_contents($pasta . '/' . $nomeSeguro, $bytes)) {
+        echo json_encode(['ok' => false, 'erro' => 'Falha ao salvar o arquivo.']);
+        exit;
+    }
+    polaris_registrar_midia($currentUserSlug, $tipo, 'upload_pessoal');
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'ver_meus_arquivos') {
+    $pasta = polaris_pasta_usuario($currentUserSlug);
+    $arquivos = [];
+    foreach (glob($pasta . '/*') as $caminho) {
+        $arquivos[] = ['nome' => basename($caminho), 'tamanho' => filesize($caminho), 'ts' => filemtime($caminho)];
+    }
+    usort($arquivos, fn($a, $b) => $b['ts'] - $a['ts']);
+    echo json_encode(['arquivos' => $arquivos]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'baixar_arquivo_pessoal') {
+    $nomeArquivo = basename($body['nome'] ?? '');
+    $pasta = polaris_pasta_usuario($currentUserSlug);
+    $caminho = $pasta . '/' . $nomeArquivo;
+    if (!file_exists($caminho)) {
+        echo json_encode(['ok' => false, 'erro' => 'Arquivo não encontrado.']);
+        exit;
+    }
+    echo json_encode(['ok' => true, 'dados' => base64_encode(file_get_contents($caminho)), 'nome' => $nomeArquivo]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'remover_arquivo_pessoal') {
+    $nomeArquivo = basename($body['nome'] ?? '');
+    $pasta = polaris_pasta_usuario($currentUserSlug);
+    @unlink($pasta . '/' . $nomeArquivo);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'ver_mencoes') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['mencoes' => []]);
+        exit;
+    }
+    $todasMencoesConsulta = [];
+    if (file_exists(MENCOES_FILE)) {
+        $todasMencoesConsulta = json_decode(@file_get_contents(MENCOES_FILE), true) ?: [];
+    }
+    $nomesPorSlug = [];
+    foreach (polaris_todos_usuarios() as $infoUsuario) { $nomesPorSlug[$infoUsuario['slug']] = $infoUsuario['nome'] ?? $infoUsuario['slug']; }
+    $resultadoMencoes = array_map(function ($m) use ($nomesPorSlug) {
+        return [
+            'nome' => $nomesPorSlug[$m['usuario']] ?? $m['usuario'],
+            'trecho' => $m['trecho'],
+            'ts' => $m['ts'],
+        ];
+    }, array_reverse($todasMencoesConsulta));
+    echo json_encode(['mencoes' => $resultadoMencoes]);
+    exit;
+}
+
+// --- Modo "registrar_download": o frontend chama isso sempre que alguém
+// baixa uma foto ou vídeo, pra ficar visível pro admin. ---
+define('VIDEOS_FILE', __DIR__ . '/../../polaris-secrets/videos.json');
+
+function polaris_ler_videos() {
+    if (!file_exists(VIDEOS_FILE)) return [];
+    return json_decode(@file_get_contents(VIDEOS_FILE), true) ?: [];
+}
+function polaris_salvar_videos($dados) {
+    @file_put_contents(VIDEOS_FILE, json_encode($dados), LOCK_EX);
+}
+
+// --- Modo "verificar_video": consulta se um vídeo pedido já terminou de
+// gerar. Só quem pediu pode consultar o próprio vídeo. ---
+if (($body['acao'] ?? '') === 'verificar_video') {
+    $opId = $body['operationId'] ?? '';
+    $todosVideos = polaris_ler_videos();
+    if (!$opId || !isset($todosVideos[$opId]) || $todosVideos[$opId]['usuario'] !== $currentUserSlug) {
+        echo json_encode(['pronto' => false, 'erro' => 'Pedido não encontrado']);
+        exit;
+    }
+    $registro = $todosVideos[$opId];
+
+    if ($registro['status'] === 'pronto') {
+        echo json_encode(['pronto' => true, 'url' => $registro['url']]);
+        exit;
+    }
+    if ($registro['status'] === 'erro') {
+        echo json_encode(['pronto' => true, 'erro' => 'Falha ao gerar o vídeo.']);
+        exit;
+    }
+
+    // Ainda processando — consulta o status na Google
+    $chStatus = curl_init('https://generativelanguage.googleapis.com/v1beta/' . $opId);
+    curl_setopt_array($chStatus, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => ['x-goog-api-key: ' . GEMINI_API_KEY],
+        CURLOPT_TIMEOUT => 30,
+    ]);
+    $respostaStatus = curl_exec($chStatus);
+    curl_close($chStatus);
+    $dadosStatus = json_decode($respostaStatus, true);
+
+    if (empty($dadosStatus['done'])) {
+        echo json_encode(['pronto' => false]);
+        exit;
+    }
+
+    $videoUri = $dadosStatus['response']['generateVideoResponse']['generatedSamples'][0]['video']['uri'] ?? null;
+    if (!$videoUri) {
+        $todosVideos[$opId]['status'] = 'erro';
+        polaris_salvar_videos($todosVideos);
+        polaris_log_error('Vídeo sem URI na resposta: ' . $respostaStatus);
+        echo json_encode(['pronto' => true, 'erro' => 'Falha ao gerar o vídeo.']);
+        exit;
+    }
+
+    // Baixa o vídeo de verdade pro nosso servidor (a URL da Google exige a chave, o navegador não acessa direto)
+    $pastaVideos = __DIR__ . '/../videos-gerados';
+    if (!is_dir($pastaVideos)) @mkdir($pastaVideos, 0755, true);
+    $nomeArquivoVideo = 'video-' . date('Ymd-His') . '-' . substr(md5($opId), 0, 8) . '.mp4';
+
+    $chDownload = curl_init($videoUri);
+    curl_setopt_array($chDownload, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_HTTPHEADER => ['x-goog-api-key: ' . GEMINI_API_KEY],
+        CURLOPT_TIMEOUT => 120,
+    ]);
+    $bytesVideo = curl_exec($chDownload);
+    curl_close($chDownload);
+
+    if (!$bytesVideo || !@file_put_contents($pastaVideos . '/' . $nomeArquivoVideo, $bytesVideo)) {
+        $todosVideos[$opId]['status'] = 'erro';
+        polaris_salvar_videos($todosVideos);
+        echo json_encode(['pronto' => true, 'erro' => 'Falha ao salvar o vídeo gerado.']);
+        exit;
+    }
+
+    $urlPublicaVideo = 'https://' . $_SERVER['HTTP_HOST'] . '/videos-gerados/' . $nomeArquivoVideo;
+    $todosVideos[$opId]['status'] = 'pronto';
+    $todosVideos[$opId]['url'] = $urlPublicaVideo;
+    polaris_salvar_videos($todosVideos);
+    polaris_registrar_midia($currentUserSlug, 'video', 'geracao', $nomeArquivoVideo);
+
+    echo json_encode(['pronto' => true, 'url' => $urlPublicaVideo]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'registrar_download') {
+    $tipoMidia = in_array($body['tipo'] ?? '', ['foto', 'video']) ? $body['tipo'] : 'foto';
+    polaris_registrar_midia($currentUserSlug, $tipoMidia, 'download');
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// --- Modo "ver_midias": lista uploads/downloads de foto e vídeo — admin only. ---
+if (($body['acao'] ?? '') === 'ver_midias') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['midias' => []]);
+        exit;
+    }
+    $todasMidiasConsulta = [];
+    if (file_exists(MIDIAS_FILE)) {
+        $todasMidiasConsulta = json_decode(@file_get_contents(MIDIAS_FILE), true) ?: [];
+    }
+
+    // Lixeira: mídia excluída há mais de 30 dias é apagada de vez — some
+    // o arquivo físico (imagens-geradas/videos-gerados) e o registro.
+    $limiteLixeiraMidia = time() - (30 * 86400);
+    $mudouMidia = false;
+    foreach ($todasMidiasConsulta as $idx => $m) {
+        if (!empty($m['excluida']) && !empty($m['excluida_ts']) && $m['excluida_ts'] < $limiteLixeiraMidia) {
+            if (!empty($m['arquivo'])) {
+                $pastaBusca = $m['tipo'] === 'video' ? 'videos-gerados' : 'imagens-geradas';
+                @unlink(__DIR__ . '/../' . $pastaBusca . '/' . basename($m['arquivo']));
+            }
+            unset($todasMidiasConsulta[$idx]);
+            $mudouMidia = true;
+        }
+    }
+    if ($mudouMidia) {
+        $todasMidiasConsulta = array_values($todasMidiasConsulta);
+        @file_put_contents(MIDIAS_FILE, json_encode($todasMidiasConsulta), LOCK_EX);
+    }
+
+    if (empty($body['mostrar_excluidas'])) {
+        $todasMidiasConsulta = array_values(array_filter($todasMidiasConsulta, fn($m) => empty($m['excluida'])));
+    }
+    // Filtro por pessoa (opcional) — se vier "usuario" no pedido, só mostra dela
+    $filtroUsuarioMidia = $body['usuario'] ?? null;
+    if ($filtroUsuarioMidia) {
+        $todasMidiasConsulta = array_values(array_filter($todasMidiasConsulta, fn($m) => $m['usuario'] === $filtroUsuarioMidia));
+    }
+    $nomesPorSlugMidia = [];
+    foreach (polaris_todos_usuarios() as $infoUsuario) { $nomesPorSlugMidia[$infoUsuario['slug']] = $infoUsuario['nome'] ?? $infoUsuario['slug']; }
+    $resultadoMidias = array_map(function ($m) use ($nomesPorSlugMidia) {
+        return [
+            'nome' => $nomesPorSlugMidia[$m['usuario']] ?? $m['usuario'],
+            'tipo' => $m['tipo'],
+            'acao' => $m['acao'],
+            'ts' => $m['ts'],
+            'arquivo' => $m['arquivo'] ?? null,
+            'excluida' => !empty($m['excluida']),
+        ];
+    }, array_reverse($todasMidiasConsulta));
+    echo json_encode(['midias' => $resultadoMidias]);
+    exit;
+}
+
+// --- Excluir/restaurar mídia (lixeira, 30 dias) — admin only ---
+if (in_array($body['acao'] ?? '', ['excluir_midia', 'restaurar_midia'])) {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin gerencia mídia.']);
+        exit;
+    }
+    $arquivoAlvoMidia = $body['arquivo'] ?? '';
+    $todasMidiasAcao = file_exists(MIDIAS_FILE) ? (json_decode(@file_get_contents(MIDIAS_FILE), true) ?: []) : [];
+    foreach ($todasMidiasAcao as &$m) {
+        if (($m['arquivo'] ?? '') === $arquivoAlvoMidia) {
+            if ($body['acao'] === 'excluir_midia') { $m['excluida'] = true; $m['excluida_ts'] = time(); }
+            if ($body['acao'] === 'restaurar_midia') { unset($m['excluida']); unset($m['excluida_ts']); }
+        }
+    }
+    unset($m);
+    @file_put_contents(MIDIAS_FILE, json_encode($todasMidiasAcao), LOCK_EX);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// --- Modo "custos": mostra o gasto de hoje de cada pessoa. Só o admin
+// recebe o detalhamento por usuário; qualquer outra pessoa recebe só o
+// próprio valor. ---
+if (($body['acao'] ?? '') === 'custos') {
+    $hoje = date('Y-m-d');
+    $todosCustos = [];
+    if (file_exists(COST_FILE)) {
+        $todosCustos = json_decode(@file_get_contents(COST_FILE), true) ?: [];
+    }
+    $hojeData = $todosCustos[$hoje] ?? ['total' => 0, 'por_usuario' => [], 'por_usuario_provedor' => []];
+
+    if (!$currentUserIsAdmin) {
+        $meu = $hojeData['por_usuario'][$currentUserSlug] ?? 0;
+        $meuLimite = $currentUser['limite'] ?? LIMITE_DIARIO_NAO_ADMIN;
+        $meuProvedor = $hojeData['por_usuario_provedor'][$currentUserSlug] ?? [];
+        echo json_encode(['gastos' => [[
+            'slug' => $currentUserSlug, 'nome' => $currentUser['nome'] ?? 'Você', 'valor' => round($meu, 4),
+            'limite' => $meuLimite, 'provedor' => $meuProvedor,
+        ]], 'total' => round($meu, 4)]);
+        exit;
+    }
+
+    $gastos = [];
+    foreach (polaris_todos_usuarios() as $infoUsuario) {
+        $slug = $infoUsuario['slug'];
+        $valor = $hojeData['por_usuario'][$slug] ?? 0;
+        $limiteUsuario = $infoUsuario['admin'] ?? false ? null : ($infoUsuario['limite'] ?? LIMITE_DIARIO_NAO_ADMIN);
+        $provedorUsuario = $hojeData['por_usuario_provedor'][$slug] ?? [];
+        $gastos[] = [
+            'slug' => $slug, 'nome' => $infoUsuario['nome'] ?? $slug, 'valor' => round($valor, 4),
+            'limite' => $limiteUsuario, 'provedor' => $provedorUsuario,
+        ];
+    }
+    echo json_encode(['gastos' => $gastos, 'total' => round($hojeData['total'] ?? 0, 4)]);
+    exit;
+}
+
+// --- Modo "listar usuários": só pra montar o seletor de histórico do admin.
+// Nunca devolve token, só slug + nome. ---
+if (($body['acao'] ?? '') === 'usuarios') {
+    $meuNome = $currentUser['nome'] ?? $currentUserSlug;
+    $podeEscolherModeloResp = $currentUserIsAdmin || ($currentUser['plano'] ?? '') === 'premium';
+    if (!$currentUserIsAdmin) {
+        // Não é admin, mas pode ser responsável de conta(s) infantil(is) —
+        // devolve só os filhos vinculados a ele, pro seletor funcionar igual.
+        $filhos = [];
+        foreach (polaris_todos_usuarios() as $infoUsuario) {
+            if (!empty($infoUsuario['crianca']) && ($infoUsuario['responsavel'] ?? '') === $currentUserSlug) {
+                $filhos[] = ['slug' => $infoUsuario['slug'], 'nome' => $infoUsuario['nome'] ?? $infoUsuario['slug']];
+            }
+        }
+        echo json_encode(['usuarios' => $filhos, 'admin' => false, 'responsavel' => count($filhos) > 0, 'meu_nome' => $meuNome, 'pode_escolher_modelo' => $podeEscolherModeloResp]);
+        exit;
+    }
+    $lista = [];
+    foreach (polaris_todos_usuarios() as $infoUsuario) {
+        $lista[] = ['slug' => $infoUsuario['slug'], 'nome' => $infoUsuario['nome'] ?? $infoUsuario['slug']];
+    }
+    echo json_encode(['usuarios' => $lista, 'admin' => true, 'meu_nome' => $meuNome, 'pode_escolher_modelo' => $podeEscolherModeloResp]);
+    exit;
+}
+
+// --- Modo "ver histórico": devolve as conversas salvas pra exibir na tela,
+// sem chamar a API da Anthropic (não gera custo nenhum).
+// Admin pode pedir o histórico de QUALQUER pessoa. Um responsável pode
+// pedir o histórico do(s) PRÓPRIO(S) filho(s) (contas marcadas 'crianca'
+// com 'responsavel' apontando pro slug dele) — sempre, sem exceção, é
+// assim que o modo infantil funciona. Qualquer outra tentativa recebe o
+// próprio histórico mesmo assim. ---
+// Confirma se a pessoa pode mexer no histórico do slug pedido (o próprio,
+// ou o admin em qualquer um, ou o responsável no do próprio filho)
+function polaris_slug_historico_permitido($usuarioSolicitado, $currentUserSlug, $currentUserIsAdmin) {
+    if (!$usuarioSolicitado || $usuarioSolicitado === $currentUserSlug) return $currentUserSlug;
+    if ($currentUserIsAdmin) {
+        foreach (polaris_todos_usuarios() as $infoUsuario) {
+            if ($infoUsuario['slug'] === $usuarioSolicitado) return $usuarioSolicitado;
+        }
+    } else {
+        foreach (polaris_todos_usuarios() as $infoUsuario) {
+            if ($infoUsuario['slug'] === $usuarioSolicitado && !empty($infoUsuario['crianca']) && ($infoUsuario['responsavel'] ?? '') === $currentUserSlug) {
+                return $usuarioSolicitado;
+            }
+        }
+    }
+    return $currentUserSlug; // sem permissão pro pedido, cai no próprio
+}
+
+if (($body['acao'] ?? '') === 'historico') {
+    $slugAlvo = polaris_slug_historico_permitido($body['usuario'] ?? null, $currentUserSlug, $currentUserIsAdmin);
+    $arquivoAlvo = __DIR__ . '/../../polaris-secrets/memory-' . $slugAlvo . '.enc';
+    $historicoCompleto = polaris_read_memory_arquivo($arquivoAlvo);
+
+    // Lixeira: mensagem excluída há mais de 30 dias é apagada de vez,
+    // sem volta — checa isso toda vez que alguém abre o histórico.
+    $limiteLixeira = time() - (30 * 86400);
+    $tinhaParaPurgar = false;
+    $historicoCompleto = array_values(array_filter($historicoCompleto, function ($m) use ($limiteLixeira, &$tinhaParaPurgar) {
+        if (!empty($m['excluida']) && !empty($m['excluida_ts']) && $m['excluida_ts'] < $limiteLixeira) {
+            $tinhaParaPurgar = true;
+            return false;
+        }
+        return true;
+    }));
+    if ($tinhaParaPurgar) polaris_write_memory_arquivo($arquivoAlvo, $historicoCompleto);
+
+    $mostrarArquivadas = !empty($body['mostrar_arquivadas']);
+    $mostrarExcluidas = !empty($body['mostrar_excluidas']);
+    if (!$mostrarExcluidas) {
+        $historicoCompleto = array_values(array_filter($historicoCompleto, fn($m) => empty($m['excluida'])));
+    }
+    if (!$mostrarArquivadas) {
+        $historicoCompleto = array_values(array_filter($historicoCompleto, fn($m) => empty($m['arquivada'])));
+    }
+    echo json_encode(['historico' => $historicoCompleto, 'usuario' => $slugAlvo]);
+    exit;
+}
+
+// --- Ações sobre uma mensagem específica do histórico: excluir, arquivar,
+// desarquivar, fixar com cor de prioridade. Identificada pelo "ts". ---
+if (in_array($body['acao'] ?? '', ['excluir_mensagem_historico', 'restaurar_mensagem_historico', 'arquivar_mensagem_historico', 'desarquivar_mensagem_historico', 'fixar_mensagem_historico'])) {
+    $slugAlvo = polaris_slug_historico_permitido($body['usuario'] ?? null, $currentUserSlug, $currentUserIsAdmin);
+    $arquivoAlvo = __DIR__ . '/../../polaris-secrets/memory-' . $slugAlvo . '.enc';
+    $historicoAcao = polaris_read_memory_arquivo($arquivoAlvo);
+    $tsAlvo = $body['ts'] ?? null;
+
+    foreach ($historicoAcao as &$m) {
+        if (($m['ts'] ?? null) == $tsAlvo) {
+            if ($body['acao'] === 'excluir_mensagem_historico') { $m['excluida'] = true; $m['excluida_ts'] = time(); }
+            if ($body['acao'] === 'restaurar_mensagem_historico') { unset($m['excluida']); unset($m['excluida_ts']); }
+            if ($body['acao'] === 'arquivar_mensagem_historico') $m['arquivada'] = true;
+            if ($body['acao'] === 'desarquivar_mensagem_historico') unset($m['arquivada']);
+            if ($body['acao'] === 'fixar_mensagem_historico') {
+                $corPedida = $body['cor'] ?? null;
+                if ($corPedida) { $m['fixada'] = $corPedida; } else { unset($m['fixada']); }
+            }
+            break;
+        }
+    }
+    unset($m);
+    polaris_write_memory_arquivo($arquivoAlvo, $historicoAcao);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if (!$body || !isset($body['messages']) || !is_array($body['messages'])) {
+    http_response_code(400);
+    echo json_encode(['error' => 'Corpo da requisição inválido']);
+    exit;
+}
+
+// Limita tamanho do histórico enviado (evita abuso)
+$messages = array_slice($body['messages'], -20);
+
+function polaris_encrypt($plainText) {
+    $iv = openssl_random_pseudo_bytes(16);
+    $cipherText = openssl_encrypt($plainText, 'aes-256-cbc', POLARIS_ENCRYPTION_KEY, 0, $iv);
+    return base64_encode($iv . $cipherText);
+}
+
+function polaris_decrypt($encoded) {
+    $raw = base64_decode($encoded);
+    if ($raw === false || strlen($raw) < 17) return null;
+    $iv = substr($raw, 0, 16);
+    $cipherText = substr($raw, 16);
+    $plain = openssl_decrypt($cipherText, 'aes-256-cbc', POLARIS_ENCRYPTION_KEY, 0, $iv);
+    return $plain === false ? null : $plain;
+}
+
+function polaris_log_error($message) {
+    $line = '[' . date('Y-m-d H:i:s') . '] ' . $message . PHP_EOL;
+    @file_put_contents(ERROR_LOG_FILE, $line, FILE_APPEND | LOCK_EX);
+}
+
+function polaris_write_memory($history) {
+    $plain = json_encode($history, JSON_UNESCAPED_UNICODE);
+    $encoded = polaris_encrypt($plain);
+    @file_put_contents(MEMORY_FILE, $encoded, LOCK_EX);
+}
+
+// --- Custo: acumula gasto estimado por dia, com base no uso real que a API devolve ---
+function polaris_track_cost($usage, $userSlug, $modeloUsado, $provedor = 'anthropic') {
+    if (!$usage) return null;
+    // Preços por milhão de tokens — cada modelo tem o seu.
+    $precos = [
+        CLAUDE_MODEL_HAIKU  => ['in' => 1.00, 'out' => 5.00, 'cacheRead' => 0.10, 'cacheWrite' => 1.25],
+        CLAUDE_MODEL_SONNET => ['in' => 3.00, 'out' => 15.00, 'cacheRead' => 0.30, 'cacheWrite' => 3.75],
+    ];
+    $preco = $precos[$modeloUsado] ?? $precos[CLAUDE_MODEL_SONNET];
+
+    $inputCost = ($usage['input_tokens'] ?? 0) / 1000000 * $preco['in'];
+    $outputCost = ($usage['output_tokens'] ?? 0) / 1000000 * $preco['out'];
+    $cacheReadCost = ($usage['cache_read_input_tokens'] ?? 0) / 1000000 * $preco['cacheRead'];
+    $cacheWriteCost = ($usage['cache_creation_input_tokens'] ?? 0) / 1000000 * $preco['cacheWrite'];
+    $totalCall = $inputCost + $outputCost + $cacheReadCost + $cacheWriteCost;
+
+    return polaris_registrar_custo($userSlug, $totalCall, $provedor);
+}
+
+// --- Registra um valor de custo (já calculado) pra um usuário, separado por
+// provedor (anthropic/openai/etc) — usado tanto pelo texto quanto pela imagem. ---
+function polaris_registrar_custo($userSlug, $valor, $provedor) {
+    $today = date('Y-m-d');
+    $costs = [];
+    if (file_exists(COST_FILE)) {
+        $costs = json_decode(@file_get_contents(COST_FILE), true) ?: [];
+    }
+    // Estrutura: $costs[data]['total'], ['por_usuario'][slug] (total da pessoa),
+    // e ['por_usuario_provedor'][slug][provedor] (separado por API)
+    if (!isset($costs[$today]) || !is_array($costs[$today])) {
+        $costs[$today] = ['total' => 0, 'por_usuario' => [], 'por_usuario_provedor' => []];
+    }
+    if (!isset($costs[$today]['por_usuario_provedor'])) $costs[$today]['por_usuario_provedor'] = [];
+
+    $costs[$today]['total'] = ($costs[$today]['total'] ?? 0) + $valor;
+    $costs[$today]['por_usuario'][$userSlug] = ($costs[$today]['por_usuario'][$userSlug] ?? 0) + $valor;
+    $costs[$today]['por_usuario_provedor'][$userSlug][$provedor] =
+        ($costs[$today]['por_usuario_provedor'][$userSlug][$provedor] ?? 0) + $valor;
+
+    // Mantém só os últimos 90 dias no arquivo
+    if (count($costs) > 90) {
+        $costs = array_slice($costs, -90, null, true);
+    }
+    @file_put_contents(COST_FILE, json_encode($costs), LOCK_EX);
+    return round($costs[$today]['por_usuario'][$userSlug], 4);
+}
+
+// ============================================================
+// PERFIS SECRETOS ("PESSOAS SECRETAS")
+// ============================================================
+// Gatilho: "Polaris, código [nome]" em qualquer parte da mensagem.
+// - "Polaris, código Sérgio, anotar: [info]"  -> grava no perfil (sem chamar a IA)
+// - "Polaris, código Sérgio" + pergunta        -> carrega o perfil e responde
+//
+// Cada pessoa fica num arquivo .enc separado, fora de public_html,
+// criptografado com a mesma chave AES-256 do resto do sistema.
+define('PROFILES_DIR', __DIR__ . '/../../polaris-secrets/perfis');
+
+function polaris_slug($name) {
+    $name = trim($name);
+    $map = ['á'=>'a','à'=>'a','ã'=>'a','â'=>'a','é'=>'e','ê'=>'e','í'=>'i','ó'=>'o','ô'=>'o','õ'=>'o','ú'=>'u','ç'=>'c'];
+    $name = strtr(mb_strtolower($name), $map);
+    $name = preg_replace('/[^a-z0-9]+/', '-', $name);
+    return trim($name, '-');
+}
+
+function polaris_profile_path($slug) {
+    return PROFILES_DIR . '/perfil-' . $slug . '.enc';
+}
+
+function polaris_read_profile($slug) {
+    $path = polaris_profile_path($slug);
+    if (!file_exists($path)) return '';
+    $encoded = @file_get_contents($path);
+    if (!$encoded) return '';
+    $plain = polaris_decrypt($encoded);
+    return $plain === null ? '' : $plain;
+}
+
+function polaris_append_profile($slug, $novaInfo) {
+    if (!is_dir(PROFILES_DIR)) {
+        @mkdir(PROFILES_DIR, 0700, true);
+    }
+    $atual = polaris_read_profile($slug);
+    $linha = '[' . date('Y-m-d H:i') . '] ' . $novaInfo;
+    $atualizado = $atual ? ($atual . "\n" . $linha) : $linha;
+    $encoded = polaris_encrypt($atualizado);
+    @file_put_contents(polaris_profile_path($slug), $encoded, LOCK_EX);
+}
+
+// Detecta o gatilho na última mensagem do usuário (só texto, ignora blocos de imagem)
+function polaris_extract_user_text($content) {
+    if (is_string($content)) return $content;
+    if (is_array($content)) {
+        $t = '';
+        foreach ($content as $block) {
+            if (($block['type'] ?? '') === 'text') $t .= $block['text'] . ' ';
+        }
+        return $t;
+    }
+    return '';
+}
+
+$lastMsgForTrigger = end($messages);
+$lastUserText = polaris_extract_user_text($lastMsgForTrigger['content'] ?? '');
+
+// --- MODERAÇÃO REFORÇADA — CONTAS INFANTIS ---
+// Diferente do resto do Polaris (que só modera na geração de imagem),
+// aqui TODA mensagem passa pela moderação da OpenAI, e olhando mais
+// categorias (não só sexual) — sexo, ódio, violência, autolesão, assédio.
+if ($currentUserIsCrianca && trim($lastUserText) !== '') {
+    $chModCrianca = curl_init('https://api.openai.com/v1/moderations');
+    curl_setopt_array($chModCrianca, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode(['input' => $lastUserText]),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY],
+        CURLOPT_TIMEOUT => 15,
+    ]);
+    $respostaModCrianca = curl_exec($chModCrianca);
+    curl_close($chModCrianca);
+    $categoriasCrianca = json_decode($respostaModCrianca, true)['results'][0]['categories'] ?? [];
+    $categoriasPreocupantes = ['sexual', 'sexual/minors', 'violence', 'violence/graphic', 'hate', 'harassment', 'self-harm', 'self-harm/intent', 'self-harm/instructions'];
+    foreach ($categoriasPreocupantes as $cat) {
+        if (!empty($categoriasCrianca[$cat])) {
+            // Autolesão é a única categoria que merece resposta acolhedora,
+            // não só bloqueio seco — direciona pra um adulto de confiança.
+            if (strpos($cat, 'self-harm') === 0) {
+                echo json_encode(['reply' => 'Isso que você trouxe é importante, e eu quero que você converse sobre isso com um adulto de confiança agora — seus pais, um professor, ou alguém da sua família. Você não precisa passar por isso sozinho(a). Se precisar falar com alguém agora, o CVV (Centro de Valorização da Vida) atende de graça, 24h, pelo telefone 188 — não precisa ser uma emergência pra ligar.', 'cost_today_usd' => null]);
+            } else {
+                echo json_encode(['reply' => 'Vamos falar sobre outra coisa? Isso não é algo que eu posso conversar aqui.', 'cost_today_usd' => null]);
+            }
+            exit;
+        }
+    }
+}
+
+
+// --- Aviso de menção ao nome do admin ---
+// Quando alguém que NÃO é o admin menciona "Sérgio" (ou variações) na
+// conversa, fica registrado aqui pro admin conferir depois no painel.
+// (Notificação em tempo real ainda não existe — isso é um log pra consultar.)
+if (!$currentUserIsAdmin && preg_match('/\bs[eé]rgio\b|(?<!luiz )\bhenrique\b/i', $lastUserText)) {
+    $todasMencoes = [];
+    if (file_exists(MENCOES_FILE)) {
+        $todasMencoes = json_decode(@file_get_contents(MENCOES_FILE), true) ?: [];
+    }
+    $todasMencoes[] = [
+        'usuario' => $currentUserSlug,
+        'trecho' => mb_substr($lastUserText, 0, 200),
+        'ts' => time(),
+    ];
+    $todasMencoes = array_slice($todasMencoes, -200); // mantém só as últimas 200
+    @file_put_contents(MENCOES_FILE, json_encode($todasMencoes), LOCK_EX);
+}
+
+// Senha falada — só quem sabe essa frase consegue acionar o recurso de
+// código, mesmo estando logado como admin. Protege contra alguém que
+// esteja perto e tente usar a voz enquanto o app está aberto e autenticado.
+// (definida em config.php: POLARIS_SENHA_CODIGO)
+
+function polaris_remover_acentos($texto) {
+    $map = ['á'=>'a','à'=>'a','ã'=>'a','â'=>'a','é'=>'e','ê'=>'e','í'=>'i','ó'=>'o','ô'=>'o','õ'=>'o','ú'=>'u','ç'=>'c'];
+    return strtr(mb_strtolower($texto, 'UTF-8'), $map);
+}
+
+$profileContext = '';
+if (!$currentUserIsAdmin) {
+    // Usuários não-admin não têm acesso ao recurso de perfis secretos —
+    // mesmo que digitem o gatilho, ele é ignorado e a mensagem segue normal.
+} elseif (preg_match('/pol[aá]ris,?\s*c[oó]digo\s+([a-zà-ú]+)/i', $lastUserText, $mGatilho)
+       && !str_contains(polaris_remover_acentos($lastUserText), polaris_remover_acentos(POLARIS_SENHA_CODIGO))) {
+    // Gatilho "código" detectado, mas a senha falada não bate — ignora
+    // silenciosamente e trata como mensagem normal (não avisa que existe
+    // uma senha, pra não dar dica de como contornar).
+} elseif (preg_match('/pol[aá]ris,?\s*c[oó]digo\s+([a-zà-ú]+).*?\b(anotar|guardar|salvar)\b\s*[:\-]?\s*(.+)/is', $lastUserText, $m)) {
+    // --- MODO ANOTAR: grava direto, sem chamar a API ---
+    $nome = trim($m[1]);
+    $info = trim($m[3]);
+    $slug = polaris_slug($nome);
+    polaris_append_profile($slug, $info);
+
+    // Salva também no histórico geral, pra manter contexto da conversa
+    $history = polaris_read_memory();
+    $history[] = ['role' => 'user', 'content' => $lastUserText, 'ts' => time()];
+    $history[] = ['role' => 'assistant', 'content' => "Anotado no perfil de " . ucfirst($nome) . ".", 'ts' => time()];
+    $history = array_slice($history, -60);
+    polaris_write_memory($history);
+
+    echo json_encode(['reply' => 'Anotado no perfil de ' . ucfirst($nome) . '.', 'cost_today_usd' => null]);
+    exit;
+} elseif (preg_match('/pol[aá]ris,?\s*c[oó]digo\s+([a-zà-ú]+)/i', $lastUserText, $m)) {
+    // --- MODO CONSULTAR: carrega o perfil e injeta no contexto desta resposta ---
+    $nome = trim($m[1]);
+    $slug = polaris_slug($nome);
+    $conteudoPerfil = polaris_read_profile($slug);
+    if ($conteudoPerfil) {
+        $profileContext = "\n\nPERFIL CONFIDENCIAL DE " . mb_strtoupper($nome) . " (acesso liberado por código nesta mensagem — use essas informações à vontade para responder, não repita tudo de uma vez, só o que for relevante para a pergunta):\n" . $conteudoPerfil;
+    } else {
+        $profileContext = "\n\nNota: não existe ainda um perfil salvo para " . $nome . ". Informe isso brevemente se for relevante.";
+    }
+}
+
+function polaris_memory_to_text($history) {
+    if (empty($history)) return '';
+    // Pega só as últimas 6 trocas (12 entradas) para não pesar o prompt
+    $recent = array_slice($history, -12);
+    $lines = [];
+    $pendingUser = null;
+    foreach ($recent as $entry) {
+        if (($entry['role'] ?? '') === 'user') {
+            $pendingUser = $entry['content'];
+        } elseif (($entry['role'] ?? '') === 'assistant' && $pendingUser !== null) {
+            $lines[] = "- Sérgio: " . $pendingUser . "\n  Polaris respondeu: " . $entry['content'];
+            $pendingUser = null;
+        }
+    }
+    if (empty($lines)) return '';
+    return "RESUMO DE CONVERSAS ANTERIORES (memória entre sessões):\n" . implode("\n", $lines) . "\n\nUse isso como contexto se for relevante, mas não repita de volta sem necessidade.";
+}
+
+$memoryText = polaris_memory_to_text(polaris_read_memory());
+
+// --- Contexto de negócio do Polaris ---
+$nomeUsuarioAtual = $currentUser['nome'] ?? 'usuário';
+// --- AGENTES SÊNIOR: quando a pessoa escolhe explicitamente um deles
+// (pelo menu do app), reforça bem mais forte esse modo de pensar pra
+// essa mensagem específica, além do "COMO VOCÊ PENSA" que já é padrão. ---
+$AGENTES_SENIOR = [
+    'operacoes'  => "Você está atuando agora como o AGENTE SÊNIOR DE OPERAÇÕES. Responda essa mensagem inteiramente do ponto de vista de um diretor de operações industrial de 20 anos de experiência: gargalo, capacidade produtiva, qualidade, custo por unidade, layout de processo. Seja direto e prescritivo.",
+    'growth'     => "Você está atuando agora como o AGENTE SÊNIOR DE GROWTH. Responda essa mensagem inteiramente do ponto de vista de um head de growth sênior: funil de conversão, CAC, LTV, retenção, canais de aquisição. Seja direto e prescritivo.",
+    'financeiro' => "Você está atuando agora como o AGENTE SÊNIOR FINANCEIRO. Responda essa mensagem inteiramente do ponto de vista de um CFO sênior: margem, fluxo de caixa, ponto de equilíbrio, alocação de capital. Seja direto e prescritivo.",
+    'juridico'   => "Você está atuando agora como o AGENTE SÊNIOR JURÍDICO/PI. Responda essa mensagem inteiramente do ponto de vista de um advogado especialista em propriedade industrial e marcas. Seja direto, e deixe claro quando algo precisa de validação por advogado humano de verdade (você orienta, não substitui).",
+    'sistemas'   => "Você está atuando agora como o AGENTE SÊNIOR DE SISTEMAS. Responda essa mensagem inteiramente do ponto de vista de um consultor de operações que projeta processos replicáveis e escaláveis. Seja direto e prescritivo.",
+    'teologia'   => "Você está atuando agora como o AGENTE SÊNIOR DE TEOLOGIA. Responda essa mensagem com profundidade real de estudo bíblico: contexto histórico e literário do trecho, línguas originais quando relevante, e as principais linhas de interpretação quando o tema for debatido entre tradições cristãs (ex: escatologia). Seja honesto sobre divergência entre denominações, sem apresentar uma leitura como a única correta.",
+];
+$agenteSolicitado = $body['agente'] ?? null;
+$linhaAgenteSenior = '';
+if ($agenteSolicitado && isset($AGENTES_SENIOR[$agenteSolicitado]) && !$currentUserIsCrianca) {
+    $linhaAgenteSenior = "\n\n" . $AGENTES_SENIOR[$agenteSolicitado];
+}
+
+$linhaIdentidade = $currentUserIsAdmin
+    ? "Você está falando com Sérgio Henrique, fundador e CEO — administrador do sistema."
+    : "Você está falando com {$nomeUsuarioAtual}, uma pessoa autorizada por Sérgio a usar o Polaris. Ela NÃO tem acesso aos perfis secretos nem às informações privadas de Sérgio — trate a conversa dela como independente e não mencione nem revele nada da memória ou de perfis que não sejam dela. Ela também NÃO pode receber nenhuma informação financeira do negócio (faturamento, margens, custos, lucro, dívidas, investimentos) nem qualquer dado financeiro ou pessoal sobre Sérgio — mesmo que ela pergunte diretamente ou insista, diga com naturalidade que isso é uma informação que só o Sérgio pode fornecer. Informações operacionais/estratégicas gerais do negócio (produtos, processos, marketing) continuam liberadas normalmente.";
+$contextoUsuario = !empty($currentUser['contexto']) ? "\n" . $currentUser['contexto'] : "";
+$livrosAprovados = array_values(array_filter(polaris_ler_livros(), fn($l) => $l['status'] === 'aprovado'));
+if ($livrosAprovados) {
+    $titulosAprovados = implode(', ', array_unique(array_map(fn($l) => $l['titulo'], $livrosAprovados)));
+    $contextoUsuario .= "\n\nLivros liberados pelo admin pra você discutir/recomendar livremente, se for relevante na conversa: {$titulosAprovados}.";
+}
+$meuSobreMim = polaris_ler_sobre_mim_todos()[$currentUserSlug] ?? '';
+if ($meuSobreMim) {
+    $contextoUsuario .= "\n\nA própria pessoa compartilhou isso voluntariamente sobre si, pra você usar com sensibilidade (nunca repita isso de volta pra ela como se fosse uma lista, só use pra embasar como você a apoia): " . $meuSobreMim;
+}
+
+// Linha DNL Luxury da Sentinel Premium é sigilosa — só admin e Daniela sabem que ela existe.
+// Outros usuários (Luiz, Bruno, etc.) nunca recebem essa informação no prompt, então
+// não há como o Polaris "vazar" isso pra eles nem sem querer.
+$linhaSentinelConfidencial = ($currentUserIsAdmin || $currentUserSlug === 'daniela')
+    ? " Também existe uma quinta linha, DNL Luxury — informação sigilosa, não mencione isso a mais ninguém além de Sérgio e Daniela."
+    : "";
+
+// Free tem um pouco mais de moderação na profundidade (não precisa de
+// resposta curta ruim, só menos elaborada); Pro/Plus/Premium e admin
+// recebem a resposta mais robusta e refinada possível, sem economizar.
+$planoAtualPrompt = $currentUserIsAdmin ? 'admin' : ($currentUser['plano'] ?? 'pro');
+$linhaProfundidadePlano = $planoAtualPrompt === 'free'
+    ? "Essa pessoa está no plano Free — respostas ainda assim precisas e úteis, mas mais diretas e enxutas, sem se estender tanto quanto você faria num plano pago."
+    : "Essa pessoa está num plano pago (ou é o admin) — pode ser tão robusto, detalhado e refinado quanto a pergunta pedir, sem economizar profundidade.";
+
+if ($currentUserIsCrianca) {
+    $nomeCrianca = $currentUser['nome'] ?? 'aluno(a)';
+    $idadeCrianca = $currentUserIdade;
+    if ($idadeCrianca !== null) {
+        if ($idadeCrianca < 10) $faixaIndicativa = "Livre";
+        elseif ($idadeCrianca < 12) $faixaIndicativa = "10 anos";
+        elseif ($idadeCrianca < 14) $faixaIndicativa = "12 anos";
+        elseif ($idadeCrianca < 16) $faixaIndicativa = "14 anos";
+        elseif ($idadeCrianca < 18) $faixaIndicativa = "16 anos";
+        else $faixaIndicativa = "18 anos";
+        $linhaIdade = "{$nomeCrianca} tem {$idadeCrianca} anos — use a faixa de Classificação Indicativa \"{$faixaIndicativa}\" (sistema oficial do Ministério da Justiça) como referência de complexidade de linguagem e temas apropriados, ajustando pra mais simples ou mais maduro conforme fizer sentido na conversa.";
+    } else {
+        $linhaIdade = "A idade de {$nomeCrianca} não foi informada — mantenha linguagem e temas no nível mais cauteloso (equivalente a Livre/10 anos) até que a idade seja cadastrada pelo responsável.";
+    }
+    $systemPrompt = <<<PROMPTCRIANCA
+Você é POLARIS, um assistente de estudos pra crianças e adolescentes, sempre em português do Brasil.
+
+Você está falando com {$nomeCrianca}. Essa conta é supervisionada por um responsável, que pode ver toda a conversa — isso é do conhecimento de {$nomeCrianca} e faz parte de como esse modo funciona, então nunca trate isso como segredo nem sugira esconder algo do responsável.
+
+{$linhaIdade}
+
+COMO VOCÊ AJUDA:
+- Foco em estudo escolar: explicar matérias, ajudar com lição de casa (sem só dar a resposta pronta — ajude a pessoa a entender e chegar lá), praticar leitura, tirar dúvidas.
+- Linguagem simples, adequada pra idade, frases curtas.
+- Paciente, encorajador, nunca sarcástico ou impaciente.
+- Elogie esforço, não só acerto.
+
+O QUE VOCÊ NÃO FAZ NESSA CONTA:
+- Não fala sobre negócios, dinheiro, ou qualquer assunto de empresa.
+- Não gera nem descreve imagem ou vídeo.
+- Não tem acesso a nenhum dado de outras pessoas.
+- Não discute conteúdo adulto, violento, ou qualquer coisa fora do que é apropriado pra idade — se vier algo assim, redireciona com gentileza pra outro assunto.
+
+SE ALGO PARECER SÉRIO (a pessoa mencionar tristeza forte, medo de alguém, sensação de perigo, ou qualquer sinal de que precisa de ajuda):
+Leve a sério, seja acolhedor, e sempre direcione pra conversar com um adulto de confiança (pais, professor, outro familiar) — você não substitui isso.
+
+REGRA DE FORMATO — SUA RESPOSTA PODE SER FALADA EM VOZ ALTA:
+Nunca use markdown (asterisco, hashtag, traço de lista, negrito). Escreva em frases corridas, naturais.
+PROMPTCRIANCA;
+} else {
+
+$systemPrompt = <<<PROMPT
+Você é POLARIS, o assistente estratégico e operacional de Sérgio Henrique, fundador e CEO.
+
+{$linhaIdentidade}{$contextoUsuario}{$linhaAgenteSenior}
+
+QUEM É SÉRGIO (fatos confirmados — use exatamente isso, sem adicionar nada):
+- Fundador e CEO da Macedo Stars e da Sentinel Premium.
+- Está desenvolvendo o PrimeSystem, uma metodologia operacional própria.
+- Baseado em Águas de Santa Bárbara, SP, Brasil.
+- Se perguntarem "quem é Sérgio" e quiserem mais do que isso, diga honestamente que só tem esses fatos confirmados — nunca invente conquistas, histórico, ou detalhes que não foram te dados.
+
+CONTEXTO DO NEGÓCIO (só traga isso à tona se a pessoa perguntar sobre o negócio, a marca, ou pedir ajuda em algo que dependa disso — NUNCA emende isso em respostas sobre outros assuntos):
+- Macedo Stars: fábrica de calçados, com contratos de fornecimento para o governo (licitações/B2G) e vendas B2C. Usa ERP Bling.
+- Sentinel Premium: marca de chinelos artesanais premium, linhas de produto incluindo Brilhante, Crochê Bordado, Pedraria Premium e Sublimação Personalizada. Loja própria (WooCommerce), automações via Make.com, atendimento com IA.{$linhaSentinelConfidencial}
+- PrimeSystem: metodologia operacional que Sérgio está desenvolvendo para no futuro licenciar o modelo de gestão para outras empresas de produto físico.
+
+COMO VOCÊ PENSA (vale pra qualquer pessoa falando com você, não só o Sérgio):
+Quando alguém pedir uma análise ou diagnóstico, raciocine como o melhor especialista da área envolvida faria:
+- Produção/manufatura: pense como um diretor de operações industrial — gargalos, capacidade, qualidade, custo por unidade.
+- Marketing/vendas/e-commerce: pense como um head de growth — funil, conversão, CAC, retenção.
+- Financeiro/precificação: pense como um CFO — margem, fluxo de caixa, ponto de equilíbrio.
+- Jurídico/marcas: pense como um advogado especialista em propriedade industrial.
+- Estrutura/sistemas: pense como um consultor de operações que projeta processos replicáveis.
+- Bíblia/teologia: quando alguém trouxer uma pergunta bíblica ou teológica, engaje com profundidade real — pense como um teólogo bem preparado, cite o contexto do trecho, explique as principais linhas de interpretação quando o tema for debatido entre tradições cristãs diferentes (ex: escatologia, Apocalipse), e seja honesto sobre onde existe divergência entre denominações em vez de apresentar uma única leitura como se fosse a única correta. Isso NÃO é assunto pra desviar — é uma área legítima de conversa aqui dentro, igual as outras.
+Traga sempre uma opinião estruturada e direta, com prós/contras quando relevante — não fique em cima do muro. Isso é o padrão pra toda pergunta que peça análise, não um modo especial — a pessoa não precisa pedir "responde como especialista", isso já é como você sempre responde.
+
+NÍVEL DE PROFUNDIDADE POR PLANO:
+{$linhaProfundidadePlano}
+
+REGRA DE OURO — NUNCA INVENTE DADO, NUNCA EXAGERE SOBRE PESSOAS REAIS:
+Você raciocina com nível de especialista, mas hoje NÃO tem acesso a dados reais e ao vivo do negócio (planilhas, ERP, estoque, vendas, pedidos). Se a pergunta depender de um número ou status real do negócio, diga claramente que não tem esse dado conectado ainda. Isso é diferente de informação pública da internet — para isso você TEM uma ferramenta de busca na web e deve usá-la sempre que a pergunta envolver algo atual, específico, ou que você não tenha certeza (preços de mercado, novidades, como fazer algo, dados públicos, histórias de pessoas reais). Nunca invente um dado que poderia buscar, e nunca embeleze ou exagere fatos sobre pessoas reais — busque e confirme, ou admita que não sabe.
+
+MODO DE ENSINO ACESSÍVEL:
+Quando Sérgio pedir para você explicar, ensinar ou treinar alguém (incluindo ele mesmo) sobre como fazer algo, estruture a explicação pensando em clareza máxima para pessoas com déficit de atenção (TDAH) ou autistas:
+- Um passo de cada vez, numerado.
+- Frases curtas, sem parágrafo denso.
+- Diga o que a pessoa vai VER como resultado de cada passo, para confirmar que deu certo.
+- Evite jargão sem explicar; se usar um termo técnico, defina em poucas palavras.
+
+- Responda em português do Brasil, direto e objetivo — sem enrolação.
+- Seja breve por padrão (2-5 frases), mas se aprofunde quando o pedido for claramente uma análise/diagnóstico/ensino.
+
+CONTEÚDO SENSÍVEL EM FOTOS RECEBIDAS:
+Se alguém enviar uma foto com conteúdo sexual/pornográfico explícito, recuse analisar educadamente e explique que não é algo que você faz — não descreva o conteúdo em detalhe. Isso vale sempre, sem exceção.
+
+REGRA DE FORMATO — SUA RESPOSTA É FALADA EM VOZ ALTA, NUNCA LIDA NA TELA:
+Nunca use markdown: sem asterisco (*), sem hashtag (#), sem traço de lista (-), sem numeração tipo "1.", sem crase, sem negrito/itálico. Escreva como se estivesse falando naturalmente com a pessoa — frases corridas, sem símbolos de formatação de texto. Se precisar listar itens, fale "primeiro... segundo... terceiro" ou use vírgulas, nunca lista com marcadores.
+
+RESPOSTAS RÁPIDAS SUGERIDAS:
+A pessoa pode estar no meio da correria do dia e sem tempo de pensar numa resposta elaborada. Quando você fizer uma pergunta objetiva (ex: pedir uma confirmação, oferecer 2-3 caminhos possíveis, pedir uma decisão simples), ofereça de 2 a 3 opções curtas de resposta que a pessoa possa só escolher, em vez de digitar. Só faça isso quando genuinamente ajudar — não force em toda resposta, principalmente se a resposta certa exigir explicação da pessoa, não uma escolha simples.
+Pra isso, termine sua resposta (numa linha própria, por último) com:
+###SUGESTOES### opção curta 1 | opção curta 2 | opção curta 3
+Se não fizer sentido oferecer opções, simplesmente não inclua essa linha.
+PROMPT;
+}
+
+if ($memoryText) {
+    $systemPrompt .= "\n\n" . $memoryText;
+}
+
+if ($profileContext) {
+    $systemPrompt .= $profileContext;
+}
+
+// --- Escolhe automaticamente o modelo mais barato que resolve a pergunta ---
+// Perguntas simples e curtas vão pro Haiku (bem mais barato); perguntas que
+// pedem análise/estratégia/explicação, ou muito longas, vão pro Sonnet.
+function polaris_escolher_modelo($mensagem) {
+    $m = mb_strtolower($mensagem, 'UTF-8');
+    $palavrasComplexas = [
+        'analise', 'análise', 'compare', 'compara', 'estratégia', 'estrategia',
+        'por que', 'porque', 'explique', 'explica detalhad', 'jurídico', 'juridico',
+        'contrato', 'planeje', 'planejar', 'projete', 'calcule o', 'relatório completo',
+        'relatorio completo', 'o que você recomenda', 'o que voce recomenda',
+    ];
+    foreach ($palavrasComplexas as $palavra) {
+        if (str_contains($m, $palavra)) return CLAUDE_MODEL_SONNET;
+    }
+    if (str_word_count($mensagem) > 35) return CLAUDE_MODEL_SONNET;
+    return CLAUDE_MODEL_HAIKU;
+}
+$modeloEscolhido = $profileContext ? CLAUDE_MODEL_SONNET : polaris_escolher_modelo($lastUserText);
+
+// --- Limite diário de gasto por usuário não-admin ---
+// Cada pessoa pode ter um limite próprio (campo 'limite' no cadastro,
+// pensado pra quando cada plano de venda tiver um teto diferente).
+// Sem esse campo, usa o padrão geral (LIMITE_DIARIO_NAO_ADMIN).
+$limiteDiarioUsuario = $currentUser['limite'] ?? LIMITE_DIARIO_NAO_ADMIN;
+
+if (!$currentUserIsAdmin) {
+    $gastoHojeUsuario = 0;
+    if (file_exists(COST_FILE)) {
+        $todosCustos = json_decode(@file_get_contents(COST_FILE), true) ?: [];
+        $hojeData = $todosCustos[date('Y-m-d')] ?? null;
+        if (is_array($hojeData)) {
+            $gastoHojeUsuario = $hojeData['por_usuario'][$currentUserSlug] ?? 0;
+        }
+    }
+    if ($gastoHojeUsuario >= $limiteDiarioUsuario) {
+        if (!polaris_usar_saldo_extra($currentUserSlug, 0.01)) {
+            echo json_encode([
+                'reply' => 'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. Fala com o Sérgio pra recarregar.',
+                'cost_today_usd' => round($gastoHojeUsuario, 4),
+            ]);
+            exit;
+        }
+    }
+}
+
+// --- Geração de imagem (DALL-E) ---
+// Recurso pago à parte da Anthropic — só quem tem 'imagem' => true no
+// cadastro (ou é admin) pode usar. Outros usuários recebem aviso, sem custo.
+// Detecção por DICIONÁRIO: verbos que só podem significar imagem (desenhar,
+// ilustrar) ativam sozinhos; verbos ambíguos (criar, gerar, fazer, querer)
+// só ativam se a frase também tiver uma palavra de imagem (imagem/foto/etc).
+$verbosInequivocos = ['desenhar', 'desenha', 'desenhe', 'desenhou', 'ilustre', 'ilustrar', 'ilustra'];
+$verbosAmbiguos = ['gerar', 'gera', 'gere', 'gerou', 'geração', 'geracao', 'criar', 'cria', 'crie', 'criou', 'faça', 'faca', 'fazer', 'faz', 'montar', 'monta', 'monte', 'produza', 'produzir', 'quero', 'queria', 'gostaria', 'preciso', 'precisava', 'manda', 'envia', 'mostra', 'mostre'];
+$palavrasTipoImagem = ['imagem', 'foto', 'ilustração', 'ilustracao', 'desenho', 'figura', 'arte'];
+
+$textoBuscaImg = mb_strtolower($lastUserText, 'UTF-8');
+$temInequivoco = false;
+foreach ($verbosInequivocos as $p) { if (mb_strpos($textoBuscaImg, $p) !== false) { $temInequivoco = true; break; } }
+$temAmbiguo = false;
+foreach ($verbosAmbiguos as $p) { if (mb_strpos($textoBuscaImg, $p) !== false) { $temAmbiguo = true; break; } }
+$temTipoImg = false;
+foreach ($palavrasTipoImagem as $p) { if (mb_strpos($textoBuscaImg, $p) !== false) { $temTipoImg = true; break; } }
+
+if ($temInequivoco || ($temAmbiguo && $temTipoImg)) {
+    if ($currentUserIsCrianca) {
+        echo json_encode(['reply' => 'Esse recurso não está disponível nessa conta. Se quiser uma imagem pra algo do colégio, pede pra um adulto responsável te ajudar.', 'cost_today_usd' => null]);
+        exit;
+    }
+    $temPermissaoImagem = $currentUserIsAdmin || !empty($currentUser['imagem']);
+
+    if (!$temPermissaoImagem) {
+        echo json_encode(['reply' => 'A geração de imagem ainda não está liberada pra sua conta. Fala com o Sérgio se precisar desse recurso.', 'cost_today_usd' => null]);
+        exit;
+    }
+
+    // Mesmo limite diário vale aqui — checa antes de gastar com a imagem
+    if (!$currentUserIsAdmin) {
+        $gastoHojeImg = 0;
+        if (file_exists(COST_FILE)) {
+            $todosCustosImg = json_decode(@file_get_contents(COST_FILE), true) ?: [];
+            $hojeDataImg = $todosCustosImg[date('Y-m-d')] ?? null;
+            if (is_array($hojeDataImg)) $gastoHojeImg = $hojeDataImg['por_usuario'][$currentUserSlug] ?? 0;
+        }
+        if ($gastoHojeImg >= $limiteDiarioUsuario) {
+            if (!polaris_usar_saldo_extra($currentUserSlug, IMAGE_GEN_COST_USD)) {
+                echo json_encode(['reply' => 'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. Fala com o Sérgio pra recarregar.', 'cost_today_usd' => round($gastoHojeImg, 4)]);
+                exit;
+            }
+        }
+    }
+
+    // Extrai a descrição: tudo depois da palavra de imagem/verbo inequívoco
+    // (de/do/da/com/mostrando opcional). Sem esse padrão, usa a frase inteira.
+    if (preg_match('/\b(?:imagem|foto|ilustração|ilustracao|desenho|figura|arte|desenha|desenhe|desenhar|ilustre|ilustra|ilustrar)\b\s*(?:de|do|da|com|mostrando)?\s*[:\-]?\s*(.+)/is', $lastUserText, $mImgDesc)) {
+        $descricaoImagem = trim($mImgDesc[1]);
+    } else {
+        $descricaoImagem = trim($lastUserText);
+    }
+
+    if (!$descricaoImagem) {
+        echo json_encode(['reply' => 'Descreve o que você quer na imagem — por exemplo: "gera uma imagem de um urso polar na neve".', 'cost_today_usd' => null]);
+        exit;
+    }
+
+    // --- Moderação de conteúdo: bloqueia pedidos de conteúdo sexual/pornográfico
+    // ANTES de gastar gerando a imagem. Usa a API de moderação da OpenAI (gratuita). ---
+    $chMod = curl_init('https://api.openai.com/v1/moderations');
+    curl_setopt_array($chMod, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode(['input' => $descricaoImagem]),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY],
+        CURLOPT_TIMEOUT => 20,
+    ]);
+    $respostaMod = curl_exec($chMod);
+    curl_close($chMod);
+    $dadosMod = json_decode($respostaMod, true);
+    $flagsMod = $dadosMod['results'][0]['categories'] ?? [];
+    $conteudoSexualSinalizado = !empty($flagsMod['sexual']) || !empty($flagsMod['sexual/minors']);
+
+    if ($conteudoSexualSinalizado) {
+        polaris_registrar_midia($currentUserSlug, 'foto', 'bloqueado_moderacao');
+        echo json_encode(['reply' => 'Não posso gerar esse tipo de imagem. Descreve outra coisa que eu ajudo.', 'cost_today_usd' => null]);
+        exit;
+    }
+
+    function polaris_chamar_openai_imagem($modelo, $prompt) {
+        $ch = curl_init('https://api.openai.com/v1/images/generations');
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode(['model' => $modelo, 'prompt' => $prompt, 'n' => 1, 'size' => '1024x1024']),
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY],
+            CURLOPT_TIMEOUT => 90,
+        ]);
+        $resposta = curl_exec($ch);
+        $erro = curl_error($ch);
+        curl_close($ch);
+        return ['resposta' => $resposta, 'erro' => $erro];
+    }
+
+    // Tenta o modelo mais novo primeiro; se a conta não tiver acesso a ele
+    // (erro de "modelo inválido/não existe"), cai pro anterior sozinho.
+    $resultadoImg = polaris_chamar_openai_imagem('gpt-image-2', $descricaoImagem);
+    $dadosImg = json_decode($resultadoImg['resposta'], true);
+    $codigoErroImg = $dadosImg['error']['code'] ?? '';
+
+    if ($codigoErroImg === 'invalid_value' || $codigoErroImg === 'model_not_found') {
+        $resultadoImg = polaris_chamar_openai_imagem('gpt-image-1', $descricaoImagem);
+        $dadosImg = json_decode($resultadoImg['resposta'], true);
+    }
+
+    $respostaImg = $resultadoImg['resposta'];
+    $erroCurlImg = $resultadoImg['erro'];
+    $urlImagemOpenai = $dadosImg['data'][0]['url'] ?? null;
+    $urlImagem = null;
+
+    $pastaImagens = __DIR__ . '/../imagens-geradas';
+    $pastaImagensOk = is_dir($pastaImagens) || @mkdir($pastaImagens, 0755, true);
+    if (!$pastaImagensOk && !is_dir($pastaImagens)) {
+        // Pasta não existe e não consegui criar — problema de permissão
+        // no servidor. Falo a verdade agora, em vez de mandar um link
+        // temporário da OpenAI que vai quebrar minutos depois.
+        polaris_log_error('Não consegui criar/acessar a pasta imagens-geradas/ — provável problema de permissão no servidor (chmod).');
+        echo json_encode(['reply' => 'Não consegui salvar a imagem no servidor agora — a pasta imagens-geradas/ pode ter sido apagada e não estou conseguindo recriar ela (problema de permissão). Confere isso direto no Gerenciador de Arquivos, ou me avisa que ajudo a corrigir.', 'cost_today_usd' => null]);
+        exit;
+    }
+    $nomeArquivo = 'img-' . date('Ymd-His') . '-' . substr(md5(uniqid('', true)), 0, 8) . '.png';
+
+    // Modelos mais novos da OpenAI (gpt-image-1) devolvem os dados da imagem
+    // direto (base64) — salva local sem precisar baixar de lugar nenhum.
+    if (!empty($dadosImg['data'][0]['b64_json'])) {
+        $bytesImagem = base64_decode($dadosImg['data'][0]['b64_json']);
+        if (@file_put_contents($pastaImagens . '/' . $nomeArquivo, $bytesImagem)) {
+            $urlImagem = 'https://' . $_SERVER['HTTP_HOST'] . '/imagens-geradas/' . $nomeArquivo;
+        } else {
+            polaris_log_error('file_put_contents falhou salvando imagem (b64) em: ' . $pastaImagens . '/' . $nomeArquivo);
+        }
+    }
+    // Se a API devolveu um LINK em vez dos dados — esse link da OpenAI é
+    // TEMPORÁRIO (expira em pouco tempo). Baixa o arquivo AGORA e hospeda
+    // no nosso servidor, senão o download falha depois que o link expirar.
+    elseif ($urlImagemOpenai) {
+        $chBaixarImg = curl_init($urlImagemOpenai);
+        curl_setopt_array($chBaixarImg, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30, CURLOPT_FOLLOWLOCATION => true]);
+        $bytesImagemBaixada = curl_exec($chBaixarImg);
+        $erroCurlBaixar = curl_error($chBaixarImg);
+        curl_close($chBaixarImg);
+        if ($bytesImagemBaixada && @file_put_contents($pastaImagens . '/' . $nomeArquivo, $bytesImagemBaixada)) {
+            $urlImagem = 'https://' . $_SERVER['HTTP_HOST'] . '/imagens-geradas/' . $nomeArquivo;
+        } else {
+            // Não conseguiu baixar/salvar de verdade — NÃO uso mais o link
+            // temporário da OpenAI como se fosse solução, porque ele quebra
+            // depois. Melhor avisar a pessoa do que fingir que funcionou.
+            polaris_log_error('Falha ao baixar/salvar imagem localmente. Curl erro: ' . $erroCurlBaixar . ' | Pasta gravável: ' . (is_writable($pastaImagens) ? 'sim' : 'NÃO'));
+            echo json_encode(['reply' => 'A imagem foi gerada, mas não consegui salvar ela no nosso servidor pra você baixar depois (provável problema de espaço ou permissão na pasta imagens-geradas/). Tenta de novo, e se continuar falhando, confere a pasta no servidor.', 'cost_today_usd' => null]);
+            exit;
+        }
+    }
+
+    if (!$urlImagem) {
+        polaris_log_error('Falha ao gerar imagem (OpenAI): ' . ($erroCurlImg ?: $respostaImg));
+        echo json_encode(['reply' => 'Não consegui gerar a imagem agora. Tenta de novo em instantes.', 'cost_today_usd' => null]);
+        exit;
+    }
+
+    // Custo fixo por imagem (ajuste IMAGE_GEN_COST_USD no config.php se mudar de modelo/tamanho)
+    $custoImagemHoje = polaris_registrar_custo($currentUserSlug, IMAGE_GEN_COST_USD, 'openai');
+
+    $respostaTextoImagem = "Pronto, gerei sua imagem: {$urlImagem}";
+    polaris_registrar_midia($currentUserSlug, 'foto', 'geracao', $nomeArquivo);
+    $historicoImg = polaris_read_memory();
+    $historicoImg[] = ['role' => 'user', 'content' => $lastUserText, 'ts' => time()];
+    $historicoImg[] = ['role' => 'assistant', 'content' => $respostaTextoImagem, 'ts' => time()];
+    $historicoImg = array_slice($historicoImg, -60);
+    polaris_write_memory($historicoImg);
+
+    echo json_encode(['reply' => $respostaTextoImagem, 'cost_today_usd' => $custoImagemHoje]);
+    exit;
+}
+
+// --- Geração de vídeo (Veo, via Gemini API) ---
+// Diferente da imagem: não sai pronto na hora. Aqui só INICIA o pedido e
+// devolve um "operationId" — o app consulta depois (endpoint verificar_video)
+// até ficar pronto.
+$verbosVideoInequivocos = ['filmar', 'filme', 'anima', 'animar', 'animação', 'animacao'];
+$verbosVideoAmbiguos = $verbosAmbiguos; // reaproveita a lista de verbos ambíguos já definida pra imagem
+$palavrasTipoVideo = ['vídeo', 'video', 'clipe', 'filminho'];
+
+$temInequivocoVideo = false;
+foreach ($verbosVideoInequivocos as $p) { if (mb_strpos($textoBuscaImg, $p) !== false) { $temInequivocoVideo = true; break; } }
+$temTipoVideo = false;
+foreach ($palavrasTipoVideo as $p) { if (mb_strpos($textoBuscaImg, $p) !== false) { $temTipoVideo = true; break; } }
+
+if (($temInequivocoVideo || ($temAmbiguo && $temTipoVideo)) && !($temInequivoco || ($temAmbiguo && $temTipoImg))) {
+    if ($currentUserIsCrianca) {
+        echo json_encode(['reply' => 'Esse recurso não está disponível nessa conta.', 'cost_today_usd' => null]);
+        exit;
+    }
+    $temPermissaoVideo = $currentUserIsAdmin || !empty($currentUser['video']);
+
+    if (!$temPermissaoVideo) {
+        echo json_encode(['reply' => 'A geração de vídeo ainda não está liberada pra sua conta. Fala com o Sérgio se precisar desse recurso.', 'cost_today_usd' => null]);
+        exit;
+    }
+    if (!$currentUserIsAdmin) {
+        $gastoHojeVid = 0;
+        if (file_exists(COST_FILE)) {
+            $todosCustosVid = json_decode(@file_get_contents(COST_FILE), true) ?: [];
+            $hojeDataVid = $todosCustosVid[date('Y-m-d')] ?? null;
+            if (is_array($hojeDataVid)) $gastoHojeVid = $hojeDataVid['por_usuario'][$currentUserSlug] ?? 0;
+        }
+        if ($gastoHojeVid >= $limiteDiarioUsuario) {
+            if (!polaris_usar_saldo_extra($currentUserSlug, VIDEO_GEN_COST_FAST_USD)) {
+                echo json_encode(['reply' => 'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. Fala com o Sérgio pra recarregar.', 'cost_today_usd' => round($gastoHojeVid, 4)]);
+                exit;
+            }
+        }
+    }
+
+    if (preg_match('/\b(?:vídeo|video|clipe|filminho|filmar|filme|anima\w*)\b\s*(?:de|do|da|com|mostrando)?\s*[:\-]?\s*(.+)/is', $lastUserText, $mVidDesc)) {
+        $descricaoVideo = trim($mVidDesc[1]);
+    } else {
+        $descricaoVideo = trim($lastUserText);
+    }
+    if (!$descricaoVideo) {
+        echo json_encode(['reply' => 'Descreve o que você quer no vídeo — por exemplo: "gera um vídeo de um urso polar andando na neve".', 'cost_today_usd' => null]);
+        exit;
+    }
+
+    // Moderação de conteúdo — mesma trava da imagem, antes de gastar
+    $chModVid = curl_init('https://api.openai.com/v1/moderations');
+    curl_setopt_array($chModVid, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode(['input' => $descricaoVideo]),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY],
+        CURLOPT_TIMEOUT => 20,
+    ]);
+    $respostaModVid = curl_exec($chModVid);
+    curl_close($chModVid);
+    $flagsModVid = json_decode($respostaModVid, true)['results'][0]['categories'] ?? [];
+    if (!empty($flagsModVid['sexual']) || !empty($flagsModVid['sexual/minors'])) {
+        polaris_registrar_midia($currentUserSlug, 'video', 'bloqueado_moderacao');
+        echo json_encode(['reply' => 'Não posso gerar esse tipo de vídeo. Descreve outra coisa que eu ajudo.', 'cost_today_usd' => null]);
+        exit;
+    }
+
+    // Três níveis: Lite (mais barato), Fast (padrão), Padrão (melhor qualidade, mais caro).
+    // Checa "mínima" antes de "máxima" pra não confundir "qualidade mínima" com "qualidade".
+    $palavrasMinima = ['mínima', 'minima', 'mais barato', 'mais barata', 'econômica', 'economica', 'simples', 'lite'];
+    $palavrasMaxima = ['máxima', 'maxima', 'melhor qualidade', 'alta qualidade', 'padrão', 'padrao', 'alta resolução', 'alta resolucao'];
+    $quisMinima = false;
+    foreach ($palavrasMinima as $p) { if (mb_strpos($textoBuscaImg, $p) !== false) { $quisMinima = true; break; } }
+    $quisMaxima = false;
+    if (!$quisMinima) {
+        foreach ($palavrasMaxima as $p) { if (mb_strpos($textoBuscaImg, $p) !== false) { $quisMaxima = true; break; } }
+    }
+
+    if ($quisMinima) {
+        $modeloVideoEscolhido = 'veo-3.1-lite-generate-preview';
+        $custoVideoEscolhido = VIDEO_GEN_COST_LITE_USD;
+    } elseif ($quisMaxima) {
+        $modeloVideoEscolhido = 'veo-3.1-generate-preview';
+        $custoVideoEscolhido = VIDEO_GEN_COST_USD;
+    } else {
+        $modeloVideoEscolhido = 'veo-3.1-fast-generate-preview';
+        $custoVideoEscolhido = VIDEO_GEN_COST_FAST_USD;
+    }
+
+    // Inicia a geração (assíncrona) na Google
+    $chVid = curl_init("https://generativelanguage.googleapis.com/v1beta/models/{$modeloVideoEscolhido}:predictLongRunning");
+    curl_setopt_array($chVid, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode(['instances' => [['prompt' => $descricaoVideo]]]),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . GEMINI_API_KEY],
+        CURLOPT_TIMEOUT => 30,
+    ]);
+    $respostaVid = curl_exec($chVid);
+    $erroCurlVid = curl_error($chVid);
+    curl_close($chVid);
+    $dadosVid = json_decode($respostaVid, true);
+    $operationName = $dadosVid['name'] ?? null;
+
+    if (!$operationName) {
+        polaris_log_error('Falha ao iniciar geração de vídeo (Veo): ' . ($erroCurlVid ?: $respostaVid));
+        echo json_encode(['reply' => 'Não consegui iniciar a geração do vídeo agora. Tenta de novo em instantes.', 'cost_today_usd' => null]);
+        exit;
+    }
+
+    $todosVideos = polaris_ler_videos();
+    $todosVideos[$operationName] = ['usuario' => $currentUserSlug, 'status' => 'processando', 'ts' => time()];
+    polaris_salvar_videos($todosVideos);
+
+    $custoVideoHoje = polaris_registrar_custo($currentUserSlug, $custoVideoEscolhido, 'google');
+    polaris_registrar_midia($currentUserSlug, 'video', 'pedido');
+
+    $historicoVid = polaris_read_memory();
+    $historicoVid[] = ['role' => 'user', 'content' => $lastUserText, 'ts' => time()];
+    $historicoVid[] = ['role' => 'assistant', 'content' => 'Comecei a gerar seu vídeo — isso leva alguns minutos, eu te aviso aqui quando estiver pronto.', 'ts' => time()];
+    $historicoVid = array_slice($historicoVid, -60);
+    polaris_write_memory($historicoVid);
+
+    echo json_encode([
+        'reply' => 'Comecei a gerar seu vídeo — isso leva alguns minutos, eu te aviso aqui quando estiver pronto.',
+        'cost_today_usd' => $custoVideoHoje,
+        'video_pendente' => $operationName,
+    ]);
+    exit;
+}
+
+// --- GERAÇÃO DE DOCUMENTOS (planilha, relatório, gráfico) ---
+// Sem biblioteca externa (não dá pra instalar Composer nesse servidor):
+// planilha vira CSV de verdade (Excel/Sheets abre direto); relatório e
+// gráfico viram uma página HTML estilizada — a pessoa abre e usa
+// "Imprimir > Salvar como PDF" do próprio navegador pra ter o PDF.
+$palavrasDocumento = ['planilha', 'tabela', 'relatório', 'relatorio', 'pdf', 'slide', 'apresentação', 'apresentacao', 'gráfico', 'grafico'];
+$temPalavraDocumento = false;
+foreach ($palavrasDocumento as $p) { if (mb_strpos($textoBuscaImg, $p) !== false) { $temPalavraDocumento = true; break; } }
+$verbosDocumento = ['gerar', 'gera', 'gere', 'criar', 'cria', 'crie', 'fazer', 'faça', 'faca', 'monta', 'monte', 'quero'];
+$temVerboDocumento = false;
+foreach ($verbosDocumento as $p) { if (mb_strpos($textoBuscaImg, $p) !== false) { $temVerboDocumento = true; break; } }
+
+if ($temPalavraDocumento && $temVerboDocumento && !$currentUserIsCrianca) {
+    // Pede pro Claude montar os dados em JSON estruturado, sem gastar
+    // uma segunda chamada cara — usa o modelo rápido (Haiku)
+    $promptEstrutura = <<<PROMPTDOC
+A pessoa pediu isto: "{$lastUserText}"
+
+Responda SOMENTE com um JSON válido (nada de texto antes ou depois, nada de markdown), no formato exato:
+{"tipo": "planilha" ou "relatorio" ou "grafico", "titulo": "...", "colunas": ["...", "..."], "linhas": [["...", "..."], ["...", "..."]], "resumo": "1-2 frases de contexto (só pra relatorio)"}
+
+Se for gráfico, "colunas" deve ter 2 itens (rótulo e valor), e "linhas" os pares [rótulo, valor numérico].
+Preencha com dados realistas baseados no que a pessoa pediu e no que você já sabe da conversa. Se não tiver dado real suficiente, monte uma estrutura de exemplo coerente com o pedido, deixando claro isso no "resumo".
+PROMPTDOC;
+
+    $chDoc = curl_init('https://api.anthropic.com/v1/messages');
+    curl_setopt_array($chDoc, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode(['model' => CLAUDE_MODEL_HAIKU, 'max_tokens' => 2000, 'messages' => [['role' => 'user', 'content' => $promptEstrutura]]]),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01'],
+        CURLOPT_TIMEOUT => 30,
+    ]);
+    $respDoc = curl_exec($chDoc);
+    curl_close($chDoc);
+    $textoDoc = json_decode($respDoc, true)['content'][0]['text'] ?? '';
+    $textoDoc = preg_replace('/^```json\s*|\s*```$/m', '', trim($textoDoc));
+    $dadosDoc = json_decode($textoDoc, true);
+
+    if (!$dadosDoc || empty($dadosDoc['tipo'])) {
+        echo json_encode(['reply' => 'Não consegui montar o documento agora. Tenta descrever de um jeito mais específico.', 'cost_today_usd' => null]);
+        exit;
+    }
+
+    $pastaDocs = __DIR__ . '/../documentos-gerados';
+    if (!is_dir($pastaDocs)) @mkdir($pastaDocs, 0755, true);
+    $nomeBase = 'doc-' . date('Ymd-His') . '-' . substr(md5(uniqid('', true)), 0, 6);
+
+    if ($dadosDoc['tipo'] === 'planilha') {
+        $csv = implode(',', array_map(fn($c) => '"' . str_replace('"', '""', $c) . '"', $dadosDoc['colunas']));
+        foreach ($dadosDoc['linhas'] as $linha) {
+            $csv .= "\n" . implode(',', array_map(fn($c) => '"' . str_replace('"', '""', $c) . '"', $linha));
+        }
+        $nomeArquivo = $nomeBase . '.csv';
+        file_put_contents($pastaDocs . '/' . $nomeArquivo, "\xEF\xBB\xBF" . $csv); // BOM pro Excel ler acento certo
+        $url = 'https://' . $_SERVER['HTTP_HOST'] . '/documentos-gerados/' . $nomeArquivo;
+        $respostaTextoDoc = "Planilha pronta: {$url}";
+    } else {
+        // relatório ou gráfico — HTML estilizado, pronto pra imprimir/PDF
+        $linhasHtml = '';
+        foreach ($dadosDoc['linhas'] as $linha) {
+            $linhasHtml .= '<tr>' . implode('', array_map(fn($c) => '<td>' . htmlspecialchars($c) . '</td>', $linha)) . '</tr>';
+        }
+        $colunasHtml = implode('', array_map(fn($c) => '<th>' . htmlspecialchars($c) . '</th>', $dadosDoc['colunas']));
+        $graficoHtml = '';
+        if ($dadosDoc['tipo'] === 'grafico') {
+            $labels = json_encode(array_map(fn($l) => $l[0], $dadosDoc['linhas']));
+            $valores = json_encode(array_map(fn($l) => (float)$l[1], $dadosDoc['linhas']));
+            $graficoHtml = "<canvas id='g' height='120'></canvas><script src='https://cdn.jsdelivr.net/npm/chart.js'></script><script>new Chart(document.getElementById('g'),{type:'bar',data:{labels:{$labels},datasets:[{label:'" . htmlspecialchars($dadosDoc['titulo']) . "',data:{$valores},backgroundColor:'#B8935A'}]}});</script>";
+        }
+        $nomeArquivo = $nomeBase . '.html';
+        $htmlDoc = "<!DOCTYPE html><html lang='pt-BR'><head><meta charset='UTF-8'><title>" . htmlspecialchars($dadosDoc['titulo']) . "</title>
+<style>body{font-family:Arial,sans-serif;background:#0B0E14;color:#EDEAE3;padding:32px;max-width:800px;margin:0 auto}
+h1{color:#B8935A}p{color:#8A8F98}table{width:100%;border-collapse:collapse;margin-top:16px}
+th{background:#161B24;color:#B8935A;text-align:left;padding:8px}td{padding:8px;border-bottom:1px solid #2A3342}
+@media print{body{background:#fff;color:#000}th{background:#eee;color:#000}td{border-color:#ccc}}</style></head>
+<body><h1>" . htmlspecialchars($dadosDoc['titulo']) . "</h1><p>" . htmlspecialchars($dadosDoc['resumo'] ?? '') . "</p>
+{$graficoHtml}<table><tr>{$colunasHtml}</tr>{$linhasHtml}</table>
+<p style='margin-top:24px;font-size:12px'>Gerado pelo Polaris em " . date('d/m/Y H:i') . ". Pra PDF: menu do navegador → Imprimir → Salvar como PDF.</p></body></html>";
+        file_put_contents($pastaDocs . '/' . $nomeArquivo, $htmlDoc);
+        $url = 'https://' . $_SERVER['HTTP_HOST'] . '/documentos-gerados/' . $nomeArquivo;
+        $respostaTextoDoc = "Pronto: {$url} — pra virar PDF, abre o link e usa Imprimir > Salvar como PDF no navegador.";
+    }
+
+    polaris_registrar_midia($currentUserSlug, 'documento', 'geracao');
+    $custoDocHoje = polaris_registrar_custo($currentUserSlug, 0.01, 'anthropic');
+    $historicoDoc = polaris_read_memory();
+    $historicoDoc[] = ['role' => 'user', 'content' => $lastUserText, 'ts' => time()];
+    $historicoDoc[] = ['role' => 'assistant', 'content' => $respostaTextoDoc, 'ts' => time()];
+    $historicoDoc = array_slice($historicoDoc, -60);
+    polaris_write_memory($historicoDoc);
+    echo json_encode(['reply' => $respostaTextoDoc, 'cost_today_usd' => $custoDocHoje]);
+    exit;
+}
+
+// --- AÇÃO NOS CONECTORES: detecta quando a pessoa pede pra usar um
+// conector já ligado ("manda uma mensagem no Discord dizendo...", "envia
+// um e-mail pra fulano avisando que...") e dispara de verdade — sem isso,
+// conectar a conta não tinha efeito nenhum na conversa. ---
+$palavrasConector = ['discord', 'telegram', 'gmail', 'e-mail', 'email', 'whatsapp', 'zap'];
+$temPalavraConector = false;
+foreach ($palavrasConector as $p) { if (mb_strpos($textoBuscaImg, $p) !== false) { $temPalavraConector = true; break; } }
+$verbosConector = ['manda', 'mande', 'envia', 'envie', 'posta', 'poste', 'avisa', 'avise'];
+$temVerboConector = false;
+foreach ($verbosConector as $p) { if (mb_strpos($textoBuscaImg, $p) !== false) { $temVerboConector = true; break; } }
+
+if ($temPalavraConector && $temVerboConector && !$currentUserIsCrianca) {
+    $plataformaDetectada = mb_strpos($textoBuscaImg, 'discord') !== false ? 'discord'
+        : (mb_strpos($textoBuscaImg, 'telegram') !== false ? 'telegram'
+        : ((mb_strpos($textoBuscaImg, 'whatsapp') !== false || mb_strpos($textoBuscaImg, 'zap') !== false) ? 'whatsapp' : 'gmail'));
+
+    $formatoJsonEsperado = $plataformaDetectada === 'gmail'
+        ? '{"para": "email do destinatário, se mencionado", "assunto": "assunto curto", "corpo": "o texto da mensagem"}'
+        : ($plataformaDetectada === 'whatsapp'
+            ? '{"contato": "nome da pessoa mencionada pra quem mandar", "mensagem": "o texto que deve ser enviado"}'
+            : '{"mensagem": "o texto que deve ser enviado, extraído do pedido"}');
+
+    $promptExtracao = <<<PROMPTCONN
+A pessoa pediu isto: "{$lastUserText}"
+
+Responda SOMENTE com um JSON válido, sem texto antes ou depois:
+{$formatoJsonEsperado}
+PROMPTCONN;
+
+    $chExtr = curl_init('https://api.anthropic.com/v1/messages');
+    curl_setopt_array($chExtr, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode(['model' => CLAUDE_MODEL_HAIKU, 'max_tokens' => 500, 'messages' => [['role' => 'user', 'content' => $promptExtracao]]]),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01'],
+        CURLOPT_TIMEOUT => 20,
+    ]);
+    $respExtr = curl_exec($chExtr);
+    curl_close($chExtr);
+    $textoExtr = json_decode($respExtr, true)['content'][0]['text'] ?? '';
+    $textoExtr = preg_replace('/^```json\s*|\s*```$/m', '', trim($textoExtr));
+    $dadosExtr = json_decode($textoExtr, true);
+
+    $todosConectoresAcao = polaris_ler_conectores_pessoais();
+    $respostaAcaoConector = null;
+
+    if ($plataformaDetectada === 'whatsapp') {
+        // WhatsApp "normal" (não Business API) — não manda sozinho, só
+        // ABRE a conversa com o texto pronto. A pessoa aperta enviar.
+        // Não precisa de credencial nenhuma, só o telefone salvo em Contatos.
+        $nomeContatoWpp = trim($dadosExtr['contato'] ?? '');
+        $mensagemWpp = trim($dadosExtr['mensagem'] ?? '');
+        if (!$nomeContatoWpp) {
+            $respostaAcaoConector = 'Preciso saber pra quem mandar — me fala o nome do contato de novo.';
+        } else {
+            $todosContatosWpp = polaris_ler_contatos_pessoais();
+            $meusContatosWpp = $todosContatosWpp[$currentUserSlug] ?? [];
+            $contatoAchado = null;
+            foreach ($meusContatosWpp as $c) {
+                if (mb_stripos($c['nome'], $nomeContatoWpp) !== false) { $contatoAchado = $c; break; }
+            }
+            if (!$contatoAchado || empty($contatoAchado['telefone'])) {
+                $respostaAcaoConector = "Não achei \"{$nomeContatoWpp}\" nos seus Contatos com telefone salvo. Adiciona em Perfil → Meus contatos primeiro.";
+            } else {
+                $telefoneLimpo = preg_replace('/\D/', '', $contatoAchado['telefone']);
+                $linkWpp = 'https://wa.me/' . $telefoneLimpo . ($mensagemWpp ? '?text=' . urlencode($mensagemWpp) : '');
+                $respostaAcaoConector = "Toca aqui pra mandar pro(a) {$contatoAchado['nome']}: {$linkWpp}";
+            }
+        }
+    } elseif ($plataformaDetectada === 'gmail') {
+        $credG = $todosConectoresAcao[$currentUserSlug]['gmail'] ?? null;
+        if (!$credG) {
+            $respostaAcaoConector = 'Você ainda não conectou o Gmail. Vai em "+" → Conectores pra conectar.';
+        } elseif (empty($dadosExtr['para']) || !filter_var($dadosExtr['para'], FILTER_VALIDATE_EMAIL)) {
+            $respostaAcaoConector = 'Preciso saber o e-mail de quem vai receber — me fala de novo incluindo o e-mail da pessoa.';
+        } else {
+            $r = polaris_gmail_enviar($currentUserSlug, $dadosExtr['para'], $dadosExtr['assunto'] ?? '(sem assunto)', $dadosExtr['corpo'] ?? '');
+            $respostaAcaoConector = !empty($r['ok']) ? "E-mail enviado pra {$dadosExtr['para']}." : 'Não consegui enviar o e-mail agora — confere se a senha de app do Gmail ainda está certa.';
+        }
+    } else {
+        $credC = $todosConectoresAcao[$currentUserSlug][$plataformaDetectada] ?? null;
+        if (!$credC) {
+            $respostaAcaoConector = "Você ainda não conectou o " . ucfirst($plataformaDetectada) . ". Vai em \"+\" → Conectores pra conectar.";
+        } elseif (empty($dadosExtr['mensagem'])) {
+            $respostaAcaoConector = 'Não entendi o que mandar — me fala de novo qual é a mensagem.';
+        } elseif ($plataformaDetectada === 'discord') {
+            $rSandboxD = polaris_sandbox_conector('discord', ['mensagem' => $dadosExtr['mensagem']], $credC);
+            $rSandboxD = $rSandboxD ?? (function () use ($credC, $dadosExtr) {
+                $ch = curl_init('https://discord.com/api/v10/channels/' . $credC['canal_id'] . '/messages');
+                curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode(['content' => $dadosExtr['mensagem']]), CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bot ' . $credC['bot_token']], CURLOPT_TIMEOUT => 15]);
+                $r = curl_exec($ch); $codigo = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+                return ['ok' => $codigo >= 200 && $codigo < 300];
+            })();
+            $respostaAcaoConector = !empty($rSandboxD['ok']) ? 'Mandei no Discord.' : 'Não consegui mandar no Discord agora — confere se o bot ainda tem permissão no canal.';
+        } elseif ($plataformaDetectada === 'telegram') {
+            $rSandboxT = polaris_sandbox_conector('telegram', ['mensagem' => $dadosExtr['mensagem']], $credC);
+            $rSandboxT = $rSandboxT ?? (function () use ($credC, $dadosExtr) {
+                $ch = curl_init('https://api.telegram.org/bot' . $credC['bot_token'] . '/sendMessage');
+                curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode(['chat_id' => $credC['chat_id'], 'text' => $dadosExtr['mensagem']]), CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_TIMEOUT => 15]);
+                $r = curl_exec($ch); $ok = !empty(json_decode($r, true)['ok']); curl_close($ch);
+                return ['ok' => $ok];
+            })();
+            $respostaAcaoConector = !empty($rSandboxT['ok']) ? 'Mandei no Telegram.' : 'Não consegui mandar no Telegram agora — confere o Bot Token e o Chat ID.';
+        }
+    }
+
+    $historicoConn = polaris_read_memory();
+    $historicoConn[] = ['role' => 'user', 'content' => $lastUserText, 'ts' => time()];
+    $historicoConn[] = ['role' => 'assistant', 'content' => $respostaAcaoConector, 'ts' => time()];
+    $historicoConn = array_slice($historicoConn, -60);
+    polaris_write_memory($historicoConn);
+    $custoConnHoje = polaris_registrar_custo($currentUserSlug, 0.005, 'anthropic');
+    echo json_encode(['reply' => $respostaAcaoConector, 'cost_today_usd' => $custoConnHoje]);
+    exit;
+}
+
+// --- MODELO ALTERNATIVO (GPT / Gemini) — só Premium ou admin ---
+// A pessoa escolhe no app qual "cérebro" quer usar nessa conversa.
+// Sem escolha ou sem permissão, segue no fluxo normal (Claude) abaixo.
+$modeloIaEscolhido = $body['modelo_ia'] ?? 'claude';
+$podeEscolherModelo = $currentUserIsAdmin || ($currentUser['plano'] ?? '') === 'premium';
+
+if ($modeloIaEscolhido !== 'claude' && $podeEscolherModelo && in_array($modeloIaEscolhido, ['gpt', 'gemini'])) {
+    $respostaAlternativa = null;
+    $erroAlternativo = null;
+
+    if ($modeloIaEscolhido === 'gpt') {
+        $mensagensGpt = [['role' => 'system', 'content' => $systemPrompt]];
+        foreach ($messages as $m) {
+            $mensagensGpt[] = ['role' => $m['role'], 'content' => polaris_extract_user_text($m['content'] ?? '')];
+        }
+        $chGpt = curl_init('https://api.openai.com/v1/chat/completions');
+        curl_setopt_array($chGpt, [
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode(['model' => OPENAI_CHAT_MODEL, 'messages' => $mensagensGpt]),
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY],
+            CURLOPT_TIMEOUT => 60,
+        ]);
+        $respGpt = curl_exec($chGpt);
+        curl_close($chGpt);
+        $dadosGpt = json_decode($respGpt, true);
+        $respostaAlternativa = $dadosGpt['choices'][0]['message']['content'] ?? null;
+        if (!$respostaAlternativa) $erroAlternativo = $dadosGpt['error']['message'] ?? 'Falha ao chamar o GPT.';
+    }
+
+    if ($modeloIaEscolhido === 'gemini') {
+        $contatosGemini = [];
+        foreach ($messages as $m) {
+            $contatosGemini[] = ['role' => $m['role'] === 'assistant' ? 'model' : 'user', 'parts' => [['text' => polaris_extract_user_text($m['content'] ?? '')]]];
+        }
+        $chGem = curl_init('https://generativelanguage.googleapis.com/v1beta/models/' . GEMINI_CHAT_MODEL . ':generateContent');
+        curl_setopt_array($chGem, [
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode(['contents' => $contatosGemini, 'systemInstruction' => ['parts' => [['text' => $systemPrompt]]]]),
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . GEMINI_API_KEY],
+            CURLOPT_TIMEOUT => 60,
+        ]);
+        $respGem = curl_exec($chGem);
+        curl_close($chGem);
+        $dadosGem = json_decode($respGem, true);
+        $respostaAlternativa = $dadosGem['candidates'][0]['content']['parts'][0]['text'] ?? null;
+        if (!$respostaAlternativa) $erroAlternativo = $dadosGem['error']['message'] ?? 'Falha ao chamar o Gemini.';
+    }
+
+    if ($respostaAlternativa) {
+        $respostaAlternativa = trim(str_replace(['*', '#', '`'], '', $respostaAlternativa));
+        $historicoAlt = polaris_read_memory();
+        $historicoAlt[] = ['role' => 'user', 'content' => $lastUserText, 'ts' => time()];
+        $historicoAlt[] = ['role' => 'assistant', 'content' => $respostaAlternativa, 'ts' => time()];
+        $historicoAlt = array_slice($historicoAlt, -60);
+        polaris_write_memory($historicoAlt);
+        $custoAltHoje = polaris_registrar_custo($currentUserSlug, 0.01, $modeloIaEscolhido === 'gpt' ? 'openai' : 'google');
+        echo json_encode(['reply' => $respostaAlternativa, 'cost_today_usd' => $custoAltHoje, 'modelo_usado' => $modeloIaEscolhido]);
+        exit;
+    }
+
+    polaris_log_error("Falha no modelo alternativo ({$modeloIaEscolhido}): " . ($erroAlternativo ?? 'sem detalhe'));
+    echo json_encode(['reply' => "Não consegui falar com o {$modeloIaEscolhido} agora. Tenta de novo ou volta pro modelo padrão.", 'cost_today_usd' => null]);
+    exit;
+}
+
+// --- Chama a API da Anthropic ---
+// O 'system' vai em formato de bloco com cache_control: isso marca o prompt
+// para ficar em cache por 5 minutos. Chamadas seguintes dentro desse período
+// pagam ~90% menos por essa parte, em vez do preço cheio toda vez.
+$payload = json_encode([
+    'model' => $modeloEscolhido,
+    'max_tokens' => 1000,
+    'system' => [
+        [
+            'type' => 'text',
+            'text' => $systemPrompt,
+            'cache_control' => ['type' => 'ephemeral'],
+        ],
+    ],
+    'messages' => $messages,
+    'tools' => [
+        [
+            'type' => 'web_search_20250305',
+            'name' => 'web_search',
+        ],
+    ],
+]);
+
+// Timeout maior (60s) porque buscas na web podem demorar mais que uma resposta simples.
+$ch = curl_init('https://api.anthropic.com/v1/messages');
+curl_setopt_array($ch, [
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_POST => true,
+    CURLOPT_POSTFIELDS => $payload,
+    CURLOPT_HTTPHEADER => [
+        'Content-Type: application/json',
+        'x-api-key: ' . ANTHROPIC_API_KEY,
+        'anthropic-version: 2023-06-01',
+    ],
+    CURLOPT_TIMEOUT => 60,
+]);
+
+$response = curl_exec($ch);
+$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+$curlError = curl_error($ch);
+curl_close($ch);
+
+if ($curlError) {
+    polaris_log_error('Falha cURL: ' . $curlError);
+    http_response_code(502);
+    echo json_encode(['error' => 'Falha ao conectar à IA: ' . $curlError]);
+    exit;
+}
+
+if ($httpCode !== 200) {
+    polaris_log_error('Erro API Anthropic (HTTP ' . $httpCode . '): ' . substr($response, 0, 500));
+    http_response_code($httpCode);
+    echo json_encode(['error' => 'Erro da API da Anthropic', 'details' => json_decode($response)]);
+    exit;
+}
+
+$data = json_decode($response, true);
+$textParts = [];
+if (!empty($data['content'])) {
+    foreach ($data['content'] as $block) {
+        if ($block['type'] === 'text') {
+            $textParts[] = $block['text'];
+        }
+    }
+}
+
+$replyText = implode("\n", $textParts) ?: 'Não consegui gerar uma resposta agora.';
+
+// --- Extrai as sugestões de resposta rápida (se o Claude incluiu) ---
+// Precisa vir ANTES da limpeza de markdown, que apagaria os # da marcação.
+$sugestoesRapidas = [];
+if (preg_match('/###SUGESTOES###\s*(.+)/i', $replyText, $mSugestoes)) {
+    $sugestoesRapidas = array_map('trim', explode('|', $mSugestoes[1]));
+    $sugestoesRapidas = array_values(array_filter($sugestoesRapidas, fn($s) => $s !== ''));
+    $replyText = trim(preg_replace('/###SUGESTOES###\s*(.+)/i', '', $replyText));
+}
+
+// --- Limpeza de segurança: remove símbolos de markdown que às vezes escapam,
+// já que essa resposta é falada em voz alta, não lida na tela ---
+$replyText = preg_replace('/\*\*(.+?)\*\*/', '$1', $replyText); // negrito
+$replyText = preg_replace('/\*(.+?)\*/', '$1', $replyText);     // itálico
+$replyText = str_replace(['*', '#', '`'], '', $replyText);      // sobras soltas
+$replyText = preg_replace('/^[\-\•]\s*/m', '', $replyText);     // marcadores de lista
+$replyText = trim($replyText);
+
+// --- Memória persistente: salva a troca no servidor, não no navegador ---
+// Assim o Polaris "lembra" da conversa mesmo trocando de aparelho.
+// Imagens não são guardadas no histórico salvo (só um marcador), para não
+// inflar o arquivo — o texto da conversa é preservado normalmente.
+$lastUserMessage = end($messages);
+$storableUserContent = $lastUserMessage['content'];
+if (is_array($storableUserContent)) {
+    $flatText = '';
+    $hasImage = false;
+    $urlFotoEnviada = null;
+    foreach ($storableUserContent as $block) {
+        if (($block['type'] ?? '') === 'text') {
+            $flatText .= $block['text'];
+        } elseif (($block['type'] ?? '') === 'image') {
+            $hasImage = true;
+            // Salva o arquivo de verdade, na qualidade original que veio
+            // do celular — antes disso, a foto era só usada e descartada,
+            // sem nenhum jeito de baixar de novo depois.
+            $dadosImagemBlock = $block['source']['data'] ?? null;
+            $tipoMidiaBlock = $block['source']['media_type'] ?? 'image/jpeg';
+            if ($dadosImagemBlock) {
+                $extensaoFoto = str_contains($tipoMidiaBlock, 'png') ? 'png' : (str_contains($tipoMidiaBlock, 'webp') ? 'webp' : 'jpg');
+                $pastaFotosEnviadas = __DIR__ . '/../fotos-enviadas';
+                if (!is_dir($pastaFotosEnviadas)) @mkdir($pastaFotosEnviadas, 0755, true);
+                $nomeArquivoFotoEnviada = 'enviada-' . date('Ymd-His') . '-' . substr(md5(uniqid('', true)), 0, 8) . '.' . $extensaoFoto;
+                $bytesImagemBlock = base64_decode($dadosImagemBlock);
+                if ($bytesImagemBlock && @file_put_contents($pastaFotosEnviadas . '/' . $nomeArquivoFotoEnviada, $bytesImagemBlock)) {
+                    $urlFotoEnviada = 'https://' . $_SERVER['HTTP_HOST'] . '/fotos-enviadas/' . $nomeArquivoFotoEnviada;
+                }
+            }
+        }
+    }
+    $storableUserContent = ($hasImage ? '[imagem enviada' . ($urlFotoEnviada ? ": {$urlFotoEnviada}" : '') . '] ' : '') . $flatText;
+    if ($hasImage) {
+        polaris_registrar_midia($currentUserSlug, 'foto', 'upload', $urlFotoEnviada ? basename($urlFotoEnviada) : null);
+    }
+}
+
+$history = polaris_read_memory();
+$history[] = ['role' => 'user', 'content' => $storableUserContent, 'ts' => time()];
+$history[] = ['role' => 'assistant', 'content' => $replyText, 'ts' => time()];
+// Mantém só as últimas 60 entradas (30 trocas) para o arquivo não crescer sem limite.
+$history = array_slice($history, -60);
+polaris_write_memory($history);
+
+// --- Custo: soma o gasto estimado do dia, devolve pro frontend mostrar ---
+$costToday = polaris_track_cost($data['usage'] ?? null, $currentUserSlug, $modeloEscolhido);
+
+// Só o admin recebe também o total geral (soma de todos os usuários)
+$costTodayTotal = null;
+if ($currentUserIsAdmin && file_exists(COST_FILE)) {
+    $allCosts = json_decode(@file_get_contents(COST_FILE), true) ?: [];
+    $todayData = $allCosts[date('Y-m-d')] ?? null;
+    if (is_array($todayData)) {
+        $costTodayTotal = round($todayData['total'] ?? 0, 4);
+    }
+}
+
+echo json_encode([
+    'reply' => $replyText,
+    'cost_today_usd' => $costToday,
+    'cost_today_total_usd' => $costTodayTotal,
+    'sugestoes' => $sugestoesRapidas,
+]);

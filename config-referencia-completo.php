@@ -1,0 +1,81 @@
+<?php
+// ============================================================
+// CONFIG.PHP DE REFERÊNCIA — TUDO que precisa existir
+// ============================================================
+// NÃO SOBE ESSE ARQUIVO INTEIRO por cima do seu real — ele tem os
+// dados reais (usuários, chaves). Use isso só como CHECKLIST: abre
+// seu config.php de verdade no servidor e confirma que cada linha
+// abaixo existe lá, com o valor real no lugar de "COLE_...".
+// ============================================================
+
+// --- IA principal (Anthropic/Claude) ---
+define('ANTHROPIC_API_KEY', 'SUA_CHAVE_REAL_AQUI');
+define('ALLOWED_ORIGIN', 'https://starspolaris.com');
+define('CLAUDE_MODEL_HAIKU', 'claude-haiku-4-5-20251001');
+define('CLAUDE_MODEL_SONNET', 'claude-sonnet-5');
+
+// --- Usuários (exemplo — os seus têm os campos reais) ---
+define('POLARIS_USERS', [
+    'TOKEN_AQUI' => [
+        'slug' => 'sergio', 'nome' => 'Sérgio Henrique', 'admin' => true,
+    ],
+    // Daniela, Luiz, Bruno, Nilton — cada um com slug/nome/admin(false)/
+    // plano/imagem/video/idade/crianca/responsavel conforme o caso
+]);
+
+// --- Segurança / memória ---
+define('POLARIS_ENCRYPTION_KEY', 'SUA_CHAVE_DE_CRIPTOGRAFIA_AQUI');
+define('POLARIS_SENHA_CODIGO', 'sua senha falada do recurso código');
+define('LIMITE_DIARIO_NAO_ADMIN', 0.50);
+
+// --- Geração de imagem (OpenAI) ---
+define('OPENAI_API_KEY', 'COLE_SUA_CHAVE_OPENAI_AQUI');
+define('IMAGE_GEN_COST_USD', 0.04);
+
+// --- Geração de vídeo (Google Veo / Gemini) ---
+define('GEMINI_API_KEY', 'COLE_SUA_CHAVE_GEMINI_AQUI');
+define('VIDEO_GEN_COST_USD', 3.20);       // Veo 3.1 Padrão
+define('VIDEO_GEN_COST_FAST_USD', 0.80);  // Veo 3.1 Fast (padrão do sistema)
+define('VIDEO_GEN_COST_LITE_USD', 0.40);  // Veo 3.1 Lite
+
+// --- Modelos alternativos de texto (Premium/admin escolhem) ---
+define('OPENAI_CHAT_MODEL', 'gpt-4o');           // confirme se ainda é o atual
+define('GEMINI_CHAT_MODEL', 'gemini-2.0-flash'); // confirme se ainda é o atual
+
+// --- Bíblia (versículo do dia) ---
+define('BIBLE_API_TOKEN', 'COLE_QUANDO_TIVER'); // geralmente funciona sem, é fallback
+
+// --- Google Sheets (conta de serviço, configurar 1x) ---
+define('GOOGLE_SERVICE_ACCOUNT_JSON', 'COLE_QUANDO_TIVER'); // JSON inteiro da conta de serviço
+
+// --- Conectores de redes sociais (preencher só quando conectar cada um) ---
+define('WHATSAPP_TOKEN', 'COLE_QUANDO_TIVER');
+define('WHATSAPP_PHONE_ID', 'COLE_QUANDO_TIVER');
+define('WHATSAPP_VERIFY_TOKEN', 'COLE_QUANDO_TIVER');
+define('INSTAGRAM_TOKEN', 'COLE_QUANDO_TIVER');
+define('INSTAGRAM_BUSINESS_ID', 'COLE_QUANDO_TIVER');
+define('TIKTOK_CLIENT_KEY', 'COLE_QUANDO_TIVER');
+define('TIKTOK_CLIENT_SECRET', 'COLE_QUANDO_TIVER');
+define('TIKTOK_ACCESS_TOKEN', 'COLE_QUANDO_TIVER');
+define('YOUTUBE_API_KEY', 'COLE_QUANDO_TIVER');
+define('YOUTUBE_OAUTH_TOKEN', 'COLE_QUANDO_TIVER');
+define('FACEBOOK_PAGE_TOKEN', 'COLE_QUANDO_TIVER');
+define('FACEBOOK_PAGE_ID', 'COLE_QUANDO_TIVER');
+define('LINKEDIN_ACCESS_TOKEN', 'COLE_QUANDO_TIVER');
+define('LINKEDIN_ORG_ID', 'COLE_QUANDO_TIVER');
+define('X_API_KEY', 'COLE_QUANDO_TIVER');
+define('X_API_SECRET', 'COLE_QUANDO_TIVER');
+define('X_ACCESS_TOKEN', 'COLE_QUANDO_TIVER');
+define('X_ACCESS_SECRET', 'COLE_QUANDO_TIVER');
+
+// --- Backup automático ---
+define('BACKUP_EMAIL_DESTINO', 'COLE_SEU_EMAIL_AQUI');
+
+// --- Monetização / afiliados ---
+define('HOTMART_CLIENT_ID', 'COLE_QUANDO_TIVER');
+define('HOTMART_CLIENT_SECRET', 'COLE_QUANDO_TIVER');
+define('HOTMART_BASIC_TOKEN', 'COLE_QUANDO_TIVER');
+define('EDUZZ_API_KEY', 'COLE_QUANDO_TIVER');
+define('KIWIFY_CLIENT_ID', 'COLE_QUANDO_TIVER');
+define('KIWIFY_CLIENT_SECRET', 'COLE_QUANDO_TIVER');
+define('MONETIZZE_TOKEN', 'COLE_QUANDO_TIVER');

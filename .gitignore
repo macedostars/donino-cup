@@ -1,0 +1,15 @@
+# Segredos e credenciais nunca entram no controle de versão
+polaris-secrets/
+config.php
+*.env
+.env*
+
+# Logs de runtime — podem conter fragmentos de segredo em stack traces
+*.log
+error_log
+
+# Dependências / build
+vendor/
+node_modules/
+dist/
+build/

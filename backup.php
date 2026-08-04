@@ -1,0 +1,123 @@
+<?php
+// ============================================================
+// BACKUP.PHP — Cópia de segurança diária, automática
+// ============================================================
+// Rodado via CRON JOB do cPanel (não é acessado pelo navegador).
+// Zipa os arquivos de polaris-secrets/ (memória, custos, conectores,
+// etc — tudo, exceto as chaves de API do config.php) e envia por
+// e-mail pro admin. Também guarda uma cópia local com rotação (só os
+// últimos 7 dias), como segunda camada.
+//
+// Como agendar no cPanel:
+// 1. cPanel → "Cron Jobs"
+// 2. Adiciona um novo: rodar 1x por dia (ex: todo dia às 03:00)
+// 3. Comando: php /home2/SEU_USUARIO/starspolaris.com/api/backup.php
+//    (troca SEU_USUARIO pelo usuário certo do seu cPanel)
+// ============================================================
+
+require_once __DIR__ . '/../../polaris-secrets/config.php';
+
+// Só roda por linha de comando (CRON), nunca pelo navegador — proteção
+// extra, já que esse script mexe com arquivo sensível.
+if (php_sapi_name() !== 'cli') {
+    http_response_code(403);
+    echo 'Acesso negado.';
+    exit;
+}
+
+$pastaSecrets = __DIR__ . '/../../polaris-secrets';
+$pastaBackups = $pastaSecrets . '/backups';
+if (!is_dir($pastaBackups)) mkdir($pastaBackups, 0700, true);
+
+$dataHoje = date('Y-m-d');
+$nomeZip = "backup-polaris-{$dataHoje}.zip";
+$caminhoZip = $pastaBackups . '/' . $nomeZip;
+
+// --- Monta o ZIP com tudo de polaris-secrets, EXCETO config.php
+// (as chaves de API não devem estar no backup por e-mail) ---
+$zip = new ZipArchive();
+if ($zip->open($caminhoZip, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true) {
+    $arquivos = glob($pastaSecrets . '/*');
+    foreach ($arquivos as $caminho) {
+        $nomeArquivo = basename($caminho);
+        if ($nomeArquivo === 'config.php' || $nomeArquivo === 'backups') continue;
+        if (is_file($caminho)) {
+            $zip->addFile($caminho, $nomeArquivo);
+        }
+    }
+    $zip->close();
+    echo "Backup criado: {$nomeZip}\n";
+} else {
+    echo "Falha ao criar o ZIP.\n";
+    exit;
+}
+
+// --- Rotação: apaga backups com mais de 7 dias ---
+foreach (glob($pastaBackups . '/backup-polaris-*.zip') as $antigo) {
+    if (filemtime($antigo) < strtotime('-7 days')) {
+        @unlink($antigo);
+    }
+}
+
+// --- Envia por e-mail (segunda cópia, fora do servidor) ---
+// Usa a mesma lógica de SMTP do Gmail, mas com a credencial do ADMIN
+// (precisa o admin ter conectado o próprio Gmail em "+" → Conectores)
+define('CONECTORES_PESSOAIS_FILE', $pastaSecrets . '/conectores-pessoais.enc');
+function polaris_decrypt_backup($encoded) {
+    $raw = base64_decode($encoded);
+    if ($raw === false || strlen($raw) < 17) return null;
+    $iv = substr($raw, 0, 16);
+    $cipherText = substr($raw, 16);
+    $plain = openssl_decrypt($cipherText, 'aes-256-cbc', POLARIS_ENCRYPTION_KEY, 0, $iv);
+    return $plain === false ? null : $plain;
+}
+
+$slugAdmin = null;
+foreach (POLARIS_USERS as $info) {
+    if (!empty($info['admin'])) { $slugAdmin = $info['slug']; break; }
+}
+
+$emailEnviado = false;
+if ($slugAdmin && file_exists(CONECTORES_PESSOAIS_FILE)) {
+    $encoded = file_get_contents(CONECTORES_PESSOAIS_FILE);
+    $raw = polaris_decrypt_backup($encoded);
+    $todosConectores = $raw ? (json_decode($raw, true) ?: []) : [];
+    $credGmail = $todosConectores[$slugAdmin]['gmail'] ?? null;
+
+    if ($credGmail && !empty($credGmail['email']) && !empty($credGmail['app_password'])) {
+        $destino = (defined('BACKUP_EMAIL_DESTINO') && strpos(BACKUP_EMAIL_DESTINO, 'COLE_') !== 0) ? BACKUP_EMAIL_DESTINO : $credGmail['email'];
+        $emailRemetente = $credGmail['email'];
+        $senhaApp = str_replace(' ', '', $credGmail['app_password']);
+        $zipBase64 = base64_encode(file_get_contents($caminhoZip));
+        $boundary = md5(uniqid());
+
+        $conexao = @stream_socket_client('ssl://smtp.gmail.com:465', $codErro, $msgErro, 15);
+        if ($conexao) {
+            $ler = function () use ($conexao) { return fgets($conexao, 515); };
+            $enviar = function ($cmd) use ($conexao) { fwrite($conexao, $cmd . "\r\n"); };
+            $ler();
+            $enviar('EHLO starspolaris.com'); $ler();
+            $enviar('AUTH LOGIN'); $ler();
+            $enviar(base64_encode($emailRemetente)); $ler();
+            $enviar(base64_encode($senhaApp)); $respAuth = $ler();
+            if (strpos($respAuth, '235') === 0) {
+                $enviar("MAIL FROM:<{$emailRemetente}>"); $ler();
+                $enviar("RCPT TO:<{$destino}>"); $ler();
+                $enviar('DATA'); $ler();
+                $corpo = "Subject: Backup diário do Polaris - {$dataHoje}\r\n";
+                $corpo .= "From: {$emailRemetente}\r\nTo: {$destino}\r\n";
+                $corpo .= "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"{$boundary}\"\r\n\r\n";
+                $corpo .= "--{$boundary}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nBackup automático em anexo.\r\n\r\n";
+                $corpo .= "--{$boundary}\r\nContent-Type: application/zip; name=\"{$nomeZip}\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"{$nomeZip}\"\r\n\r\n";
+                $corpo .= chunk_split($zipBase64) . "\r\n--{$boundary}--\r\n.";
+                $enviar($corpo);
+                $respEnvio = $ler();
+                $enviar('QUIT');
+                $emailEnviado = strpos($respEnvio, '250') === 0;
+            }
+            fclose($conexao);
+        }
+    }
+}
+
+echo $emailEnviado ? "Backup enviado por e-mail.\n" : "Backup salvo só localmente (conecta o Gmail do admin pra também enviar por e-mail).\n";
