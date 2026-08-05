@@ -36,3 +36,77 @@ este arquivo existe para dar contexto rápido sobre decisões de segurança.
 - Autoria dos commits deste repositório usa `--author="Macedo Stars
   <macedostars@gmail.com>"` por commit, sem alteração de `git config` local
   ou global (regra explícita do projeto).
+
+## 2026-08-05 — Parte 1: Histórico de conversas navegável por tópico
+
+**Decisões de arquitetura (divergências conscientes do pedido literal, por
+não existir a base assumida no repositório):**
+- **Sem banco de dados SQL.** O `polaris.php` de produção não usa nenhum
+  banco relacional hoje — tudo é arquivo JSON puro ou criptografado (`.enc`,
+  AES-256-CBC) fora da pasta pública, sem `PDO`/`mysqli` em lugar nenhum, e
+  sem nenhuma credencial de banco em `config-referencia-completo.php`.
+  Introduzir MySQL exigiria o usuário provisionar um banco na hospedagem
+  (HostGator/cPanel) e configurar credenciais que não estão disponíveis
+  aqui — uma mudança de infraestrutura que este ambiente não tem como
+  validar nem fazer o usuário configurar no meio do fluxo. Optei por manter
+  a "estrutura de banco de dados" pedida no mesmo modelo já usado por todo
+  o resto do sistema: um arquivo `.enc` (AES-256-CBC, mesma criptografia da
+  memória) por usuário, em `polaris-secrets/conversas/conversas-{slug}.enc`,
+  guardando um array de conversas (cada uma com id, título, timestamps e
+  mensagens). Full histórico de mensagens, sem o corte de 30 trocas que já
+  existe no `MEMORY_FILE` (que continua intocado, alimentando o contexto da
+  IA como antes).
+- **Endpoints como `acao` POST, não rotas `GET` literais.** O `polaris.php`
+  não tem roteador — é um único endpoint POST que despacha por
+  `$body['acao']`, e rejeita qualquer método que não seja POST/OPTIONS com
+  405 antes de qualquer lógica de negócio. Criar `GET /historico-conversas`
+  e `GET /conversa/{id}` de verdade exigiria reestruturar o bootstrap do
+  arquivo (o gate de método) de um jeito que afeta todos os ~80 endpoints
+  existentes em produção — risco desproporcional pro pedido. Implementei o
+  equivalente dentro da convenção existente: `acao: 'historico_conversas'`
+  (aceita `busca` opcional) e `acao: 'ver_conversa'` (recebe `id`).
+- **Frontend novo, não integração a um app existente.** Nenhum repositório
+  de frontend foi encontrado (`list_repos`/`search_repositories` sob
+  `macedostars` só retornam os dois backends). Criado
+  `frontend/` — um app React (Vite) novo e mínimo, isolado, hospedando só o
+  componente pedido (`ConversationSidebar`). Não é o app real de produção;
+  precisa ser integrado onde o frontend real mora, ou adotado como base se
+  não existir nenhum.
+
+**O que foi feito:**
+- `polaris.php`: novo storage `CONVERSAS_DIR`/`CONVERSAS_FILE` +
+  `polaris_ler_conversas()`/`polaris_salvar_conversas()` (cap de 500
+  conversas por pessoa). Novos endpoints `historico_conversas` (lista,
+  título = ~40 primeiros caracteres da 1ª mensagem, mais recente primeiro,
+  busca por palavra-chave no conteúdo salvo) e `ver_conversa` (conteúdo
+  completo, escopado ao arquivo da própria pessoa — sem cruzamento entre
+  usuários). O fluxo de chat existente agora também persiste cada troca na
+  conversa ativa (por `conversa_id` opcional no corpo — se não vier, ou não
+  existir mais, começa conversa nova) e devolve `conversa_id` na resposta.
+- `frontend/`: componente `ConversationSidebar` (busca com debounce, lista
+  clicável, botão "+ Nova conversa"), `api.js` (cliente do endpoint único
+  POST/`acao`), app de demonstração (`App.jsx`) que abre a conversa
+  selecionada.
+
+**Testes rodados (não existe suíte de testes no projeto — confirmado por
+busca; nenhum `composer.json`/`phpunit.xml`/arquivo `*test*` em nenhum dos
+dois repositórios):**
+- `php -l polaris.php` — sem erros de sintaxe.
+- Teste funcional isolado (`php`, réplica das funções novas — o
+  `polaris.php` real não roda sem `polaris-secrets/config.php`, que é
+  segredo de produção e não existe neste ambiente): 14/14 passos OK —
+  criação de conversa, truncamento de título, continuação por
+  `conversa_id`, nova conversa sem `conversa_id`, ordenação por mais
+  recente (incluindo desempate no mesmo segundo — bug encontrado e
+  corrigido durante o teste), busca por palavra-chave no conteúdo (não só
+  título), isolamento entre usuários, e confirmação de que o conteúdo não
+  aparece em texto plano no arquivo `.enc`.
+- Frontend: `npm test` (vitest + Testing Library) — 5/5 testes passando
+  (ordem da lista, clique seleciona conversa, clique em nova conversa,
+  busca dispara a API com o termo digitado, estado vazio). `npm run build`
+  — build de produção sem erros.
+- Verificação manual no navegador (Chromium via Playwright, contra um
+  backend mock local simulando os dois novos endpoints): lista carregada
+  na ordem certa, clique abre a conversa com as mensagens certas, busca por
+  "cenoura" filtra corretamente, "+ Nova conversa" limpa a visualização.
+  Sem erros de console além de um 404 de favicon (irrelevante).

@@ -1,0 +1,54 @@
+* {
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+}
+
+.polaris-app {
+  display: flex;
+  height: 100vh;
+  font-family: system-ui, sans-serif;
+}
+
+.polaris-conteudo {
+  flex: 1;
+  padding: 24px;
+  background: #0b0c10;
+  color: #e8e8ec;
+  overflow-y: auto;
+}
+
+.polaris-conteudo-vazio {
+  color: #9a9ca6;
+}
+
+.polaris-conteudo-erro {
+  color: #ff8080;
+}
+
+.polaris-conversa-mensagens {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.polaris-msg {
+  padding: 10px 14px;
+  border-radius: 10px;
+  max-width: 70%;
+  white-space: pre-wrap;
+}
+
+.polaris-msg-user {
+  align-self: flex-end;
+  background: #2a3348;
+}
+
+.polaris-msg-assistant {
+  align-self: flex-start;
+  background: #1c1f27;
+}

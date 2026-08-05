@@ -254,6 +254,36 @@ define('MEMORY_FILE', __DIR__ . '/../../polaris-secrets/memory-' . $currentUserS
 define('ERROR_LOG_FILE', __DIR__ . '/../../polaris-secrets/error.log');
 define('COST_FILE', __DIR__ . '/../../polaris-secrets/cost.json');
 
+// --- HISTÓRICO DE CONVERSAS NAVEGÁVEL POR TÓPICO ---
+// Diferente do MEMORY_FILE (que só guarda as últimas 30 trocas, pra
+// alimentar o contexto da IA), isto aqui é o histórico completo, dividido
+// em conversas — cada uma com título, data e mensagens — pensado pra
+// pessoa conseguir voltar e reabrir um assunto antigo. Um arquivo
+// criptografado por pessoa, igual à memória. Guarda até 500 conversas por
+// pessoa (bem generoso) pra não crescer sem limite.
+define('CONVERSAS_DIR', __DIR__ . '/../../polaris-secrets/conversas/');
+define('CONVERSAS_FILE', CONVERSAS_DIR . 'conversas-' . $currentUserSlug . '.enc');
+
+function polaris_conversas_arquivo($slugAlvo = null) {
+    return $slugAlvo ? CONVERSAS_DIR . 'conversas-' . $slugAlvo . '.enc' : CONVERSAS_FILE;
+}
+function polaris_ler_conversas($slugAlvo = null) {
+    $arquivo = polaris_conversas_arquivo($slugAlvo);
+    if (!file_exists($arquivo)) return [];
+    $encoded = @file_get_contents($arquivo);
+    if (!$encoded) return [];
+    $raw = polaris_decrypt($encoded);
+    if ($raw === null) return [];
+    $data = json_decode($raw, true);
+    return is_array($data) ? $data : [];
+}
+function polaris_salvar_conversas($dados, $slugAlvo = null) {
+    if (!is_dir(CONVERSAS_DIR)) @mkdir(CONVERSAS_DIR, 0700, true);
+    $dados = array_values(array_slice($dados, -500));
+    $encoded = polaris_encrypt(json_encode($dados, JSON_UNESCAPED_UNICODE));
+    @file_put_contents(polaris_conversas_arquivo($slugAlvo), $encoded, LOCK_EX);
+}
+
 // --- SALDO EXTRA: crédito comprado por fora, separado do limite diário
 // do plano — não reseta todo dia, só diminui quando é usado de verdade.
 // Pensado pra plugar num pagamento (Pix/cartão) futuramente: quando o
@@ -2168,6 +2198,62 @@ function polaris_slug_historico_permitido($usuarioSolicitado, $currentUserSlug, 
     return $currentUserSlug; // sem permissão pro pedido, cai no próprio
 }
 
+// --- Lista as conversas completas da própria pessoa (histórico navegável
+// por tópico) — título curto tirado da primeira mensagem, mais recente
+// primeiro. Aceita "busca" opcional pra filtrar por palavra-chave dentro
+// do conteúdo salvo, não só no título. ---
+if (($body['acao'] ?? '') === 'historico_conversas') {
+    $todasConversas = polaris_ler_conversas();
+    $buscaConversas = trim($body['busca'] ?? '');
+
+    if ($buscaConversas !== '') {
+        $todasConversas = array_values(array_filter($todasConversas, function ($c) use ($buscaConversas) {
+            if (mb_stripos($c['titulo'] ?? '', $buscaConversas) !== false) return true;
+            foreach ($c['mensagens'] ?? [] as $m) {
+                if (mb_stripos($m['content'] ?? '', $buscaConversas) !== false) return true;
+            }
+            return false;
+        }));
+    }
+
+    // array_reverse antes do usort: como o arquivo guarda em ordem de
+    // criação/atualização, isso garante que, em caso de empate no segundo
+    // (duas conversas tocadas no mesmo timestamp), a mais recentemente
+    // gravada continua na frente — usort é estável desde o PHP 8.
+    $todasConversas = array_reverse($todasConversas);
+    usort($todasConversas, fn($a, $b) => ($b['atualizada_em'] ?? 0) <=> ($a['atualizada_em'] ?? 0));
+
+    $resumoConversas = array_map(function ($c) {
+        return [
+            'id' => $c['id'],
+            'titulo' => $c['titulo'],
+            'data' => date('Y-m-d H:i', $c['atualizada_em'] ?? $c['criada_em'] ?? time()),
+            'ts' => $c['atualizada_em'] ?? $c['criada_em'] ?? 0,
+        ];
+    }, $todasConversas);
+
+    echo json_encode(['conversas' => $resumoConversas]);
+    exit;
+}
+
+// --- Conteúdo completo de UMA conversa da própria pessoa, por id. Não usa
+// polaris_slug_historico_permitido() de propósito — histórico de conversas
+// é só da própria pessoa, sem visão administrativa cruzada (isso já existe
+// separadamente na ação "historico" acima, com a checagem dela própria). ---
+if (($body['acao'] ?? '') === 'ver_conversa') {
+    $idConversaAlvo = $body['id'] ?? '';
+    $conversaEncontrada = null;
+    foreach (polaris_ler_conversas() as $c) {
+        if ($c['id'] === $idConversaAlvo) { $conversaEncontrada = $c; break; }
+    }
+    if (!$conversaEncontrada) {
+        echo json_encode(['ok' => false, 'erro' => 'Conversa não encontrada.']);
+        exit;
+    }
+    echo json_encode(['ok' => true, 'conversa' => $conversaEncontrada]);
+    exit;
+}
+
 if (($body['acao'] ?? '') === 'historico') {
     $slugAlvo = polaris_slug_historico_permitido($body['usuario'] ?? null, $currentUserSlug, $currentUserIsAdmin);
     $arquivoAlvo = __DIR__ . '/../../polaris-secrets/memory-' . $slugAlvo . '.enc';
@@ -3389,6 +3475,35 @@ $history[] = ['role' => 'assistant', 'content' => $replyText, 'ts' => time()];
 $history = array_slice($history, -60);
 polaris_write_memory($history);
 
+// --- Histórico de conversas navegável: guarda a mesma troca na lista de
+// conversas completas (sem o corte de 60 entradas acima). Se "conversa_id"
+// veio no corpo e ainda existe, continua ela; senão começa uma conversa
+// nova — é isso que o botão "nova conversa" do frontend faz, simplesmente
+// não manda mais o id da conversa anterior na próxima mensagem. ---
+$todasConversasSalvar = polaris_ler_conversas();
+$conversaIdRecebida = $body['conversa_id'] ?? null;
+$indiceConversaAtual = null;
+foreach ($todasConversasSalvar as $iConversa => $cConversa) {
+    if ($conversaIdRecebida && $cConversa['id'] === $conversaIdRecebida) { $indiceConversaAtual = $iConversa; break; }
+}
+if ($indiceConversaAtual === null) {
+    $tituloConversaNova = mb_substr(trim($storableUserContent), 0, 40);
+    if (mb_strlen(trim($storableUserContent)) > 40) $tituloConversaNova .= '…';
+    $todasConversasSalvar[] = [
+        'id' => 'conv_' . uniqid('', true),
+        'titulo' => $tituloConversaNova !== '' ? $tituloConversaNova : 'Conversa sem título',
+        'criada_em' => time(),
+        'atualizada_em' => time(),
+        'mensagens' => [],
+    ];
+    $indiceConversaAtual = count($todasConversasSalvar) - 1;
+}
+$todasConversasSalvar[$indiceConversaAtual]['mensagens'][] = ['role' => 'user', 'content' => $storableUserContent, 'ts' => time()];
+$todasConversasSalvar[$indiceConversaAtual]['mensagens'][] = ['role' => 'assistant', 'content' => $replyText, 'ts' => time()];
+$todasConversasSalvar[$indiceConversaAtual]['atualizada_em'] = time();
+$conversaIdAtual = $todasConversasSalvar[$indiceConversaAtual]['id'];
+polaris_salvar_conversas($todasConversasSalvar);
+
 // --- Custo: soma o gasto estimado do dia, devolve pro frontend mostrar ---
 $costToday = polaris_track_cost($data['usage'] ?? null, $currentUserSlug, $modeloEscolhido);
 
@@ -3407,4 +3522,5 @@ echo json_encode([
     'cost_today_usd' => $costToday,
     'cost_today_total_usd' => $costTodayTotal,
     'sugestoes' => $sugestoesRapidas,
+    'conversa_id' => $conversaIdAtual,
 ]);
