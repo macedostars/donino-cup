@@ -592,3 +592,124 @@ igual em produção), servida com `php -S` real, MySQL real.
    Master, Conversas, Minha tarefa) repetida depois da remoção do
    cadastro duplicado — tudo continua passando; confirmado também que o
    botão "Ainda não tenho acesso" não existe mais em `index-integrado.html`.
+
+## 2026-08-05 — Nova base: polaris.php v2.5.0 (Governed Executor, Master Admin expirável, HMAC)
+
+O usuário substituiu a base de trabalho por um `polaris.php` diferente do
+usado até aqui — 4069 linhas, com subsistemas que o arquivo anterior não
+tinha: Governed Executor (bridge por `proc_open` pra um kernel externo
+que governa `bling_erp`/`mercado_pago`/`zapi_whatsapp`/`woocommerce`),
+Master Admin com token expirável/renovável (`master_criar_admin`/
+`master_renovar_admin`/`master_revogar_admin`, `admins-extra.json`), kill
+switch, modo teste/produção, rate limit por pessoa (arquivo com `flock`,
+não mais sessão), sandbox de processo isolado pra Gmail/Discord/Telegram
+(`proc_open` com `open_basedir`/`disable_functions`/`ulimit`), e
+criptografia AES-256 com HMAC de verdade (encrypt-then-MAC, com
+compatibilidade de leitura pro formato legado sem HMAC).
+
+**Commit `d786aca`** troca o conteúdo de `polaris.php` pela base v2.5.0
+pura, sem nenhuma funcionalidade nova — só pra servir de baseline limpa
+pro diff final. Todas as edições das Partes 1-3 vêm depois, num commit
+separado, e o diff abaixo é literalmente `git diff d786aca -- polaris.php`.
+
+**Decisão de reaproveitamento total (nada novo inventado):**
+- **Master Admin**: usei a flag já existente `$currentUserIsMasterAdmin`
+  em todo lugar novo — não criei `MASTER_ADMIN_SLUG` nem nenhum conceito
+  paralelo (diferente da vez anterior, quando esse conceito não existia
+  no arquivo que eu tinha e precisei inventar um). O painel de tarefas
+  (`tarefas_painel`) segue exatamente o mesmo idioma de sigilo já usado
+  por `master_listar_admins`/`master_revogar_admin` neste arquivo:
+  `{"ok":false,"erro":"Ação não reconhecida."}` — troquei o padrão que eu
+  tinha usado antes (`{"tarefas":[]}`) por esse, porque é o padrão que
+  este arquivo específico já estabeleceu para toda ação master-only,
+  inclusive as de leitura (`master_listar_admins` também usa essa mesma
+  mensagem genérica, não uma lista vazia).
+- **Criptografia**: usei `polaris_encrypt()`/`polaris_decrypt()` deste
+  arquivo tal como estão (linhas ~2861-2900 originais) — já fazem
+  encrypt-then-MAC com HMAC-SHA256 derivado de `POLARIS_ENCRYPTION_KEY`,
+  e já tratam automaticamente o formato legado sem HMAC. Não escrevi
+  nenhuma criptografia nova.
+- **Cadastro (Parte 3)**: confirmei que este v2.5.0 não tem (e nunca
+  teve) nenhuma ação de auto-cadastro público — só as ações
+  administrativas de aprovar/rejeitar/revogar/restaurar pré-cadastro,
+  igual ao arquivo anterior. `cadastro.php` (já ajustado numa sessão
+  anterior com o checkbox do Termo) continua sendo o único ponto de
+  entrada — **não precisei mudar nada nele nem criar nenhuma ação nova em
+  `polaris.php`** pra Parte 3 desta rodada, só confirmar compatibilidade
+  com `aprovar_precadastro` (que casa por `token` exato e só muta
+  `status`, exatamente como no arquivo anterior) — testado de ponta a
+  ponta abaixo.
+- **Banco de dados**: este v2.5.0 não tinha NENHUM uso de SQL antes
+  (100% arquivo) — adicionei `polaris_db()` (PDO) como infraestrutura
+  nova, usando as constantes `DB_HOST`/`DB_NAME`/`DB_USER`/`DB_PASS` que
+  o usuário confirmou já estarem no `config.php` do servidor. Isso é
+  puramente aditivo: nenhum outro recurso do arquivo foi migrado pra SQL,
+  só histórico de conversas e rastreamento de tarefa (que já usam as
+  tabelas `conversas`/`mensagens`/`task_tracking`, criadas antes via
+  `schema.sql` e confirmadas vazias pelo usuário).
+
+**O que foi adicionado** (resumo — detalhe linha a linha no diff, que
+está anexado à mensagem final desta tarefa):
+- `polaris_db()` — conexão PDO única e preguiçosa.
+- `historico_conversas` / `ver_conversa` — mesmo contrato de request/
+  resposta das sessões anteriores (pra não quebrar `index-integrado.html`,
+  que não foi tocado nesta rodada), agora rodando contra este v2.5.0.
+  Busca por palavra-chave decifra em runtime (uma query agrupada, não
+  N+1), já que `mensagens.conteudo` é cifrado.
+- `iniciar_tarefa` / `pausar_tarefa` / `concluir_tarefa` — abertos a
+  qualquer pessoa autenticada (é a tarefa dela). `tarefas_painel` —
+  restrito a `$currentUserIsMasterAdmin`, resposta idêntica ao padrão do
+  arquivo.
+- `polaris_notificar_master_tarefa()` — reaproveita o mural existente
+  (`NOTIFICACOES_FILE`), notificação marcada `somente_master`, filtrada em
+  `ver_notificacoes` (novo trecho ali) pra qualquer um que não seja
+  `$currentUserIsMasterAdmin`.
+- `resumo_tarefas` acrescentado à resposta de `ver_ranking` ("Meu
+  desempenho"), sem alterar o formato de `registros`.
+- Persistência da conversa no fluxo de chat principal (depois de
+  `polaris_write_memory($history)`, que continua intocado): grava a troca
+  cifrada (`polaris_encrypt`) nas tabelas `conversas`/`mensagens`, com
+  continuidade via `conversa_id` opcional no corpo da requisição, e
+  devolve `conversa_id` na resposta final.
+
+**Testes rodados — fluxo real, PHP e MySQL reais (mesma estrutura de
+diretórios espelhando produção das sessões anteriores):**
+- `php -l polaris.php` — sem erros de sintaxe.
+- **Regressão em subsistemas pré-existentes** (pra confirmar "preserve
+  tudo"): `master_kill_switch_status`, `master_modo_status`,
+  `master_listar_admins`, `master_criar_admin` (cria admin extra com
+  `validade_dias`), `master_renovar_admin` (renova e confirma que o token
+  criado continua autenticando), `usuarios`, `historico` (MEMORY_FILE) —
+  todos funcionando exatamente como antes das minhas mudanças.
+- Descobri e contornei o **HTTPS obrigatório** deste v2.5.0 (recusa
+  qualquer chamada sem HTTPS, não redireciona) usando o cabeçalho
+  `X-Forwarded-Proto: https` — é o mecanismo que o próprio arquivo já
+  prevê pra hospedagem atrás de proxy/CDN, não uma modificação no código.
+- **Parte 2 completa**: Iniciar → Pausar → Concluir (Luiz e Daniela).
+  **Tentativa de acesso indevido**: usuário comum (Luiz) e admin comum
+  (Daniela, `admin:true` mas SEM `master_admin:true`) recebem a
+  **mesma resposta exata**, byte a byte
+  (`{"ok":false,"erro":"Ação não reconhecida."}`) ao chamar
+  `tarefas_painel` — confirmado com comparação direta das duas respostas,
+  não só checagem de substring. Master Admin de verdade (Sérgio,
+  `master_admin:true`) vê as tarefas de ambos. Notificações
+  `somente_master` seguem o mesmo padrão de sigilo.
+- **Parte 1 completa**: semeei uma conversa usando as MESMAS funções de
+  criptografia deste arquivo (copiadas do código real, não reinventadas)
+  — `historico_conversas` lista, busca por palavra-chave dentro do
+  conteúdo cifrado encontra a conversa certa, `ver_conversa` decifra
+  corretamente, isolamento entre usuários confirmado (Sérgio não consegue
+  ver a conversa do Luiz), e o conteúdo bruto no banco não aparece em
+  texto puro.
+- **Parte 3 (compatibilidade)**: `cadastro.php` sem `termo_aceito`
+  bloqueia; com `termo_aceito:true` grava `termo_aceito_em`/
+  `termo_versao`; `aprovar_precadastro` **deste v2.5.0** aprova o registro
+  criado por `cadastro.php` e os dois campos do termo continuam intactos
+  depois — confirma que não houve nenhuma quebra de compatibilidade entre
+  os dois arquivos.
+
+**O que NÃO foi tocado nesta rodada:** `cadastro.php` e
+`index-integrado.html` continuam exatamente como estavam — só testados
+contra o novo `polaris.php`, sem nenhuma edição. Se o contrato de algum
+endpoint precisar mudar por causa desta nova base no futuro, isso ainda
+não aconteceu aqui.
