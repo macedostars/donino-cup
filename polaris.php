@@ -2403,7 +2403,15 @@ if (($body['acao'] ?? '') === 'usuarios') {
     foreach (polaris_todos_usuarios() as $infoUsuario) {
         $lista[] = ['slug' => $infoUsuario['slug'], 'nome' => $infoUsuario['nome'] ?? $infoUsuario['slug']];
     }
-    echo json_encode(['usuarios' => $lista, 'admin' => true, 'meu_nome' => $meuNome, 'pode_escolher_modelo' => $podeEscolherModeloResp]);
+    $respostaUsuarios = ['usuarios' => $lista, 'admin' => true, 'meu_nome' => $meuNome, 'pode_escolher_modelo' => $podeEscolherModeloResp];
+    // Sigilo hierárquico: o campo "master" só aparece na resposta de quem
+    // É o Master Admin — pra qualquer outro admin, a chave nem existe no
+    // JSON (não é "master: false"), pra não dar nem indício de que esse
+    // nível existe pra quem inspeciona a resposta da API.
+    if ($currentUserIsMaster) {
+        $respostaUsuarios['master'] = true;
+    }
+    echo json_encode($respostaUsuarios);
     exit;
 }
 

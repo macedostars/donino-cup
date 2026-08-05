@@ -380,3 +380,144 @@ ambiente das partes anteriores):**
 - Frontend: `npm test` — 18/18 continuam passando (contrato da API não
   mudou pro frontend, a descriptografia é transparente pra ele).
 - `php -l polaris.php` — sem erros de sintaxe.
+
+## 2026-08-05 — Tarefa 2: integração das Partes 1-3 na interface real de produção
+
+**Onde a interface real estava.** As sessões anteriores (Explorer, buscas em
+`macedostars/*`) não encontraram nenhum repositório com o frontend real —
+só o scaffold isolado (Vite/React) criado nas Partes 1-3. O usuário
+forneceu o arquivo real diretamente: `index-37.html` (upload), confirmado
+como "é o que está implantado agora no servidor (starspolaris.com/index.html)"
+— um SPA React de arquivo único (React 18 UMD + Babel standalone via CDN,
+sem build), 4315 linhas, "POLARIS — Central de Operações".
+
+**Arquivo gerado**: `index-integrado.html`, na raiz do repositório — cópia
+integral do arquivo original (checksum idêntico confirmado antes de
+qualquer edição) mais as adições abaixo. **Nada foi sobrescrito** — todas
+as mudanças são aditivas; o `diff` contra o original mostra 429 linhas
+adicionadas e só 9 linhas *modificadas no lugar* (nunca puramente
+removidas): 2 assinaturas de função (novos parâmetros), 2 filtros
+(`itens`/dependências de `useCallback`), 2 arrays (`ITENS_NOVOS`,
+corpo do fetch de chat), 2 condicionais (`!modoEmail` → `!modoEmail &&
+!modoCadastro`, ternário de título), e a linha que invoca `<PainelStatus>`
+(novas props). Voz, wake word, câmera, multiusuário, biometria,
+conectores, financeiro, blog, etc. — tudo intocado, confirmado por
+transpilação Babel bem-sucedida do arquivo inteiro e por teste real no
+navegador (abaixo).
+
+**`POLARIS_API_URL` preservado** exatamente como estava:
+`https://starspolaris.com/api/polaris.php` — nenhuma mudança nessa
+constante nem no padrão de fetch (`POST`, `X-Polaris-Token`, `acao` no
+corpo) usado em todo o arquivo.
+
+### O que foi adicionado
+
+**Backend (`polaris.php`, endpoint `usuarios`)**: a resposta passa a
+incluir `"master": true` — mas **só** na resposta de quem é de fato o
+Master Admin; pra qualquer outro (admin comum ou usuário comum), a chave
+nem existe no JSON. Isso é o que permite ao frontend decidir, com sigilo
+preservado, se mostra ou não o item "Painel de tarefas" no menu (ver
+abaixo) — sem essa mudança, o único jeito de gatear no frontend seria
+reaproveitar `souAdmin` (que todo admin comum também tem), quebrando o
+sigilo estabelecido na Parte 2.
+
+**Parte 1 — `ConversasView`** (novo componente, mesmo padrão de
+`MeusContatosView`/`LeadsView`): item "Conversas" no grupo "Conversar" do
+menu, aberto a qualquer pessoa. Lista as conversas (`historico_conversas`,
+com busca por palavra-chave), clique abre o conteúdo completo
+(`ver_conversa`) com um botão "Continuar essa conversa". "+ Nova
+conversa" no topo. **Integração com o chat principal**: o componente
+`Polaris()` (tela de chat) ganhou um estado `conversaIdAtual` — toda
+mensagem enviada agora manda `conversa_id` no corpo (quando existe) e
+guarda o `conversa_id` devolvido pela resposta, então a conversa
+continuada de fato acumula na mesma linha do banco, não cria uma nova a
+cada mensagem. "Continuar essa conversa" carrega as mensagens salvas na
+tela principal E fecha o painel — testado end-to-end (mensagem nova depois
+de continuar uma conversa antiga não trava nem duplica).
+
+**Parte 2 — `MinhaTarefaView`** (item "Minha tarefa" no grupo "Conversar",
+aberto a qualquer pessoa): botões Iniciar/Pausar/Concluir, mesmo
+comportamento do scaffold original. **`TarefasAdminView`** (item "Painel
+de tarefas" no grupo "Sistema"): tabela com `TableFin`/`CardFin` — os
+próprios componentes de UI já usados no dashboard financeiro do arquivo
+real, pra ficar visualmente idêntico ao resto do app. **Sigilo aplicado
+em dois níveis** (defesa em profundidade): o item de menu só aparece
+(`apenasMaster: true` no filtro de `itensBase`) quando `souMasterAdmin` é
+`true` — admin comum nem VÊ o item; e mesmo que alguém force a
+`vista === "tarefasadmin"` by-passando o menu, o backend continua
+devolvendo `{tarefas: []}` pra quem não é Master. Notificação ao Master
+quando alguém inicia/conclui tarefa **não precisou de nenhuma mudança
+nova** — o mural de notificações (`NotificacoesView`) já existia e já
+busca `ver_notificacoes` normalmente; o filtro `somente_master` já
+implementado no backend (Parte 2) já garante que só a conta do Master vê
+essas notificações específicas, então elas simplesmente aparecem lá
+quando a conta logada é a do Sérgio.
+
+**Parte 3 — cadastro + termo**: **não existia nenhum formulário de
+auto-cadastro neste arquivo** — só login (token ou e-mail+senha) e telas
+administrativas onde o admin cria acesso pra outra pessoa.
+`CHANGELOG_DATA` (dado estático já presente no arquivo) menciona
+"pré-cadastro público" como recurso já entregue, o que sugere a
+possibilidade de uma landing page pública separada que não está neste
+arquivo. Optei por adicionar um novo modo "Criar conta" dentro de
+`LoginGate` (mesmo padrão visual do modo "entrar com e-mail e senha" já
+existente), com nome/e-mail/senha, o checkbox obrigatório com o texto
+exato pedido, e link pra `/termos`. Botão "Concluir cadastro" só habilita
+com todos os campos preenchidos E o checkbox marcado — chama
+`acao: "solicitar_cadastro"` (mesmo endpoint da Parte 3 original). **Se o
+cadastro público real vive numa página separada que eu não tenho, esse
+formulário aqui é redundante/está no lugar errado — avise que eu movo.**
+A página `/termos` em si (`frontend/public/termos/index.html`, já criada
+na Parte 3) não muda — continua precisando ser publicada no mesmo domínio
+pra o link funcionar; não tenho acesso de deploy pra fazer isso eu mesmo.
+
+### O que NÃO teve equivalente na interface real (diferenças do scaffold)
+
+- O scaffold (Vite/React, `frontend/`) tinha 4 páginas/componentes
+  separados com CSS próprio; a versão integrada usa 3 novos componentes
+  (`ConversasView`, `MinhaTarefaView`, `TarefasAdminView` — "Cadastro" virou
+  parte do `LoginGate`) reescritos do zero seguindo 100% as convenções do
+  arquivo real (estilo inline com os tokens `T.*`, `#B8935A` de destaque,
+  `className="polaris-mono"`, sem Context/Router, prop drilling a partir
+  de `Polaris()`) — não é o mesmo código, é a mesma funcionalidade
+  reimplementada no idioma certo do arquivo de produção.
+- O scaffold não tinha continuidade de `conversa_id` no envio de mensagem
+  (não existia um "chat principal" de verdade pra integrar) — isso só
+  existe agora, na integração real.
+- O `souMasterAdmin`/campo `master` não existia em NENHUM dos dois lados
+  antes desta tarefa — foi criado agora, junto com a integração.
+- `frontend/` (o scaffold isolado) continua no repositório, intocado —
+  ainda serve como sandbox de desenvolvimento/teste isolado, mas não é
+  mais o que representa a funcionalidade "de verdade"; `index-integrado.html`
+  é.
+
+### Testes rodados
+
+- **Sintaxe**: o bloco `<script type="text/babel">` inteiro (extraído do
+  arquivo final) transpila sem erro via `@babel/core` +
+  `@babel/preset-react` — confirma que não introduzi nenhum erro de JSX/JS
+  em nenhum lugar do arquivo de 4700+ linhas, não só nas partes que mexi.
+- **Backend**: `php -l polaris.php` sem erros; testei via HTTP real contra
+  o `polaris.php` real + MariaDB real que `acao: "usuarios"` devolve
+  `"master": true` **só** pro Sérgio (Master) — nem `Daniela` (admin
+  comum) nem `Luiz` (usuário comum) recebem essa chave na resposta.
+- **Frontend, Playwright (Chromium) contra o arquivo `index-integrado.html`
+  de verdade, não uma réplica** — CDN externo (unpkg/Google Fonts) não é
+  liberado pelo proxy desta sessão, então servi React/ReactDOM/Babel
+  localmente (via pacotes npm, que são liberados) interceptando as
+  mesmas URLs do CDN, sem mudar uma linha do arquivo. Rodado 2x, como
+  Master e como admin comum, ambos consistentes:
+  - Tela de login carrega sem erro de console/página.
+  - **Cadastro**: botão desabilitado com formulário vazio, desabilitado
+    sem marcar o termo, link do termo aponta pra `/termos`, habilita ao
+    marcar o checkbox, envia `termo_aceito: true` e mostra a mensagem de
+    sucesso.
+  - **Sigilo (o teste mais importante desta tarefa)**: como admin comum
+    (Daniela), o item "Painel de tarefas" **não está visível** no grupo
+    Sistema do menu (`isVisible` real, não checagem de texto-fonte); como
+    Master (Sérgio), está visível e a tabela carrega com os dados certos.
+  - **Conversas**: lista carrega, clique abre o detalhe com as mensagens,
+    "Continuar essa conversa" carrega as mensagens no chat principal, e
+    uma mensagem nova enviada depois disso não trava a tela.
+  - **Minha tarefa**: Iniciar → Pausar → Concluir muda o status
+    corretamente na tela, pros dois papéis testados.
