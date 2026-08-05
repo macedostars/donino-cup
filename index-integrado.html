@@ -155,16 +155,6 @@ function LoginGate({ onUnlock, contasSalvas }) {
   const [senhaLogin, setSenhaLogin] = useState("");
   const [entrandoPorEmail, setEntrandoPorEmail] = useState(false);
 
-  // --- Criar conta (Parte 3: aceite de termo no cadastro) ---
-  const [modoCadastro, setModoCadastro] = useState(false);
-  const [nomeCadastro, setNomeCadastro] = useState("");
-  const [emailCadastro, setEmailCadastro] = useState("");
-  const [senhaCadastro, setSenhaCadastro] = useState("");
-  const [termoAceitoCadastro, setTermoAceitoCadastro] = useState(false);
-  const [enviandoCadastro, setEnviandoCadastro] = useState(false);
-  const [erroCadastro, setErroCadastro] = useState("");
-  const [sucessoCadastro, setSucessoCadastro] = useState("");
-
   const entrarComToken = (tok) => {
     localStorage.setItem(TOKEN_STORAGE_KEY, tok);
     if (window.AndroidNative && window.AndroidNative.onLoginSuccess) {
@@ -200,39 +190,6 @@ function LoginGate({ onUnlock, contasSalvas }) {
     } catch (e) {
       setError("Falha ao entrar. Tenta de novo.");
       setEntrandoPorEmail(false);
-    }
-  };
-
-  const submitCadastro = async (e) => {
-    e.preventDefault();
-    if (!nomeCadastro.trim() || !emailCadastro.trim() || senhaCadastro.length < 6 || !termoAceitoCadastro) return;
-    setEnviandoCadastro(true);
-    setErroCadastro("");
-    setSucessoCadastro("");
-    try {
-      const resp = await fetch(POLARIS_API_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          acao: "solicitar_cadastro",
-          nome: nomeCadastro.trim(),
-          email: emailCadastro.trim(),
-          senha: senhaCadastro,
-          termo_aceito: termoAceitoCadastro,
-        }),
-      });
-      const data = await resp.json();
-      if (!data.ok) {
-        setErroCadastro(data.erro || "Não foi possível concluir o cadastro.");
-        setEnviandoCadastro(false);
-        return;
-      }
-      setSucessoCadastro(data.mensagem || "Cadastro enviado! Aguarda a aprovação.");
-      setNomeCadastro(""); setEmailCadastro(""); setSenhaCadastro(""); setTermoAceitoCadastro(false);
-      setEnviandoCadastro(false);
-    } catch (e) {
-      setErroCadastro("Falha ao enviar o cadastro. Tenta de novo.");
-      setEnviandoCadastro(false);
     }
   };
 
@@ -330,7 +287,7 @@ function LoginGate({ onUnlock, contasSalvas }) {
         89°15'50.8"N · PONTO FIXO · NUNCA SE MOVE
       </div>
 
-      {!modoEmail && !modoCadastro && (
+      {!modoEmail && (
       <form onSubmit={submit} style={{ width: "100%", maxWidth: 340, position: "relative" }}>
         {contasSalvas && contasSalvas.length > 0 && !mostrarOutraConta && (
           <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 16 }}>
@@ -416,14 +373,6 @@ function LoginGate({ onUnlock, contasSalvas }) {
             >
               Prefiro entrar com e-mail e senha
             </button>
-            <button
-              type="button"
-              onClick={() => { setModoCadastro(true); setError(""); }}
-              className="polaris-mono"
-              style={{ background: "none", border: "none", color: "#B8935A", fontSize: 11.5, cursor: "pointer", padding: "4px 0", display: "block" }}
-            >
-              Ainda não tenho acesso — criar conta
-            </button>
           </div>
         </div>
         )}
@@ -467,77 +416,6 @@ function LoginGate({ onUnlock, contasSalvas }) {
                 style={{ background: "none", border: "none", color: "#7A8394", fontSize: 11.5, cursor: "pointer", padding: "4px 0" }}
               >
                 ‹ Prefiro usar o token
-              </button>
-            </div>
-          </div>
-        </form>
-      )}
-
-      {modoCadastro && (
-        <form onSubmit={submitCadastro} style={{ width: "100%", maxWidth: 340, position: "relative", marginTop: 14 }}>
-          <div style={{ position: "relative", padding: 18 }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <input
-                type="text"
-                value={nomeCadastro}
-                onChange={(e) => setNomeCadastro(e.target.value)}
-                placeholder="Seu nome"
-                className="polaris-mono"
-                style={{ background: "#12151C", border: "1px solid #2A3342", borderRadius: 6, padding: "13px 14px", color: "#EDEAE3", fontSize: 14, outline: "none" }}
-              />
-              <input
-                type="email"
-                value={emailCadastro}
-                onChange={(e) => setEmailCadastro(e.target.value)}
-                placeholder="Seu e-mail"
-                className="polaris-mono"
-                style={{ background: "#12151C", border: "1px solid #2A3342", borderRadius: 6, padding: "13px 14px", color: "#EDEAE3", fontSize: 14, outline: "none" }}
-              />
-              <input
-                type="password"
-                value={senhaCadastro}
-                onChange={(e) => setSenhaCadastro(e.target.value)}
-                placeholder="Escolha uma senha (mín. 6 caracteres)"
-                className="polaris-mono"
-                style={{ background: "#12151C", border: "1px solid #2A3342", borderRadius: 6, padding: "13px 14px", color: "#EDEAE3", fontSize: 14, outline: "none" }}
-              />
-              <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 11.5, color: "#8A8F98", lineHeight: 1.5, cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={termoAceitoCadastro}
-                  onChange={(e) => setTermoAceitoCadastro(e.target.checked)}
-                  style={{ marginTop: 2, flexShrink: 0 }}
-                />
-                <span>
-                  Li e aceito o Termo de Uso, Coleta de Dados e Aceite de Permissões do StarsPolaris.
-                  Entendo que meus dados serão processados conforme meu nível de acesso, com segurança
-                  criptografada e trilha de auditoria completa.{" "}
-                  <a href="/termos" target="_blank" rel="noopener noreferrer" style={{ color: "#B8935A" }}>
-                    Ler o Termo de Uso, Coleta de Dados e Aceite de Permissões
-                  </a>.
-                </span>
-              </label>
-              <button
-                type="submit"
-                disabled={enviandoCadastro || !nomeCadastro.trim() || !emailCadastro.trim() || senhaCadastro.length < 6 || !termoAceitoCadastro}
-                style={{
-                  background: "#B8935A", border: "none", borderRadius: 6, padding: "13px",
-                  color: "#12151A", fontWeight: 600, cursor: "pointer", fontSize: 13,
-                  letterSpacing: "0.08em", textTransform: "uppercase",
-                  opacity: (enviandoCadastro || !nomeCadastro.trim() || !emailCadastro.trim() || senhaCadastro.length < 6 || !termoAceitoCadastro) ? 0.5 : 1,
-                }}
-              >
-                {enviandoCadastro ? "Enviando..." : "Concluir cadastro"}
-              </button>
-              {erroCadastro && <div style={{ color: "#C1443C", fontSize: 13, textAlign: "center" }}>{erroCadastro}</div>}
-              {sucessoCadastro && <div style={{ color: "#3E6B63", fontSize: 13, textAlign: "center" }}>{sucessoCadastro}</div>}
-              <button
-                type="button"
-                onClick={() => { setModoCadastro(false); setErroCadastro(""); setSucessoCadastro(""); }}
-                className="polaris-mono"
-                style={{ background: "none", border: "none", color: "#7A8394", fontSize: 11.5, cursor: "pointer", padding: "4px 0" }}
-              >
-                ‹ Já tenho acesso, quero entrar
               </button>
             </div>
           </div>

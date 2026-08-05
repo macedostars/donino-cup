@@ -521,3 +521,74 @@ pra o link funcionar; não tenho acesso de deploy pra fazer isso eu mesmo.
     uma mensagem nova enviada depois disso não trava a tela.
   - **Minha tarefa**: Iniciar → Pausar → Concluir muda o status
     corretamente na tela, pros dois papéis testados.
+
+## 2026-08-05 — Tarefa 3: termo no `cadastro.php` real + remoção da duplicata
+
+Confirmação do que eu já tinha sinalizado como possível na Tarefa 2: existe
+mesmo um `cadastro.php` separado — a landing page pública real de
+pré-cadastro (usuário forneceu o arquivo). O formulário que eu tinha
+criado dentro do `index-integrado.html` (modo "Criar conta" no
+`LoginGate`) era mesmo redundante. Correção nos dois lados.
+
+**`cadastro.php` (arquivo real, editado — não criei um segundo
+caminho):**
+- Novo checkbox obrigatório no formulário HTML, com o texto EXATO da
+  Parte 3 ("Li e aceito o Termo de Uso, Coleta de Dados e Aceite de
+  Permissões do StarsPolaris. Entendo que meus dados serão processados
+  conforme meu nível de acesso, com segurança criptografada e trilha de
+  auditoria completa."), linkando pra `/termos`.
+- JS: bloqueia o envio no cliente se o checkbox não estiver marcado
+  (conveniência) e manda `termo_aceito` no corpo da requisição.
+- PHP (POST): valida `termo_aceito` — se não vier `true`, devolve erro
+  (`ok: false`) e **não grava nada** no `pre-cadastros.json`. Essa
+  validação é a que garante de verdade; a do JS é só conveniência.
+- Ao gravar o pré-cadastro: novos campos `termo_aceito_em` (timestamp,
+  `time()`) e `termo_versao` (nova constante `TERMO_VERSAO`, `'2026-08-04'`
+  — mesma versão da Parte 3).
+- **Migração pra aprovação**: não precisei mexer em `aprovar_precadastro`
+  (`polaris.php`) — ele já muta o registro por referência, trocando só a
+  chave `status` (`'pendente'` → `'aprovado'`), sem reconstruir o array.
+  Como não existe uma tabela de usuários separada em MySQL (só
+  `POLARIS_USERS`, hardcoded em `config.php`, mais os pré-cadastros
+  aprovados, lidos por `polaris_todos_usuarios()`), o próprio registro em
+  `pre-cadastros.json` com `status: 'aprovado'` **é** o registro
+  definitivo — `termo_aceito_em`/`termo_versao` sobrevivem automaticamente
+  à aprovação, confirmado por teste real (abaixo), sem nenhuma mudança de
+  código adicional.
+
+**`index-integrado.html` (remoção da duplicata):** removido por completo
+o modo "Criar conta" do `LoginGate` — estado (`modoCadastro`,
+`nomeCadastro`, etc.), a função `submitCadastro`, o botão de alternância,
+e o bloco de formulário inteiro. Restaurada a condição original
+`{!modoEmail && (...)}` (estava temporariamente `!modoEmail &&
+!modoCadastro`). `cadastro.php` volta a ser o único ponto de entrada de
+pré-cadastro público — confirmado que não sobrou nenhuma referência a
+`modoCadastro`/`Cadastro` no arquivo, e que ele ainda transpila (Babel)
+sem erro depois da remoção.
+
+**Testes rodados — fluxo real, não mock:**
+
+Montei uma estrutura de diretórios espelhando o layout real de produção
+(`polaris-secrets/` como irmã de `public_html/`, `public_html/api/
+polaris.php` dois níveis acima, `public_html/cadastro.php` um nível
+acima — os dois `require_once` resolvem pro MESMO `polaris-secrets/`,
+igual em produção), servida com `php -S` real, MySQL real.
+
+1. **POST sem `termo_aceito`** → `{"ok":false,"erro":"Você precisa
+   aceitar o Termo de Uso..."}`, e `pre-cadastros.json` **não é criado**
+   (nada gravado) — bloqueio confirmado.
+2. **POST com `termo_aceito:true`** → `{"ok":true,"status":"pendente",...}`,
+   e o registro gravado tem `"termo_aceito_em":1785929244,
+   "termo_versao":"2026-08-04"` — gravação confirmada.
+3. **Aprovação pelo admin** (`acao: "aprovar_precadastro"` via
+   `polaris.php`, com o token do Sérgio) → `{"ok":true,...}`, e o registro
+   após a aprovação (`"status":"aprovado"`) **continua** com
+   `termo_aceito_em`/`termo_versao` intactos — migração pro registro
+   definitivo confirmada, sem precisar tocar em `aprovar_precadastro`.
+4. Regressão: e-mail duplicado continua com o mesmo comportamento de
+   antes (`status` do pedido existente, sem duplicar).
+5. `php -l cadastro.php` — sem erros de sintaxe.
+6. Frontend: suíte Playwright completa (login, sigilo do painel do
+   Master, Conversas, Minha tarefa) repetida depois da remoção do
+   cadastro duplicado — tudo continua passando; confirmado também que o
+   botão "Ainda não tenho acesso" não existe mais em `index-integrado.html`.

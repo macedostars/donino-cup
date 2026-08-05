@@ -1,0 +1,351 @@
+<?php
+// ============================================================
+// CADASTRO.PHP — Pré-cadastro público (sem token, qualquer um acessa)
+// ============================================================
+// Só GRAVA o pedido como "pendente" — não libera acesso nenhum.
+// O admin aprova depois pelo painel do Polaris. Token só funciona
+// de verdade após a aprovação.
+// ============================================================
+
+require_once __DIR__ . '/../polaris-secrets/config.php';
+
+header('Access-Control-Allow-Origin: ' . ALLOWED_ORIGIN);
+header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type');
+
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { exit; }
+
+define('PRECADASTROS_FILE', __DIR__ . '/../polaris-secrets/pre-cadastros.json');
+// Mesma versão de referência usada na Parte 3 (página /termos e checkbox
+// de aceite) — se o Termo mudar de versão, atualiza aqui também.
+define('TERMO_VERSAO', '2026-08-04');
+
+function polaris_ler_precadastros_pub() {
+    if (!file_exists(PRECADASTROS_FILE)) return [];
+    return json_decode(@file_get_contents(PRECADASTROS_FILE), true) ?: [];
+}
+function polaris_salvar_precadastros_pub($dados) {
+    @file_put_contents(PRECADASTROS_FILE, json_encode($dados), LOCK_EX);
+}
+function polaris_slug_pub($nome) {
+    $map = ['á'=>'a','à'=>'a','ã'=>'a','â'=>'a','é'=>'e','ê'=>'e','í'=>'i','ó'=>'o','ô'=>'o','õ'=>'o','ú'=>'u','ç'=>'c'];
+    $s = strtr(mb_strtolower(trim($nome)), $map);
+    $s = preg_replace('/[^a-z0-9]+/', '-', $s);
+    return trim($s, '-') ?: 'pessoa';
+}
+
+// --- Detecção de cadastro em massa (mesmo IP mandando muito pedido) —
+// avisa no mural de notificações do Polaris, com o IP pra rastrear.
+// Reaproveita o mesmo arquivo de notificações do polaris.php. ---
+define('NOTIFICACOES_FILE', __DIR__ . '/../polaris-secrets/notificacoes.json');
+define('TENTATIVAS_CADASTRO_FILE', __DIR__ . '/../polaris-secrets/tentativas-cadastro.json');
+function polaris_detectar_ataque_cadastro() {
+    $ip = $_SERVER['REMOTE_ADDR'] ?? 'desconhecido';
+    $agora = time();
+    $janela = 600; // 10 minutos
+    $limite = 5;
+
+    $tentativas = file_exists(TENTATIVAS_CADASTRO_FILE) ? (json_decode(@file_get_contents(TENTATIVAS_CADASTRO_FILE), true) ?: []) : [];
+    foreach ($tentativas as $ipSalvo => $lista) {
+        $tentativas[$ipSalvo] = array_values(array_filter($lista, fn($ts) => $agora - $ts < $janela));
+        if (empty($tentativas[$ipSalvo])) unset($tentativas[$ipSalvo]);
+    }
+    $tentativas[$ip][] = $agora;
+    @file_put_contents(TENTATIVAS_CADASTRO_FILE, json_encode($tentativas), LOCK_EX);
+
+    if (count($tentativas[$ip]) === $limite) {
+        $todasNotifCad = file_exists(NOTIFICACOES_FILE) ? (json_decode(@file_get_contents(NOTIFICACOES_FILE), true) ?: []) : [];
+        $todasNotifCad[] = [
+            'id' => uniqid(),
+            'titulo' => 'Possível spam no cadastro',
+            'mensagem' => "O IP {$ip} tentou se pré-cadastrar {$limite} vezes em menos de 10 minutos. Vale conferir os pedidos pendentes e, se for spam, bloquear esse IP no cPanel (IP Blocker).",
+            'tipo' => 'urgente',
+            'ts' => $agora,
+            'lida_por' => [],
+        ];
+        @file_put_contents(NOTIFICACOES_FILE, json_encode($todasNotifCad), LOCK_EX);
+    }
+    return count($tentativas[$ip]) > $limite; // true = já passou muito do limite, bloqueia
+}
+
+// --- Envia o token por e-mail pra pessoa, na hora do cadastro — usa o
+// Gmail que o ADMIN já conectou (Painel → Conectores → Gmail). Se o
+// admin ainda não conectou o Gmail dele, essa função simplesmente não
+// envia nada (silencioso) — o token continua salvo no arquivo, só não
+// sai automático até o Gmail estar conectado. ---
+function polaris_decrypt_local($encoded) {
+    $raw = base64_decode($encoded);
+    if ($raw === false || strlen($raw) < 17) return null;
+    $iv = substr($raw, 0, 16);
+    $cipherText = substr($raw, 16);
+    $plain = openssl_decrypt($cipherText, 'aes-256-cbc', POLARIS_ENCRYPTION_KEY, 0, $iv);
+    return $plain === false ? null : $plain;
+}
+
+// Função genérica: manda um e-mail usando o Gmail que o ADMIN conectou.
+// Reaproveitada tanto pra avisar a pessoa (token) quanto pra avisar o
+// admin (novo pedido chegando).
+function polaris_smtp_enviar_generico($assunto, $corpoTexto, $emailDestino) {
+    $pastaSecrets = __DIR__ . '/../polaris-secrets';
+    $arquivoConectores = $pastaSecrets . '/conectores-pessoais.enc';
+    if (!file_exists($arquivoConectores)) return false;
+
+    $encoded = file_get_contents($arquivoConectores);
+    $raw = polaris_decrypt_local($encoded);
+    $todosConectores = $raw ? (json_decode($raw, true) ?: []) : [];
+
+    $slugAdmin = null;
+    foreach (POLARIS_USERS as $info) {
+        if (!empty($info['admin'])) { $slugAdmin = $info['slug']; break; }
+    }
+    if (!$slugAdmin) return false;
+
+    $credGmail = $todosConectores[$slugAdmin]['gmail'] ?? null;
+    if (!$credGmail || empty($credGmail['email']) || empty($credGmail['app_password'])) return false;
+
+    $emailRemetente = $credGmail['email'];
+    $senhaApp = str_replace(' ', '', $credGmail['app_password']);
+
+    $conexao = @stream_socket_client('ssl://smtp.gmail.com:465', $codErro, $msgErro, 15);
+    if (!$conexao) return false;
+    $ler = function () use ($conexao) { return fgets($conexao, 515); };
+    $enviar = function ($cmd) use ($conexao) { fwrite($conexao, $cmd . "\r\n"); };
+    $ler();
+    $enviar('EHLO starspolaris.com'); $ler();
+    $enviar('AUTH LOGIN'); $ler();
+    $enviar(base64_encode($emailRemetente)); $ler();
+    $enviar(base64_encode($senhaApp)); $respAuth = $ler();
+    if (strpos($respAuth, '235') !== 0) { fclose($conexao); return false; }
+
+    $enviar("MAIL FROM:<{$emailRemetente}>"); $ler();
+    $enviar("RCPT TO:<{$emailDestino}>"); $ler();
+    $enviar('DATA'); $ler();
+    $corpo = "Subject: =?UTF-8?B?" . base64_encode($assunto) . "?=\r\n";
+    $corpo .= "From: {$emailRemetente}\r\nTo: {$emailDestino}\r\n";
+    $corpo .= "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n";
+    $corpo .= $corpoTexto . "\r\n.";
+    $enviar($corpo);
+    $ler();
+    $enviar('QUIT');
+    fclose($conexao);
+    return true;
+}
+
+function polaris_enviar_token_email($nomePessoa, $emailDestino, $token) {
+    $corpo = "Oi, {$nomePessoa}!\n\nRecebemos seu pré-cadastro no Polaris. Guarda essa senha com carinho — é ela que vai te dar acesso assim que for aprovado (em até 1 dia útil):\n\n{$token}\n\nQualquer dúvida, é só chamar.";
+    return polaris_smtp_enviar_generico('Seu acesso ao Polaris', $corpo, $emailDestino);
+}
+
+// Avisa o admin (campainha por e-mail) que chegou um pedido novo —
+// manda pro BACKUP_EMAIL_DESTINO já configurado, ou pro próprio Gmail
+// do admin se não tiver esse configurado.
+function polaris_notificar_admin_novo_pedido($nomePessoa, $emailPessoa) {
+    $destinoAviso = (defined('BACKUP_EMAIL_DESTINO') && strpos(BACKUP_EMAIL_DESTINO, 'COLE_') !== 0) ? BACKUP_EMAIL_DESTINO : null;
+    if (!$destinoAviso) return false;
+    $corpo = "Chegou um novo pedido de acesso ao Polaris:\n\nNome: {$nomePessoa}\nE-mail: {$emailPessoa}\n\nEntra no painel (Pessoas > Pré-cadastros) pra aprovar ou rejeitar.";
+    return polaris_smtp_enviar_generico('Novo pedido de acesso — Polaris', $corpo, $destinoAviso);
+}
+
+// --- POST: processa o cadastro ---
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    header('Content-Type: application/json; charset=utf-8');
+
+    if (polaris_detectar_ataque_cadastro()) {
+        echo json_encode(['ok' => false, 'erro' => 'Muitas tentativas recentes desse local. Tenta de novo mais tarde.']);
+        exit;
+    }
+
+    $body = json_decode(file_get_contents('php://input'), true);
+    $nome = trim($body['nome'] ?? '');
+    $email = trim($body['email'] ?? '');
+    $senhaEscolhida = trim($body['senha'] ?? '');
+    $termoAceito = !empty($body['termo_aceito']);
+
+    if (mb_strlen($nome) < 2) {
+        echo json_encode(['ok' => false, 'erro' => 'Nome muito curto.']);
+        exit;
+    }
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        echo json_encode(['ok' => false, 'erro' => 'E-mail inválido.']);
+        exit;
+    }
+    if (mb_strlen($senhaEscolhida) < 6) {
+        echo json_encode(['ok' => false, 'erro' => 'A senha precisa ter pelo menos 6 caracteres.']);
+        exit;
+    }
+    // Cadastro não conclui sem o checkbox do Termo marcado — validado aqui
+    // no backend, não só no formulário (o formulário é só conveniência,
+    // quem garante de verdade é essa checagem). ---
+    if (!$termoAceito) {
+        echo json_encode(['ok' => false, 'erro' => 'Você precisa aceitar o Termo de Uso, Coleta de Dados e Aceite de Permissões pra concluir o cadastro.']);
+        exit;
+    }
+
+    $todos = polaris_ler_precadastros_pub();
+
+    // Já existe pedido pendente/aprovado com esse e-mail? Não duplica.
+    foreach ($todos as $existente) {
+        if (strcasecmp($existente['email'], $email) === 0) {
+            echo json_encode(['ok' => true, 'status' => $existente['status'], 'mensagem' => 'Você já tinha feito esse pré-cadastro. Usa a senha que você mesmo escolheu na hora pra entrar, assim que for aprovado.']);
+            exit;
+        }
+    }
+
+    // Slug único (evita colidir com nome repetido)
+    $slugBase = polaris_slug_pub($nome);
+    $slug = $slugBase;
+    $sufixo = 2;
+    $slugsExistentes = array_column($todos, 'slug');
+    while (in_array($slug, $slugsExistentes)) {
+        $slug = $slugBase . '-' . $sufixo;
+        $sufixo++;
+    }
+
+    // A própria senha escolhida pela pessoa é o "token" — mais fácil de
+    // lembrar que uma string aleatória, e não depende de e-mail chegar.
+    $token = $senhaEscolhida;
+
+    $todos[] = [
+        'nome' => $nome,
+        'email' => $email,
+        'slug' => $slug,
+        'token' => $token,
+        'status' => 'pendente',
+        'ts' => time(),
+        // Mesma versão usada na Parte 3 (checkbox de aceite de termo) —
+        // esses dois campos sobrevivem intocados quando o admin aprovar
+        // esse pré-cadastro (aprovar_precadastro só muta 'status', o
+        // resto do registro passa direto pro registro definitivo).
+        'termo_aceito_em' => time(),
+        'termo_versao' => TERMO_VERSAO,
+    ];
+    polaris_salvar_precadastros_pub($todos);
+
+    $emailFoiEnviado = polaris_enviar_token_email($nome, $email, $token);
+    polaris_notificar_admin_novo_pedido($nome, $email);
+
+    echo json_encode([
+        'ok' => true,
+        'status' => 'pendente',
+        'mensagem' => 'Cadastro recebido! Use o nome de usuário e a senha que você escolheu pra entrar, assim que for aprovado (em até 1 dia útil).' . ($emailFoiEnviado ? ' Também mandamos uma confirmação por e-mail.' : ''),
+    ]);
+    exit;
+}
+
+// --- GET: mostra o formulário público ---
+?>
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Pré-cadastro — Polaris</title>
+<style>
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+    background:#0B0E14; color:#EDEAE3; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; padding:24px; }
+  .card { width:100%; max-width:380px; }
+  h1 { font-size:26px; letter-spacing:0.06em; margin:0 0 4px; }
+  .sub { font-size:11px; letter-spacing:0.2em; color:#7A8394; text-transform:uppercase; margin-bottom:24px; }
+  input { width:100%; box-sizing:border-box; background:#161B24; border:1px solid #2A3342; border-radius:8px;
+    padding:12px 14px; color:#EDEAE3; font-size:14px; margin-bottom:10px; outline:none; }
+  button { width:100%; background:#B8935A; border:none; border-radius:8px; padding:13px; color:#12151A;
+    font-weight:600; font-size:14px; cursor:pointer; }
+  .prazo { font-size:12px; color:#B8935A; background:rgba(184,147,90,0.1); border:1px solid rgba(184,147,90,0.3);
+    border-radius:8px; padding:10px 12px; margin-bottom:16px; line-height:1.5; }
+  #resultado { margin-top:16px; font-size:13px; line-height:1.6; padding:14px; border-radius:8px; display:none; }
+  #resultado.ok { background:rgba(184,147,90,0.12); border:1px solid #B8935A; display:block; }
+  #resultado.erro { background:rgba(193,68,60,0.12); border:1px solid #C1443C; color:#E38B84; display:block; }
+  .token { font-family:monospace; word-break:break-all; background:#12151A; padding:8px; border-radius:6px; margin-top:8px; display:block; }
+  .termo-check { display:flex; align-items:flex-start; gap:8px; font-size:11.5px; color:#8A8F98; line-height:1.5; margin-bottom:16px; }
+  .termo-check input { width:auto; margin:2px 0 0; flex-shrink:0; }
+  .termo-check a { color:#B8935A; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="sub">Pré-cadastro</div>
+  <h1>POLARIS</h1>
+  <p style="color:#8A8F98; font-size:13px; margin-bottom:16px;">
+    Preenche seus dados abaixo. Seu acesso fica pendente até ser aprovado.
+  </p>
+  <div class="prazo">⏱ Prazo de aprovação: até 1 dia útil</div>
+  <input id="nome" placeholder="Seu nome completo" />
+  <input id="email" type="email" placeholder="Seu e-mail" />
+  <input id="senha" type="password" placeholder="Crie uma senha de acesso (mín. 6 caracteres)" />
+  <label class="termo-check">
+    <input type="checkbox" id="termoAceito" />
+    <span>
+      Li e aceito o Termo de Uso, Coleta de Dados e Aceite de Permissões do StarsPolaris.
+      Entendo que meus dados serão processados conforme meu nível de acesso, com segurança
+      criptografada e trilha de auditoria completa.
+      <a href="/termos" target="_blank" rel="noopener noreferrer">Ler o Termo de Uso, Coleta de Dados e Aceite de Permissões</a>.
+    </span>
+  </label>
+  <button type="button" onclick="enviar()">Fazer pré-cadastro</button>
+  <div id="resultado"></div>
+</div>
+<script>
+async function enviar() {
+  const botao = document.querySelector('button');
+  const nome = document.getElementById('nome').value.trim();
+  const email = document.getElementById('email').value.trim();
+  const senha = document.getElementById('senha').value;
+  const termoAceito = document.getElementById('termoAceito').checked;
+  const div = document.getElementById('resultado');
+  div.className = ''; div.style.display = 'none';
+
+  // Feedback IMEDIATO, antes de qualquer coisa de rede — se isso não
+  // aparecer ao clicar, o problema é o clique não estar chegando aqui.
+  botao.textContent = 'Enviando...';
+  botao.disabled = true;
+
+  if (nome.length < 2) {
+    div.className = 'erro';
+    div.textContent = 'Digita seu nome completo.';
+    botao.textContent = 'Fazer pré-cadastro';
+    botao.disabled = false;
+    return;
+  }
+  if (senha.length < 6) {
+    div.className = 'erro';
+    div.textContent = 'A senha precisa ter pelo menos 6 caracteres.';
+    botao.textContent = 'Fazer pré-cadastro';
+    botao.disabled = false;
+    return;
+  }
+  // Cadastro não conclui sem o checkbox marcado — checagem de conveniência
+  // aqui; quem garante de verdade é a validação no POST do servidor.
+  if (!termoAceito) {
+    div.className = 'erro';
+    div.textContent = 'Você precisa aceitar o Termo de Uso, Coleta de Dados e Aceite de Permissões pra concluir o cadastro.';
+    botao.textContent = 'Fazer pré-cadastro';
+    botao.disabled = false;
+    return;
+  }
+  try {
+    const resp = await fetch('cadastro.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nome: nome, email: email, senha: senha, termo_aceito: termoAceito }),
+    });
+    const data = await resp.json();
+    if (!data.ok) {
+      div.className = 'erro';
+      div.textContent = data.erro || 'Erro ao cadastrar.';
+      botao.textContent = 'Fazer pré-cadastro';
+      botao.disabled = false;
+      return;
+    }
+    div.className = 'ok';
+    div.textContent = data.mensagem;
+    botao.textContent = 'Enviado ✓';
+  } catch (e) {
+    div.className = 'erro';
+    div.textContent = 'Falha ao enviar: ' + e.message;
+    botao.textContent = 'Fazer pré-cadastro';
+    botao.disabled = false;
+  }
+}
+</script>
+</body>
+</html>
