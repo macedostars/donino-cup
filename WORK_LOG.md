@@ -309,3 +309,74 @@ inventar do zero de qualquer forma.
   dado falso negativo); formulário de cadastro com botão desabilitado até
   preencher os campos E marcar o checkbox; ao marcar, habilita; ao
   enviar, mostra a mensagem de sucesso.
+
+## 2026-08-05 — Tarefa 1: criptografar mensagens.conteudo
+
+Resolve a nota de segurança deixada em aberto na migração pra MySQL: o
+`schema.sql` fornecido guardava `mensagens.conteudo` em texto puro
+(`MEDIUMTEXT`). Agora usa exatamente a mesma função/chave AES-256 já usada
+na memória (`POLARIS_ENCRYPTION_KEY`, `polaris_encrypt`/`polaris_decrypt`)
+— nenhuma chave nova, nenhum segredo novo.
+
+**O que mudou em `polaris.php`:**
+- Fluxo de chat: `$storableUserContent` e `$replyText` passam por
+  `polaris_encrypt()` antes do `INSERT INTO mensagens`.
+- `ver_conversa`: cada `conteudo` lido passa por `polaris_decrypt()` antes
+  de voltar na resposta. Se a descriptografia falhar (chave errada ou
+  linha corrompida), registra em `polaris_log_error()` e devolve
+  `'[mensagem corrompida]'` no lugar daquela mensagem específica, em vez
+  de derrubar a conversa inteira — mesmo espírito de tolerância a falha
+  que `polaris_read_memory_arquivo()` já tinha pra `MEMORY_FILE`.
+- `historico_conversas`: como `conteudo` agora é cifrado, a busca por
+  palavra-chave não pode mais usar `LIKE` no SQL. Nova estratégia: uma
+  query só traz `(conversa_id, conteudo)` de todas as mensagens do
+  `usuario_slug` (via `JOIN` com `conversas`, mesmo isolamento por usuário
+  de antes), agrupa em PHP por conversa, decifra cada mensagem em runtime
+  e compara o termo buscado no texto decifrado (`mb_stripos`) — mais o
+  título, que continua em texto puro e ainda é comparado direto. Isso
+  evita N+1 (uma query de mensagens por conversa) mantendo tudo em
+  memória, viável na escala pessoal deste sistema.
+- `titulo` da conversa **não** foi cifrado — o pedido foi especificamente
+  sobre `mensagens.conteudo`, e cifrar o título quebraria a ordenação/
+  exibição da lista sem ganho real de sigilo (o título já é só um resumo
+  curto da primeira mensagem, pensado pra aparecer na lista).
+
+**Script de migração (`migrate-criptografar-mensagens.php`, raiz do
+repo):** roda uma vez, lê todas as linhas de `mensagens`, tenta decifrar
+cada uma com a chave atual — se conseguir, considera que já está cifrada e
+pula (idempotente, seguro rodar de novo sem cifrar em cima); se não
+conseguir, cifra e grava. Reusa o mesmo `require_once` de
+`polaris-secrets/config.php` que o `polaris.php` usa, então precisa ser
+colocado na mesma pasta dele no servidor (`public_html/api/`) pra rodar.
+Instruções de uso completas no cabeçalho do próprio arquivo. Pode ser
+apagado do servidor depois de rodado.
+
+**Confirmação: nenhuma chave/segredo novo commitado.** O script e o
+`polaris.php` só referenciam `POLARIS_ENCRYPTION_KEY`/`DB_*` pelo NOME
+(constantes vindas de `config.php`, fora do repositório) — nenhum valor
+literal de chave, senha ou token aparece em nenhum arquivo commitado
+(conferido com `git diff` + busca por padrão de segredo antes do commit).
+
+**Testes rodados (contra o MySQL real + `polaris.php` real, mesmo
+ambiente das partes anteriores):**
+- Script de migração: semeei mensagens em texto puro direto no banco
+  (simulando dados gravados antes desta mudança), rodei o script — as 2
+  linhas foram cifradas; rodei de novo — 0 migradas na segunda vez (as 2
+  já cifradas foram puladas), confirmando idempotência.
+- Bloco de persistência do chat (mesmo motivo de sempre pra testar assim —
+  depende de chamada real à API da Anthropic, indisponível aqui): 12/12
+  passos OK, incluindo confirmação de que o texto original NÃO aparece em
+  texto puro na linha gravada, e que decifrar recupera o texto exato.
+- HTTP real contra o servidor: `historico_conversas` sem busca lista as 2
+  conversas; busca por "orcamento" (que só existe dentro de uma mensagem
+  cifrada, não no título) encontra a conversa certa e só ela; busca por
+  "cenoura" idem. `ver_conversa` devolve o conteúdo completo já decifrado,
+  idêntico ao texto original. Conferido também direto no banco
+  (`SELECT conteudo`) que o valor gravado é ciphertext, não o texto
+  digitado.
+- Regressão: repeti chamadas de Parte 2 (`iniciar_tarefa`/
+  `concluir_tarefa`/`tarefas_painel` pro Master e pro admin comum) e Parte
+  3 (`solicitar_cadastro` sem termo) — nada quebrou.
+- Frontend: `npm test` — 18/18 continuam passando (contrato da API não
+  mudou pro frontend, a descriptografia é transparente pra ele).
+- `php -l polaris.php` — sem erros de sintaxe.

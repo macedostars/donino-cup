@@ -2440,23 +2440,37 @@ if (($body['acao'] ?? '') === 'historico_conversas') {
     $buscaConversas = trim($body['busca'] ?? '');
     $pdoHistorico = polaris_db();
 
+    $stmtConversas = $pdoHistorico->prepare(
+        'SELECT conversa_id AS id, titulo, atualizado_em FROM conversas WHERE usuario_slug = :slug ORDER BY atualizado_em DESC'
+    );
+    $stmtConversas->execute(['slug' => $currentUserSlug]);
+    $todasConversas = $stmtConversas->fetchAll();
+
     if ($buscaConversas !== '') {
-        // DISTINCT porque o JOIN com mensagens pode casar mais de uma
-        // linha por conversa quando o termo aparece em várias mensagens.
-        $stmtConversas = $pdoHistorico->prepare(
-            'SELECT DISTINCT c.conversa_id AS id, c.titulo, c.atualizado_em
-             FROM conversas c
-             LEFT JOIN mensagens m ON m.conversa_id = c.conversa_id
-             WHERE c.usuario_slug = :slug AND (c.titulo LIKE :busca1 OR m.conteudo LIKE :busca2)
-             ORDER BY c.atualizado_em DESC'
+        // mensagens.conteudo é cifrado (AES-256, mesma chave da memória) —
+        // não dá mais pra filtrar via SQL LIKE. Busca em runtime: puxa as
+        // mensagens de TODAS as conversas da pessoa (já isolado por
+        // usuario_slug no JOIN, uma query só em vez de N+1), decifra cada
+        // uma em PHP e compara o termo buscado no texto decifrado.
+        $stmtMsgsBusca = $pdoHistorico->prepare(
+            'SELECT m.conversa_id, m.conteudo FROM mensagens m
+             INNER JOIN conversas c ON c.conversa_id = m.conversa_id
+             WHERE c.usuario_slug = :slug'
         );
-        $termoBusca = '%' . $buscaConversas . '%';
-        $stmtConversas->execute(['slug' => $currentUserSlug, 'busca1' => $termoBusca, 'busca2' => $termoBusca]);
-    } else {
-        $stmtConversas = $pdoHistorico->prepare(
-            'SELECT conversa_id AS id, titulo, atualizado_em FROM conversas WHERE usuario_slug = :slug ORDER BY atualizado_em DESC'
-        );
-        $stmtConversas->execute(['slug' => $currentUserSlug]);
+        $stmtMsgsBusca->execute(['slug' => $currentUserSlug]);
+        $mensagensPorConversa = [];
+        foreach ($stmtMsgsBusca->fetchAll() as $m) {
+            $mensagensPorConversa[$m['conversa_id']][] = $m['conteudo'];
+        }
+
+        $todasConversas = array_values(array_filter($todasConversas, function ($c) use ($buscaConversas, $mensagensPorConversa) {
+            if (mb_stripos($c['titulo'] ?? '', $buscaConversas) !== false) return true;
+            foreach ($mensagensPorConversa[$c['id']] ?? [] as $conteudoCifrado) {
+                $decifrado = polaris_decrypt($conteudoCifrado);
+                if ($decifrado !== null && mb_stripos($decifrado, $buscaConversas) !== false) return true;
+            }
+            return false;
+        }));
     }
 
     $resumoConversas = array_map(function ($c) {
@@ -2466,7 +2480,7 @@ if (($body['acao'] ?? '') === 'historico_conversas') {
             'data' => date('Y-m-d H:i', strtotime($c['atualizado_em'])),
             'ts' => strtotime($c['atualizado_em']),
         ];
-    }, $stmtConversas->fetchAll());
+    }, $todasConversas);
 
     echo json_encode(['conversas' => $resumoConversas]);
     exit;
@@ -2499,8 +2513,12 @@ if (($body['acao'] ?? '') === 'ver_conversa') {
         'SELECT papel AS role, conteudo AS content, criado_em FROM mensagens WHERE conversa_id = :id ORDER BY id ASC'
     );
     $stmtMsgsConversa->execute(['id' => $idConversaAlvo]);
-    $conversaEncontrada['mensagens'] = array_map(function ($m) {
-        return ['role' => $m['role'], 'content' => $m['content'], 'ts' => strtotime($m['criado_em'])];
+    $conversaEncontrada['mensagens'] = array_map(function ($m) use ($idConversaAlvo) {
+        $decifrado = polaris_decrypt($m['content']);
+        if ($decifrado === null) {
+            polaris_log_error('Falha ao descriptografar mensagem da conversa ' . $idConversaAlvo . ' — chave incorreta ou dado corrompido.');
+        }
+        return ['role' => $m['role'], 'content' => $decifrado ?? '[mensagem corrompida]', 'ts' => strtotime($m['criado_em'])];
     }, $stmtMsgsConversa->fetchAll());
 
     echo json_encode(['ok' => true, 'conversa' => $conversaEncontrada]);
@@ -3757,9 +3775,12 @@ if ($conversaAtualExiste) {
             'titulo' => $tituloConversaNova !== '' ? $tituloConversaNova : 'Conversa sem título',
         ]);
 }
+// mensagens.conteudo cifrado com a mesma função/chave AES-256 usada na
+// memória (POLARIS_ENCRYPTION_KEY, polaris_encrypt/polaris_decrypt) —
+// título da conversa continua em texto puro (não é conteúdo de mensagem).
 $stmtInserirMensagem = $pdoConversaChat->prepare('INSERT INTO mensagens (conversa_id, papel, conteudo) VALUES (:id, :papel, :conteudo)');
-$stmtInserirMensagem->execute(['id' => $conversaIdAtual, 'papel' => 'user', 'conteudo' => $storableUserContent]);
-$stmtInserirMensagem->execute(['id' => $conversaIdAtual, 'papel' => 'assistant', 'conteudo' => $replyText]);
+$stmtInserirMensagem->execute(['id' => $conversaIdAtual, 'papel' => 'user', 'conteudo' => polaris_encrypt($storableUserContent)]);
+$stmtInserirMensagem->execute(['id' => $conversaIdAtual, 'papel' => 'assistant', 'conteudo' => polaris_encrypt($replyText)]);
 
 // --- Custo: soma o gasto estimado do dia, devolve pro frontend mostrar ---
 $costToday = polaris_track_cost($data['usage'] ?? null, $currentUserSlug, $modeloEscolhido);
