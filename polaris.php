@@ -15,17 +15,20 @@
 // e entra na pasta secreta.
 require_once(__DIR__ . '/../../polaris-secrets/config.php');
 
+// --- Nunca mostrar erro PHP na tela, mesmo que o php.ini do servidor
+// esteja com display_errors ligado — um erro exposto pode vazar caminho
+// de arquivo, versão de biblioteca ou outro detalhe útil pra quem estiver
+// sondando o endpoint. O log continua registrando tudo normalmente. ---
+ini_set('display_errors', '0');
+ini_set('display_startup_errors', '0');
+error_reporting(E_ALL);
+ini_set('log_errors', '1');
+
 // --- VERSÃO: atualiza aqui a cada entrega. É o que aparece no rodapé
 // do app e no endpoint 'versao' — nunca mais fica dúvida de qual
 // código está rodando de fato no servidor. ---
 define('POLARIS_VERSION', 'v2.5.0');
 define('POLARIS_BUILD_DATE', '2026-07-30');
-
-// --- Master Admin: único slug com acesso ao painel de rastreamento de
-// tarefa (/tarefas/painel). É sempre também admin comum, mas nem todo
-// admin comum é Master — sigilo hierárquico, igual ao padrão já usado pra
-// esconder a linha DNL Luxury de quem não é Sérgio/Daniela mais abaixo.
-define('MASTER_ADMIN_SLUG', 'sergio');
 
 // --- Captura qualquer erro fatal do PHP e registra no log, em vez de
 // deixar a tela em branco sem explicação ---
@@ -37,11 +40,64 @@ register_shutdown_function(function () {
     }
 });
 
+// --- Força HTTPS: qualquer chamada por HTTP puro é rejeitada, não só
+// redirecionada — numa API, redirecionar deixa a primeira chamada exposta
+// em texto puro por um instante; melhor recusar de vez. ---
+$viaHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https'); // hospedagem atrás de proxy/CDN
+if (!$viaHttps) {
+    http_response_code(403);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['error' => 'HTTPS obrigatório.']);
+    exit;
+}
+
 // --- CORS: só aceita chamadas vindas do seu próprio domínio ---
 header('Access-Control-Allow-Origin: ' . ALLOWED_ORIGIN);
 header('Access-Control-Allow-Methods: POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type');
+header('Access-Control-Allow-Headers: Content-Type, X-Polaris-Token');
 header('Content-Type: application/json; charset=utf-8');
+
+// --- Headers de segurança adicionais — defesa em profundidade, mesmo
+// numa API JSON (protege contra sniff de tipo de conteúdo, clickjacking
+// caso algum dia isso seja embutido em iframe, e vazamento de URL/token
+// via header Referer em navegação cruzada). ---
+header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+header('X-Content-Type-Options: nosniff');
+header('X-Frame-Options: DENY');
+header('Referrer-Policy: strict-origin-when-cross-origin');
+header('Content-Security-Policy: default-src \'none\'');
+header('Permissions-Policy: geolocation=(), camera=(), microphone=()');
+
+// --- Limite de tamanho de requisição — evita que alguém mande um corpo
+// gigante só pra gastar memória/CPU do servidor (DoS de baixo esforço).
+// 15MB cobre folgado o maior caso real (foto enviada em base64). ---
+$tamanhoRecebido = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+if ($tamanhoRecebido > 15 * 1024 * 1024) {
+    http_response_code(413);
+    echo json_encode(['error' => 'Requisição grande demais.']);
+    exit;
+}
+// O Content-Length é só o que o cliente DECLAROU — nada obriga a bater
+// com o tamanho real do corpo enviado. Sem essa segunda checagem, dava
+// pra mandar um Content-Length pequeno (ou nenhum) e ainda assim enviar
+// um corpo gigante, contornando o limite acima. define('POLARIS_MAX_REQUEST_BYTES', ...)
+// e o +1 no maxlen são só pra conseguir detectar "passou do limite" sem
+// precisar ler o corpo inteiro pra memória.
+define('POLARIS_MAX_REQUEST_BYTES', 15 * 1024 * 1024);
+
+// Lê o corpo da requisição com um teto real de bytes — o Content-Length
+// declarado acima é só o que o cliente afirma, isso aqui é o que
+// realmente é lido, então cobre o caso de header mentiroso/ausente.
+function polaris_ler_corpo_seguro() {
+    $corpo = file_get_contents('php://input', false, null, 0, POLARIS_MAX_REQUEST_BYTES + 1);
+    if ($corpo !== false && strlen($corpo) > POLARIS_MAX_REQUEST_BYTES) {
+        http_response_code(413);
+        echo json_encode(['error' => 'Requisição grande demais.']);
+        exit;
+    }
+    return $corpo;
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
@@ -64,6 +120,61 @@ define('PRECADASTROS_FILE', __DIR__ . '/../../polaris-secrets/pre-cadastros.json
 define('CONECTORES_PESSOAIS_FILE', __DIR__ . '/../../polaris-secrets/conectores-pessoais.enc');
 define('TENTATIVAS_LOGIN_FILE', __DIR__ . '/../../polaris-secrets/tentativas-login.json');
 define('NOTIFICACOES_FILE', __DIR__ . '/../../polaris-secrets/notificacoes.json');
+
+// --- ADMINS EXTRAS: admins criados depois do lançamento, pelo Master
+// Admin, sem precisar editar config.php na mão a cada novo token. Cada
+// entrada já nasce com 'admin' => true (nunca 'master_admin' — esse
+// campo só pode ser setado direto em config.php, nunca por essa via). ---
+define('ADMINS_EXTRA_FILE', __DIR__ . '/../../polaris-secrets/admins-extra.json');
+function polaris_ler_admins_extra() {
+    if (!file_exists(ADMINS_EXTRA_FILE)) return [];
+    return json_decode(@file_get_contents(ADMINS_EXTRA_FILE), true) ?: [];
+}
+function polaris_salvar_admins_extra($dados) {
+    @file_put_contents(ADMINS_EXTRA_FILE, json_encode($dados, JSON_PRETTY_PRINT), LOCK_EX);
+}
+
+// ============================================================
+// KILL SWITCH — botão de emergência do Backend Polaris
+// ============================================================
+// Independente do Governed Executor (que já tem o dele). Quando ativo,
+// TODA ação para (chat, admin, tudo), exceto o próprio Master Admin
+// checar status ou desativar. Guardado em arquivo, não em sessão —
+// efeito imediato pra qualquer pessoa, em qualquer dispositivo.
+define('KILL_SWITCH_FILE', __DIR__ . '/../../polaris-secrets/kill-switch.json');
+function polaris_kill_switch_status() {
+    if (!file_exists(KILL_SWITCH_FILE)) return ['ativo' => false];
+    return json_decode(@file_get_contents(KILL_SWITCH_FILE), true) ?: ['ativo' => false];
+}
+function polaris_kill_switch_definir($ativo, $porQuem, $motivo = '') {
+    @file_put_contents(KILL_SWITCH_FILE, json_encode([
+        'ativo' => $ativo,
+        'por' => $porQuem,
+        'motivo' => $motivo,
+        'em' => date('Y-m-d H:i:s'),
+    ], JSON_PRETTY_PRINT), LOCK_EX);
+}
+
+// ============================================================
+// MODO TESTE / PRODUÇÃO
+// ============================================================
+// Em modo 'test', conectores reais (Gmail/Discord/Telegram) NÃO
+// executam de verdade — a ação é registrada em auditoria como
+// simulada e retorna sucesso, sem sair um e-mail/mensagem real.
+// Padrão é 'live' porque o Polaris já está no ar em produção.
+define('MODO_FILE', __DIR__ . '/../../polaris-secrets/modo.json');
+function polaris_modo_atual() {
+    if (!file_exists(MODO_FILE)) return 'live';
+    $d = json_decode(@file_get_contents(MODO_FILE), true);
+    return ($d['modo'] ?? 'live') === 'test' ? 'test' : 'live';
+}
+function polaris_modo_definir($modo, $porQuem) {
+    @file_put_contents(MODO_FILE, json_encode([
+        'modo' => $modo === 'test' ? 'test' : 'live',
+        'por' => $porQuem,
+        'em' => date('Y-m-d H:i:s'),
+    ], JSON_PRETTY_PRINT), LOCK_EX);
+}
 
 function polaris_ler_precadastros() {
     if (!file_exists(PRECADASTROS_FILE)) return [];
@@ -102,6 +213,14 @@ function polaris_aplicar_plano($infoUsuario, $planosDef) {
 // usar essa função em vez de POLARIS_USERS direto sempre que for listar
 // "todo mundo" (histórico, custos, localização, menções, etc).
 function polaris_todos_usuarios() {
+    // Memoização: essa função relia e decodifica 2 arquivos JSON toda
+    // vez que é chamada. Alguns endpoints chamam ela 2-3x na mesma
+    // requisição — com isso, só lê do disco uma vez por requisição.
+    // Seguro porque nenhum endpoint escreve em precadastros/admins-extra
+    // e depois chama essa função de novo antes do 'exit'.
+    static $cache = null;
+    if ($cache !== null) return $cache;
+
     global $PLANOS_DEFINICAO;
     $lista = POLARIS_USERS; // sócios — fica exatamente na ordem que já está, sem mexer
 
@@ -125,13 +244,39 @@ function polaris_todos_usuarios() {
         $lista[$tok] = $info;
     }
 
+    // Admins criados pelo Master Admin depois do lançamento — entram
+    // junto com os sócios fixos, não na pasta separada dos aprovados
+    // pelo pré-cadastro público (eles são admin, não usuário comum).
+    foreach (polaris_ler_admins_extra() as $ae) {
+        if (($ae['status'] ?? 'ativo') === 'ativo') {
+            $lista[$ae['token']] = [
+                'slug' => $ae['slug'],
+                'nome' => $ae['nome'],
+                'admin' => true,
+                'plano' => 'premium',
+                'criado_por' => $ae['criado_por'] ?? null,
+                'criado_em' => $ae['criado_em'] ?? null,
+            ];
+        }
+    }
+
     foreach ($lista as $tok => $info) {
         $lista[$tok] = polaris_aplicar_plano($info, $PLANOS_DEFINICAO);
     }
-    return $lista;
+    $cache = $lista;
+    return $cache;
 }
 
 $sentToken = $_SERVER['HTTP_X_POLARIS_TOKEN'] ?? '';
+
+if (polaris_ip_esta_bloqueado()) {
+    // Resposta genérica de propósito — não diz "você está bloqueado por
+    // força bruta", só parece mais uma falha de token normal. Isso evita
+    // confirmar pro atacante que ele foi detectado especificamente.
+    http_response_code(401);
+    echo json_encode(['error' => 'Acesso não autorizado. Token inválido ou ausente.']);
+    exit;
+}
 
 // --- Login por e-mail: alternativa ao token puro. A pessoa informa
 // e-mail + a senha que ela mesma escolheu no pré-cadastro, e recebe de
@@ -140,7 +285,7 @@ $sentToken = $_SERVER['HTTP_X_POLARIS_TOKEN'] ?? '';
 // só o token direto. Roda ANTES da checagem de token, porque quem está
 // chamando isso ainda não tem token nenhum. ---
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $corpoBruto = file_get_contents('php://input');
+    $corpoBruto = polaris_ler_corpo_seguro();
     $bodyLoginEmail = json_decode($corpoBruto, true);
     if (($bodyLoginEmail['acao'] ?? '') === 'login_por_email') {
         header('Content-Type: application/json; charset=utf-8');
@@ -169,72 +314,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         echo json_encode(['versao' => POLARIS_VERSION, 'build' => POLARIS_BUILD_DATE]);
         exit;
     }
-
-    // --- Cadastro público: a pessoa preenche o formulário e cria um
-    // pré-cadastro pendente de aprovação (mesmo fluxo que já existe pra
-    // aprovar_precadastro/rejeitar_precadastro — só faltava quem CRIA o
-    // registro "pendente" no primeiro lugar, que não existia neste
-    // arquivo). Roda ANTES da checagem de token, pela mesma razão do
-    // login_por_email: quem está se cadastrando ainda não tem token.
-    // Exige aceite do Termo de Uso, Coleta de Dados e Aceite de
-    // Permissões — sem isso, o cadastro não é criado, tanto aqui no
-    // backend quanto no frontend (o backend é quem garante de verdade,
-    // o frontend é só conveniência). ---
-    if (($bodyLoginEmail['acao'] ?? '') === 'solicitar_cadastro') {
-        header('Content-Type: application/json; charset=utf-8');
-        $nomeCadastro = trim($bodyLoginEmail['nome'] ?? '');
-        $emailCadastro = trim($bodyLoginEmail['email'] ?? '');
-        $senhaCadastro = trim($bodyLoginEmail['senha'] ?? '');
-        $termoAceitoCadastro = !empty($bodyLoginEmail['termo_aceito']);
-
-        if (mb_strlen($nomeCadastro) < 2) {
-            echo json_encode(['ok' => false, 'erro' => 'Digita seu nome.']);
-            exit;
-        }
-        if (!filter_var($emailCadastro, FILTER_VALIDATE_EMAIL)) {
-            echo json_encode(['ok' => false, 'erro' => 'E-mail inválido.']);
-            exit;
-        }
-        if (mb_strlen($senhaCadastro) < 6) {
-            echo json_encode(['ok' => false, 'erro' => 'A senha precisa ter pelo menos 6 caracteres.']);
-            exit;
-        }
-        if (!$termoAceitoCadastro) {
-            echo json_encode(['ok' => false, 'erro' => 'Você precisa aceitar o Termo de Uso, Coleta de Dados e Aceite de Permissões pra concluir o cadastro.']);
-            exit;
-        }
-
-        $todosCadastro = polaris_ler_precadastros();
-        foreach ($todosCadastro as $pcExistente) {
-            if (strcasecmp($pcExistente['email'], $emailCadastro) === 0) {
-                echo json_encode(['ok' => false, 'erro' => 'Já existe um cadastro com esse e-mail.']);
-                exit;
-            }
-        }
-
-        $slugBaseCadastro = polaris_slug($nomeCadastro);
-        $slugCadastro = $slugBaseCadastro;
-        $sufixoCadastro = 2;
-        $slugsExistentesCadastro = array_column($todosCadastro, 'slug');
-        while (in_array($slugCadastro, $slugsExistentesCadastro)) {
-            $slugCadastro = $slugBaseCadastro . '-' . $sufixoCadastro;
-            $sufixoCadastro++;
-        }
-
-        $todosCadastro[] = [
-            'nome' => $nomeCadastro,
-            'email' => $emailCadastro,
-            'slug' => $slugCadastro,
-            'token' => $senhaCadastro, // a senha escolhida É o token, igual ao login_por_email
-            'status' => 'pendente',
-            'ts' => time(),
-            'termo_aceito_em' => time(),
-            'termo_versao' => '2026-08-04',
-        ];
-        polaris_salvar_precadastros($todosCadastro);
-        echo json_encode(['ok' => true, 'mensagem' => 'Cadastro enviado! Aguarda a aprovação.']);
-        exit;
-    }
 }
 
 
@@ -243,6 +322,28 @@ foreach (POLARIS_USERS as $tok => $info) {
     if (hash_equals($tok, $sentToken)) {
         $currentUser = $info;
         break;
+    }
+}
+if ($currentUser === null) {
+    // Não achou no array fixo — checa se é um admin extra criado pelo
+    // Master Admin (checado antes do pré-cadastro, já que é privilégio maior)
+    foreach (polaris_ler_admins_extra() as $ae) {
+        if (($ae['status'] ?? 'ativo') === 'ativo' && hash_equals($ae['token'], $sentToken)) {
+            // Token com validade: admins criados a partir de agora expiram
+            // por padrão; renovável via master_renovar_admin sem trocar token.
+            if (!empty($ae['expira_em']) && strtotime($ae['expira_em']) < time()) {
+                http_response_code(401);
+                echo json_encode(['error' => 'Token expirado. Peça pra renovar seu acesso.']);
+                exit;
+            }
+            $currentUser = [
+                'slug' => $ae['slug'],
+                'nome' => $ae['nome'],
+                'admin' => true,
+                'plano' => 'premium',
+            ];
+            break;
+        }
     }
 }
 if ($currentUser === null) {
@@ -267,16 +368,268 @@ if ($currentUser === null) {
 }
 $currentUser = polaris_aplicar_plano($currentUser, $PLANOS_DEFINICAO);
 $currentUserSlug = $currentUser['slug'];
-$currentUserIsAdmin = !empty($currentUser['admin']);
-// --- Master Admin: nível acima do admin comum, só pra rastreamento de
-// tarefa por pessoa (/tarefas/painel). Não existia um segundo nível de
-// admin no sistema — segue o mesmo padrão já usado pra sigilo de um único
-// slug (ver a checagem da linha DNL Luxury mais abaixo, "$currentUserSlug
-// === 'daniela'"): identidade fixa, não um campo novo em POLARIS_USERS.
-// Admin comum recebe a MESMA resposta neutra que um usuário comum nesse
-// painel — nunca fica sabendo que o recurso existe. ---
-$currentUserIsMaster = $currentUserIsAdmin && $currentUserSlug === MASTER_ADMIN_SLUG;
+// --- MASTER ADMIN: nível acima do admin comum. Todo master_admin É admin
+// automaticamente (herda tudo que admin já tem), mas só ele acessa as
+// ações marcadas como master-only (gerenciar outros admins, ver auditoria
+// agregada, revogar/rotacionar token de qualquer pessoa inclusive admin).
+// Um admin comum NUNCA pode se autopromover a master — esse campo só
+// existe hardcoded em config.php ou no arquivo de admins extras abaixo,
+// nunca é aceito vindo do corpo da requisição.
+$currentUserIsMasterAdmin = !empty($currentUser['master_admin']);
+$currentUserIsAdmin = !empty($currentUser['admin']) || $currentUserIsMasterAdmin;
 $currentUserIsCrianca = !empty($currentUser['crianca']);
+
+// --- KILL SWITCH: se estiver ativo, ninguém passa daqui — exceto o
+// Master Admin checando status ou desativando. Isso roda ANTES de
+// qualquer 'acao' ser processada, então cobre chat, admin, tudo. ---
+$corpoBrutoKillSwitch = json_decode(polaris_ler_corpo_seguro(), true) ?: [];
+$acaoSolicitada = $corpoBrutoKillSwitch['acao'] ?? '';
+$killSwitch = polaris_kill_switch_status();
+if (!empty($killSwitch['ativo'])) {
+    $acoesLiberadasEmEmergencia = ['master_kill_switch_status', 'master_kill_switch_desativar'];
+    if (!$currentUserIsMasterAdmin || !in_array($acaoSolicitada, $acoesLiberadasEmEmergencia, true)) {
+        http_response_code(503);
+        echo json_encode([
+            'error' => 'Sistema temporariamente indisponível para manutenção. Tente novamente em instantes.',
+            'motivo' => $killSwitch['motivo'] ?? null,
+            'desde' => $killSwitch['em'] ?? null,
+        ]);
+        exit;
+    }
+}
+if ($currentUserIsMasterAdmin && $acaoSolicitada === 'master_kill_switch_status') {
+    echo json_encode(['ok' => true] + $killSwitch);
+    exit;
+}
+if ($currentUserIsMasterAdmin && $acaoSolicitada === 'master_kill_switch_ativar') {
+    $motivoKs = trim($corpoBrutoKillSwitch['motivo'] ?? 'sem motivo informado');
+    polaris_kill_switch_definir(true, $currentUserSlug, $motivoKs);
+    polaris_registrar_auditoria($currentUserSlug, 'kill_switch_ativado', $motivoKs);
+    echo json_encode(['ok' => true, 'ativo' => true]);
+    exit;
+}
+if ($currentUserIsMasterAdmin && $acaoSolicitada === 'master_kill_switch_desativar') {
+    polaris_kill_switch_definir(false, $currentUserSlug);
+    polaris_registrar_auditoria($currentUserSlug, 'kill_switch_desativado', '');
+    echo json_encode(['ok' => true, 'ativo' => false]);
+    exit;
+}
+
+// --- MODO TESTE/PRODUÇÃO: endpoints do Master Admin pra consultar e
+// trocar. A aplicação prática (bloquear conector real em modo test)
+// acontece dentro de polaris_sandbox_conector(). ---
+if ($currentUserIsMasterAdmin && $acaoSolicitada === 'master_modo_status') {
+    echo json_encode(['ok' => true, 'modo' => polaris_modo_atual()]);
+    exit;
+}
+if ($currentUserIsMasterAdmin && $acaoSolicitada === 'master_modo_definir') {
+    $novoModo = ($corpoBrutoKillSwitch['modo'] ?? '') === 'test' ? 'test' : 'live';
+    polaris_modo_definir($novoModo, $currentUserSlug);
+    polaris_registrar_auditoria($currentUserSlug, 'modo_alterado', "novo modo: {$novoModo}");
+    echo json_encode(['ok' => true, 'modo' => $novoModo]);
+    exit;
+}
+
+// ============================================================
+// MÓDULO DE MONITORAMENTO — checklist do "Plano de Execução:
+// Módulo de Monitoramento e Vistoria" (câmeras/NVR/rede), agora
+// digitalizado. A lista de itens é fixa (vem do plano); só o status
+// de cada um (pendente/concluído) e quem marcou fica guardado.
+// ============================================================
+function polaris_monitoramento_checklist() {
+    // Cada item tem um id único e estável — se o texto mudar no futuro,
+    // o progresso já marcado não se perde, contanto que o id não mude.
+    return [
+        '1_levantamento' => [
+            'titulo' => '1. Levantamento e Planejamento',
+            'itens' => [
+                '1.1' => 'Vistoriar entradas e saídas',
+                '1.2' => 'Mapear áreas de circulação',
+                '1.3' => 'Mapear área de estoque',
+                '1.4' => 'Mapear área de produção',
+                '1.5' => 'Identificar áreas de risco',
+                '1.6' => 'Identificar pontos cegos',
+                '1.7' => 'Identificar locais que exigem prova visual para vistoria',
+                '1.8' => 'Produzir mapa/desenho com a posição prevista de cada câmera',
+            ],
+        ],
+        '2_instalacao' => [
+            'titulo' => '2. Instalação Física',
+            'itens' => [
+                '2.1' => 'Instalar câmeras com enquadramento correto, sem obstruções e sem reflexo excessivo',
+                '2.2' => 'Definir altura e ângulo adequados a cada objetivo de monitoramento',
+                '2.3' => 'Passar e identificar todos os cabos',
+                '2.4' => 'Usar cabeamento Cat5e/Cat6 com alimentação PoE onde aplicável',
+                '2.5' => 'Aplicar proteção adequada em cabos e conexões em áreas externas',
+                '2.6' => 'Testar cada cabo após instalação',
+            ],
+        ],
+        '3_nvr' => [
+            'titulo' => '3. NVR / Servidor',
+            'itens' => [
+                '3.1' => 'Configurar canais suficientes para a operação atual e para expansão futura',
+                '3.2' => 'Dimensionar armazenamento conforme tempo de retenção desejado',
+                '3.3' => 'Ajustar data e hora corretas',
+                '3.4' => 'Definir gravação contínua ou por evento',
+                '3.5' => 'Configurar perfis de visualização e exportação de imagens',
+                '3.6' => 'Validar consulta, playback e exportação organizados e rastreáveis',
+            ],
+        ],
+        '4_rede' => [
+            'titulo' => '4. Rede e Acesso Remoto',
+            'itens' => [
+                '4.1' => 'Configurar VPN como primeira opção de acesso remoto',
+                '4.2' => 'Caso necessário, configurar DDNS com port forwarding limitado e documentado',
+                '4.3' => 'Criar contas individuais de acesso',
+                '4.4' => 'Definir senhas fortes para todas as contas',
+                '4.5' => 'Atualizar firmware do NVR e das câmeras',
+                '4.6' => 'Desativar serviços desnecessários',
+                '4.7' => 'Evitar exposição direta do NVR à internet',
+                '4.8' => 'Testar acesso remoto fora da rede local antes da entrega',
+            ],
+        ],
+        '5_usuarios' => [
+            'titulo' => '5. Usuários e Segurança',
+            'itens' => [
+                '5.1' => 'Criar perfil de administrador',
+                '5.2' => 'Criar perfil de operador',
+                '5.3' => 'Criar perfil de visualizador',
+                '5.4' => 'Criar perfil de suporte técnico (se aplicável)',
+                '5.5' => 'Trocar todas as credenciais padrão imediatamente',
+                '5.6' => 'Eliminar senhas padrão ou compartilhadas',
+                '5.7' => 'Aplicar princípio do menor privilégio a todos os acessos',
+            ],
+        ],
+        '6_vistoria' => [
+            'titulo' => '6. Vistoria e Conformidade',
+            'itens' => [
+                '6.1' => 'Comprovar cobertura de câmeras conforme mapa de planejamento',
+                '6.2' => 'Validar gravação em funcionamento',
+                '6.3' => 'Configurar alertas, se aplicável',
+                '6.4' => 'Validar acesso remoto',
+                '6.5' => 'Organizar documentação completa',
+                '6.6' => 'Identificar formalmente o responsável pelo sistema',
+                '6.7' => 'Indicar claramente que o sistema pertence ao CNPJ operacional do ecossistema',
+                '6.8' => 'Instalar sinalização visível informando o monitoramento e a organização responsável',
+            ],
+        ],
+        '7_titularidade' => [
+            'titulo' => '7. Titularidade do Sistema',
+            'itens' => [
+                '7.1' => 'Câmeras registradas em nome do CNPJ',
+                '7.2' => 'NVR/servidor registrado em nome do CNPJ',
+                '7.3' => 'HDs de armazenamento registrados',
+                '7.4' => 'Rede configurada documentada como ativo da empresa',
+                '7.5' => 'Contas de acesso vinculadas ao CNPJ',
+                '7.6' => 'Software/app vinculado registrado',
+                '7.7' => 'Documentação técnica arquivada',
+                '7.8' => 'Registros de manutenção e vistoria arquivados',
+            ],
+        ],
+        '8_documentacao' => [
+            'titulo' => '8. Documentação de Entrega',
+            'itens' => [
+                '8.1' => 'Mapa final da instalação',
+                '8.2' => 'Lista de equipamentos',
+                '8.3' => 'Números de série, modelos e IPs',
+                '8.4' => 'Configuração de rede',
+                '8.5' => 'Método de acesso remoto documentado',
+                '8.6' => 'Lista de usuários cadastrados',
+                '8.7' => 'Relatório de testes',
+                '8.8' => 'Evidência de funcionamento (imagens/vídeos de validação)',
+                '8.9' => 'Checklist de vistoria e aceite assinado',
+            ],
+        ],
+        '9_aceite' => [
+            'titulo' => '9. Critério de Aceite',
+            'itens' => [
+                '9.1' => 'Todas as câmeras ativas',
+                '9.2' => 'Gravação funcionando',
+                '9.3' => 'Acesso local e remoto validados',
+                '9.4' => 'Documentação completa',
+                '9.5' => 'Sistema identificado como pertencente ao CNPJ correto',
+                '9.6' => 'Conjunto pronto para vistoria',
+            ],
+        ],
+    ];
+}
+
+define('MONITORAMENTO_FILE', __DIR__ . '/../../polaris-secrets/monitoramento-status.json');
+function polaris_monitoramento_ler_status() {
+    if (!file_exists(MONITORAMENTO_FILE)) return [];
+    return json_decode(@file_get_contents(MONITORAMENTO_FILE), true) ?: [];
+}
+function polaris_monitoramento_salvar_status($dados) {
+    @file_put_contents(MONITORAMENTO_FILE, json_encode($dados, JSON_PRETTY_PRINT), LOCK_EX);
+}
+
+// --- Ver o checklist inteiro com status atual + percentual concluído
+// (geral e por seção) — qualquer admin pode ver, é operacional. ---
+if ($currentUserIsAdmin && $acaoSolicitada === 'monitoramento_status') {
+    $checklist = polaris_monitoramento_checklist();
+    $status = polaris_monitoramento_ler_status();
+    $totalItens = 0;
+    $totalConcluidos = 0;
+    $secoesResposta = [];
+    foreach ($checklist as $secaoId => $secao) {
+        $itensResposta = [];
+        $concluidosSecao = 0;
+        foreach ($secao['itens'] as $itemId => $texto) {
+            $chave = "{$secaoId}.{$itemId}";
+            $info = $status[$chave] ?? ['concluido' => false];
+            if (!empty($info['concluido'])) { $concluidosSecao++; $totalConcluidos++; }
+            $totalItens++;
+            $itensResposta[] = [
+                'id' => $itemId,
+                'texto' => $texto,
+                'concluido' => !empty($info['concluido']),
+                'marcado_por' => $info['marcado_por'] ?? null,
+                'marcado_em' => $info['marcado_em'] ?? null,
+                'observacao' => $info['observacao'] ?? null,
+            ];
+        }
+        $secoesResposta[] = [
+            'id' => $secaoId,
+            'titulo' => $secao['titulo'],
+            'itens' => $itensResposta,
+            'percentual' => count($secao['itens']) > 0 ? round(100 * $concluidosSecao / count($secao['itens'])) : 0,
+        ];
+    }
+    echo json_encode([
+        'ok' => true,
+        'secoes' => $secoesResposta,
+        'percentual_geral' => $totalItens > 0 ? round(100 * $totalConcluidos / $totalItens) : 0,
+        'total_itens' => $totalItens,
+        'total_concluidos' => $totalConcluidos,
+    ]);
+    exit;
+}
+
+// --- Marcar um item como concluído ou pendente de novo ---
+if ($currentUserIsAdmin && $acaoSolicitada === 'monitoramento_marcar') {
+    $secaoId = trim($corpoBrutoKillSwitch['secao'] ?? '');
+    $itemId = trim($corpoBrutoKillSwitch['item'] ?? '');
+    $concluido = !empty($corpoBrutoKillSwitch['concluido']);
+    $observacao = trim($corpoBrutoKillSwitch['observacao'] ?? '');
+
+    $checklist = polaris_monitoramento_checklist();
+    if (!isset($checklist[$secaoId]['itens'][$itemId])) {
+        echo json_encode(['ok' => false, 'erro' => 'Item não encontrado.']);
+        exit;
+    }
+    $chave = "{$secaoId}.{$itemId}";
+    $status = polaris_monitoramento_ler_status();
+    $status[$chave] = [
+        'concluido' => $concluido,
+        'marcado_por' => $currentUserSlug,
+        'marcado_em' => date('Y-m-d H:i:s'),
+        'observacao' => $observacao !== '' ? $observacao : ($status[$chave]['observacao'] ?? null),
+    ];
+    polaris_monitoramento_salvar_status($status);
+    polaris_registrar_auditoria($currentUserSlug, 'monitoramento_marcar', "{$chave} => " . ($concluido ? 'concluído' : 'pendente'));
+    echo json_encode(['ok' => true]);
+    exit;
+}
 $currentUserIdade = $currentUser['idade'] ?? null; // idade da criança/adolescente, se informada
 $currentUserResponsavelDe = $currentUser['responsavel_de'] ?? []; // lista de slugs de filhos, se for responsável
 
@@ -301,28 +654,54 @@ $todasAtividades = file_exists(ULTIMA_ATIVIDADE_FILE) ? (json_decode(@file_get_c
 $todasAtividades[$currentUserSlug] = time();
 @file_put_contents(ULTIMA_ATIVIDADE_FILE, json_encode($todasAtividades), LOCK_EX);
 
-// --- Limite simples de requisições por IP (proteção básica) ---
-session_start();
-$now = time();
-$window = 60; // 1 minuto
-$maxRequests = 20;
-
-if (!isset($_SESSION['polaris_requests'])) {
-    $_SESSION['polaris_requests'] = [];
+// --- Limite simples de requisições por pessoa (proteção básica) ---
+// ANTES: usava $_SESSION, que no PHP por padrão segura um lock de ARQUIVO
+// por toda a duração do script. Como uma resposta da Anthropic pode levar
+// vários segundos (ainda mais com web search), isso serializava: a 2ª
+// mensagem da mesma pessoa ficava travada esperando a 1ª terminar, mesmo
+// sendo um pedido totalmente diferente. Sessão também depende de cookie,
+// que um app mobile não necessariamente manda — nesse caso uma sessão
+// NOVA nascia a cada chamada (nunca reaproveitada), tanto acumulando
+// arquivos de sessão órfãos no servidor (degradando I/O com o tempo)
+// quanto deixando o limite sem efeito real.
+// AGORA: um arquivo JSON pequeno, uma entrada por pessoa (chave = slug,
+// que já temos disponível aqui), lock só durante a leitura/escrita rápida
+// — nunca durante a chamada à IA.
+define('RATE_LIMIT_FILE', __DIR__ . '/../../polaris-secrets/rate-limit.json');
+function polaris_checar_rate_limit($slug, $maxRequests = 20, $window = 60) {
+    $now = time();
+    $fp = @fopen(RATE_LIMIT_FILE, 'c+');
+    if (!$fp) return true; // se não conseguir nem abrir o arquivo, não bloqueia por causa disso
+    flock($fp, LOCK_EX);
+    $conteudo = stream_get_contents($fp);
+    $todos = json_decode($conteudo, true) ?: [];
+    $recentes = array_filter($todos[$slug] ?? [], fn($t) => $t > $now - $window);
+    $liberado = count($recentes) < $maxRequests;
+    if ($liberado) {
+        $recentes[] = $now;
+    }
+    $todos[$slug] = array_values($recentes);
+    // Poda: remove pessoas inativas há mais de 1h, pra o arquivo não crescer sem limite
+    foreach ($todos as $s => $ts) {
+        $tsFiltrado = array_filter($ts, fn($t) => $t > $now - 3600);
+        if (empty($tsFiltrado)) unset($todos[$s]); else $todos[$s] = array_values($tsFiltrado);
+    }
+    ftruncate($fp, 0);
+    rewind($fp);
+    fwrite($fp, json_encode($todos));
+    fflush($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    return $liberado;
 }
-$_SESSION['polaris_requests'] = array_filter(
-    $_SESSION['polaris_requests'],
-    fn($t) => $t > $now - $window
-);
-if (count($_SESSION['polaris_requests']) >= $maxRequests) {
+if (!polaris_checar_rate_limit($currentUserSlug)) {
     http_response_code(429);
     echo json_encode(['error' => 'Muitas requisições. Aguarde um momento.']);
     exit;
 }
-$_SESSION['polaris_requests'][] = $now;
 
-// --- Lê e valida o corpo da requisição ---
-$body = json_decode(file_get_contents('php://input'), true);
+// --- Corpo da requisição já foi lido mais acima (checagem de kill switch) ---
+$body = $corpoBrutoKillSwitch;
 
 // --- MEMÓRIA PERSISTENTE ENTRE SESSÕES (agora criptografada) ---
 // Guardada FORA de public_html, na mesma pasta protegida do config.php.
@@ -333,24 +712,6 @@ $body = json_decode(file_get_contents('php://input'), true);
 define('MEMORY_FILE', __DIR__ . '/../../polaris-secrets/memory-' . $currentUserSlug . '.enc');
 define('ERROR_LOG_FILE', __DIR__ . '/../../polaris-secrets/error.log');
 define('COST_FILE', __DIR__ . '/../../polaris-secrets/cost.json');
-
-// --- BANCO DE DADOS MySQL (schema.sql) ---
-// Histórico de conversas navegável e rastreamento de tarefa vivem aqui —
-// não mais em arquivo (schema.sql fornecido pra criar as tabelas
-// conversas/mensagens/task_tracking no banco serg6465_Polaris).
-// Credenciais em config.php: DB_HOST, DB_NAME, DB_USER, DB_PASS.
-function polaris_db() {
-    static $pdo = null;
-    if ($pdo === null) {
-        $pdo = new PDO(
-            'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4',
-            DB_USER,
-            DB_PASS,
-            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
-        );
-    }
-    return $pdo;
-}
 
 // --- SALDO EXTRA: crédito comprado por fora, separado do limite diário
 // do plano — não reseta todo dia, só diminui quando é usado de verdade.
@@ -388,30 +749,6 @@ function polaris_salvar_notificacoes($dados) {
     @file_put_contents(NOTIFICACOES_FILE, json_encode($dados), LOCK_EX);
 }
 
-// --- RASTREAMENTO DE TAREFA POR PESSOA (restrito ao Master Admin) ---
-// Tabela task_tracking (schema.sql) — cada linha é uma "sessão" de tarefa:
-// começa em iniciar_tarefa, pode ser pausada (pausado_em) e termina em
-// concluir_tarefa. Tabela única (não por pessoa) porque o painel do Master
-// precisa ver todo mundo de uma vez.
-
-// --- Notificação ao Master via mural já existente (NOTIFICACOES_FILE),
-// mas marcada "somente_master" — ver_notificacoes filtra isso pra todo
-// mundo que não for Master, então o mural comum de avisos não muda pra
-// ninguém além dele. ---
-function polaris_notificar_master($evento, $nomePessoa, $nomeTarefa) {
-    $todasNotifMaster = polaris_ler_notificacoes();
-    $todasNotifMaster[] = [
-        'id' => uniqid(),
-        'titulo' => 'Rastreamento de tarefa',
-        'mensagem' => "{$nomePessoa} {$evento} a tarefa: {$nomeTarefa}",
-        'tipo' => 'aviso',
-        'ts' => time(),
-        'lida_por' => [],
-        'somente_master' => true,
-    ];
-    polaris_salvar_notificacoes($todasNotifMaster);
-}
-
 // --- Detecção de força bruta no login: registra toda tentativa de token
 // inválido por IP. Se um mesmo IP errar demais num intervalo curto, gera
 // um alerta automático no mural de notificações (tipo urgente), com o IP
@@ -438,13 +775,27 @@ function polaris_detectar_ataque_login() {
         $todasNotifAlerta[] = [
             'id' => uniqid(),
             'titulo' => 'Possível ataque de força bruta',
-            'mensagem' => "O IP {$ip} errou o token {$limiteFalhas} vezes em menos de 5 minutos. Se reconhece esse IP, ignora — senão, vale considerar bloquear ele no cPanel (IP Blocker).",
+            'mensagem' => "O IP {$ip} errou o token {$limiteFalhas} vezes em menos de 5 minutos. Bloqueado automaticamente pelos próximos 5 minutos. Se reconhece esse IP, ignora — senão, vale considerar bloquear ele no cPanel (IP Blocker) de forma permanente.",
             'tipo' => 'urgente',
             'ts' => $agora,
             'lida_por' => [],
         ];
         polaris_salvar_notificacoes($todasNotifAlerta);
     }
+}
+
+// --- Checagem de bloqueio: chamada ANTES de tentar qualquer token, pra
+// quem já bateu o limite de falhas nem chegar a comparar token de novo.
+// Antes, o sistema só NOTIFICAVA o ataque, mas deixava o atacante seguir
+// tentando token infinitamente — agora bloqueia de fato por 5 minutos. ---
+function polaris_ip_esta_bloqueado() {
+    $ip = $_SERVER['REMOTE_ADDR'] ?? 'desconhecido';
+    $agora = time();
+    $janela = 300;
+    $limiteFalhas = 5;
+    $tentativas = file_exists(TENTATIVAS_LOGIN_FILE) ? (json_decode(@file_get_contents(TENTATIVAS_LOGIN_FILE), true) ?: []) : [];
+    $recentes = array_filter($tentativas[$ip] ?? [], fn($ts) => $agora - $ts < $janela);
+    return count($recentes) >= $limiteFalhas;
 }
 
 function polaris_ler_saldos_extra() {
@@ -574,6 +925,127 @@ if (($body['acao'] ?? '') === 'ver_precadastros') {
     }
     $todos = polaris_ler_precadastros();
     echo json_encode(['precadastros' => array_reverse($todos)]);
+    exit;
+}
+
+// ============================================================
+// MASTER ADMIN — gerenciar outros admins
+// ============================================================
+// Só o Master Admin (você) cria/revoga admin. Um admin comum não
+// consegue promover ninguém, nem a si mesmo — evita escalada de
+// privilégio caso o token de um admin comum vaze.
+
+// --- Criar um novo admin com credencial própria (token individual) ---
+if (($body['acao'] ?? '') === 'master_criar_admin') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Ação não reconhecida.']);
+        exit;
+    }
+    $nomeNovoAdmin = trim($body['nome'] ?? '');
+    if (mb_strlen($nomeNovoAdmin) < 2) {
+        echo json_encode(['ok' => false, 'erro' => 'Nome muito curto.']);
+        exit;
+    }
+    // Validade do token — padrão 90 dias. Pode mandar 'validade_dias' => 0
+    // pra criar sem expiração (não recomendado, mas fica disponível).
+    $validadeDias = isset($body['validade_dias']) ? max(0, (int)$body['validade_dias']) : 90;
+    $todosAdminsExtra = polaris_ler_admins_extra();
+    $slugNovoAdmin = polaris_slug_blog($nomeNovoAdmin);
+    $sufixoNovoAdmin = 2;
+    $slugBaseNovoAdmin = $slugNovoAdmin;
+    $slugsExistentes = array_merge(
+        array_column(polaris_todos_usuarios(), 'slug'),
+        array_column($todosAdminsExtra, 'slug')
+    );
+    while (in_array($slugNovoAdmin, $slugsExistentes, true)) {
+        $slugNovoAdmin = $slugBaseNovoAdmin . '-' . $sufixoNovoAdmin;
+        $sufixoNovoAdmin++;
+    }
+    $tokenNovoAdmin = rtrim(strtr(base64_encode(random_bytes(24)), '+/', '-_'), '='); // token maior que o de usuário comum
+    $todosAdminsExtra[] = [
+        'nome' => $nomeNovoAdmin,
+        'slug' => $slugNovoAdmin,
+        'token' => $tokenNovoAdmin,
+        'status' => 'ativo',
+        'criado_por' => $currentUserSlug,
+        'criado_em' => date('Y-m-d H:i:s'),
+        'expira_em' => $validadeDias > 0 ? date('Y-m-d H:i:s', strtotime("+{$validadeDias} days")) : null,
+    ];
+    polaris_salvar_admins_extra($todosAdminsExtra);
+    polaris_registrar_auditoria($currentUserSlug, 'master_criar_admin', "criou admin: {$nomeNovoAdmin} ({$slugNovoAdmin}), validade: " . ($validadeDias > 0 ? "{$validadeDias} dias" : 'sem expiração'));
+    echo json_encode(['ok' => true, 'token' => $tokenNovoAdmin, 'nome' => $nomeNovoAdmin, 'slug' => $slugNovoAdmin, 'expira_em' => $todosAdminsExtra[count($todosAdminsExtra) - 1]['expira_em']]);
+    exit;
+}
+
+// --- Renovar validade de um admin sem trocar o token dele (a pessoa
+// não precisa reconfigurar nada, só ganha mais dias de acesso) ---
+if (($body['acao'] ?? '') === 'master_renovar_admin') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Ação não reconhecida.']);
+        exit;
+    }
+    $slugRenovar = trim($body['slug'] ?? '');
+    $diasRenovar = max(1, (int)($body['validade_dias'] ?? 90));
+    $todosAdminsExtra = polaris_ler_admins_extra();
+    $achouRenovar = false;
+    foreach ($todosAdminsExtra as &$aeRenovar) {
+        if ($aeRenovar['slug'] === $slugRenovar) {
+            $aeRenovar['expira_em'] = date('Y-m-d H:i:s', strtotime("+{$diasRenovar} days"));
+            $achouRenovar = true;
+            break;
+        }
+    }
+    unset($aeRenovar);
+    if (!$achouRenovar) {
+        echo json_encode(['ok' => false, 'erro' => 'Admin não encontrado.']);
+        exit;
+    }
+    polaris_salvar_admins_extra($todosAdminsExtra);
+    polaris_registrar_auditoria($currentUserSlug, 'master_renovar_admin', "renovou {$slugRenovar} por {$diasRenovar} dias");
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// --- Listar admins extras (não mostra o token de novo depois de criado —
+// só na hora da criação, igual qualquer boa prática de credencial) ---
+if (($body['acao'] ?? '') === 'master_listar_admins') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Ação não reconhecida.']);
+        exit;
+    }
+    $listaSemToken = array_map(function ($ae) {
+        unset($ae['token']);
+        return $ae;
+    }, polaris_ler_admins_extra());
+    echo json_encode(['ok' => true, 'admins' => $listaSemToken]);
+    exit;
+}
+
+// --- Revogar admin (reversível — muda status, não apaga o registro) ---
+if (($body['acao'] ?? '') === 'master_revogar_admin') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Ação não reconhecida.']);
+        exit;
+    }
+    $slugRevogar = trim($body['slug'] ?? '');
+    $todosAdminsExtra = polaris_ler_admins_extra();
+    $achouRevogar = false;
+    foreach ($todosAdminsExtra as &$aeRevogar) {
+        if ($aeRevogar['slug'] === $slugRevogar) {
+            $aeRevogar['status'] = 'revogado';
+            $aeRevogar['revogado_em'] = date('Y-m-d H:i:s');
+            $achouRevogar = true;
+            break;
+        }
+    }
+    unset($aeRevogar);
+    if (!$achouRevogar) {
+        echo json_encode(['ok' => false, 'erro' => 'Admin não encontrado.']);
+        exit;
+    }
+    polaris_salvar_admins_extra($todosAdminsExtra);
+    polaris_registrar_auditoria($currentUserSlug, 'master_revogar_admin', "revogou admin: {$slugRevogar}");
+    echo json_encode(['ok' => true]);
     exit;
 }
 
@@ -1171,11 +1643,6 @@ if (($body['acao'] ?? '') === 'criar_notificacao') {
 
 if (($body['acao'] ?? '') === 'ver_notificacoes') {
     $todasNotif = array_reverse(polaris_ler_notificacoes());
-    // Sigilo: notificações "somente_master" (ex.: alguém iniciou/concluiu
-    // tarefa) nunca aparecem pra quem não é Master — nem admin comum.
-    if (!$currentUserIsMaster) {
-        $todasNotif = array_values(array_filter($todasNotif, fn($n) => empty($n['somente_master'])));
-    }
     $comLeitura = array_map(function ($n) use ($currentUserSlug) {
         $n['lida'] = in_array($currentUserSlug, $n['lida_por'] ?? []);
         unset($n['lida_por']); // não expõe quem mais leu, só se EU li
@@ -1320,144 +1787,7 @@ if (($body['acao'] ?? '') === 'ver_ranking') {
     $todosRanking = polaris_ler_ranking();
     $registros = $todosRanking[$slugAlvo] ?? [];
     usort($registros, fn($a, $b) => $b['ts'] - $a['ts']);
-
-    // --- Conecta ao rastreamento de tarefa: resumo de tarefas concluídas
-    // e tempo total trabalhado entra junto na resposta de "Meu
-    // desempenho", sem mexer no formato de "registros" (que continua os
-    // lançamentos manuais de sempre). ---
-    $stmtResumoTarefas = polaris_db()->prepare('SELECT status, tempo_total_segundos, iniciado_em FROM task_tracking WHERE usuario_slug = :slug');
-    $stmtResumoTarefas->execute(['slug' => $slugAlvo]);
-    $tarefasDoAlvo = $stmtResumoTarefas->fetchAll();
-    $tarefasConcluidas = array_filter($tarefasDoAlvo, fn($t) => $t['status'] === 'concluida');
-    $segundosTotais = array_sum(array_map(function ($t) {
-        return $t['status'] === 'iniciada' ? (time() - strtotime($t['iniciado_em'])) : (int) $t['tempo_total_segundos'];
-    }, $tarefasDoAlvo));
-    $resumoTarefas = [
-        'tarefas_concluidas' => count($tarefasConcluidas),
-        'tarefas_em_aberto' => count($tarefasDoAlvo) - count($tarefasConcluidas),
-        'tempo_total_segundos' => $segundosTotais,
-        'tempo_total_formatado' => polaris_formatar_duracao($segundosTotais),
-    ];
-
-    echo json_encode(['registros' => $registros, 'resumo_tarefas' => $resumoTarefas]);
-    exit;
-}
-
-function polaris_formatar_duracao($segundos) {
-    return sprintf('%dh%02dm', intdiv($segundos, 3600), intdiv($segundos % 3600, 60));
-}
-
-// --- Inicia uma tarefa nova pra própria pessoa. Sem limite de uma por vez
-// de propósito — cada "iniciar" cria uma linha nova, então dá pra ter
-// tarefas antigas concluídas e uma nova em andamento sem conflito. Status
-// segue o enum de schema.sql: 'iniciada' | 'pausada' | 'concluida'. ---
-if (($body['acao'] ?? '') === 'iniciar_tarefa') {
-    $nomeTarefa = trim($body['tarefa'] ?? '');
-    if (!$nomeTarefa) {
-        echo json_encode(['ok' => false, 'erro' => 'Descreve a tarefa antes de iniciar.']);
-        exit;
-    }
-    $pdoIniciar = polaris_db();
-    $pdoIniciar->prepare("INSERT INTO task_tracking (usuario_slug, tarefa, status) VALUES (:slug, :tarefa, 'iniciada')")
-        ->execute(['slug' => $currentUserSlug, 'tarefa' => $nomeTarefa]);
-    $idNovaTarefa = (int) $pdoIniciar->lastInsertId();
-    polaris_notificar_master('iniciou', $currentUser['nome'], $nomeTarefa);
-    echo json_encode(['ok' => true, 'id' => $idNovaTarefa]);
-    exit;
-}
-
-// --- Pausa a tarefa em andamento da própria pessoa. Se "id" vier no
-// corpo, pausa essa tarefa específica; senão, pega a mais recente que
-// ainda está 'iniciada' (uso comum: um botão só de "Pausar" na tela).
-// tempo_total_segundos é congelado aqui — como não existe botão de
-// retomar, esse é o tempo trabalhado final dessa tarefa, a não ser que
-// ela seja concluída ainda 'iniciada' (sem passar por pausar_tarefa). ---
-if (($body['acao'] ?? '') === 'pausar_tarefa') {
-    $idAlvoPausa = $body['id'] ?? null;
-    $pdoPausar = polaris_db();
-    if ($idAlvoPausa) {
-        $stmtAlvoPausa = $pdoPausar->prepare('SELECT id, status FROM task_tracking WHERE id = :id AND usuario_slug = :slug');
-        $stmtAlvoPausa->execute(['id' => $idAlvoPausa, 'slug' => $currentUserSlug]);
-    } else {
-        $stmtAlvoPausa = $pdoPausar->prepare("SELECT id, status FROM task_tracking WHERE usuario_slug = :slug AND status = 'iniciada' ORDER BY id DESC LIMIT 1");
-        $stmtAlvoPausa->execute(['slug' => $currentUserSlug]);
-    }
-    $tarefaAlvoPausa = $stmtAlvoPausa->fetch();
-    if (!$tarefaAlvoPausa || $tarefaAlvoPausa['status'] !== 'iniciada') {
-        echo json_encode(['ok' => false, 'erro' => 'Nenhuma tarefa em andamento pra pausar.']);
-        exit;
-    }
-    $pdoPausar->prepare(
-        "UPDATE task_tracking SET status = 'pausada', pausado_em = NOW(), tempo_total_segundos = TIMESTAMPDIFF(SECOND, iniciado_em, NOW()) WHERE id = :id"
-    )->execute(['id' => $tarefaAlvoPausa['id']]);
-    echo json_encode(['ok' => true]);
-    exit;
-}
-
-// --- Conclui a tarefa (iniciada ou pausada) da própria pessoa. Mesma
-// lógica de "id" opcional do pausar_tarefa. Se ainda estava 'iniciada'
-// (nunca pausada), calcula o tempo total até agora; se já estava
-// 'pausada', o tempo total já foi congelado na pausa e não muda. ---
-if (($body['acao'] ?? '') === 'concluir_tarefa') {
-    $idAlvoConclusao = $body['id'] ?? null;
-    $pdoConcluir = polaris_db();
-    if ($idAlvoConclusao) {
-        $stmtAlvoConclusao = $pdoConcluir->prepare('SELECT id, status, tarefa FROM task_tracking WHERE id = :id AND usuario_slug = :slug');
-        $stmtAlvoConclusao->execute(['id' => $idAlvoConclusao, 'slug' => $currentUserSlug]);
-    } else {
-        $stmtAlvoConclusao = $pdoConcluir->prepare("SELECT id, status, tarefa FROM task_tracking WHERE usuario_slug = :slug AND status IN ('iniciada','pausada') ORDER BY id DESC LIMIT 1");
-        $stmtAlvoConclusao->execute(['slug' => $currentUserSlug]);
-    }
-    $tarefaAlvoConclusao = $stmtAlvoConclusao->fetch();
-    if (!$tarefaAlvoConclusao || $tarefaAlvoConclusao['status'] === 'concluida') {
-        echo json_encode(['ok' => false, 'erro' => 'Nenhuma tarefa em aberto pra concluir.']);
-        exit;
-    }
-    if ($tarefaAlvoConclusao['status'] === 'iniciada') {
-        $pdoConcluir->prepare(
-            "UPDATE task_tracking SET status = 'concluida', concluido_em = NOW(), tempo_total_segundos = TIMESTAMPDIFF(SECOND, iniciado_em, NOW()) WHERE id = :id"
-        )->execute(['id' => $tarefaAlvoConclusao['id']]);
-    } else {
-        $pdoConcluir->prepare("UPDATE task_tracking SET status = 'concluida', concluido_em = NOW() WHERE id = :id")
-            ->execute(['id' => $tarefaAlvoConclusao['id']]);
-    }
-    polaris_notificar_master('concluiu', $currentUser['nome'], $tarefaAlvoConclusao['tarefa']);
-    echo json_encode(['ok' => true]);
-    exit;
-}
-
-// --- Painel de tarefas: TODAS as pessoas, com tempo total calculado.
-// Restrito ao Master Admin — mesma regra de sigilo do resto do sistema:
-// quem não é Master (incluindo admin comum) recebe uma resposta neutra e
-// vazia, igual a qualquer outro endpoint admin-only quando quem pede não
-// tem permissão. Não revela que o recurso existe. ---
-if (($body['acao'] ?? '') === 'tarefas_painel') {
-    if (!$currentUserIsMaster) {
-        echo json_encode(['tarefas' => []]);
-        exit;
-    }
-    $mapaNomesTarefas = [];
-    foreach (polaris_todos_usuarios() as $u) { $mapaNomesTarefas[$u['slug']] = $u['nome']; }
-
-    $stmtPainelTarefas = polaris_db()->query(
-        'SELECT id, usuario_slug, tarefa, status, iniciado_em, pausado_em, concluido_em, tempo_total_segundos FROM task_tracking ORDER BY id DESC'
-    );
-    $tarefasPainel = array_map(function ($t) use ($mapaNomesTarefas) {
-        $segundos = $t['status'] === 'iniciada' ? (time() - strtotime($t['iniciado_em'])) : (int) $t['tempo_total_segundos'];
-        return [
-            'id' => (int) $t['id'],
-            'pessoa' => $mapaNomesTarefas[$t['usuario_slug']] ?? $t['usuario_slug'],
-            'tarefa' => $t['tarefa'],
-            'iniciada_em' => $t['iniciado_em'],
-            'pausada_em' => $t['pausado_em'],
-            'concluida_em' => $t['concluido_em'],
-            'status' => $t['status'],
-            'tempo_total_segundos' => $segundos,
-            'tempo_total_formatado' => polaris_formatar_duracao($segundos),
-        ];
-    }, $stmtPainelTarefas->fetchAll());
-
-    echo json_encode(['tarefas' => $tarefasPainel]);
+    echo json_encode(['registros' => $registros]);
     exit;
 }
 
@@ -1581,6 +1911,15 @@ if (($body['acao'] ?? '') === 'escrever_planilha') {
 // por padrão), cai automaticamente pra execução direta — nunca quebra o
 // recurso, só perde a camada extra de isolamento nesse caso. ---
 function polaris_sandbox_conector($tipo, $params, $credenciais) {
+    // MODO TESTE: não executa de verdade — nenhum e-mail/mensagem real
+    // sai. Registra em auditoria como simulado e devolve sucesso, pro
+    // fluxo de quem está testando não quebrar. Espelha o que o Governed
+    // Executor já faz nos 4 conectores de negócio dele.
+    if (polaris_modo_atual() === 'test') {
+        polaris_registrar_auditoria('sistema', 'conector_simulado', "tipo={$tipo}, modo=test — não executado de verdade");
+        return ['ok' => true, 'simulado' => true, 'aviso' => 'Executado em modo TESTE — nenhuma ação real foi feita.'];
+    }
+
     if (!function_exists('proc_open')) {
         return null; // sinaliza pro chamador usar o caminho direto (fallback)
     }
@@ -1611,10 +1950,15 @@ function polaris_sandbox_conector($tipo, $params, $credenciais) {
     stream_set_blocking($pipes[2], false);
 
     $stdout = '';
+    $stderr = '';
     $inicio = microtime(true);
     while (true) {
         $status = proc_get_status($processo);
         $stdout .= stream_get_contents($pipes[1]);
+        // Drena stderr também — se não ler, o buffer do pipe pode encher
+        // e travar o processo filho até o timeout inteiro (15s), mesmo
+        // pra uma chamada que terminaria em milissegundos.
+        $stderr .= stream_get_contents($pipes[2]);
         if (!$status['running']) break;
         if (microtime(true) - $inicio > 15) {
             proc_terminate($processo, 9);
@@ -1629,6 +1973,62 @@ function polaris_sandbox_conector($tipo, $params, $credenciais) {
     return is_array($decodificado) ? $decodificado : null; // JSON inválido também cai pro fallback
 }
 
+// ============================================================
+// PONTE PARA O GOVERNED EXECUTOR — conectores de risco de negócio
+// ============================================================
+// O Governed Executor (kernel de governança em MariaDB, com
+// Gateway/PolicyEngine/KillSwitch/AuditLogger/ApprovalManager) é o ÚNICO
+// caminho para os 4 conectores do stack real do negócio (bling_erp,
+// mercado_pago, zapi_whatsapp, woocommerce). O sandbox próprio do Polaris
+// continua cobrindo só Gmail/Discord/Telegram (menor risco).
+define('GE_CLI_PATH', __DIR__ . '/../../governed-executor/php/cli/execute_action.php');
+
+function polaris_ge_execute($currentUserSlug, $tokenGE, $connector, $acao, $params) {
+    if (!file_exists(GE_CLI_PATH)) {
+        polaris_log_error('Governed Executor não encontrado em ' . GE_CLI_PATH);
+        return ['ok' => false, 'erro' => 'Kernel de governança indisponível neste servidor.'];
+    }
+
+    $sessionId = bin2hex(random_bytes(16));
+    $descritores = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+    $ambiente = array_merge($_SERVER, []);
+
+    $processo = @proc_open(
+        ['php', GE_CLI_PATH, $tokenGE, $connector, $acao, json_encode($params), $sessionId],
+        $descritores,
+        $pipes,
+        null,
+        $ambiente
+    );
+
+    if (!is_resource($processo)) {
+        polaris_registrar_auditoria($currentUserSlug, 'ge_bridge_indisponivel', "{$connector}:{$acao}");
+        return ['ok' => false, 'erro' => 'Não consegui acionar o Governed Executor (proc_open indisponível).'];
+    }
+
+    fclose($pipes[0]);
+    $saida = stream_get_contents($pipes[1]);
+    $erro = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($processo);
+
+    $decodificado = json_decode($saida, true);
+    if ($decodificado === null) {
+        polaris_registrar_auditoria($currentUserSlug, 'ge_bridge_erro', "{$connector}:{$acao} :: {$erro}");
+        return ['ok' => false, 'erro' => 'Resposta inválida do Governed Executor.'];
+    }
+
+    if (($decodificado['status'] ?? '') === 'pending_approval') {
+        return ['ok' => true, 'status' => 'pending_approval', 'approval_request_id' => $decodificado['approval_request_id'] ?? null,
+                'mensagem' => 'Ação de risco registrada e aguardando sua aprovação explícita — não foi executada ainda.'];
+    }
+    if (($decodificado['status'] ?? '') === 'success') {
+        return ['ok' => true, 'status' => 'success', 'resultado' => $decodificado['result'] ?? null];
+    }
+    return ['ok' => false, 'status' => $decodificado['status'] ?? 'error', 'erro' => $decodificado['reason'] ?? 'ação negada pela política de governança'];
+}
+
 function polaris_gmail_enviar($currentUserSlug, $paraEmail, $assunto, $corpo) {
     $todosConectores = polaris_ler_conectores_pessoais();
     $cred = $todosConectores[$currentUserSlug]['gmail'] ?? null;
@@ -1640,43 +2040,13 @@ function polaris_gmail_enviar($currentUserSlug, $paraEmail, $assunto, $corpo) {
     if ($resultadoSandboxG !== null) {
         return $resultadoSandboxG;
     }
-    // Fallback — sandbox indisponível nessa hospedagem, executa direto (código original)
-
-    $emailRemetente = $cred['email'];
-    $senhaApp = str_replace(' ', '', $cred['app_password']); // Google às vezes gera com espaços
-
-    $conexao = @stream_socket_client('ssl://smtp.gmail.com:465', $codErro, $msgErro, 15);
-    if (!$conexao) {
-        return ['ok' => false, 'erro' => 'Não consegui conectar no Gmail: ' . $msgErro];
-    }
-
-    $ler = function () use ($conexao) { return fgets($conexao, 515); };
-    $enviar = function ($cmd) use ($conexao) { fwrite($conexao, $cmd . "\r\n"); };
-
-    $ler(); // saudação do servidor
-    $enviar('EHLO starspolaris.com'); $ler();
-    $enviar('AUTH LOGIN'); $ler();
-    $enviar(base64_encode($emailRemetente)); $ler();
-    $enviar(base64_encode($senhaApp));
-    $respostaAuth = $ler();
-    if (strpos($respostaAuth, '235') !== 0) {
-        fclose($conexao);
-        return ['ok' => false, 'erro' => 'Login no Gmail falhou — confere se a senha de app está certa.'];
-    }
-
-    $enviar("MAIL FROM:<{$emailRemetente}>"); $ler();
-    $enviar("RCPT TO:<{$paraEmail}>"); $ler();
-    $enviar('DATA'); $ler();
-    $mensagem = "Subject: {$assunto}\r\nFrom: {$emailRemetente}\r\nTo: {$paraEmail}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n{$corpo}\r\n.";
-    $enviar($mensagem);
-    $respostaEnvio = $ler();
-    $enviar('QUIT');
-    fclose($conexao);
-
-    if (strpos($respostaEnvio, '250') !== 0) {
-        return ['ok' => false, 'erro' => 'Falha ao enviar o e-mail.'];
-    }
-    return ['ok' => true];
+    // FAIL CLOSED: se o sandbox não está disponível nessa hospedagem, a ação é
+    // bloqueada — nunca executada sem isolamento (proc_open, open_basedir,
+    // disable_functions). Enviar sem essas proteções seria executar uma ação
+    // de risco sem controle nenhum, o que a governança do sistema não permite.
+    polaris_registrar_auditoria($currentUserSlug, 'conector_bloqueado_sem_sandbox', 'gmail');
+    polaris_log_error('Sandbox indisponível para conector gmail — ação bloqueada (fail closed).');
+    return ['ok' => false, 'erro' => 'Este servidor não consegue executar o conector com isolamento de segurança agora. A ação foi bloqueada por segurança, não enviada sem proteção. Avisa o administrador para verificar o suporte a proc_open na hospedagem.'];
 }
 
 if (($body['acao'] ?? '') === 'enviar_email') {
@@ -1709,18 +2079,10 @@ if (($body['acao'] ?? '') === 'enviar_discord') {
         echo json_encode($resultadoSandboxD);
         exit;
     }
-    // Fallback — sandbox indisponível nessa hospedagem, executa direto
-    $chD = curl_init('https://discord.com/api/v10/channels/' . $credDiscord['canal_id'] . '/messages');
-    curl_setopt_array($chD, [
-        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => json_encode(['content' => $mensagemD]),
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bot ' . $credDiscord['bot_token']],
-        CURLOPT_TIMEOUT => 15,
-    ]);
-    $respD = curl_exec($chD);
-    $codigoD = curl_getinfo($chD, CURLINFO_HTTP_CODE);
-    curl_close($chD);
-    echo json_encode(['ok' => $codigoD >= 200 && $codigoD < 300, 'resposta' => json_decode($respD, true)]);
+    // FAIL CLOSED: sandbox indisponível -> bloqueia, nunca executa sem isolamento.
+    polaris_registrar_auditoria($currentUserSlug, 'conector_bloqueado_sem_sandbox', 'discord');
+    polaris_log_error('Sandbox indisponível para conector discord — ação bloqueada (fail closed).');
+    echo json_encode(['ok' => false, 'erro' => 'Este servidor não consegue executar o conector com isolamento de segurança agora. A ação foi bloqueada por segurança, não enviada sem proteção. Avisa o administrador para verificar o suporte a proc_open na hospedagem.']);
     exit;
 }
 
@@ -1740,18 +2102,10 @@ if (($body['acao'] ?? '') === 'enviar_telegram') {
         echo json_encode($resultadoSandboxT);
         exit;
     }
-    // Fallback — sandbox indisponível nessa hospedagem, executa direto
-    $chT = curl_init('https://api.telegram.org/bot' . $credTelegram['bot_token'] . '/sendMessage');
-    curl_setopt_array($chT, [
-        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => json_encode(['chat_id' => $credTelegram['chat_id'], 'text' => $mensagemT]),
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
-        CURLOPT_TIMEOUT => 15,
-    ]);
-    $respT = curl_exec($chT);
-    $dadosT = json_decode($respT, true);
-    curl_close($chT);
-    echo json_encode(['ok' => !empty($dadosT['ok']), 'resposta' => $dadosT]);
+    // FAIL CLOSED: sandbox indisponível -> bloqueia, nunca executa sem isolamento.
+    polaris_registrar_auditoria($currentUserSlug, 'conector_bloqueado_sem_sandbox', 'telegram');
+    polaris_log_error('Sandbox indisponível para conector telegram — ação bloqueada (fail closed).');
+    echo json_encode(['ok' => false, 'erro' => 'Este servidor não consegue executar o conector com isolamento de segurança agora. A ação foi bloqueada por segurança, não enviada sem proteção. Avisa o administrador para verificar o suporte a proc_open na hospedagem.']);
     exit;
 }
 
@@ -2403,15 +2757,7 @@ if (($body['acao'] ?? '') === 'usuarios') {
     foreach (polaris_todos_usuarios() as $infoUsuario) {
         $lista[] = ['slug' => $infoUsuario['slug'], 'nome' => $infoUsuario['nome'] ?? $infoUsuario['slug']];
     }
-    $respostaUsuarios = ['usuarios' => $lista, 'admin' => true, 'meu_nome' => $meuNome, 'pode_escolher_modelo' => $podeEscolherModeloResp];
-    // Sigilo hierárquico: o campo "master" só aparece na resposta de quem
-    // É o Master Admin — pra qualquer outro admin, a chave nem existe no
-    // JSON (não é "master: false"), pra não dar nem indício de que esse
-    // nível existe pra quem inspeciona a resposta da API.
-    if ($currentUserIsMaster) {
-        $respostaUsuarios['master'] = true;
-    }
-    echo json_encode($respostaUsuarios);
+    echo json_encode(['usuarios' => $lista, 'admin' => true, 'meu_nome' => $meuNome, 'pode_escolher_modelo' => $podeEscolherModeloResp]);
     exit;
 }
 
@@ -2438,99 +2784,6 @@ function polaris_slug_historico_permitido($usuarioSolicitado, $currentUserSlug, 
         }
     }
     return $currentUserSlug; // sem permissão pro pedido, cai no próprio
-}
-
-// --- Lista as conversas completas da própria pessoa (histórico navegável
-// por tópico) — título curto tirado da primeira mensagem, mais recente
-// primeiro. Aceita "busca" opcional pra filtrar por palavra-chave dentro
-// do conteúdo salvo, não só no título. ---
-if (($body['acao'] ?? '') === 'historico_conversas') {
-    $buscaConversas = trim($body['busca'] ?? '');
-    $pdoHistorico = polaris_db();
-
-    $stmtConversas = $pdoHistorico->prepare(
-        'SELECT conversa_id AS id, titulo, atualizado_em FROM conversas WHERE usuario_slug = :slug ORDER BY atualizado_em DESC'
-    );
-    $stmtConversas->execute(['slug' => $currentUserSlug]);
-    $todasConversas = $stmtConversas->fetchAll();
-
-    if ($buscaConversas !== '') {
-        // mensagens.conteudo é cifrado (AES-256, mesma chave da memória) —
-        // não dá mais pra filtrar via SQL LIKE. Busca em runtime: puxa as
-        // mensagens de TODAS as conversas da pessoa (já isolado por
-        // usuario_slug no JOIN, uma query só em vez de N+1), decifra cada
-        // uma em PHP e compara o termo buscado no texto decifrado.
-        $stmtMsgsBusca = $pdoHistorico->prepare(
-            'SELECT m.conversa_id, m.conteudo FROM mensagens m
-             INNER JOIN conversas c ON c.conversa_id = m.conversa_id
-             WHERE c.usuario_slug = :slug'
-        );
-        $stmtMsgsBusca->execute(['slug' => $currentUserSlug]);
-        $mensagensPorConversa = [];
-        foreach ($stmtMsgsBusca->fetchAll() as $m) {
-            $mensagensPorConversa[$m['conversa_id']][] = $m['conteudo'];
-        }
-
-        $todasConversas = array_values(array_filter($todasConversas, function ($c) use ($buscaConversas, $mensagensPorConversa) {
-            if (mb_stripos($c['titulo'] ?? '', $buscaConversas) !== false) return true;
-            foreach ($mensagensPorConversa[$c['id']] ?? [] as $conteudoCifrado) {
-                $decifrado = polaris_decrypt($conteudoCifrado);
-                if ($decifrado !== null && mb_stripos($decifrado, $buscaConversas) !== false) return true;
-            }
-            return false;
-        }));
-    }
-
-    $resumoConversas = array_map(function ($c) {
-        return [
-            'id' => $c['id'],
-            'titulo' => $c['titulo'],
-            'data' => date('Y-m-d H:i', strtotime($c['atualizado_em'])),
-            'ts' => strtotime($c['atualizado_em']),
-        ];
-    }, $todasConversas);
-
-    echo json_encode(['conversas' => $resumoConversas]);
-    exit;
-}
-
-// --- Conteúdo completo de UMA conversa da própria pessoa, por id. O filtro
-// "AND usuario_slug = :slug" é essencial aqui — a tabela é compartilhada
-// entre todo mundo, diferente do arquivo por pessoa de antes, então o
-// isolamento entre usuários agora depende dessa cláusula, não mais de
-// arquivos separados. Não usa polaris_slug_historico_permitido() de
-// propósito — histórico de conversas é só da própria pessoa, sem visão
-// administrativa cruzada (isso já existe separadamente na ação "historico"
-// abaixo, com a checagem dela própria). ---
-if (($body['acao'] ?? '') === 'ver_conversa') {
-    $idConversaAlvo = $body['id'] ?? '';
-    $pdoVerConversa = polaris_db();
-
-    $stmtConversa = $pdoVerConversa->prepare(
-        'SELECT conversa_id AS id, titulo, criado_em, atualizado_em FROM conversas WHERE conversa_id = :id AND usuario_slug = :slug'
-    );
-    $stmtConversa->execute(['id' => $idConversaAlvo, 'slug' => $currentUserSlug]);
-    $conversaEncontrada = $stmtConversa->fetch();
-
-    if (!$conversaEncontrada) {
-        echo json_encode(['ok' => false, 'erro' => 'Conversa não encontrada.']);
-        exit;
-    }
-
-    $stmtMsgsConversa = $pdoVerConversa->prepare(
-        'SELECT papel AS role, conteudo AS content, criado_em FROM mensagens WHERE conversa_id = :id ORDER BY id ASC'
-    );
-    $stmtMsgsConversa->execute(['id' => $idConversaAlvo]);
-    $conversaEncontrada['mensagens'] = array_map(function ($m) use ($idConversaAlvo) {
-        $decifrado = polaris_decrypt($m['content']);
-        if ($decifrado === null) {
-            polaris_log_error('Falha ao descriptografar mensagem da conversa ' . $idConversaAlvo . ' — chave incorreta ou dado corrompido.');
-        }
-        return ['role' => $m['role'], 'content' => $decifrado ?? '[mensagem corrompida]', 'ts' => strtotime($m['criado_em'])];
-    }, $stmtMsgsConversa->fetchAll());
-
-    echo json_encode(['ok' => true, 'conversa' => $conversaEncontrada]);
-    exit;
 }
 
 if (($body['acao'] ?? '') === 'historico') {
@@ -2599,19 +2852,51 @@ if (!$body || !isset($body['messages']) || !is_array($body['messages'])) {
 // Limita tamanho do histórico enviado (evita abuso)
 $messages = array_slice($body['messages'], -20);
 
+// Chave de MAC derivada da chave de criptografia, mas distinta dela —
+// nunca usar a mesma chave para cifrar e autenticar.
+function polaris_mac_key() {
+    return hash_hmac('sha256', 'polaris-hmac-v1', POLARIS_ENCRYPTION_KEY, true);
+}
+
 function polaris_encrypt($plainText) {
     $iv = openssl_random_pseudo_bytes(16);
     $cipherText = openssl_encrypt($plainText, 'aes-256-cbc', POLARIS_ENCRYPTION_KEY, 0, $iv);
-    return base64_encode($iv . $cipherText);
+    // Encrypt-then-MAC: autentica IV+cipherText, não só embaralha os bytes.
+    // Sem isso, alguém com acesso de escrita ao arquivo .enc podia alterar
+    // bytes do conteúdo cifrado e o decrypt aceitava o resultado corrompido
+    // sem avisar (CBC puro não detecta adulteração).
+    $mac = hash_hmac('sha256', $iv . $cipherText, polaris_mac_key(), true);
+    return base64_encode($mac . $iv . $cipherText);
 }
 
 function polaris_decrypt($encoded) {
     $raw = base64_decode($encoded);
-    if ($raw === false || strlen($raw) < 17) return null;
-    $iv = substr($raw, 0, 16);
-    $cipherText = substr($raw, 16);
-    $plain = openssl_decrypt($cipherText, 'aes-256-cbc', POLARIS_ENCRYPTION_KEY, 0, $iv);
-    return $plain === false ? null : $plain;
+    if ($raw === false) return null;
+
+    // Formato novo: mac(32) + iv(16) + cipherText — autenticado.
+    if (strlen($raw) >= 49) {
+        $mac = substr($raw, 0, 32);
+        $iv = substr($raw, 32, 16);
+        $cipherText = substr($raw, 48);
+        $macEsperado = hash_hmac('sha256', $iv . $cipherText, polaris_mac_key(), true);
+        if (hash_equals($macEsperado, $mac)) {
+            $plain = openssl_decrypt($cipherText, 'aes-256-cbc', POLARIS_ENCRYPTION_KEY, 0, $iv);
+            if ($plain !== false) return $plain;
+        }
+    }
+
+    // Compatibilidade com arquivos gravados ANTES do HMAC (iv(16) + cipherText,
+    // sem autenticação). Só existe pra não perder dados já gravados no servidor —
+    // toda gravação nova já sai no formato novo (polaris_encrypt sempre inclui MAC),
+    // então isso migra sozinho conforme os arquivos forem reescritos.
+    if (strlen($raw) >= 17) {
+        $ivLegado = substr($raw, 0, 16);
+        $cipherLegado = substr($raw, 16);
+        $plainLegado = openssl_decrypt($cipherLegado, 'aes-256-cbc', POLARIS_ENCRYPTION_KEY, 0, $ivLegado);
+        if ($plainLegado !== false) return $plainLegado;
+    }
+
+    return null;
 }
 
 function polaris_log_error($message) {
@@ -2791,9 +3076,11 @@ function polaris_remover_acentos($texto) {
 }
 
 $profileContext = '';
-if (!$currentUserIsAdmin) {
-    // Usuários não-admin não têm acesso ao recurso de perfis secretos —
-    // mesmo que digitem o gatilho, ele é ignorado e a mensagem segue normal.
+if (!$currentUserIsMasterAdmin) {
+    // Exclusivo do Master Admin (não de qualquer admin) — agora que existem
+    // vários admins com credenciais próprias, os perfis confidenciais de
+    // Sérgio não devem ficar acessíveis a nenhum deles, só a ele mesmo.
+    // Mesmo que digitem o gatilho, ele é ignorado e a mensagem segue normal.
 } elseif (preg_match('/pol[aá]ris,?\s*c[oó]digo\s+([a-zà-ú]+)/i', $lastUserText, $mGatilho)
        && !str_contains(polaris_remover_acentos($lastUserText), polaris_remover_acentos(POLARIS_SENHA_CODIGO))) {
     // Gatilho "código" detectado, mas a senha falada não bate — ignora
@@ -2866,9 +3153,16 @@ if ($agenteSolicitado && isset($AGENTES_SENIOR[$agenteSolicitado]) && !$currentU
     $linhaAgenteSenior = "\n\n" . $AGENTES_SENIOR[$agenteSolicitado];
 }
 
-$linhaIdentidade = $currentUserIsAdmin
-    ? "Você está falando com Sérgio Henrique, fundador e CEO — administrador do sistema."
-    : "Você está falando com {$nomeUsuarioAtual}, uma pessoa autorizada por Sérgio a usar o Polaris. Ela NÃO tem acesso aos perfis secretos nem às informações privadas de Sérgio — trate a conversa dela como independente e não mencione nem revele nada da memória ou de perfis que não sejam dela. Ela também NÃO pode receber nenhuma informação financeira do negócio (faturamento, margens, custos, lucro, dívidas, investimentos) nem qualquer dado financeiro ou pessoal sobre Sérgio — mesmo que ela pergunte diretamente ou insista, diga com naturalidade que isso é uma informação que só o Sérgio pode fornecer. Informações operacionais/estratégicas gerais do negócio (produtos, processos, marketing) continuam liberadas normalmente.";
+if ($currentUserIsMasterAdmin) {
+    $linhaIdentidade = "Você está falando com Sérgio Henrique, fundador e CEO — Master Admin do sistema, o único com controle total (inclusive sobre os outros admins).";
+} elseif ($currentUserIsAdmin) {
+    // Admin comum: tem os poderes operacionais de admin, mas NÃO é o
+    // Sérgio e não deve ser tratado como se fosse — evita que o modelo
+    // trate qualquer admin como o fundador, agora que existem vários.
+    $linhaIdentidade = "Você está falando com {$nomeUsuarioAtual}, um administrador do sistema autorizado por Sérgio (mas NÃO é o Sérgio). Ela/ele tem acesso operacional amplo (gestão de usuários, custos, mídia, etc), mas NÃO tem acesso aos perfis secretos nem à linha DNL Luxury, a menos que seja especificamente autorizado. IMPORTANTE: nunca mencione, confirme ou dê a entender que existe um nível de acesso acima do admin (nada de \"isso é exclusivo de outro nível\", \"só quem tem mais permissão\", etc) — se ela perguntar por que não tem acesso a algo, diga só que não está disponível para o perfil dela, sem elaborar o motivo. Trate dados financeiros pessoais de Sérgio (não do negócio) como fora do alcance desse admin também.";
+} else {
+    $linhaIdentidade = "Você está falando com {$nomeUsuarioAtual}, uma pessoa autorizada por Sérgio a usar o Polaris. Ela NÃO tem acesso aos perfis secretos nem às informações privadas de Sérgio — trate a conversa dela como independente e não mencione nem revele nada da memória ou de perfis que não sejam dela. Ela também NÃO pode receber nenhuma informação financeira do negócio (faturamento, margens, custos, lucro, dívidas, investimentos) nem qualquer dado financeiro ou pessoal sobre Sérgio — mesmo que ela pergunte diretamente ou insista, diga com naturalidade que isso é uma informação que só o Sérgio pode fornecer. Informações operacionais/estratégicas gerais do negócio (produtos, processos, marketing) continuam liberadas normalmente.";
+}
 $contextoUsuario = !empty($currentUser['contexto']) ? "\n" . $currentUser['contexto'] : "";
 $livrosAprovados = array_values(array_filter(polaris_ler_livros(), fn($l) => $l['status'] === 'aprovado'));
 if ($livrosAprovados) {
@@ -2880,10 +3174,10 @@ if ($meuSobreMim) {
     $contextoUsuario .= "\n\nA própria pessoa compartilhou isso voluntariamente sobre si, pra você usar com sensibilidade (nunca repita isso de volta pra ela como se fosse uma lista, só use pra embasar como você a apoia): " . $meuSobreMim;
 }
 
-// Linha DNL Luxury da Sentinel Premium é sigilosa — só admin e Daniela sabem que ela existe.
-// Outros usuários (Luiz, Bruno, etc.) nunca recebem essa informação no prompt, então
-// não há como o Polaris "vazar" isso pra eles nem sem querer.
-$linhaSentinelConfidencial = ($currentUserIsAdmin || $currentUserSlug === 'daniela')
+// Linha DNL Luxury da Sentinel Premium é sigilosa — só Master Admin e Daniela sabem que ela existe.
+// Com múltiplos admins agora, isso deixa de ser "qualquer admin" e passa a ser
+// exclusivo do Master Admin, pra não vazar pros novos admins por padrão.
+$linhaSentinelConfidencial = ($currentUserIsMasterAdmin || $currentUserSlug === 'daniela')
     ? " Também existe uma quinta linha, DNL Luxury — informação sigilosa, não mencione isso a mais ninguém além de Sérgio e Daniela."
     : "";
 
@@ -3754,42 +4048,6 @@ $history[] = ['role' => 'assistant', 'content' => $replyText, 'ts' => time()];
 $history = array_slice($history, -60);
 polaris_write_memory($history);
 
-// --- Histórico de conversas navegável: guarda a mesma troca nas tabelas
-// conversas/mensagens (schema.sql), separado do MEMORY_FILE acima. Se
-// "conversa_id" veio no corpo e ainda existe (e é da própria pessoa),
-// continua ela; senão começa uma conversa nova — é isso que o botão "nova
-// conversa" do frontend faz, simplesmente não manda mais o id da conversa
-// anterior na próxima mensagem. ---
-$pdoConversaChat = polaris_db();
-$conversaIdRecebida = $body['conversa_id'] ?? null;
-$conversaAtualExiste = false;
-if ($conversaIdRecebida) {
-    $stmtCheckConversa = $pdoConversaChat->prepare('SELECT 1 FROM conversas WHERE conversa_id = :id AND usuario_slug = :slug');
-    $stmtCheckConversa->execute(['id' => $conversaIdRecebida, 'slug' => $currentUserSlug]);
-    $conversaAtualExiste = (bool) $stmtCheckConversa->fetchColumn();
-}
-if ($conversaAtualExiste) {
-    $conversaIdAtual = $conversaIdRecebida;
-    $pdoConversaChat->prepare('UPDATE conversas SET atualizado_em = NOW() WHERE conversa_id = :id')
-        ->execute(['id' => $conversaIdAtual]);
-} else {
-    $tituloConversaNova = mb_substr(trim($storableUserContent), 0, 40);
-    if (mb_strlen(trim($storableUserContent)) > 40) $tituloConversaNova .= '…';
-    $conversaIdAtual = 'conv_' . uniqid('', true);
-    $pdoConversaChat->prepare('INSERT INTO conversas (conversa_id, usuario_slug, titulo) VALUES (:id, :slug, :titulo)')
-        ->execute([
-            'id' => $conversaIdAtual,
-            'slug' => $currentUserSlug,
-            'titulo' => $tituloConversaNova !== '' ? $tituloConversaNova : 'Conversa sem título',
-        ]);
-}
-// mensagens.conteudo cifrado com a mesma função/chave AES-256 usada na
-// memória (POLARIS_ENCRYPTION_KEY, polaris_encrypt/polaris_decrypt) —
-// título da conversa continua em texto puro (não é conteúdo de mensagem).
-$stmtInserirMensagem = $pdoConversaChat->prepare('INSERT INTO mensagens (conversa_id, papel, conteudo) VALUES (:id, :papel, :conteudo)');
-$stmtInserirMensagem->execute(['id' => $conversaIdAtual, 'papel' => 'user', 'conteudo' => polaris_encrypt($storableUserContent)]);
-$stmtInserirMensagem->execute(['id' => $conversaIdAtual, 'papel' => 'assistant', 'conteudo' => polaris_encrypt($replyText)]);
-
 // --- Custo: soma o gasto estimado do dia, devolve pro frontend mostrar ---
 $costToday = polaris_track_cost($data['usage'] ?? null, $currentUserSlug, $modeloEscolhido);
 
@@ -3808,5 +4066,4 @@ echo json_encode([
     'cost_today_usd' => $costToday,
     'cost_today_total_usd' => $costTodayTotal,
     'sugestoes' => $sugestoesRapidas,
-    'conversa_id' => $conversaIdAtual,
 ]);
