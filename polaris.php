@@ -21,6 +21,12 @@ require_once(__DIR__ . '/../../polaris-secrets/config.php');
 define('POLARIS_VERSION', 'v2.5.0');
 define('POLARIS_BUILD_DATE', '2026-07-30');
 
+// --- Master Admin: único slug com acesso ao painel de rastreamento de
+// tarefa (/tarefas/painel). É sempre também admin comum, mas nem todo
+// admin comum é Master — sigilo hierárquico, igual ao padrão já usado pra
+// esconder a linha DNL Luxury de quem não é Sérgio/Daniela mais abaixo.
+define('MASTER_ADMIN_SLUG', 'sergio');
+
 // --- Captura qualquer erro fatal do PHP e registra no log, em vez de
 // deixar a tela em branco sem explicação ---
 register_shutdown_function(function () {
@@ -196,6 +202,14 @@ if ($currentUser === null) {
 $currentUser = polaris_aplicar_plano($currentUser, $PLANOS_DEFINICAO);
 $currentUserSlug = $currentUser['slug'];
 $currentUserIsAdmin = !empty($currentUser['admin']);
+// --- Master Admin: nível acima do admin comum, só pra rastreamento de
+// tarefa por pessoa (/tarefas/painel). Não existia um segundo nível de
+// admin no sistema — segue o mesmo padrão já usado pra sigilo de um único
+// slug (ver a checagem da linha DNL Luxury mais abaixo, "$currentUserSlug
+// === 'daniela'"): identidade fixa, não um campo novo em POLARIS_USERS.
+// Admin comum recebe a MESMA resposta neutra que um usuário comum nesse
+// painel — nunca fica sabendo que o recurso existe. ---
+$currentUserIsMaster = $currentUserIsAdmin && $currentUserSlug === MASTER_ADMIN_SLUG;
 $currentUserIsCrianca = !empty($currentUser['crianca']);
 $currentUserIdade = $currentUser['idade'] ?? null; // idade da criança/adolescente, se informada
 $currentUserResponsavelDe = $currentUser['responsavel_de'] ?? []; // lista de slugs de filhos, se for responsável
@@ -318,6 +332,39 @@ function polaris_ler_notificacoes() {
 }
 function polaris_salvar_notificacoes($dados) {
     @file_put_contents(NOTIFICACOES_FILE, json_encode($dados), LOCK_EX);
+}
+
+// --- RASTREAMENTO DE TAREFA POR PESSOA (restrito ao Master Admin) ---
+// Cada registro é uma "sessão" de tarefa: começa em iniciar_tarefa, pode
+// ser pausada (pausada_em) e termina em concluir_tarefa. Não é por pessoa
+// (arquivo único, como AUDITORIA_FILE) porque o painel do Master precisa
+// ver todo mundo de uma vez — sem criptografia por pessoa, igual ao padrão
+// já usado pra auditoria e custo. ---
+define('TASK_TRACKING_FILE', __DIR__ . '/../../polaris-secrets/task-tracking.json');
+function polaris_ler_task_tracking() {
+    if (!file_exists(TASK_TRACKING_FILE)) return [];
+    return json_decode(@file_get_contents(TASK_TRACKING_FILE), true) ?: [];
+}
+function polaris_salvar_task_tracking($dados) {
+    @file_put_contents(TASK_TRACKING_FILE, json_encode($dados), LOCK_EX);
+}
+
+// --- Notificação ao Master via mural já existente (NOTIFICACOES_FILE),
+// mas marcada "somente_master" — ver_notificacoes filtra isso pra todo
+// mundo que não for Master, então o mural comum de avisos não muda pra
+// ninguém além dele. ---
+function polaris_notificar_master($evento, $nomePessoa, $nomeTarefa) {
+    $todasNotifMaster = polaris_ler_notificacoes();
+    $todasNotifMaster[] = [
+        'id' => uniqid(),
+        'titulo' => 'Rastreamento de tarefa',
+        'mensagem' => "{$nomePessoa} {$evento} a tarefa: {$nomeTarefa}",
+        'tipo' => 'aviso',
+        'ts' => time(),
+        'lida_por' => [],
+        'somente_master' => true,
+    ];
+    polaris_salvar_notificacoes($todasNotifMaster);
 }
 
 // --- Detecção de força bruta no login: registra toda tentativa de token
@@ -1079,6 +1126,11 @@ if (($body['acao'] ?? '') === 'criar_notificacao') {
 
 if (($body['acao'] ?? '') === 'ver_notificacoes') {
     $todasNotif = array_reverse(polaris_ler_notificacoes());
+    // Sigilo: notificações "somente_master" (ex.: alguém iniciou/concluiu
+    // tarefa) nunca aparecem pra quem não é Master — nem admin comum.
+    if (!$currentUserIsMaster) {
+        $todasNotif = array_values(array_filter($todasNotif, fn($n) => empty($n['somente_master'])));
+    }
     $comLeitura = array_map(function ($n) use ($currentUserSlug) {
         $n['lida'] = in_array($currentUserSlug, $n['lida_por'] ?? []);
         unset($n['lida_por']); // não expõe quem mais leu, só se EU li
@@ -1223,7 +1275,152 @@ if (($body['acao'] ?? '') === 'ver_ranking') {
     $todosRanking = polaris_ler_ranking();
     $registros = $todosRanking[$slugAlvo] ?? [];
     usort($registros, fn($a, $b) => $b['ts'] - $a['ts']);
-    echo json_encode(['registros' => $registros]);
+
+    // --- Conecta ao rastreamento de tarefa: resumo de tarefas concluídas
+    // e tempo total trabalhado entra junto na resposta de "Meu
+    // desempenho", sem mexer no formato de "registros" (que continua os
+    // lançamentos manuais de sempre). ---
+    $tarefasDoAlvo = array_values(array_filter(polaris_ler_task_tracking(), fn($t) => $t['slug'] === $slugAlvo));
+    $tarefasConcluidas = array_filter($tarefasDoAlvo, fn($t) => $t['status'] === 'concluida');
+    $segundosTotais = array_sum(array_map('polaris_tempo_trabalhado_segundos', $tarefasDoAlvo));
+    $resumoTarefas = [
+        'tarefas_concluidas' => count($tarefasConcluidas),
+        'tarefas_em_aberto' => count($tarefasDoAlvo) - count($tarefasConcluidas),
+        'tempo_total_segundos' => $segundosTotais,
+        'tempo_total_formatado' => polaris_formatar_duracao($segundosTotais),
+    ];
+
+    echo json_encode(['registros' => $registros, 'resumo_tarefas' => $resumoTarefas]);
+    exit;
+}
+
+// --- Tempo efetivamente trabalhado numa tarefa: do início até a pausa (se
+// pausada antes de concluir, esse intervalo NÃO conta — não existe botão
+// de retomar, só Iniciar/Pausar/Concluir) ou até a conclusão (se nunca
+// pausada), ou até agora (se ainda em andamento, pra total "ao vivo"). ---
+function polaris_tempo_trabalhado_segundos($t) {
+    if ($t['status'] === 'concluida') {
+        $fim = (!empty($t['pausada_em']) && $t['pausada_em'] < $t['concluida_em'])
+            ? $t['pausada_em']
+            : $t['concluida_em'];
+    } elseif ($t['status'] === 'pausada') {
+        $fim = $t['pausada_em'];
+    } else {
+        $fim = time();
+    }
+    return max(0, $fim - $t['iniciada_em']);
+}
+function polaris_formatar_duracao($segundos) {
+    return sprintf('%dh%02dm', intdiv($segundos, 3600), intdiv($segundos % 3600, 60));
+}
+
+// --- Inicia uma tarefa nova pra própria pessoa. Sem limite de uma por vez
+// de propósito — cada "iniciar" cria um registro novo, então dá pra ter
+// tarefas antigas concluídas e uma nova em andamento sem conflito. ---
+if (($body['acao'] ?? '') === 'iniciar_tarefa') {
+    $nomeTarefa = trim($body['tarefa'] ?? '');
+    if (!$nomeTarefa) {
+        echo json_encode(['ok' => false, 'erro' => 'Descreve a tarefa antes de iniciar.']);
+        exit;
+    }
+    $todasTarefas = polaris_ler_task_tracking();
+    $novaTarefa = [
+        'id' => 'task_' . uniqid('', true),
+        'slug' => $currentUserSlug,
+        'tarefa' => $nomeTarefa,
+        'iniciada_em' => time(),
+        'pausada_em' => null,
+        'concluida_em' => null,
+        'status' => 'em_andamento',
+    ];
+    $todasTarefas[] = $novaTarefa;
+    polaris_salvar_task_tracking($todasTarefas);
+    polaris_notificar_master('iniciou', $currentUser['nome'], $nomeTarefa);
+    echo json_encode(['ok' => true, 'id' => $novaTarefa['id']]);
+    exit;
+}
+
+// --- Pausa a tarefa em andamento da própria pessoa. Se "id" vier no
+// corpo, pausa essa tarefa específica; senão, pega a mais recente que
+// ainda está em_andamento (uso comum: um botão só de "Pausar" na tela). ---
+if (($body['acao'] ?? '') === 'pausar_tarefa') {
+    $todasTarefas = polaris_ler_task_tracking();
+    $idAlvoPausa = $body['id'] ?? null;
+    $indiceAlvoPausa = null;
+    for ($i = count($todasTarefas) - 1; $i >= 0; $i--) {
+        if ($todasTarefas[$i]['slug'] !== $currentUserSlug) continue;
+        if ($idAlvoPausa ? $todasTarefas[$i]['id'] === $idAlvoPausa : $todasTarefas[$i]['status'] === 'em_andamento') {
+            $indiceAlvoPausa = $i;
+            break;
+        }
+    }
+    if ($indiceAlvoPausa === null || $todasTarefas[$indiceAlvoPausa]['status'] !== 'em_andamento') {
+        echo json_encode(['ok' => false, 'erro' => 'Nenhuma tarefa em andamento pra pausar.']);
+        exit;
+    }
+    $todasTarefas[$indiceAlvoPausa]['pausada_em'] = time();
+    $todasTarefas[$indiceAlvoPausa]['status'] = 'pausada';
+    polaris_salvar_task_tracking($todasTarefas);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// --- Conclui a tarefa (em andamento ou pausada) da própria pessoa. Mesma
+// lógica de "id" opcional do pausar_tarefa. ---
+if (($body['acao'] ?? '') === 'concluir_tarefa') {
+    $todasTarefas = polaris_ler_task_tracking();
+    $idAlvoConclusao = $body['id'] ?? null;
+    $indiceAlvoConclusao = null;
+    for ($i = count($todasTarefas) - 1; $i >= 0; $i--) {
+        if ($todasTarefas[$i]['slug'] !== $currentUserSlug) continue;
+        if ($idAlvoConclusao) {
+            if ($todasTarefas[$i]['id'] === $idAlvoConclusao) { $indiceAlvoConclusao = $i; break; }
+        } elseif (in_array($todasTarefas[$i]['status'], ['em_andamento', 'pausada'])) {
+            $indiceAlvoConclusao = $i;
+            break;
+        }
+    }
+    if ($indiceAlvoConclusao === null || $todasTarefas[$indiceAlvoConclusao]['status'] === 'concluida') {
+        echo json_encode(['ok' => false, 'erro' => 'Nenhuma tarefa em aberto pra concluir.']);
+        exit;
+    }
+    $todasTarefas[$indiceAlvoConclusao]['concluida_em'] = time();
+    $todasTarefas[$indiceAlvoConclusao]['status'] = 'concluida';
+    polaris_salvar_task_tracking($todasTarefas);
+    polaris_notificar_master('concluiu', $currentUser['nome'], $todasTarefas[$indiceAlvoConclusao]['tarefa']);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// --- Painel de tarefas: TODAS as pessoas, com tempo total calculado.
+// Restrito ao Master Admin — mesma regra de sigilo do resto do sistema:
+// quem não é Master (incluindo admin comum) recebe uma resposta neutra e
+// vazia, igual a qualquer outro endpoint admin-only quando quem pede não
+// tem permissão. Não revela que o recurso existe. ---
+if (($body['acao'] ?? '') === 'tarefas_painel') {
+    if (!$currentUserIsMaster) {
+        echo json_encode(['tarefas' => []]);
+        exit;
+    }
+    $mapaNomesTarefas = [];
+    foreach (polaris_todos_usuarios() as $u) { $mapaNomesTarefas[$u['slug']] = $u['nome']; }
+
+    $tarefasPainel = array_map(function ($t) use ($mapaNomesTarefas) {
+        $segundos = polaris_tempo_trabalhado_segundos($t);
+        return [
+            'id' => $t['id'],
+            'pessoa' => $mapaNomesTarefas[$t['slug']] ?? $t['slug'],
+            'tarefa' => $t['tarefa'],
+            'iniciada_em' => $t['iniciada_em'],
+            'pausada_em' => $t['pausada_em'],
+            'concluida_em' => $t['concluida_em'],
+            'status' => $t['status'],
+            'tempo_total_segundos' => $segundos,
+            'tempo_total_formatado' => polaris_formatar_duracao($segundos),
+        ];
+    }, array_reverse(polaris_ler_task_tracking()));
+
+    echo json_encode(['tarefas' => $tarefasPainel]);
     exit;
 }
 

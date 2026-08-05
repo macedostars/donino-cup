@@ -7,10 +7,44 @@ html, body, #root {
   margin: 0;
 }
 
-.polaris-app {
+.polaris-app-shell {
   display: flex;
+  flex-direction: column;
   height: 100vh;
   font-family: system-ui, sans-serif;
+}
+
+.polaris-abas {
+  display: flex;
+  gap: 4px;
+  padding: 8px;
+  background: #0b0c10;
+  border-bottom: 1px solid #24262e;
+}
+
+.polaris-abas button {
+  padding: 8px 14px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #9a9ca6;
+  cursor: pointer;
+}
+
+.polaris-abas button.ativa {
+  background: #1c1f27;
+  color: #e8e8ec;
+}
+
+.polaris-app {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  font-family: system-ui, sans-serif;
+}
+
+.polaris-conteudo-solo {
+  padding: 24px;
 }
 
 .polaris-conteudo {

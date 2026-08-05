@@ -110,3 +110,75 @@ dois repositórios):**
   na ordem certa, clique abre a conversa com as mensagens certas, busca por
   "cenoura" filtra corretamente, "+ Nova conversa" limpa a visualização.
   Sem erros de console além de um 404 de favicon (irrelevante).
+
+## 2026-08-05 — Parte 2: Rastreamento de tarefa por pessoa (Master Admin)
+
+**Decisão de arquitetura — "Master Admin" não existia no sistema.** O
+`polaris.php` de produção só tem um nível de admin (`$currentUserIsAdmin`,
+booleano único). Não existe hoje nenhum segundo nível "Master" — nem campo,
+nem endpoint, nem constante. O único precedente de sigilo por identidade é
+a checagem hardcoded de um slug específico pra linha de negócio "DNL
+Luxury" (`$currentUserSlug === 'daniela'`), que só afeta o que entra no
+prompt da IA, não controle de acesso de endpoint. Segui esse mesmo padrão:
+`define('MASTER_ADMIN_SLUG', 'sergio')` (o único usuário com `admin: true`
+no `config-referencia-completo.php` de referência) e
+`$currentUserIsMaster = $currentUserIsAdmin && $currentUserSlug ===
+MASTER_ADMIN_SLUG`. Isso é uma inferência, não uma regra "já implementada"
+que eu tenha encontrado — registrando aqui pra ficar rastreável. Se o Master
+de verdade for outra pessoa/slug, é só trocar essa constante.
+
+Mesmas duas adaptações da Parte 1 se aplicam aqui: sem SQL (arquivo
+`task-tracking.json`, mesmo padrão de `AUDITORIA_FILE`/`COST_FILE` — plano,
+não criptografado por pessoa, porque o painel do Master precisa ver todo
+mundo de uma vez), e endpoints como `acao` POST em vez de rotas REST
+literais (`iniciar_tarefa`, `pausar_tarefa`, `concluir_tarefa`,
+`tarefas_painel`).
+
+**Modelo de pausa:** só existem os 3 botões pedidos (Iniciar/Pausar/
+Concluir) — não há "retomar". Então uma tarefa pausada e depois concluída
+direto NÃO conta o intervalo pausado como tempo trabalhado (o relógio para
+em `pausada_em`). Documentando essa escolha porque não é a única
+interpretação possível do pedido.
+
+**Sigilo (mesma regra do resto do sistema, aplicada em 2 pontos):**
+- `tarefas_painel`: quem não é Master (usuário comum OU admin comum)
+  recebe exatamente `{"tarefas": []}` — a mesma resposta neutra que
+  qualquer outro endpoint admin-only já usa pra quem não tem permissão,
+  sem distinguir "sem acesso" de "recurso não existe".
+- Notificações ao Master (reaproveitando o mural já existente,
+  `NOTIFICACOES_FILE`/`ver_notificacoes`): marcadas com `somente_master:
+  true` e filtradas em `ver_notificacoes` pra todo mundo que não for
+  Master — o mural comum de avisos não muda pra ninguém além dele.
+
+**"Meu desempenho":** `ver_ranking` agora também devolve
+`resumo_tarefas` (tarefas concluídas, em aberto, tempo total), calculado a
+partir do `task-tracking.json` da pessoa — aditivo, não muda o formato de
+`registros` (lançamentos manuais) que já existia.
+
+**O que foi feito:**
+- `polaris.php`: `MASTER_ADMIN_SLUG`, `$currentUserIsMaster`,
+  `TASK_TRACKING_FILE` + helpers, `polaris_notificar_master()`, endpoints
+  `iniciar_tarefa`/`pausar_tarefa`/`concluir_tarefa`/`tarefas_painel`,
+  filtro de sigilo em `ver_notificacoes`, e `resumo_tarefas` em
+  `ver_ranking`.
+- `frontend/`: `TaskTracker` (botões Iniciar/Pausar/Concluir),
+  `pages/MasterTaskPanel` (tabela pra todas as pessoas — sigilo garantido
+  pelo backend, não pelo frontend), `pages/MeuDesempenho` (registros +
+  resumo de tarefas).
+
+**Testes rodados:**
+- `php -l polaris.php` — sem erros de sintaxe.
+- Teste funcional isolado (réplica das funções novas, mesmo motivo da
+  Parte 1 — sem `config.php` de produção neste ambiente): 17/17 passos OK,
+  incluindo a **tentativa de acesso indevido pedida explicitamente**:
+  simulei usuário comum e admin comum chamando `tarefas_painel` e
+  confirmei que ambos recebem a mesma resposta vazia que o Master nunca
+  recebe, e que nenhum dos dois vê as notificações `somente_master` em
+  `ver_notificacoes` (o Master vê as 4 esperadas).
+- Frontend: `npm test` — 12/12 testes passando (4 arquivos, incluindo os 3
+  novos componentes). `npm run build` — sem erros.
+- Verificação manual no navegador (Playwright, backend mock): fluxo
+  Iniciar → Pausar → Concluir muda o status na tela corretamente; aba
+  "Meu desempenho" mostra o resumo conectado (3 concluídas, 1 em aberto,
+  2h30m); aba "Painel do Master" mostra a tabela com Luiz e Daniela e o
+  tempo total de cada um.

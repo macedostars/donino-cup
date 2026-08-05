@@ -37,3 +37,27 @@ export function listarConversas(busca = '') {
 export function buscarConversa(id) {
   return polarisRequest('ver_conversa', { id });
 }
+
+// --- Rastreamento de tarefa por pessoa ---
+export function iniciarTarefa(tarefa) {
+  return polarisRequest('iniciar_tarefa', { tarefa });
+}
+
+export function pausarTarefa(id = null) {
+  return polarisRequest('pausar_tarefa', id ? { id } : {});
+}
+
+export function concluirTarefa(id = null) {
+  return polarisRequest('concluir_tarefa', id ? { id } : {});
+}
+
+// Restrito ao Master Admin no backend — quem não é Master recebe
+// {tarefas: []}, igual a qualquer outro endpoint sem permissão.
+export function tarefasPainel() {
+  return polarisRequest('tarefas_painel');
+}
+
+// --- Meu desempenho (ranking pessoal, agora com o resumo de tarefas) ---
+export function verRanking(usuario = null) {
+  return polarisRequest('ver_ranking', usuario ? { usuario } : {});
+}
