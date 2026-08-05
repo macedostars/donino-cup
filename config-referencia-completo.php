@@ -28,6 +28,14 @@ define('POLARIS_ENCRYPTION_KEY', 'SUA_CHAVE_DE_CRIPTOGRAFIA_AQUI');
 define('POLARIS_SENHA_CODIGO', 'sua senha falada do recurso código');
 define('LIMITE_DIARIO_NAO_ADMIN', 0.50);
 
+// --- Banco de dados MySQL (schema.sql) — histórico de conversas e
+// rastreamento de tarefa. Rode schema.sql uma vez no banco antes de subir
+// esta versão do polaris.php (via phpMyAdmin ou linha de comando). ---
+define('DB_HOST', 'localhost');
+define('DB_NAME', 'serg6465_Polaris');
+define('DB_USER', 'COLE_SEU_USUARIO_MYSQL_AQUI');
+define('DB_PASS', 'COLE_SUA_SENHA_MYSQL_AQUI');
+
 // --- Geração de imagem (OpenAI) ---
 define('OPENAI_API_KEY', 'COLE_SUA_CHAVE_OPENAI_AQUI');
 define('IMAGE_GEN_COST_USD', 0.04);

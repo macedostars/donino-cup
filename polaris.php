@@ -169,6 +169,72 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         echo json_encode(['versao' => POLARIS_VERSION, 'build' => POLARIS_BUILD_DATE]);
         exit;
     }
+
+    // --- Cadastro público: a pessoa preenche o formulário e cria um
+    // pré-cadastro pendente de aprovação (mesmo fluxo que já existe pra
+    // aprovar_precadastro/rejeitar_precadastro — só faltava quem CRIA o
+    // registro "pendente" no primeiro lugar, que não existia neste
+    // arquivo). Roda ANTES da checagem de token, pela mesma razão do
+    // login_por_email: quem está se cadastrando ainda não tem token.
+    // Exige aceite do Termo de Uso, Coleta de Dados e Aceite de
+    // Permissões — sem isso, o cadastro não é criado, tanto aqui no
+    // backend quanto no frontend (o backend é quem garante de verdade,
+    // o frontend é só conveniência). ---
+    if (($bodyLoginEmail['acao'] ?? '') === 'solicitar_cadastro') {
+        header('Content-Type: application/json; charset=utf-8');
+        $nomeCadastro = trim($bodyLoginEmail['nome'] ?? '');
+        $emailCadastro = trim($bodyLoginEmail['email'] ?? '');
+        $senhaCadastro = trim($bodyLoginEmail['senha'] ?? '');
+        $termoAceitoCadastro = !empty($bodyLoginEmail['termo_aceito']);
+
+        if (mb_strlen($nomeCadastro) < 2) {
+            echo json_encode(['ok' => false, 'erro' => 'Digita seu nome.']);
+            exit;
+        }
+        if (!filter_var($emailCadastro, FILTER_VALIDATE_EMAIL)) {
+            echo json_encode(['ok' => false, 'erro' => 'E-mail inválido.']);
+            exit;
+        }
+        if (mb_strlen($senhaCadastro) < 6) {
+            echo json_encode(['ok' => false, 'erro' => 'A senha precisa ter pelo menos 6 caracteres.']);
+            exit;
+        }
+        if (!$termoAceitoCadastro) {
+            echo json_encode(['ok' => false, 'erro' => 'Você precisa aceitar o Termo de Uso, Coleta de Dados e Aceite de Permissões pra concluir o cadastro.']);
+            exit;
+        }
+
+        $todosCadastro = polaris_ler_precadastros();
+        foreach ($todosCadastro as $pcExistente) {
+            if (strcasecmp($pcExistente['email'], $emailCadastro) === 0) {
+                echo json_encode(['ok' => false, 'erro' => 'Já existe um cadastro com esse e-mail.']);
+                exit;
+            }
+        }
+
+        $slugBaseCadastro = polaris_slug($nomeCadastro);
+        $slugCadastro = $slugBaseCadastro;
+        $sufixoCadastro = 2;
+        $slugsExistentesCadastro = array_column($todosCadastro, 'slug');
+        while (in_array($slugCadastro, $slugsExistentesCadastro)) {
+            $slugCadastro = $slugBaseCadastro . '-' . $sufixoCadastro;
+            $sufixoCadastro++;
+        }
+
+        $todosCadastro[] = [
+            'nome' => $nomeCadastro,
+            'email' => $emailCadastro,
+            'slug' => $slugCadastro,
+            'token' => $senhaCadastro, // a senha escolhida É o token, igual ao login_por_email
+            'status' => 'pendente',
+            'ts' => time(),
+            'termo_aceito_em' => time(),
+            'termo_versao' => '2026-08-04',
+        ];
+        polaris_salvar_precadastros($todosCadastro);
+        echo json_encode(['ok' => true, 'mensagem' => 'Cadastro enviado! Aguarda a aprovação.']);
+        exit;
+    }
 }
 
 
@@ -268,34 +334,22 @@ define('MEMORY_FILE', __DIR__ . '/../../polaris-secrets/memory-' . $currentUserS
 define('ERROR_LOG_FILE', __DIR__ . '/../../polaris-secrets/error.log');
 define('COST_FILE', __DIR__ . '/../../polaris-secrets/cost.json');
 
-// --- HISTÓRICO DE CONVERSAS NAVEGÁVEL POR TÓPICO ---
-// Diferente do MEMORY_FILE (que só guarda as últimas 30 trocas, pra
-// alimentar o contexto da IA), isto aqui é o histórico completo, dividido
-// em conversas — cada uma com título, data e mensagens — pensado pra
-// pessoa conseguir voltar e reabrir um assunto antigo. Um arquivo
-// criptografado por pessoa, igual à memória. Guarda até 500 conversas por
-// pessoa (bem generoso) pra não crescer sem limite.
-define('CONVERSAS_DIR', __DIR__ . '/../../polaris-secrets/conversas/');
-define('CONVERSAS_FILE', CONVERSAS_DIR . 'conversas-' . $currentUserSlug . '.enc');
-
-function polaris_conversas_arquivo($slugAlvo = null) {
-    return $slugAlvo ? CONVERSAS_DIR . 'conversas-' . $slugAlvo . '.enc' : CONVERSAS_FILE;
-}
-function polaris_ler_conversas($slugAlvo = null) {
-    $arquivo = polaris_conversas_arquivo($slugAlvo);
-    if (!file_exists($arquivo)) return [];
-    $encoded = @file_get_contents($arquivo);
-    if (!$encoded) return [];
-    $raw = polaris_decrypt($encoded);
-    if ($raw === null) return [];
-    $data = json_decode($raw, true);
-    return is_array($data) ? $data : [];
-}
-function polaris_salvar_conversas($dados, $slugAlvo = null) {
-    if (!is_dir(CONVERSAS_DIR)) @mkdir(CONVERSAS_DIR, 0700, true);
-    $dados = array_values(array_slice($dados, -500));
-    $encoded = polaris_encrypt(json_encode($dados, JSON_UNESCAPED_UNICODE));
-    @file_put_contents(polaris_conversas_arquivo($slugAlvo), $encoded, LOCK_EX);
+// --- BANCO DE DADOS MySQL (schema.sql) ---
+// Histórico de conversas navegável e rastreamento de tarefa vivem aqui —
+// não mais em arquivo (schema.sql fornecido pra criar as tabelas
+// conversas/mensagens/task_tracking no banco serg6465_Polaris).
+// Credenciais em config.php: DB_HOST, DB_NAME, DB_USER, DB_PASS.
+function polaris_db() {
+    static $pdo = null;
+    if ($pdo === null) {
+        $pdo = new PDO(
+            'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4',
+            DB_USER,
+            DB_PASS,
+            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
+        );
+    }
+    return $pdo;
 }
 
 // --- SALDO EXTRA: crédito comprado por fora, separado do limite diário
@@ -335,19 +389,10 @@ function polaris_salvar_notificacoes($dados) {
 }
 
 // --- RASTREAMENTO DE TAREFA POR PESSOA (restrito ao Master Admin) ---
-// Cada registro é uma "sessão" de tarefa: começa em iniciar_tarefa, pode
-// ser pausada (pausada_em) e termina em concluir_tarefa. Não é por pessoa
-// (arquivo único, como AUDITORIA_FILE) porque o painel do Master precisa
-// ver todo mundo de uma vez — sem criptografia por pessoa, igual ao padrão
-// já usado pra auditoria e custo. ---
-define('TASK_TRACKING_FILE', __DIR__ . '/../../polaris-secrets/task-tracking.json');
-function polaris_ler_task_tracking() {
-    if (!file_exists(TASK_TRACKING_FILE)) return [];
-    return json_decode(@file_get_contents(TASK_TRACKING_FILE), true) ?: [];
-}
-function polaris_salvar_task_tracking($dados) {
-    @file_put_contents(TASK_TRACKING_FILE, json_encode($dados), LOCK_EX);
-}
+// Tabela task_tracking (schema.sql) — cada linha é uma "sessão" de tarefa:
+// começa em iniciar_tarefa, pode ser pausada (pausado_em) e termina em
+// concluir_tarefa. Tabela única (não por pessoa) porque o painel do Master
+// precisa ver todo mundo de uma vez.
 
 // --- Notificação ao Master via mural já existente (NOTIFICACOES_FILE),
 // mas marcada "somente_master" — ver_notificacoes filtra isso pra todo
@@ -1280,9 +1325,13 @@ if (($body['acao'] ?? '') === 'ver_ranking') {
     // e tempo total trabalhado entra junto na resposta de "Meu
     // desempenho", sem mexer no formato de "registros" (que continua os
     // lançamentos manuais de sempre). ---
-    $tarefasDoAlvo = array_values(array_filter(polaris_ler_task_tracking(), fn($t) => $t['slug'] === $slugAlvo));
+    $stmtResumoTarefas = polaris_db()->prepare('SELECT status, tempo_total_segundos, iniciado_em FROM task_tracking WHERE usuario_slug = :slug');
+    $stmtResumoTarefas->execute(['slug' => $slugAlvo]);
+    $tarefasDoAlvo = $stmtResumoTarefas->fetchAll();
     $tarefasConcluidas = array_filter($tarefasDoAlvo, fn($t) => $t['status'] === 'concluida');
-    $segundosTotais = array_sum(array_map('polaris_tempo_trabalhado_segundos', $tarefasDoAlvo));
+    $segundosTotais = array_sum(array_map(function ($t) {
+        return $t['status'] === 'iniciada' ? (time() - strtotime($t['iniciado_em'])) : (int) $t['tempo_total_segundos'];
+    }, $tarefasDoAlvo));
     $resumoTarefas = [
         'tarefas_concluidas' => count($tarefasConcluidas),
         'tarefas_em_aberto' => count($tarefasDoAlvo) - count($tarefasConcluidas),
@@ -1294,100 +1343,85 @@ if (($body['acao'] ?? '') === 'ver_ranking') {
     exit;
 }
 
-// --- Tempo efetivamente trabalhado numa tarefa: do início até a pausa (se
-// pausada antes de concluir, esse intervalo NÃO conta — não existe botão
-// de retomar, só Iniciar/Pausar/Concluir) ou até a conclusão (se nunca
-// pausada), ou até agora (se ainda em andamento, pra total "ao vivo"). ---
-function polaris_tempo_trabalhado_segundos($t) {
-    if ($t['status'] === 'concluida') {
-        $fim = (!empty($t['pausada_em']) && $t['pausada_em'] < $t['concluida_em'])
-            ? $t['pausada_em']
-            : $t['concluida_em'];
-    } elseif ($t['status'] === 'pausada') {
-        $fim = $t['pausada_em'];
-    } else {
-        $fim = time();
-    }
-    return max(0, $fim - $t['iniciada_em']);
-}
 function polaris_formatar_duracao($segundos) {
     return sprintf('%dh%02dm', intdiv($segundos, 3600), intdiv($segundos % 3600, 60));
 }
 
 // --- Inicia uma tarefa nova pra própria pessoa. Sem limite de uma por vez
-// de propósito — cada "iniciar" cria um registro novo, então dá pra ter
-// tarefas antigas concluídas e uma nova em andamento sem conflito. ---
+// de propósito — cada "iniciar" cria uma linha nova, então dá pra ter
+// tarefas antigas concluídas e uma nova em andamento sem conflito. Status
+// segue o enum de schema.sql: 'iniciada' | 'pausada' | 'concluida'. ---
 if (($body['acao'] ?? '') === 'iniciar_tarefa') {
     $nomeTarefa = trim($body['tarefa'] ?? '');
     if (!$nomeTarefa) {
         echo json_encode(['ok' => false, 'erro' => 'Descreve a tarefa antes de iniciar.']);
         exit;
     }
-    $todasTarefas = polaris_ler_task_tracking();
-    $novaTarefa = [
-        'id' => 'task_' . uniqid('', true),
-        'slug' => $currentUserSlug,
-        'tarefa' => $nomeTarefa,
-        'iniciada_em' => time(),
-        'pausada_em' => null,
-        'concluida_em' => null,
-        'status' => 'em_andamento',
-    ];
-    $todasTarefas[] = $novaTarefa;
-    polaris_salvar_task_tracking($todasTarefas);
+    $pdoIniciar = polaris_db();
+    $pdoIniciar->prepare("INSERT INTO task_tracking (usuario_slug, tarefa, status) VALUES (:slug, :tarefa, 'iniciada')")
+        ->execute(['slug' => $currentUserSlug, 'tarefa' => $nomeTarefa]);
+    $idNovaTarefa = (int) $pdoIniciar->lastInsertId();
     polaris_notificar_master('iniciou', $currentUser['nome'], $nomeTarefa);
-    echo json_encode(['ok' => true, 'id' => $novaTarefa['id']]);
+    echo json_encode(['ok' => true, 'id' => $idNovaTarefa]);
     exit;
 }
 
 // --- Pausa a tarefa em andamento da própria pessoa. Se "id" vier no
 // corpo, pausa essa tarefa específica; senão, pega a mais recente que
-// ainda está em_andamento (uso comum: um botão só de "Pausar" na tela). ---
+// ainda está 'iniciada' (uso comum: um botão só de "Pausar" na tela).
+// tempo_total_segundos é congelado aqui — como não existe botão de
+// retomar, esse é o tempo trabalhado final dessa tarefa, a não ser que
+// ela seja concluída ainda 'iniciada' (sem passar por pausar_tarefa). ---
 if (($body['acao'] ?? '') === 'pausar_tarefa') {
-    $todasTarefas = polaris_ler_task_tracking();
     $idAlvoPausa = $body['id'] ?? null;
-    $indiceAlvoPausa = null;
-    for ($i = count($todasTarefas) - 1; $i >= 0; $i--) {
-        if ($todasTarefas[$i]['slug'] !== $currentUserSlug) continue;
-        if ($idAlvoPausa ? $todasTarefas[$i]['id'] === $idAlvoPausa : $todasTarefas[$i]['status'] === 'em_andamento') {
-            $indiceAlvoPausa = $i;
-            break;
-        }
+    $pdoPausar = polaris_db();
+    if ($idAlvoPausa) {
+        $stmtAlvoPausa = $pdoPausar->prepare('SELECT id, status FROM task_tracking WHERE id = :id AND usuario_slug = :slug');
+        $stmtAlvoPausa->execute(['id' => $idAlvoPausa, 'slug' => $currentUserSlug]);
+    } else {
+        $stmtAlvoPausa = $pdoPausar->prepare("SELECT id, status FROM task_tracking WHERE usuario_slug = :slug AND status = 'iniciada' ORDER BY id DESC LIMIT 1");
+        $stmtAlvoPausa->execute(['slug' => $currentUserSlug]);
     }
-    if ($indiceAlvoPausa === null || $todasTarefas[$indiceAlvoPausa]['status'] !== 'em_andamento') {
+    $tarefaAlvoPausa = $stmtAlvoPausa->fetch();
+    if (!$tarefaAlvoPausa || $tarefaAlvoPausa['status'] !== 'iniciada') {
         echo json_encode(['ok' => false, 'erro' => 'Nenhuma tarefa em andamento pra pausar.']);
         exit;
     }
-    $todasTarefas[$indiceAlvoPausa]['pausada_em'] = time();
-    $todasTarefas[$indiceAlvoPausa]['status'] = 'pausada';
-    polaris_salvar_task_tracking($todasTarefas);
+    $pdoPausar->prepare(
+        "UPDATE task_tracking SET status = 'pausada', pausado_em = NOW(), tempo_total_segundos = TIMESTAMPDIFF(SECOND, iniciado_em, NOW()) WHERE id = :id"
+    )->execute(['id' => $tarefaAlvoPausa['id']]);
     echo json_encode(['ok' => true]);
     exit;
 }
 
-// --- Conclui a tarefa (em andamento ou pausada) da própria pessoa. Mesma
-// lógica de "id" opcional do pausar_tarefa. ---
+// --- Conclui a tarefa (iniciada ou pausada) da própria pessoa. Mesma
+// lógica de "id" opcional do pausar_tarefa. Se ainda estava 'iniciada'
+// (nunca pausada), calcula o tempo total até agora; se já estava
+// 'pausada', o tempo total já foi congelado na pausa e não muda. ---
 if (($body['acao'] ?? '') === 'concluir_tarefa') {
-    $todasTarefas = polaris_ler_task_tracking();
     $idAlvoConclusao = $body['id'] ?? null;
-    $indiceAlvoConclusao = null;
-    for ($i = count($todasTarefas) - 1; $i >= 0; $i--) {
-        if ($todasTarefas[$i]['slug'] !== $currentUserSlug) continue;
-        if ($idAlvoConclusao) {
-            if ($todasTarefas[$i]['id'] === $idAlvoConclusao) { $indiceAlvoConclusao = $i; break; }
-        } elseif (in_array($todasTarefas[$i]['status'], ['em_andamento', 'pausada'])) {
-            $indiceAlvoConclusao = $i;
-            break;
-        }
+    $pdoConcluir = polaris_db();
+    if ($idAlvoConclusao) {
+        $stmtAlvoConclusao = $pdoConcluir->prepare('SELECT id, status, tarefa FROM task_tracking WHERE id = :id AND usuario_slug = :slug');
+        $stmtAlvoConclusao->execute(['id' => $idAlvoConclusao, 'slug' => $currentUserSlug]);
+    } else {
+        $stmtAlvoConclusao = $pdoConcluir->prepare("SELECT id, status, tarefa FROM task_tracking WHERE usuario_slug = :slug AND status IN ('iniciada','pausada') ORDER BY id DESC LIMIT 1");
+        $stmtAlvoConclusao->execute(['slug' => $currentUserSlug]);
     }
-    if ($indiceAlvoConclusao === null || $todasTarefas[$indiceAlvoConclusao]['status'] === 'concluida') {
+    $tarefaAlvoConclusao = $stmtAlvoConclusao->fetch();
+    if (!$tarefaAlvoConclusao || $tarefaAlvoConclusao['status'] === 'concluida') {
         echo json_encode(['ok' => false, 'erro' => 'Nenhuma tarefa em aberto pra concluir.']);
         exit;
     }
-    $todasTarefas[$indiceAlvoConclusao]['concluida_em'] = time();
-    $todasTarefas[$indiceAlvoConclusao]['status'] = 'concluida';
-    polaris_salvar_task_tracking($todasTarefas);
-    polaris_notificar_master('concluiu', $currentUser['nome'], $todasTarefas[$indiceAlvoConclusao]['tarefa']);
+    if ($tarefaAlvoConclusao['status'] === 'iniciada') {
+        $pdoConcluir->prepare(
+            "UPDATE task_tracking SET status = 'concluida', concluido_em = NOW(), tempo_total_segundos = TIMESTAMPDIFF(SECOND, iniciado_em, NOW()) WHERE id = :id"
+        )->execute(['id' => $tarefaAlvoConclusao['id']]);
+    } else {
+        $pdoConcluir->prepare("UPDATE task_tracking SET status = 'concluida', concluido_em = NOW() WHERE id = :id")
+            ->execute(['id' => $tarefaAlvoConclusao['id']]);
+    }
+    polaris_notificar_master('concluiu', $currentUser['nome'], $tarefaAlvoConclusao['tarefa']);
     echo json_encode(['ok' => true]);
     exit;
 }
@@ -1405,20 +1439,23 @@ if (($body['acao'] ?? '') === 'tarefas_painel') {
     $mapaNomesTarefas = [];
     foreach (polaris_todos_usuarios() as $u) { $mapaNomesTarefas[$u['slug']] = $u['nome']; }
 
+    $stmtPainelTarefas = polaris_db()->query(
+        'SELECT id, usuario_slug, tarefa, status, iniciado_em, pausado_em, concluido_em, tempo_total_segundos FROM task_tracking ORDER BY id DESC'
+    );
     $tarefasPainel = array_map(function ($t) use ($mapaNomesTarefas) {
-        $segundos = polaris_tempo_trabalhado_segundos($t);
+        $segundos = $t['status'] === 'iniciada' ? (time() - strtotime($t['iniciado_em'])) : (int) $t['tempo_total_segundos'];
         return [
-            'id' => $t['id'],
-            'pessoa' => $mapaNomesTarefas[$t['slug']] ?? $t['slug'],
+            'id' => (int) $t['id'],
+            'pessoa' => $mapaNomesTarefas[$t['usuario_slug']] ?? $t['usuario_slug'],
             'tarefa' => $t['tarefa'],
-            'iniciada_em' => $t['iniciada_em'],
-            'pausada_em' => $t['pausada_em'],
-            'concluida_em' => $t['concluida_em'],
+            'iniciada_em' => $t['iniciado_em'],
+            'pausada_em' => $t['pausado_em'],
+            'concluida_em' => $t['concluido_em'],
             'status' => $t['status'],
             'tempo_total_segundos' => $segundos,
             'tempo_total_formatado' => polaris_formatar_duracao($segundos),
         ];
-    }, array_reverse(polaris_ler_task_tracking()));
+    }, $stmtPainelTarefas->fetchAll());
 
     echo json_encode(['tarefas' => $tarefasPainel]);
     exit;
@@ -2400,53 +2437,72 @@ function polaris_slug_historico_permitido($usuarioSolicitado, $currentUserSlug, 
 // primeiro. Aceita "busca" opcional pra filtrar por palavra-chave dentro
 // do conteúdo salvo, não só no título. ---
 if (($body['acao'] ?? '') === 'historico_conversas') {
-    $todasConversas = polaris_ler_conversas();
     $buscaConversas = trim($body['busca'] ?? '');
+    $pdoHistorico = polaris_db();
 
     if ($buscaConversas !== '') {
-        $todasConversas = array_values(array_filter($todasConversas, function ($c) use ($buscaConversas) {
-            if (mb_stripos($c['titulo'] ?? '', $buscaConversas) !== false) return true;
-            foreach ($c['mensagens'] ?? [] as $m) {
-                if (mb_stripos($m['content'] ?? '', $buscaConversas) !== false) return true;
-            }
-            return false;
-        }));
+        // DISTINCT porque o JOIN com mensagens pode casar mais de uma
+        // linha por conversa quando o termo aparece em várias mensagens.
+        $stmtConversas = $pdoHistorico->prepare(
+            'SELECT DISTINCT c.conversa_id AS id, c.titulo, c.atualizado_em
+             FROM conversas c
+             LEFT JOIN mensagens m ON m.conversa_id = c.conversa_id
+             WHERE c.usuario_slug = :slug AND (c.titulo LIKE :busca1 OR m.conteudo LIKE :busca2)
+             ORDER BY c.atualizado_em DESC'
+        );
+        $termoBusca = '%' . $buscaConversas . '%';
+        $stmtConversas->execute(['slug' => $currentUserSlug, 'busca1' => $termoBusca, 'busca2' => $termoBusca]);
+    } else {
+        $stmtConversas = $pdoHistorico->prepare(
+            'SELECT conversa_id AS id, titulo, atualizado_em FROM conversas WHERE usuario_slug = :slug ORDER BY atualizado_em DESC'
+        );
+        $stmtConversas->execute(['slug' => $currentUserSlug]);
     }
-
-    // array_reverse antes do usort: como o arquivo guarda em ordem de
-    // criação/atualização, isso garante que, em caso de empate no segundo
-    // (duas conversas tocadas no mesmo timestamp), a mais recentemente
-    // gravada continua na frente — usort é estável desde o PHP 8.
-    $todasConversas = array_reverse($todasConversas);
-    usort($todasConversas, fn($a, $b) => ($b['atualizada_em'] ?? 0) <=> ($a['atualizada_em'] ?? 0));
 
     $resumoConversas = array_map(function ($c) {
         return [
             'id' => $c['id'],
             'titulo' => $c['titulo'],
-            'data' => date('Y-m-d H:i', $c['atualizada_em'] ?? $c['criada_em'] ?? time()),
-            'ts' => $c['atualizada_em'] ?? $c['criada_em'] ?? 0,
+            'data' => date('Y-m-d H:i', strtotime($c['atualizado_em'])),
+            'ts' => strtotime($c['atualizado_em']),
         ];
-    }, $todasConversas);
+    }, $stmtConversas->fetchAll());
 
     echo json_encode(['conversas' => $resumoConversas]);
     exit;
 }
 
-// --- Conteúdo completo de UMA conversa da própria pessoa, por id. Não usa
-// polaris_slug_historico_permitido() de propósito — histórico de conversas
-// é só da própria pessoa, sem visão administrativa cruzada (isso já existe
-// separadamente na ação "historico" acima, com a checagem dela própria). ---
+// --- Conteúdo completo de UMA conversa da própria pessoa, por id. O filtro
+// "AND usuario_slug = :slug" é essencial aqui — a tabela é compartilhada
+// entre todo mundo, diferente do arquivo por pessoa de antes, então o
+// isolamento entre usuários agora depende dessa cláusula, não mais de
+// arquivos separados. Não usa polaris_slug_historico_permitido() de
+// propósito — histórico de conversas é só da própria pessoa, sem visão
+// administrativa cruzada (isso já existe separadamente na ação "historico"
+// abaixo, com a checagem dela própria). ---
 if (($body['acao'] ?? '') === 'ver_conversa') {
     $idConversaAlvo = $body['id'] ?? '';
-    $conversaEncontrada = null;
-    foreach (polaris_ler_conversas() as $c) {
-        if ($c['id'] === $idConversaAlvo) { $conversaEncontrada = $c; break; }
-    }
+    $pdoVerConversa = polaris_db();
+
+    $stmtConversa = $pdoVerConversa->prepare(
+        'SELECT conversa_id AS id, titulo, criado_em, atualizado_em FROM conversas WHERE conversa_id = :id AND usuario_slug = :slug'
+    );
+    $stmtConversa->execute(['id' => $idConversaAlvo, 'slug' => $currentUserSlug]);
+    $conversaEncontrada = $stmtConversa->fetch();
+
     if (!$conversaEncontrada) {
         echo json_encode(['ok' => false, 'erro' => 'Conversa não encontrada.']);
         exit;
     }
+
+    $stmtMsgsConversa = $pdoVerConversa->prepare(
+        'SELECT papel AS role, conteudo AS content, criado_em FROM mensagens WHERE conversa_id = :id ORDER BY id ASC'
+    );
+    $stmtMsgsConversa->execute(['id' => $idConversaAlvo]);
+    $conversaEncontrada['mensagens'] = array_map(function ($m) {
+        return ['role' => $m['role'], 'content' => $m['content'], 'ts' => strtotime($m['criado_em'])];
+    }, $stmtMsgsConversa->fetchAll());
+
     echo json_encode(['ok' => true, 'conversa' => $conversaEncontrada]);
     exit;
 }
@@ -3672,34 +3728,38 @@ $history[] = ['role' => 'assistant', 'content' => $replyText, 'ts' => time()];
 $history = array_slice($history, -60);
 polaris_write_memory($history);
 
-// --- Histórico de conversas navegável: guarda a mesma troca na lista de
-// conversas completas (sem o corte de 60 entradas acima). Se "conversa_id"
-// veio no corpo e ainda existe, continua ela; senão começa uma conversa
-// nova — é isso que o botão "nova conversa" do frontend faz, simplesmente
-// não manda mais o id da conversa anterior na próxima mensagem. ---
-$todasConversasSalvar = polaris_ler_conversas();
+// --- Histórico de conversas navegável: guarda a mesma troca nas tabelas
+// conversas/mensagens (schema.sql), separado do MEMORY_FILE acima. Se
+// "conversa_id" veio no corpo e ainda existe (e é da própria pessoa),
+// continua ela; senão começa uma conversa nova — é isso que o botão "nova
+// conversa" do frontend faz, simplesmente não manda mais o id da conversa
+// anterior na próxima mensagem. ---
+$pdoConversaChat = polaris_db();
 $conversaIdRecebida = $body['conversa_id'] ?? null;
-$indiceConversaAtual = null;
-foreach ($todasConversasSalvar as $iConversa => $cConversa) {
-    if ($conversaIdRecebida && $cConversa['id'] === $conversaIdRecebida) { $indiceConversaAtual = $iConversa; break; }
+$conversaAtualExiste = false;
+if ($conversaIdRecebida) {
+    $stmtCheckConversa = $pdoConversaChat->prepare('SELECT 1 FROM conversas WHERE conversa_id = :id AND usuario_slug = :slug');
+    $stmtCheckConversa->execute(['id' => $conversaIdRecebida, 'slug' => $currentUserSlug]);
+    $conversaAtualExiste = (bool) $stmtCheckConversa->fetchColumn();
 }
-if ($indiceConversaAtual === null) {
+if ($conversaAtualExiste) {
+    $conversaIdAtual = $conversaIdRecebida;
+    $pdoConversaChat->prepare('UPDATE conversas SET atualizado_em = NOW() WHERE conversa_id = :id')
+        ->execute(['id' => $conversaIdAtual]);
+} else {
     $tituloConversaNova = mb_substr(trim($storableUserContent), 0, 40);
     if (mb_strlen(trim($storableUserContent)) > 40) $tituloConversaNova .= '…';
-    $todasConversasSalvar[] = [
-        'id' => 'conv_' . uniqid('', true),
-        'titulo' => $tituloConversaNova !== '' ? $tituloConversaNova : 'Conversa sem título',
-        'criada_em' => time(),
-        'atualizada_em' => time(),
-        'mensagens' => [],
-    ];
-    $indiceConversaAtual = count($todasConversasSalvar) - 1;
+    $conversaIdAtual = 'conv_' . uniqid('', true);
+    $pdoConversaChat->prepare('INSERT INTO conversas (conversa_id, usuario_slug, titulo) VALUES (:id, :slug, :titulo)')
+        ->execute([
+            'id' => $conversaIdAtual,
+            'slug' => $currentUserSlug,
+            'titulo' => $tituloConversaNova !== '' ? $tituloConversaNova : 'Conversa sem título',
+        ]);
 }
-$todasConversasSalvar[$indiceConversaAtual]['mensagens'][] = ['role' => 'user', 'content' => $storableUserContent, 'ts' => time()];
-$todasConversasSalvar[$indiceConversaAtual]['mensagens'][] = ['role' => 'assistant', 'content' => $replyText, 'ts' => time()];
-$todasConversasSalvar[$indiceConversaAtual]['atualizada_em'] = time();
-$conversaIdAtual = $todasConversasSalvar[$indiceConversaAtual]['id'];
-polaris_salvar_conversas($todasConversasSalvar);
+$stmtInserirMensagem = $pdoConversaChat->prepare('INSERT INTO mensagens (conversa_id, papel, conteudo) VALUES (:id, :papel, :conteudo)');
+$stmtInserirMensagem->execute(['id' => $conversaIdAtual, 'papel' => 'user', 'conteudo' => $storableUserContent]);
+$stmtInserirMensagem->execute(['id' => $conversaIdAtual, 'papel' => 'assistant', 'conteudo' => $replyText]);
 
 // --- Custo: soma o gasto estimado do dia, devolve pro frontend mostrar ---
 $costToday = polaris_track_cost($data['usage'] ?? null, $currentUserSlug, $modeloEscolhido);

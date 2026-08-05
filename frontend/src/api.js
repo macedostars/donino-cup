@@ -61,3 +61,14 @@ export function tarefasPainel() {
 export function verRanking(usuario = null) {
   return polarisRequest('ver_ranking', usuario ? { usuario } : {});
 }
+
+// --- Cadastro público (roda sem token — solicitar_cadastro é tratado
+// antes da checagem de token no backend, igual a login_por_email). ---
+export function solicitarCadastro({ nome, email, senha, termoAceito }) {
+  return polarisRequest('solicitar_cadastro', {
+    nome,
+    email,
+    senha,
+    termo_aceito: termoAceito,
+  });
+}

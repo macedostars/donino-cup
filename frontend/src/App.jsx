@@ -3,13 +3,14 @@ import ConversationSidebar from './components/ConversationSidebar.jsx';
 import TaskTracker from './components/TaskTracker.jsx';
 import MeuDesempenho from './pages/MeuDesempenho.jsx';
 import MasterTaskPanel from './pages/MasterTaskPanel.jsx';
+import Cadastro from './pages/Cadastro.jsx';
 import { buscarConversa } from './api.js';
 import './App.css';
 
 // App de demonstração — reúne os componentes das 3 partes num shell mínimo
 // só pra eles serem visualizáveis/testáveis num navegador. Não é o app
 // real de produção (que não existe neste repositório).
-const ABAS = ['Conversas', 'Minha tarefa', 'Meu desempenho', 'Painel do Master'];
+const ABAS = ['Conversas', 'Minha tarefa', 'Meu desempenho', 'Painel do Master', 'Cadastro'];
 
 export default function App() {
   const [aba, setAba] = useState('Conversas');
@@ -100,6 +101,12 @@ export default function App() {
       {aba === 'Painel do Master' && (
         <main className="polaris-conteudo polaris-conteudo-solo">
           <MasterTaskPanel />
+        </main>
+      )}
+
+      {aba === 'Cadastro' && (
+        <main className="polaris-conteudo polaris-conteudo-solo">
+          <Cadastro />
         </main>
       )}
     </div>

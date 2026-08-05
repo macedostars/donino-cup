@@ -34,7 +34,7 @@ describe('TaskTracker', () => {
     });
     fireEvent.click(screen.getByText('Iniciar'));
     await waitFor(() => expect(spyIniciar).toHaveBeenCalledWith('Organizar estoque'));
-    await waitFor(() => expect(screen.getByText('em_andamento')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('iniciada')).toBeInTheDocument());
 
     expect(screen.getByText('Pausar')).not.toBeDisabled();
     fireEvent.click(screen.getByText('Pausar'));

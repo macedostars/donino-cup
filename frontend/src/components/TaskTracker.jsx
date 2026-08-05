@@ -9,7 +9,7 @@ import './TaskTracker.css';
 export default function TaskTracker() {
   const [nomeTarefa, setNomeTarefa] = useState('');
   const [taskId, setTaskId] = useState(null);
-  const [status, setStatus] = useState('idle'); // idle | em_andamento | pausada | concluida
+  const [status, setStatus] = useState('idle'); // idle | iniciada | pausada | concluida
   const [erro, setErro] = useState(null);
   const [carregando, setCarregando] = useState(false);
 
@@ -24,7 +24,7 @@ export default function TaskTracker() {
       const data = await iniciarTarefa(nomeTarefa.trim());
       if (data.ok) {
         setTaskId(data.id);
-        setStatus('em_andamento');
+        setStatus('iniciada');
       } else {
         setErro(data.erro || 'Não foi possível iniciar a tarefa.');
       }
@@ -100,13 +100,13 @@ export default function TaskTracker() {
         <button type="button" onClick={handleIniciar} disabled={status !== 'idle' || carregando}>
           Iniciar
         </button>
-        <button type="button" onClick={handlePausar} disabled={status !== 'em_andamento' || carregando}>
+        <button type="button" onClick={handlePausar} disabled={status !== 'iniciada' || carregando}>
           Pausar
         </button>
         <button
           type="button"
           onClick={handleConcluir}
-          disabled={(status !== 'em_andamento' && status !== 'pausada') || carregando}
+          disabled={(status !== 'iniciada' && status !== 'pausada') || carregando}
         >
           Concluir
         </button>

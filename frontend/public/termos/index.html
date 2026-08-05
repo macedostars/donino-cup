@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Termo de Uso, Coleta de Dados e Aceite de Permissões — StarsPolaris</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: #0b0c10;
+    color: #e8e8ec;
+    line-height: 1.6;
+  }
+  main {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 32px 20px 80px;
+  }
+  h1 {
+    font-size: 1.5rem;
+    margin-bottom: 4px;
+  }
+  .subtitulo {
+    color: #9a9ca6;
+    margin-top: 0;
+    margin-bottom: 28px;
+  }
+  h2 {
+    font-size: 1.15rem;
+    margin-top: 36px;
+    border-bottom: 1px solid #24262e;
+    padding-bottom: 6px;
+  }
+  h3 {
+    font-size: 1rem;
+    color: #c7c9d1;
+    margin-top: 22px;
+  }
+  ul {
+    padding-left: 22px;
+  }
+  li {
+    margin-bottom: 6px;
+  }
+  .aviso {
+    background: #1c1f27;
+    border-left: 3px solid #7ba7d8;
+    padding: 12px 16px;
+    border-radius: 6px;
+    margin-top: 32px;
+    font-size: 0.92rem;
+    color: #c7c9d1;
+  }
+  a { color: #7ba7d8; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Termo de Uso, Coleta de Dados e Aceite de Permissões</h1>
+  <p class="subtitulo">Ecossistema StarsPolaris — Macedo Stars · Versão de referência: 04/08/2026</p>
+
+  <h2>1. Objetivo deste termo</h2>
+  <p>Este documento reúne, num único lugar, tudo o que o Polaris coleta, processa e armazena sobre cada pessoa que o utiliza — substituindo a necessidade de consultar documentos separados por função. O objetivo é dar transparência completa antes de qualquer uso, e formalizar o aceite explícito de cada usuário sobre o que está sendo coletado e por quê.</p>
+
+  <h2>2. Quem está sujeito a este termo</h2>
+  <p>Toda pessoa com token de acesso ao Polaris — administrador (Master ou comum), sócio, colaborador, ou usuário convidado — independentemente do nível de permissão que possua dentro do sistema.</p>
+
+  <h2>3. Dados coletados, por função</h2>
+
+  <h3>3.1 Núcleo do assistente (voz, texto, memória)</h3>
+  <ul>
+    <li>Conteúdo das mensagens de voz e texto trocadas com o assistente — finalidade: gerar resposta, manter contexto da conversa</li>
+    <li>Memória de fatos de longo prazo por pessoa (armazenada criptografada) — finalidade: personalizar respostas futuras</li>
+    <li>Histórico de conversas (quando o recurso de busca por tópico estiver ativo) — finalidade: permitir que a própria pessoa localize conversas anteriores por assunto</li>
+  </ul>
+
+  <h3>3.2 Multiusuário e perfis</h3>
+  <ul>
+    <li>Identidade do usuário, papel/permissão associada — finalidade: controle de acesso (RBAC) e auditoria</li>
+    <li>Campo "Sobre mim" (quando preenchido) — finalidade: personalização; sempre acessível por Master admin, para controle, não acessível nem por outro admin, exceto o próprio usuário</li>
+    <li>Localização (quando o recurso de mapa está em uso) — finalidade: exibição no painel de localização entre usuários</li>
+  </ul>
+
+  <h3>3.3 Mídia gerada (imagem e vídeo)</h3>
+  <ul>
+    <li>Prompt de geração e o arquivo resultante — finalidade: entregar o conteúdo solicitado; moderação prévia</li>
+    <li>Metadados de geração (data, custo, solicitante) — finalidade: controle de custo e auditoria</li>
+  </ul>
+
+  <h3>3.4 Conectores de negócio</h3>
+  <ul>
+    <li>Dados de pedido, pagamento, estoque e comunicação processados via conector — finalidade: execução das integrações comerciais</li>
+    <li>Credenciais de acesso aos conectores — armazenadas fora do controle de versão, isoladas em ambiente de segredo</li>
+  </ul>
+
+  <h3>3.5 Segurança e governança</h3>
+  <ul>
+    <li>Logs de acesso, IP, user-agent, tentativas de login — finalidade: bloqueio de força bruta, auditoria</li>
+    <li>Trilha de auditoria de ações sensíveis — toda ação sensível é registrada, sem exclusão silenciosa</li>
+    <li>Rastreamento de tarefa (início, pausa, conclusão), quando aplicável — finalidade: medir tempo e desempenho; acesso restrito ao Master Admin</li>
+  </ul>
+
+  <h2>4. Como os dados são protegidos</h2>
+  <ul>
+    <li>Memória de longo prazo criptografada (AES-256, com verificação de integridade HMAC)</li>
+    <li>Controle de acesso por papel (RBAC)</li>
+    <li>Trilha de auditoria imutável, incluindo leitura e exportação da própria auditoria</li>
+    <li>Bloqueio automático de força bruta, expiração de token, modo teste/produção segregado</li>
+    <li>Credenciais de conectores fora do repositório de código e da pasta pública do servidor</li>
+    <li>Sigilo hierárquico: existência do nível Master Admin nunca é revelada a níveis inferiores</li>
+  </ul>
+
+  <h2>5. O que cada nível de acesso pode ver</h2>
+  <ul>
+    <li><strong>Master Admin</strong>: acesso completo — perfis secretos, dados financeiros, histórico de qualquer usuário e com permissão em todo ecossistema.</li>
+    <li><strong>Admin comum</strong>: painel de administração, sem perfis secretos nem nível Master</li>
+    <li><strong>Usuário/sócio operacional</strong>: própria memória e histórico; funções liberadas conforme permissão específica; sem dado financeiro do negócio nem histórico de terceiros, salvo permissão explícita</li>
+  </ul>
+
+  <h2>6. Direitos da pessoa titular dos dados</h2>
+  <ul>
+    <li>Solicitar exclusão da própria memória de longo prazo</li>
+    <li>Solicitar acesso ao que está armazenado sobre si</li>
+    <li>Ser informada sobre nova finalidade de uso de dado não prevista aqui, antes de entrar em vigor</li>
+  </ul>
+
+  <h2>7. Aceite</h2>
+  <p>Ao utilizar o Polaris com um token de acesso ativo, a pessoa declara ciência e concordância com a coleta e o processamento de dados descritos neste termo, conforme o nível de acesso concedido a ela.</p>
+
+  <p class="aviso">Este documento não substitui orientação jurídica formal — recomenda-se revisão por advogado especializado em LGPD/proteção de dados antes de uso definitivo com terceiros.</p>
+</main>
+</body>
+</html>

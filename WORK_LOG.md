@@ -182,3 +182,130 @@ partir do `task-tracking.json` da pessoa — aditivo, não muda o formato de
   "Meu desempenho" mostra o resumo conectado (3 concluídas, 1 em aberto,
   2h30m); aba "Painel do Master" mostra a tabela com Luiz e Daniela e o
   tempo total de cada um.
+
+## 2026-08-05 — Migração de Parte 1 e Parte 2 pra MySQL real (schema.sql)
+
+No meio da Parte 3, o usuário forneceu `schema.sql` com as tabelas
+`conversas`, `mensagens` e `task_tracking` de verdade (banco
+`serg6465_Polaris`), confirmando que existe MySQL disponível na hospedagem
+— informação que eu não tinha antes. Isso substitui a decisão de
+arquitetura registrada nas Partes 1 e 2 (arquivo JSON/`.enc` em vez de
+banco, por falta de evidência de que houvesse um banco disponível). Migrei
+o storage de conversas e de rastreamento de tarefa pra usar exatamente o
+`schema.sql` fornecido, via PDO com prepared statements.
+
+**O que mudou:**
+- `schema.sql` adicionado na raiz do repositório (conteúdo exato fornecido
+  pelo usuário).
+- `config-referencia-completo.php`: novas constantes `DB_HOST`, `DB_NAME`,
+  `DB_USER`, `DB_PASS` documentadas como checklist.
+- `polaris.php`: `polaris_db()` (conexão PDO única, lazy, com prepared
+  statements em toda query — nenhuma interpolação de string em SQL, pra
+  não abrir brecha de injeção). `historico_conversas`/`ver_conversa`
+  reescritos como `SELECT` nas tabelas `conversas`/`mensagens` (com
+  `WHERE usuario_slug = :slug` explícito em toda query — isolamento entre
+  usuários agora depende disso, já que a tabela é compartilhada, diferente
+  do arquivo por pessoa de antes). Persistência da conversa no fluxo de
+  chat virou `INSERT`/`UPDATE` nessas tabelas. `iniciar_tarefa`/
+  `pausar_tarefa`/`concluir_tarefa`/`tarefas_painel` reescritos pra
+  `task_tracking`, com os valores de status alinhados ao `ENUM` do schema
+  (`'iniciada'` em vez do `'em_andamento'` que eu tinha usado antes —
+  `schema.sql` definiu esse nome). `tempo_total_segundos` agora é
+  calculado com `TIMESTAMPDIFF` e gravado na coluna na hora de pausar/
+  concluir, em vez de recalculado a cada leitura.
+- `frontend/src/components/TaskTracker.*`: renomeado `em_andamento` →
+  `iniciada` (estado local, CSS, teste) pra bater com o enum real.
+
+**Nota de segurança que registro sem "consertar" por conta própria:** o
+`schema.sql` fornecido guarda `mensagens.conteudo` em `MEDIUMTEXT`, texto
+puro — diferente do arquivo `.enc` (AES-256) que eu tinha usado antes pra
+essa mesma informação, e diferente do que o próprio Termo de Uso (Parte 3)
+descreve ("Memória de longo prazo criptografada"). Não decidi criptografar
+essa coluna por conta própria porque (a) o schema foi fornecido
+explicitamente pelo usuário, (b) criptografar quebraria a busca por
+palavra-chave via `LIKE` no conteúdo (pedida na Parte 1) a não ser que a
+busca passasse a descriptografar linha por linha em memória, o que muda a
+abordagem de busca combinada com o schema dado. Sinalizando isso
+explicitamente para decisão do usuário, não decidindo por ele.
+
+**Testes rodados (agora contra infraestrutura real, não mais só réplica
+isolada):**
+- Instalei MariaDB localmente nesta sessão (não faz parte do repositório,
+  só ambiente de teste) e apliquei `schema.sql` literalmente num banco
+  `serg6465_Polaris` de teste.
+- Subi o `polaris.php` REAL (não uma réplica) com `php -S`, contra esse
+  banco, usando um `config.php` de teste local (fora do repositório, nunca
+  commitado) com 3 usuários de teste (`sergio`=Master, `daniela`=admin
+  comum, `luiz`=usuário comum).
+- 22/22 requisições HTTP reais passaram, incluindo: fluxo completo de
+  tarefa (iniciar → pausar → concluir) pra dois usuários diferentes,
+  **tentativa de acesso indevido ao painel do Master por usuário comum E
+  por admin comum** (ambos recebem `{"tarefas":[]}`, idêntico), sigilo das
+  notificações de rastreamento, `resumo_tarefas` conectado em
+  `ver_ranking`, listagem/busca/leitura de `historico_conversas`/
+  `ver_conversa` com **isolamento confirmado entre usuários** (Sérgio não
+  consegue ver nem listar conversa do Luiz), e o fluxo de cadastro público
+  (Parte 3) rejeitando sem `termo_aceito` e aceitando com.
+- O bloco de persistência de conversa dentro do fluxo de chat não dá pra
+  exercitar via HTTP porque o fluxo completo depende de uma chamada de
+  rede real à API da Anthropic (indisponível neste ambiente) — testei esse
+  bloco específico copiado literalmente do arquivo real, rodando contra o
+  mesmo MySQL real: 10/10 passos OK, incluindo continuação de conversa via
+  `conversa_id`, criação de conversa nova, e confirmação de que um
+  `conversa_id` de outra pessoa é ignorado (não sequestra a conversa
+  alheia).
+- `php -l polaris.php` — sem erros de sintaxe.
+
+## 2026-08-05 — Parte 3: Aceite de termo no cadastro
+
+**Achado importante:** não existe, neste repositório, nenhum endpoint
+público de submissão de cadastro (`pendente`) — só os fluxos
+administrativos (`ver_precadastros`, `gerar_convite`,
+`admin_criar_acesso_direto`, `aprovar_precadastro`, etc.) já existiam.
+O formulário público que uma pessoa nova preencheria sozinha, e o endpoint
+que cria o registro `pendente`, não estavam neste snapshot — a leitura/
+aprovação assume que esse registro pode existir, mas nada aqui o cria.
+Criei o endpoint que faltava (`acao: 'solicitar_cadastro'`, tratado antes
+da checagem de token, igual a `login_por_email`) já com o aceite do Termo
+embutido, em vez de só adicionar o campo a um formulário que eu teria que
+inventar do zero de qualquer forma.
+
+**O que foi feito:**
+- `polaris.php`: `acao: 'solicitar_cadastro'` — valida nome/e-mail/senha,
+  **rejeita no backend se `termo_aceito` não vier `true`** (não é só
+  validação de frontend), impede e-mail duplicado, gera slug único (mesmo
+  padrão de `admin_criar_acesso_direto`), cria o pré-cadastro com
+  `status: 'pendente'` e grava `termo_aceito_em` (timestamp) e
+  `termo_versao: '2026-08-04'` no registro.
+- `frontend/public/termos/index.html`: página estática do Termo de Uso,
+  Coleta de Dados e Aceite de Permissões (conteúdo fornecido pelo
+  usuário), em `termos/index.html` — resolve como `/termos/` (URL limpa,
+  sem `.html`) em qualquer hospedagem que sirva arquivo estático padrão
+  (confirmado com um servidor estático genérico simulando o comportamento
+  do Apache de produção: `/termos` redireciona 301 pra `/termos/`, que
+  serve a página certa). Isso ainda depende de o frontend ser publicado
+  em `starspolaris.com` de fato — não tenho acesso de deploy pra isso.
+- `frontend/src/pages/Cadastro.jsx`: formulário com nome/e-mail/senha e o
+  checkbox obrigatório, com o texto exato pedido, linkando pra `/termos`.
+  Botão "Concluir cadastro" fica desabilitado até o checkbox ser marcado
+  (E até nome/e-mail/senha serem preenchidos).
+
+**Testes rodados:**
+- Ver testes de `solicitar_cadastro` na seção de migração acima (rodados
+  junto, contra o servidor e banco reais): cadastro sem `termo_aceito`
+  falha com a mensagem certa; com `termo_aceito: true` funciona e grava
+  `termo_aceito_em`/`termo_versao` no registro (confirmado lendo o
+  `pre-cadastros.json` gerado).
+- Frontend: `npm test` — 18/18 testes passando (5 arquivos, incluindo
+  6 testes novos de `Cadastro`: botão desabilitado sem checkbox, habilita
+  ao marcar, link aponta pra `/termos`, texto exato do termo presente,
+  envia `termo_aceito: true` só quando marcado, mostra erro do backend).
+  `npm run build` — sem erros.
+- Verificação manual no navegador (Playwright): página `/termos` carrega
+  com o título certo (testada contra o build de produção servido por um
+  servidor estático padrão, não o dev server do Vite — o dev server do
+  Vite tem um comportamento de fallback de SPA que não reflete como o
+  Apache real serve arquivo estático, então testar contra ele teria me
+  dado falso negativo); formulário de cadastro com botão desabilitado até
+  preencher os campos E marcar o checkbox; ao marcar, habilita; ao
+  enviar, mostra a mensagem de sucesso.
