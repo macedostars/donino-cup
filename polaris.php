@@ -2164,8 +2164,22 @@ function polaris_ge_execute($currentUserSlug, $tokenGE, $connector, $acao, $para
     $descritores = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
     $ambiente = array_merge($_SERVER, []);
 
+    // Token, conector, ação e params NÃO vão no array de comando do proc_open —
+    // isso viraria $argv do processo filho, visível via `ps aux` pra qualquer
+    // outro usuário do mesmo servidor compartilhado enquanto o processo roda.
+    // Tudo sensível segue só pelo stdin (mesma técnica de polaris_sandbox_conector()).
+    // O execute_action.php do Governed Executor precisa ler esse payload de
+    // php://stdin em vez de $argv — ver nota em WORK_LOG.md.
+    $payloadGe = json_encode([
+        'token' => $tokenGE,
+        'connector' => $connector,
+        'acao' => $acao,
+        'params' => $params,
+        'session_id' => $sessionId,
+    ]);
+
     $processo = @proc_open(
-        ['php', GE_CLI_PATH, $tokenGE, $connector, $acao, json_encode($params), $sessionId],
+        ['php', GE_CLI_PATH],
         $descritores,
         $pipes,
         null,
@@ -2177,6 +2191,7 @@ function polaris_ge_execute($currentUserSlug, $tokenGE, $connector, $acao, $para
         return ['ok' => false, 'erro' => 'Não consegui acionar o Governed Executor (proc_open indisponível).'];
     }
 
+    fwrite($pipes[0], $payloadGe);
     fclose($pipes[0]);
     $saida = stream_get_contents($pipes[1]);
     $erro = stream_get_contents($pipes[2]);

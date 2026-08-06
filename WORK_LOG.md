@@ -713,3 +713,79 @@ diretórios espelhando produção das sessões anteriores):**
 contra o novo `polaris.php`, sem nenhuma edição. Se o contrato de algum
 endpoint precisar mudar por causa desta nova base no futuro, isso ainda
 não aconteceu aqui.
+
+## Checagem de segurança — ponte com o Governed Executor (`polaris_ge_execute`)
+
+**Pedido:** confirmar se `execute_action.php` (o CLI do Governed Executor,
+referenciado por `GE_CLI_PATH`) lê o token de acesso e os parâmetros da
+ação por STDIN (seguro) ou por `$argv`/linha de comando (inseguro —
+visível via `ps aux` pra qualquer outro usuário do mesmo servidor
+compartilhado).
+
+**`execute_action.php` não existe em nenhum lugar do meu ambiente** —
+confirmado via `find / -iname "execute_action.php"` e
+`find / -iname "*governed-executor*"` (ambos vazios) e checagem de
+`conectores.php` (não tem essa lógica). O único vestígio dele neste
+repositório é a string de caminho `GE_CLI_PATH` dentro do próprio
+`polaris.php`, apontando pra um codebase externo
+(`../../governed-executor/php/cli/execute_action.php`) nunca fornecido
+nesta conversa. Não dá pra rodar o grep pedido nem confirmar/corrigir o
+lado de dentro desse arquivo sem ele ser enviado.
+
+**Mas o `grep`/leitura do lado que *chama* essa ponte já respondia à
+pergunta, independente do que `execute_action.php` faz internamente:**
+em `polaris_ge_execute()`, o `proc_open` original passava o token e os
+parâmetros como elementos do array de comando —
+
+```php
+@proc_open(
+    ['php', GE_CLI_PATH, $tokenGE, $connector, $acao, json_encode($params), $sessionId],
+    ...
+```
+
+— ou seja, como `$argv` do processo filho. Isso expõe o token via
+`ps aux` no exato momento em que o processo é criado, **independente**
+de como `execute_action.php` lê os dados depois: quem decide se algo
+aparece na linha de comando é quem invoca o processo (`proc_open`), não
+quem o lê.
+
+**Confirmado empiricamente** (script de teste isolado, reproduzindo o
+`proc_open` real com um processo-filho fake que dorme ~1s pra dar tempo
+de inspecionar): com a chamada original, `ps -o pid,args -p <pid>`
+durante a execução mostrava a linha completa, token incluso
+(`... execute_action.php SEGREDO_SUPER_SENSIVEL_12345 bling_erp
+listar_pedidos {"x":1} <session_id>`).
+
+**Correção aplicada em `polaris.php` (`polaris_ge_execute()`):** token,
+conector, ação, params e session_id agora vão só pelo stdin, como um
+payload JSON único — mesma técnica já usada em
+`polaris_sandbox_conector()` pros conectores de menor risco (Gmail/
+Discord/Telegram). O `proc_open` passa a ser só `['php', GE_CLI_PATH]`,
+sem nada sensível no array de comando. Reteste com o mesmo script isolado
+confirmou: `ps aux` durante a execução não mostra mais o token, e o
+processo-filho recebe o payload corretamente via `php://stdin`.
+
+**Ação pendente do lado de vocês — não fiz porque o arquivo não existe
+aqui:** `execute_action.php` (a ponte que fica no repositório separado do
+Governed Executor) precisa ser ajustado pra ler esse payload de
+`php://stdin` em vez de `$argv`. Como referência do formato que o
+`polaris.php` corrigido agora envia:
+
+```php
+// No início de execute_action.php, em vez de ler $argv[1]..$argv[5]:
+$dados = json_decode(stream_get_contents(STDIN), true);
+$tokenGE    = $dados['token']      ?? null;
+$connector  = $dados['connector']  ?? null;
+$acao       = $dados['acao']       ?? null;
+$params     = $dados['params']     ?? [];
+$sessionId  = $dados['session_id'] ?? null;
+```
+
+**Importante:** essa é uma mudança em duas pontas. Só corrigir
+`polaris.php` (feito) sem atualizar `execute_action.php` pro mesmo
+formato **quebra a ponte** — o CLI vai continuar esperando os valores em
+`$argv`, que agora chegam vazios. Antes de considerar essa ponte pronta
+pra produção, os dois lados precisam estar sincronizados: aplicar o
+trecho acima (ou equivalente) no repositório do Governed Executor, e só
+então testar a chamada de ponta a ponta com um conector real (ou um mock)
+antes do deploy final.
