@@ -2176,7 +2176,7 @@ function TarefasAdminView({ T, token }) {
   );
 }
 
-function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdmin, guiasDisponiveis, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onNovaConversa }) {
+function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onNovaConversa }) {
   const T = THEMES[theme];
   const [vista, setVista] = useState(vistaInicial || "recursos"); // "recursos" | "historico" | "custos" | "notificacoes"
   const [grupoAtivo, setGrupoAtivo] = useState(null);
@@ -2727,6 +2727,15 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
       grupo: "guias", Icon: IconMemoria, nome: g.titulo, detalhe: "Guia passo a passo — abre em uma aba nova",
       acao: () => window.open(g.url, "_blank", "noopener"), acaoLabel: "Abrir guia",
     })),
+    // --- Área de Jogos: mundo simulado + mundo real (GPS), num serviço
+    // separado (não roda dentro do painel). O token vai junto na URL —
+    // mesmo padrão já usado no mapa ao vivo — pra abrir direto logado,
+    // sem pedir login de novo lá. Só existe esse item se o backend
+    // devolveu uma URL (ou seja, só quem tem a área 'jogos'). ---
+    ...(jogosLiberado && jogosLiberado.url ? [{
+      grupo: "jogos", Icon: IconVisao, nome: "Área de Jogos", detalhe: "Mundo Simulado e Mundo Real (GPS), multiplayer ao vivo",
+      acao: () => window.open(jogosLiberado.url + "?token=" + encodeURIComponent(token), "_blank", "noopener"), acaoLabel: "Abrir Área de Jogos",
+    }] : []),
   ];
   // "apenasMaster" é um segundo filtro, mais restrito que "apenasAdmin" —
   // sigilo: quem não é souMasterAdmin nem vê o item na lista (não é só o
@@ -2770,7 +2779,9 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
     // Só aparece pra quem tem pelo menos um guia liberado — sem guia
     // disponível, o grupo inteiro nem é listado.
     { key: "guias", nome: "Guias", desc: "Passo a passo das suas tarefas", Icon: IconMemoria, apenasAdmin: false, precisaGuia: true },
-  ].filter((g) => (!g.apenasAdmin || souAdmin) && (!g.precisaGuia || (guiasDisponiveis || []).length > 0));
+    // Idem pra Jogos — só aparece pra quem tem a área 'jogos' liberada.
+    { key: "jogos", nome: "Jogos", desc: "Mundo Simulado e Mundo Real (GPS)", Icon: IconVisao, apenasAdmin: false, precisaJogos: true },
+  ].filter((g) => (!g.apenasAdmin || souAdmin) && (!g.precisaGuia || (guiasDisponiveis || []).length > 0) && (!g.precisaJogos || (jogosLiberado && jogosLiberado.url)));
 
 
 
@@ -3799,6 +3810,20 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       .then((data) => setGuiasDisponiveis(Array.isArray(data.guias) ? data.guias : []))
       .catch(() => setGuiasDisponiveis([]));
   }, [token]);
+  // Área de Jogos — mesma ideia dos guias: o backend decide se essa
+  // pessoa tem a área 'jogos' liberada e, se tiver, devolve a URL do
+  // serviço. Sem isso, o item nem aparece no menu.
+  const [jogosLiberado, setJogosLiberado] = useState(null);
+  useEffect(() => {
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "jogos_disponiveis" }),
+    })
+      .then((r) => r.json())
+      .then((data) => setJogosLiberado(data && data.liberado ? { url: data.url } : null))
+      .catch(() => setJogosLiberado(null));
+  }, [token]);
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_STORAGE_KEY) || "dark");
   const T = THEMES[theme];
   const toggleTheme = () => {
@@ -4102,7 +4127,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         </div>
       </div>
 
-      {showPainel && <PainelStatus onClose={() => setShowPainel(false)} costToday={costToday} token={token} theme={theme} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} />}
+      {showPainel && <PainelStatus onClose={() => setShowPainel(false)} costToday={costToday} token={token} theme={theme} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} />}
 
       {conectorEditando && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(11,14,20,0.72)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 60 }} onClick={() => setConectorEditando(null)}>

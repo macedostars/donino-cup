@@ -21,9 +21,11 @@ define('POLARIS_USERS', [
     ],
     // Daniela, Luiz, Bruno, Nilton — cada um com slug/nome/admin(false)/
     // plano/imagem/video/idade/crianca/responsavel conforme o caso, e
-    // opcionalmente 'areas' => ['bling', 'producao'] — as áreas dela pra
-    // efeito de guias passo a passo (ver POLARIS_GUIAS abaixo). Quem é
-    // 'admin' => true já vê/acessa todo guia, não precisa de 'areas'.
+    // opcionalmente 'areas' => ['bling', 'producao', 'jogos'] — as áreas
+    // dela, tanto pra guias passo a passo (POLARIS_GUIAS abaixo) quanto
+    // pra Área de Jogos (POLARIS_JOGOS_URL abaixo) — é o MESMO campo pras
+    // duas coisas. Quem é 'admin' => true já vê/acessa tudo, não precisa
+    // de 'areas'.
 ]);
 
 // --- GUIAS PASSO A PASSO (starspolaris.com/guias/*.html) — catálogo de
@@ -38,6 +40,14 @@ define('POLARIS_GUIAS', [
     'producao-corte'    => ['titulo' => 'Processo de corte na produção', 'area' => 'producao', 'url' => '/guias/producao-corte.html'],
     // adiciona uma linha nova aqui pra cada guia novo publicado em /guias/
 ]);
+
+// --- ÁREA DE JOGOS — endereço do serviço Node separado (jogo multiplayer
+// unificado: Mundo Simulado + Mundo Real/GPS), depois do deploy (Railway/
+// Render/etc). Quem tem a área 'jogos' (ver POLARIS_USERS acima) recebe
+// esta URL no menu; o próprio serviço confirma token+permissão de novo,
+// direto com este polaris.php, antes de deixar qualquer jogo abrir —
+// ver ação 'jogo_verificar_acesso'. ---
+define('POLARIS_JOGOS_URL', 'https://SEU-SERVICO-DE-JOGOS.up.railway.app/jogos/');
 
 // --- Segurança / memória ---
 define('POLARIS_ENCRYPTION_KEY', 'SUA_CHAVE_DE_CRIPTOGRAFIA_AQUI');

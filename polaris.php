@@ -3005,6 +3005,44 @@ if (($body['acao'] ?? '') === 'guia_verificar_acesso') {
     exit;
 }
 
+// ============================================================
+// ÁREA DE JOGOS — mesmo mecanismo dos guias, reaproveitado
+// ============================================================
+// Não é um sistema paralelo: mesma área/permissão ('areas' em
+// POLARIS_USERS/pré-cadastro), mesma função polaris_usuario_tem_area().
+// A diferença é só onde a verificação acontece — o jogo roda num serviço
+// Node separado (a HostGator/PHP não sustenta WebSocket, mesma limitação
+// já resolvida antes no polaris-live-location), então quem chama
+// 'jogo_verificar_acesso' não é o navegador da pessoa, é o SERVIDOR do
+// jogo, servidor-a-servidor, com o token que a pessoa mandou pra ele.
+define('POLARIS_AREA_JOGOS', 'jogos');
+
+// --- Chamada pelo painel, pra decidir se mostra o card "Jogos" no menu
+// (e com qual URL) — mesmo padrão de guias_disponiveis. ---
+if (($body['acao'] ?? '') === 'jogos_disponiveis') {
+    $liberado = polaris_usuario_tem_area($currentUser, POLARIS_AREA_JOGOS);
+    echo json_encode([
+        'liberado' => $liberado,
+        'url' => $liberado && defined('POLARIS_JOGOS_URL') ? POLARIS_JOGOS_URL : null,
+    ]);
+    exit;
+}
+
+// --- Chamada pelo SERVIDOR da Área de Jogos (não pelo navegador da
+// pessoa) — recebe o token dela via X-Polaris-Token, igual todo o resto
+// deste arquivo, e confirma token válido + área 'jogos' liberada. Devolve
+// nome/slug pra a Área de Jogos já entrar com o nome certo, sem a pessoa
+// digitar de novo quem ela é. ---
+if (($body['acao'] ?? '') === 'jogo_verificar_acesso') {
+    if (!polaris_usuario_tem_area($currentUser, POLARIS_AREA_JOGOS)) {
+        polaris_registrar_auditoria($currentUserSlug, 'jogo_acesso_negado', '');
+        echo json_encode(['ok' => false, 'erro' => 'Você não tem permissão para acessar a Área de Jogos.']);
+        exit;
+    }
+    echo json_encode(['ok' => true, 'nome' => $currentUser['nome'] ?? $currentUserSlug, 'slug' => $currentUserSlug]);
+    exit;
+}
+
 // --- Modo "ver histórico": devolve as conversas salvas pra exibir na tela,
 // sem chamar a API da Anthropic (não gera custo nenhum).
 // Admin pode pedir o histórico de QUALQUER pessoa. Um responsável pode
