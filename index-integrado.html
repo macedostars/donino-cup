@@ -2176,7 +2176,7 @@ function TarefasAdminView({ T, token }) {
   );
 }
 
-function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdmin, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onNovaConversa }) {
+function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdmin, guiasDisponiveis, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onNovaConversa }) {
   const T = THEMES[theme];
   const [vista, setVista] = useState(vistaInicial || "recursos"); // "recursos" | "historico" | "custos" | "notificacoes"
   const [grupoAtivo, setGrupoAtivo] = useState(null);
@@ -2718,6 +2718,15 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
     { grupo: "sistema", Icon: IconLocalizacao, nome: "Localização", detalhe: "Só no app Android nativo, com permissão aceita — mostra uma notificação fixa enquanto ativo", acao: abrirLocalizacoes, acaoLabel: "Ver localizações", apenasAdmin: true },
     { grupo: "sistema", Icon: IconMencao, nome: "Menções ao seu nome", detalhe: "Registra quando alguém menciona \"Sérgio\" numa conversa (log, não notificação em tempo real ainda)", acao: abrirMencoes, acaoLabel: "Ver menções", apenasAdmin: true },
     { grupo: "sistema", Icon: IconFinanceiro, nome: "Painel de tarefas", detalhe: "Tarefas de todas as pessoas, com tempo total — restrito ao Master Admin", acao: () => setVista("tarefasadmin"), acaoLabel: "Ver painel", apenasAdmin: true, apenasMaster: true },
+    // --- Guias passo a passo: um item por guia que essa pessoa tem
+    // permissão de área pra ver — a lista já vem filtrada do backend
+    // (acao "guias_disponiveis"), então quem não tem a área nem tem o
+    // item aqui pra começo de conversa. Abre em aba nova, é uma página
+    // estática em /guias/, fora do painel React. ---
+    ...(guiasDisponiveis || []).map((g) => ({
+      grupo: "guias", Icon: IconMemoria, nome: g.titulo, detalhe: "Guia passo a passo — abre em uma aba nova",
+      acao: () => window.open(g.url, "_blank", "noopener"), acaoLabel: "Abrir guia",
+    })),
   ];
   // "apenasMaster" é um segundo filtro, mais restrito que "apenasAdmin" —
   // sigilo: quem não é souMasterAdmin nem vê o item na lista (não é só o
@@ -2758,7 +2767,10 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
     { key: "negocio", nome: "Negócio", desc: "Financeiro e dados operacionais", Icon: IconFinanceiro, apenasAdmin: true },
     { key: "pessoas", nome: "Pessoas", desc: "Usuários, permissões e perfis secretos", Icon: IconMultiusuario, apenasAdmin: true },
     { key: "sistema", nome: "Sistema", desc: "Histórico, localização, menções, mídia", Icon: IconLocalizacao, apenasAdmin: true },
-  ].filter((g) => !g.apenasAdmin || souAdmin);
+    // Só aparece pra quem tem pelo menos um guia liberado — sem guia
+    // disponível, o grupo inteiro nem é listado.
+    { key: "guias", nome: "Guias", desc: "Passo a passo das suas tarefas", Icon: IconMemoria, apenasAdmin: false, precisaGuia: true },
+  ].filter((g) => (!g.apenasAdmin || souAdmin) && (!g.precisaGuia || (guiasDisponiveis || []).length > 0));
 
 
 
@@ -3773,6 +3785,20 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       .catch(() => {});
     buscarMeuPerfil();
   }, [token]);
+  // Guias passo a passo liberados pra essa pessoa — já vem filtrado pelo
+  // backend por área de permissão (acao "guias_disponiveis"), nunca pelo
+  // frontend. Ver PainelStatus/GRUPOS para onde isso vira item de menu.
+  const [guiasDisponiveis, setGuiasDisponiveis] = useState([]);
+  useEffect(() => {
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "guias_disponiveis" }),
+    })
+      .then((r) => r.json())
+      .then((data) => setGuiasDisponiveis(Array.isArray(data.guias) ? data.guias : []))
+      .catch(() => setGuiasDisponiveis([]));
+  }, [token]);
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_STORAGE_KEY) || "dark");
   const T = THEMES[theme];
   const toggleTheme = () => {
@@ -4076,7 +4102,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         </div>
       </div>
 
-      {showPainel && <PainelStatus onClose={() => setShowPainel(false)} costToday={costToday} token={token} theme={theme} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} />}
+      {showPainel && <PainelStatus onClose={() => setShowPainel(false)} costToday={costToday} token={token} theme={theme} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} />}
 
       {conectorEditando && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(11,14,20,0.72)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 60 }} onClick={() => setConectorEditando(null)}>

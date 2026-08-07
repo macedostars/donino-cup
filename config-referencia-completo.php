@@ -20,7 +20,23 @@ define('POLARIS_USERS', [
         'slug' => 'sergio', 'nome' => 'Sérgio Henrique', 'admin' => true,
     ],
     // Daniela, Luiz, Bruno, Nilton — cada um com slug/nome/admin(false)/
-    // plano/imagem/video/idade/crianca/responsavel conforme o caso
+    // plano/imagem/video/idade/crianca/responsavel conforme o caso, e
+    // opcionalmente 'areas' => ['bling', 'producao'] — as áreas dela pra
+    // efeito de guias passo a passo (ver POLARIS_GUIAS abaixo). Quem é
+    // 'admin' => true já vê/acessa todo guia, não precisa de 'areas'.
+]);
+
+// --- GUIAS PASSO A PASSO (starspolaris.com/guias/*.html) — catálogo de
+// quais guias existem e qual área cada um exige. A permissão de quem vê
+// cada item é o campo 'areas' de cada pessoa em POLARIS_USERS/pré-cadastro
+// acima — não existe sistema de permissão separado, é o mesmo. Chave do
+// array é o "slug" do guia: mesmo nome do arquivo em /guias/, sem
+// ".html" — é o que a própria página do guia manda pro backend pra se
+// identificar (ver /guias/paleta-1-gelo-polar.html, o template base).
+define('POLARIS_GUIAS', [
+    'bling-nota-fiscal' => ['titulo' => 'Emitir nota fiscal no Bling', 'area' => 'bling', 'url' => '/guias/bling-nota-fiscal.html'],
+    'producao-corte'    => ['titulo' => 'Processo de corte na produção', 'area' => 'producao', 'url' => '/guias/producao-corte.html'],
+    // adiciona uma linha nova aqui pra cada guia novo publicado em /guias/
 ]);
 
 // --- Segurança / memória ---
