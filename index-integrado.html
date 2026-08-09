@@ -1375,11 +1375,21 @@ function CaixaFeedbackView({ T, token }) {
           border: `1px solid ${f.lida ? T.borderSoft : "#B8935A"}`,
           background: f.lida ? "transparent" : "rgba(184,147,90,0.06)",
         }}>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
-            <span style={{ fontSize: 12.5, fontWeight: 700, color: T.text }}>{f.de_nome}</span>
-            <span className="polaris-mono" style={{ fontSize: 9.5, color: T.faint }}>{new Date(f.ts * 1000).toLocaleString("pt-BR")}</span>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4, alignItems: "center", gap: 8 }}>
+            <span style={{ fontSize: 12.5, fontWeight: 700, color: T.text, display: "flex", alignItems: "center", gap: 6 }}>
+              {f.de_nome}
+              {f.tipo === "pedido_plano" && (
+                <span className="polaris-mono" style={{ fontSize: 8.5, fontWeight: 700, background: "#B8935A", color: "#12151A", padding: "2px 6px", borderRadius: 999, letterSpacing: "0.04em" }}>PEDIDO DE PLANO</span>
+              )}
+            </span>
+            <span className="polaris-mono" style={{ fontSize: 9.5, color: T.faint, flexShrink: 0 }}>{new Date(f.ts * 1000).toLocaleString("pt-BR")}</span>
           </div>
           <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.6 }}>{f.mensagem}</div>
+          {f.tipo === "pedido_plano" && (
+            <div className="polaris-mono" style={{ fontSize: 10.5, color: "#B8935A", marginTop: 4 }}>
+              Ajusta o campo 'plano' de {f.de_slug} pra '{f.plano_desejado}' no config.php quando aprovar.
+            </div>
+          )}
         </div>
       ))}
     </div>
@@ -2300,6 +2310,47 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
     }
   };
 
+  const [meuPlano, setMeuPlano] = useState(null);
+  const [pedindoPlano, setPedindoPlano] = useState(null); // slug do plano em pedido, pra desabilitar o botão certo
+  const [pedidoPlanoMsg, setPedidoPlanoMsg] = useState("");
+  const abrirMeuPlano = async () => {
+    setVista("meuplano");
+    setCarregando(true);
+    setErroHistorico("");
+    setPedidoPlanoMsg("");
+    try {
+      const resp = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify({ acao: "meu_plano" }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Falha ao carregar plano");
+      setMeuPlano(data);
+    } catch (e) {
+      setErroHistorico("Não foi possível carregar seu plano agora.");
+    } finally {
+      setCarregando(false);
+    }
+  };
+  const solicitarMudancaPlano = async (planoDesejado) => {
+    setPedindoPlano(planoDesejado);
+    setPedidoPlanoMsg("");
+    try {
+      const resp = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify({ acao: "solicitar_mudanca_plano", plano_desejado: planoDesejado }),
+      });
+      const data = await resp.json();
+      setPedidoPlanoMsg(data.ok ? "Pedido enviado! O admin vai revisar e ajustar seu plano." : (data.erro || "Não consegui enviar o pedido."));
+    } catch (e) {
+      setPedidoPlanoMsg("Não consegui enviar o pedido agora. Tenta de novo.");
+    } finally {
+      setPedindoPlano(null);
+    }
+  };
+
   const [localizacoes, setLocalizacoes] = useState(null);
   const abrirLocalizacoes = async () => {
     setVista("localizacao");
@@ -2734,6 +2785,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
     { grupo: "conversar", Icon: IconBaixar, nome: "Meus arquivos", detalhe: "Livros e vídeos que você já possui — sobe o próprio arquivo, só você acessa", acao: abrirMeusArquivos, acaoLabel: "Gerenciar" },
     { grupo: "conversar", Icon: IconPerfilSecreto, nome: "Polaris Shield", detalhe: "Limpeza de cache e arquivos temporários — só no app Android nativo instalado", acao: () => { if (window.AndroidNative && window.AndroidNative.abrirLimpeza) { window.AndroidNative.abrirLimpeza(); } else { alert("Esse recurso só funciona no app Android nativo instalado, não no navegador."); } }, acaoLabel: "Abrir" },
     { grupo: "conversar", Icon: IconFinanceiro, nome: "Meu desempenho", detalhe: "Registra sua evolução em qualquer projeto (mapa, canal, conteúdo) — com data automática", acao: abrirRanking, acaoLabel: "Ver/Adicionar" },
+    { grupo: "conversar", Icon: IconFinanceiro, nome: "Meu plano", detalhe: "Seu plano atual, uso do limite diário, e como pedir upgrade", acao: abrirMeuPlano, acaoLabel: "Ver plano" },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Financeiro", detalhe: "Custos atuais e o que falta pra concluir o roadmap do projeto", acao: () => setVista("financeiro"), acaoLabel: "Ver financeiro", apenasAdmin: true },
     { grupo: "pessoas", Icon: IconMultiusuario, nome: "Multiusuário", detalhe: "Cada pessoa autorizada tem acesso e memória próprios", apenasAdmin: true },
     { grupo: "pessoas", Icon: IconPerfilSecreto, nome: "Perfil secreto", detalhe: "Protegido por senha falada, restrito ao administrador", apenasAdmin: true },
@@ -2867,7 +2919,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <div className="polaris-mono" style={{ fontSize: 11, letterSpacing: "0.2em", color: T.muted, textTransform: "uppercase" }}>
-            {vista === "conversas" ? "Conversas" : vista === "minhatarefa" ? "Minha tarefa" : vista === "tarefasadmin" ? "Painel de tarefas" : vista === "historico" ? "Histórico de conversas" : vista === "custos" ? "Gastos de hoje" : vista === "localizacao" ? "Localização" : vista === "mencoes" ? "Menções ao seu nome" : vista === "midias" ? "Fotos e vídeos" : vista === "voz" ? "Escolher voz" : vista === "financeiro" ? "Financeiro" : vista === "precadastros" ? "Pré-cadastros" : vista === "conectoresTodos" ? "Conectores das pessoas" : vista === "sobremim" ? "Sobre mim" : vista === "versiculo" ? "Versículo do dia" : vista === "sugerirlivro" ? "Sugerir livro" : vista === "pedidoslivros" ? "Pedidos de livros" : vista === "meusarquivos" ? "Meus arquivos" : vista === "ranking" ? "Meu desempenho" : vista === "biometria" ? "Biometria" : vista === "notificacoes" ? "Notificações" : vista === "mensagemtodos" ? "Mensagem pra todos" : vista === "enviarfeedback" ? "Falar com o admin" : vista === "caixafeedback" ? "Caixa de feedback" : vista === "blogadmin" ? "Blog" : vista === "painelhome" ? "Painel" : vista === "leadsview" ? "Leads capturados" : vista === "meuperfil" ? "Meu Perfil" : vista === "meuscontatos" ? "Meus Contatos" : vista === "acessodireto" ? "Criar acesso direto" : (vista === "recursos" && grupoAtivo) ? (GRUPOS.find((g) => g.key === grupoAtivo)?.nome || "Menu") : "Menu"}
+            {vista === "conversas" ? "Conversas" : vista === "minhatarefa" ? "Minha tarefa" : vista === "tarefasadmin" ? "Painel de tarefas" : vista === "historico" ? "Histórico de conversas" : vista === "custos" ? "Gastos de hoje" : vista === "localizacao" ? "Localização" : vista === "mencoes" ? "Menções ao seu nome" : vista === "midias" ? "Fotos e vídeos" : vista === "voz" ? "Escolher voz" : vista === "financeiro" ? "Financeiro" : vista === "precadastros" ? "Pré-cadastros" : vista === "conectoresTodos" ? "Conectores das pessoas" : vista === "sobremim" ? "Sobre mim" : vista === "versiculo" ? "Versículo do dia" : vista === "sugerirlivro" ? "Sugerir livro" : vista === "pedidoslivros" ? "Pedidos de livros" : vista === "meusarquivos" ? "Meus arquivos" : vista === "ranking" ? "Meu desempenho" : vista === "meuplano" ? "Meu plano" : vista === "biometria" ? "Biometria" : vista === "notificacoes" ? "Notificações" : vista === "mensagemtodos" ? "Mensagem pra todos" : vista === "enviarfeedback" ? "Falar com o admin" : vista === "caixafeedback" ? "Caixa de feedback" : vista === "blogadmin" ? "Blog" : vista === "painelhome" ? "Painel" : vista === "leadsview" ? "Leads capturados" : vista === "meuperfil" ? "Meu Perfil" : vista === "meuscontatos" ? "Meus Contatos" : vista === "acessodireto" ? "Criar acesso direto" : (vista === "recursos" && grupoAtivo) ? (GRUPOS.find((g) => g.key === grupoAtivo)?.nome || "Menu") : "Menu"}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             {vista !== "recursos" && (
@@ -3489,6 +3541,78 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                 <button onClick={() => removerRegistroRanking(r.ts)} style={{ background: "rgba(193,68,60,0.1)", border: "1px solid #C1443C", borderRadius: 6, padding: "6px 10px", color: "#E38B84", fontSize: 11, cursor: "pointer", flexShrink: 0 }}>✕</button>
               </div>
             ))}
+          </div>
+        )}
+
+        {vista === "meuplano" && (
+          <div>
+            {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>Carregando…</div>}
+            {erroHistorico && <div style={{ color: "#C1443C", fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
+            {meuPlano && !carregando && (
+              <div>
+                <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 14, padding: 18, marginBottom: 18 }}>
+                  <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 4 }}>Plano atual</div>
+                  <div style={{ fontSize: 22, fontWeight: 700, color: "#D9BC8C", textTransform: "capitalize", marginBottom: 12 }}>
+                    {meuPlano.admin ? "Admin — sem limite" : meuPlano.plano}
+                  </div>
+                  {!meuPlano.admin && (
+                    <div>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, color: T.muted, marginBottom: 6 }}>
+                        <span>Uso de hoje</span>
+                        <span>${meuPlano.gasto_hoje_usd?.toFixed(3)} / ${meuPlano.limite_diario_usd?.toFixed(2)}</span>
+                      </div>
+                      <div style={{ width: "100%", height: 8, background: T.border, borderRadius: 999, overflow: "hidden" }}>
+                        <div style={{
+                          width: `${meuPlano.percentual_usado ?? 0}%`, height: "100%",
+                          background: (meuPlano.percentual_usado ?? 0) >= 90 ? "#C1443C" : "#B8935A",
+                          transition: "width 0.3s ease",
+                        }} />
+                      </div>
+                      <div className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, marginTop: 6 }}>{meuPlano.percentual_usado ?? 0}% do limite diário usado — reseta à meia-noite</div>
+                    </div>
+                  )}
+                  <div style={{ display: "flex", gap: 14, marginTop: 14, flexWrap: "wrap" }}>
+                    {[["imagem", "🖼️ Imagem"], ["video", "🎬 Vídeo"], ["conectores", "🔌 Conectores"]].map(([chave, rotulo]) => (
+                      <span key={chave} className="polaris-mono" style={{ fontSize: 11, color: meuPlano.recursos?.[chave] ? "#8FBF8F" : T.faint }}>
+                        {meuPlano.recursos?.[chave] ? "✓" : "✕"} {rotulo}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                {!meuPlano.admin && meuPlano.planos_disponiveis && (
+                  <div>
+                    <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginBottom: 10 }}>Planos disponíveis — pedir mudança não cobra nada agora, só avisa o admin pra ele ajustar</div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                      {Object.entries(meuPlano.planos_disponiveis).map(([slugPlano, infoPlano]) => {
+                        const ehPlanoAtual = slugPlano === meuPlano.plano;
+                        return (
+                          <div key={slugPlano} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: T.panelAlt, border: `1px solid ${ehPlanoAtual ? "#B8935A" : T.border}`, borderRadius: 10, padding: "12px 14px" }}>
+                            <div>
+                              <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text, textTransform: "capitalize" }}>{slugPlano} {ehPlanoAtual && <span className="polaris-mono" style={{ fontSize: 9.5, color: "#B8935A" }}>· ATUAL</span>}</div>
+                              <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted, marginTop: 2 }}>${infoPlano.limite?.toFixed(2)}/dia · {infoPlano.imagem ? "imagem" : "sem imagem"} · {infoPlano.video ? "vídeo" : "sem vídeo"} · {infoPlano.conectores ? "conectores" : "sem conectores"}</div>
+                            </div>
+                            {!ehPlanoAtual && (
+                              <button
+                                onClick={() => solicitarMudancaPlano(slugPlano)}
+                                disabled={pedindoPlano === slugPlano}
+                                className="polaris-mono"
+                                style={{ flexShrink: 0, background: "none", border: "1px solid #B8935A", borderRadius: 8, padding: "7px 12px", color: "#D9BC8C", fontSize: 11.5, cursor: "pointer" }}
+                              >
+                                {pedindoPlano === slugPlano ? "Enviando…" : "Solicitar"}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {pedidoPlanoMsg && (
+                      <div className="polaris-mono" style={{ marginTop: 12, fontSize: 12, color: pedidoPlanoMsg.startsWith("Pedido enviado") ? "#8FBF8F" : "#E38B84" }}>{pedidoPlanoMsg}</div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 

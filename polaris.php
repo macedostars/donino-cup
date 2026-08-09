@@ -2946,6 +2946,75 @@ if (($body['acao'] ?? '') === 'custos') {
     exit;
 }
 
+// ============================================================
+// MEU PLANO — uso/créditos + troca de plano (self-service, sem cobrança)
+// ============================================================
+// Mostra pra própria pessoa o plano que ela tem hoje (mesmo campo 'plano'
+// já usado em todo o resto do sistema, $PLANOS_DEFINICAO no topo deste
+// arquivo) e quanto ela já gastou do limite diário — reaproveita
+// exatamente a mesma leitura de COST_FILE que a ação 'custos' já usa,
+// não inventa uma fonte de dado nova.
+if (($body['acao'] ?? '') === 'meu_plano') {
+    $hojeMeuPlano = date('Y-m-d');
+    $todosCustosMeuPlano = file_exists(COST_FILE) ? (json_decode(@file_get_contents(COST_FILE), true) ?: []) : [];
+    $hojeDataMeuPlano = $todosCustosMeuPlano[$hojeMeuPlano] ?? ['total' => 0, 'por_usuario' => []];
+    $gastoHojeMeuPlano = round($hojeDataMeuPlano['por_usuario'][$currentUserSlug] ?? 0, 4);
+    $limiteHojeMeuPlano = $currentUserIsAdmin ? null : ($currentUser['limite'] ?? LIMITE_DIARIO_NAO_ADMIN);
+
+    echo json_encode([
+        'plano' => $currentUserIsAdmin ? 'admin' : ($currentUser['plano'] ?? 'pro'),
+        'admin' => $currentUserIsAdmin,
+        'limite_diario_usd' => $limiteHojeMeuPlano,
+        'gasto_hoje_usd' => $gastoHojeMeuPlano,
+        'percentual_usado' => ($limiteHojeMeuPlano && $limiteHojeMeuPlano > 0)
+            ? min(100, round(($gastoHojeMeuPlano / $limiteHojeMeuPlano) * 100))
+            : null,
+        'recursos' => [
+            'imagem' => $currentUserIsAdmin || !empty($currentUser['imagem']),
+            'video' => $currentUserIsAdmin || !empty($currentUser['video']),
+            'conectores' => $currentUserIsAdmin || !empty($currentUser['conectores']),
+        ],
+        'planos_disponiveis' => $PLANOS_DEFINICAO,
+    ]);
+    exit;
+}
+
+// --- Pedido de troca de plano: NÃO cobra nada nem muda o plano na hora —
+// só registra o pedido na mesma Caixa de feedback que o admin já usa
+// (FEEDBACK_ADMIN_FILE), pra ele decidir e ajustar o campo 'plano' da
+// pessoa manualmente (mesmo processo de sempre). Sem integração de
+// pagamento neste projeto ainda, então "mudar de plano" aqui é um pedido,
+// não uma troca automática. ---
+if (($body['acao'] ?? '') === 'solicitar_mudanca_plano') {
+    $planoDesejadoPedido = trim($body['plano_desejado'] ?? '');
+    if (!isset($PLANOS_DEFINICAO[$planoDesejadoPedido])) {
+        echo json_encode(['ok' => false, 'erro' => 'Plano inválido.']);
+        exit;
+    }
+    $planoAtualPedido = $currentUserIsAdmin ? 'admin' : ($currentUser['plano'] ?? 'pro');
+    if ($planoAtualPedido === $planoDesejadoPedido) {
+        echo json_encode(['ok' => false, 'erro' => 'Você já está nesse plano.']);
+        exit;
+    }
+    $todosFeedbackPedidoPlano = file_exists(FEEDBACK_ADMIN_FILE) ? (json_decode(@file_get_contents(FEEDBACK_ADMIN_FILE), true) ?: []) : [];
+    $todosFeedbackPedidoPlano[] = [
+        'id' => uniqid(),
+        'de_slug' => $currentUserSlug,
+        'de_nome' => $currentUser['nome'] ?? $currentUserSlug,
+        'mensagem' => "📦 Pedido de mudança de plano: {$planoAtualPedido} → {$planoDesejadoPedido}.",
+        'ts' => time(),
+        'lida' => false,
+        'tipo' => 'pedido_plano',
+        'plano_atual' => $planoAtualPedido,
+        'plano_desejado' => $planoDesejadoPedido,
+    ];
+    $todosFeedbackPedidoPlano = array_slice($todosFeedbackPedidoPlano, -200);
+    @file_put_contents(FEEDBACK_ADMIN_FILE, json_encode($todosFeedbackPedidoPlano), LOCK_EX);
+    polaris_registrar_auditoria($currentUserSlug, 'solicitar_mudanca_plano', "{$planoAtualPedido} -> {$planoDesejadoPedido}");
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
 // --- Modo "listar usuários": só pra montar o seletor de histórico do admin.
 // Nunca devolve token, só slug + nome. ---
 if (($body['acao'] ?? '') === 'usuarios') {
