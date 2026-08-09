@@ -202,6 +202,17 @@ function LoginGate({ onUnlock, contasSalvas }) {
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
   const [focused, setFocused] = useState(false);
+  // BUG CORRIGIDO: os onError dessas duas imagens setavam "display: none"
+  // direto no DOM. Como o React só gerencia "opacity"/"transition" nesse
+  // style (display nunca fez parte do objeto controlado por ele), esse
+  // display:none nunca era limpo de novo em re-renders futuros — a imagem
+  // sumia pra sempre na sessão assim que falhasse uma vez (mesmo com HTTP
+  // 200, se o conteúdo não fosse um PNG válido), e focar/desfocar o campo
+  // de senha nunca trazia ela de volta. Agora o estado de erro é do React,
+  // então some do jeito certo (some do DOM, sem <img> quebrada) e o urso
+  // calmo permanece visível como fallback em vez de sumir os dois.
+  const [imgUrsoOk, setImgUrsoOk] = useState(true);
+  const [imgPiscandoOk, setImgPiscandoOk] = useState(true);
   const [mostrarOutraConta, setMostrarOutraConta] = useState(!(contasSalvas && contasSalvas.length > 0));
   const [modoEmail, setModoEmail] = useState(false);
   const [emailLogin, setEmailLogin] = useState("");
@@ -310,24 +321,31 @@ function LoginGate({ onUnlock, contasSalvas }) {
           animation: "fadeUp 0.8s ease",
         }}>
           <div style={{ position: "relative", width: 78, height: 78 }}>
-            <img
-              src="/urso-mascote.png"
-              alt="Urso Polaris"
-              style={{
-                position: "absolute", inset: 0, width: 78, height: 78, objectFit: "contain",
-                opacity: focused ? 0 : 1, transition: "opacity 250ms ease",
-              }}
-              onError={(e) => { e.target.style.display = "none"; }}
-            />
-            <img
-              src="/imagens-geradas/urso-senha-piscando.png"
-              alt="Urso Polaris protegendo sua privacidade"
-              style={{
-                position: "absolute", inset: 0, width: 78, height: 78, objectFit: "contain",
-                opacity: focused ? 1 : 0, transition: "opacity 250ms ease",
-              }}
-              onError={(e) => { e.target.style.display = "none"; }}
-            />
+            {imgUrsoOk && (
+              <img
+                src="/urso-mascote.png"
+                alt="Urso Polaris"
+                style={{
+                  position: "absolute", inset: 0, width: 78, height: 78, objectFit: "contain",
+                  // Só esconde o urso calmo quando o de "piscando" estiver
+                  // disponível de verdade pra tomar o lugar dele — senão o
+                  // calmo fica visível o tempo todo, em vez de sumir os dois.
+                  opacity: (focused && imgPiscandoOk) ? 0 : 1, transition: "opacity 250ms ease",
+                }}
+                onError={() => setImgUrsoOk(false)}
+              />
+            )}
+            {imgPiscandoOk && (
+              <img
+                src="/imagens-geradas/urso-senha-piscando.png"
+                alt="Urso Polaris protegendo sua privacidade"
+                style={{
+                  position: "absolute", inset: 0, width: 78, height: 78, objectFit: "contain",
+                  opacity: focused ? 1 : 0, transition: "opacity 250ms ease",
+                }}
+                onError={() => setImgPiscandoOk(false)}
+              />
+            )}
           </div>
         </div>
       </div>
