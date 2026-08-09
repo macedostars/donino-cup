@@ -109,6 +109,10 @@
   @keyframes pernaTras { 0%, 100% { transform: rotate(18deg); } 50% { transform: rotate(-18deg); } }
   @keyframes bolaNeveGira { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
   @keyframes corpoBalanco { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+  /* Tela de chamada em tela cheia — partícula subindo da pata do urso
+     enquanto ele "fala" (estado speaking), efeito simples de constelação */
+  @keyframes particulaSubir { 0% { transform: translateY(0) scale(0.6); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(-70px) scale(1.1); opacity: 0; } }
+  @keyframes chamadaGlow { 0%, 100% { opacity: 0.5; transform: scale(1); } 50% { opacity: 0.95; transform: scale(1.06); } }
   .polaris-scroll::-webkit-scrollbar { width: 4px; }
   .polaris-scroll::-webkit-scrollbar-thumb { background: #2A2F38; border-radius: 4px; }
 
@@ -141,6 +145,23 @@
 const { useState, useRef, useEffect, useCallback, useMemo } = React;
 
 const VOICES_LANG = "pt-BR";
+// Personagem é um comandante/protetor calmo — grave, ritmo tranquilo, nada
+// "animado" nem robótico. As engines de TTS (Chrome/Edge/Android) não expõem
+// gênero/tom como campo, só o nome da voz — então a gente reconhece pelos
+// nomes conhecidos de vozes masculinas graves em pt-BR de cada motor mais
+// comum, e cai pra primeira voz pt-* disponível se nada bater.
+const VOZES_PT_PREFERIDAS = [
+  "daniel", "ricardo", "antonio", "antônio", "felipe", "diego", "raul",
+  "pt-br-x-ptd", "pt-br-x-ptc", "male",
+];
+function escolherVozRecomendada(vozesPt) {
+  if (!vozesPt || vozesPt.length === 0) return null;
+  for (const termo of VOZES_PT_PREFERIDAS) {
+    const achada = vozesPt.find((v) => v.name && v.name.toLowerCase().includes(termo));
+    if (achada) return achada;
+  }
+  return vozesPt[0];
+}
 const POLARIS_API_URL = "https://starspolaris.com/api/polaris.php";
 const WAKE_WORD = "polaris";
 const TOKEN_STORAGE_KEY = "polaris_access_token";
@@ -2786,6 +2807,8 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
     { grupo: "conversar", Icon: IconPerfilSecreto, nome: "Polaris Shield", detalhe: "Limpeza de cache e arquivos temporários — só no app Android nativo instalado", acao: () => { if (window.AndroidNative && window.AndroidNative.abrirLimpeza) { window.AndroidNative.abrirLimpeza(); } else { alert("Esse recurso só funciona no app Android nativo instalado, não no navegador."); } }, acaoLabel: "Abrir" },
     { grupo: "conversar", Icon: IconFinanceiro, nome: "Meu desempenho", detalhe: "Registra sua evolução em qualquer projeto (mapa, canal, conteúdo) — com data automática", acao: abrirRanking, acaoLabel: "Ver/Adicionar" },
     { grupo: "conversar", Icon: IconFinanceiro, nome: "Meu plano", detalhe: "Seu plano atual, uso do limite diário, e como pedir upgrade", acao: abrirMeuPlano, acaoLabel: "Ver plano" },
+    { grupo: "conversar", Icon: IconPerfilSecreto, nome: "Segurança", detalhe: "Como seu acesso e suas conversas são protegidos", acao: () => setVista("seguranca"), acaoLabel: "Ver segurança" },
+    { grupo: "conversar", Icon: IconMultiusuario, nome: "Suporte", detalhe: "Precisa de ajuda? Fale direto com o time StarsPolaris", acao: () => setVista("suporte"), acaoLabel: "Ver suporte" },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Financeiro", detalhe: "Custos atuais e o que falta pra concluir o roadmap do projeto", acao: () => setVista("financeiro"), acaoLabel: "Ver financeiro", apenasAdmin: true },
     { grupo: "pessoas", Icon: IconMultiusuario, nome: "Multiusuário", detalhe: "Cada pessoa autorizada tem acesso e memória próprios", apenasAdmin: true },
     { grupo: "pessoas", Icon: IconPerfilSecreto, nome: "Perfil secreto", detalhe: "Protegido por senha falada, restrito ao administrador", apenasAdmin: true },
@@ -2919,7 +2942,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <div className="polaris-mono" style={{ fontSize: 11, letterSpacing: "0.2em", color: T.muted, textTransform: "uppercase" }}>
-            {vista === "conversas" ? "Conversas" : vista === "minhatarefa" ? "Minha tarefa" : vista === "tarefasadmin" ? "Painel de tarefas" : vista === "historico" ? "Histórico de conversas" : vista === "custos" ? "Gastos de hoje" : vista === "localizacao" ? "Localização" : vista === "mencoes" ? "Menções ao seu nome" : vista === "midias" ? "Fotos e vídeos" : vista === "voz" ? "Escolher voz" : vista === "financeiro" ? "Financeiro" : vista === "precadastros" ? "Pré-cadastros" : vista === "conectoresTodos" ? "Conectores das pessoas" : vista === "sobremim" ? "Sobre mim" : vista === "versiculo" ? "Versículo do dia" : vista === "sugerirlivro" ? "Sugerir livro" : vista === "pedidoslivros" ? "Pedidos de livros" : vista === "meusarquivos" ? "Meus arquivos" : vista === "ranking" ? "Meu desempenho" : vista === "meuplano" ? "Meu plano" : vista === "biometria" ? "Biometria" : vista === "notificacoes" ? "Notificações" : vista === "mensagemtodos" ? "Mensagem pra todos" : vista === "enviarfeedback" ? "Falar com o admin" : vista === "caixafeedback" ? "Caixa de feedback" : vista === "blogadmin" ? "Blog" : vista === "painelhome" ? "Painel" : vista === "leadsview" ? "Leads capturados" : vista === "meuperfil" ? "Meu Perfil" : vista === "meuscontatos" ? "Meus Contatos" : vista === "acessodireto" ? "Criar acesso direto" : (vista === "recursos" && grupoAtivo) ? (GRUPOS.find((g) => g.key === grupoAtivo)?.nome || "Menu") : "Menu"}
+            {vista === "conversas" ? "Conversas" : vista === "minhatarefa" ? "Minha tarefa" : vista === "tarefasadmin" ? "Painel de tarefas" : vista === "historico" ? "Histórico de conversas" : vista === "custos" ? "Gastos de hoje" : vista === "localizacao" ? "Localização" : vista === "mencoes" ? "Menções ao seu nome" : vista === "midias" ? "Fotos e vídeos" : vista === "voz" ? "Escolher voz" : vista === "financeiro" ? "Financeiro" : vista === "precadastros" ? "Pré-cadastros" : vista === "conectoresTodos" ? "Conectores das pessoas" : vista === "sobremim" ? "Sobre mim" : vista === "versiculo" ? "Versículo do dia" : vista === "sugerirlivro" ? "Sugerir livro" : vista === "pedidoslivros" ? "Pedidos de livros" : vista === "meusarquivos" ? "Meus arquivos" : vista === "ranking" ? "Meu desempenho" : vista === "meuplano" ? "Meu plano" : vista === "seguranca" ? "Segurança" : vista === "suporte" ? "Suporte" : vista === "biometria" ? "Biometria" : vista === "notificacoes" ? "Notificações" : vista === "mensagemtodos" ? "Mensagem pra todos" : vista === "enviarfeedback" ? "Falar com o admin" : vista === "caixafeedback" ? "Caixa de feedback" : vista === "blogadmin" ? "Blog" : vista === "painelhome" ? "Painel" : vista === "leadsview" ? "Leads capturados" : vista === "meuperfil" ? "Meu Perfil" : vista === "meuscontatos" ? "Meus Contatos" : vista === "acessodireto" ? "Criar acesso direto" : (vista === "recursos" && grupoAtivo) ? (GRUPOS.find((g) => g.key === grupoAtivo)?.nome || "Menu") : "Menu"}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             {vista !== "recursos" && (
@@ -3256,14 +3279,24 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
           </div>
         )}
 
-        {vista === "voz" && (
+        {vista === "voz" && (() => {
+          const vozRecomendada = escolherVozRecomendada(vozes);
+          const vozesOrdenadas = vozRecomendada
+            ? [vozRecomendada, ...vozes.filter((v) => v.name !== vozRecomendada.name)]
+            : vozes;
+          return (
           <div>
             {vozes.length === 0 && (
               <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>
                 Carregando vozes disponíveis no aparelho…
               </div>
             )}
-            {vozes.map((v) => (
+            {vozRecomendada && (
+              <div className="polaris-mono" style={{ fontSize: 10.5, color: "#B8935A", marginBottom: 10, lineHeight: 1.6 }}>
+                ★ Recomendada — a mais próxima de um tom grave e calmo, de comandante, sem soar robótico. Já é a padrão de quem nunca escolheu voz manualmente; toca nela pra confirmar antes de aprovar.
+              </div>
+            )}
+            {vozesOrdenadas.map((v) => (
               <button
                 key={v.name}
                 onClick={() => escolherVoz(v.name)}
@@ -3273,7 +3306,12 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                   cursor: "pointer", textAlign: "left",
                 }}
               >
-                <span style={{ fontSize: 14, color: T.text }}>{v.name}</span>
+                <span style={{ fontSize: 14, color: T.text }}>
+                  {v.name}
+                  {vozRecomendada && v.name === vozRecomendada.name && (
+                    <span className="polaris-mono" style={{ marginLeft: 8, fontSize: 9.5, color: "#B8935A" }}>★ RECOMENDADA</span>
+                  )}
+                </span>
                 {vozSelecionada === v.name && <span style={{ color: "#B8935A", fontSize: 16 }}>✓</span>}
               </button>
             ))}
@@ -3281,7 +3319,8 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
               Toca numa voz pra ouvir um exemplo e já deixar selecionada. Fica salva só nesse aparelho.
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {vista === "financeiro" && <PolarisDashboard T={T} token={token} souAdmin={souAdmin} />}
 
@@ -3616,6 +3655,46 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
           </div>
         )}
 
+        {vista === "seguranca" && (
+          <div>
+            <div style={{ display: "flex", justifyContent: "center", marginBottom: 18 }}>
+              <img src="/mascote/urso-real-seguranca.png" alt="Segurança" style={{ height: 150, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; }} />
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12, padding: 14 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text, marginBottom: 4 }}>🔑 Acesso por token</div>
+                <div className="polaris-mono" style={{ fontSize: 11.5, color: T.muted, lineHeight: 1.6 }}>Cada pessoa entra com um token próprio, nunca senha compartilhada. Nunca manda seu token pra ninguém — quem tiver ele, entra como você.</div>
+              </div>
+              <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12, padding: 14 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text, marginBottom: 4 }}>🔒 Conversas criptografadas</div>
+                <div className="polaris-mono" style={{ fontSize: 11.5, color: T.muted, lineHeight: 1.6 }}>O histórico salvo fica criptografado (AES-256) no servidor — ninguém lê direto no banco de dados.</div>
+              </div>
+              <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12, padding: 14 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text, marginBottom: 4 }}>👆 Sessão e biometria</div>
+                <div className="polaris-mono" style={{ fontSize: 11.5, color: T.muted, lineHeight: 1.6, marginBottom: 10 }}>{biometriaAtiva ? "Biometria ativa nesse aparelho — a tela trava com digital/rosto em vez de deslogar." : "Sem biometria, a sessão desloga sozinha depois de 15 minutos parado."}</div>
+                <button onClick={() => setVista("biometria")} className="polaris-mono" style={{ background: "none", border: "1px solid #B8935A", borderRadius: 8, padding: "8px 14px", color: "#D9BC8C", fontSize: 11.5, cursor: "pointer" }}>
+                  {biometriaAtiva ? "Gerenciar biometria" : "Ativar biometria"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {vista === "suporte" && (
+          <div>
+            <div style={{ display: "flex", justifyContent: "center", marginBottom: 18 }}>
+              <img src="/mascote/urso-real-suporte.png" alt="Suporte" style={{ height: 150, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; }} />
+            </div>
+            <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12, padding: 16, marginBottom: 12, textAlign: "center" }}>
+              <div style={{ fontSize: 14.5, fontWeight: 600, color: T.text, marginBottom: 6 }}>Precisa de ajuda?</div>
+              <div className="polaris-mono" style={{ fontSize: 11.5, color: T.muted, lineHeight: 1.6, marginBottom: 14 }}>Manda sua dúvida direto pro time StarsPolaris — cai numa caixa separada da conversa, o admin responde assim que ver.</div>
+              <button onClick={() => setVista("enviarfeedback")} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: 8, padding: "11px 18px", color: "#12151A", fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>
+                Falar com o admin
+              </button>
+            </div>
+          </div>
+        )}
+
         {vista === "biometria" && (
           <div>
             <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginBottom: 16, lineHeight: 1.7 }}>
@@ -3833,6 +3912,10 @@ function renderizarConteudo(texto, T, token) {
 
 function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometriaAtiva, erroBiometria }) {
   const [status, setStatus] = useState("idle");
+  // Interface de "chamada" em tela cheia com o Polaris — mesmo `status`
+  // (idle/listening/thinking/speaking) que já move o orb do chat normal,
+  // só que aqui reage sobre a foto real do urso em vez do SVG.
+  const [chamadaAberta, setChamadaAberta] = useState(false);
   const [messages, setMessages] = useState([]);
   // Parte 1: id da conversa atual no histórico navegável (tabela
   // conversas/mensagens do backend) — null enquanto for uma conversa nova
@@ -3891,7 +3974,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     utter.lang = VOICES_LANG;
     const nomeVozSalva = localStorage.getItem("polaris_voz_nome");
     const vozes = window.speechSynthesis.getVoices();
-    const voz = (nomeVozSalva && vozes.find((v) => v.name === nomeVozSalva)) || vozes.find((v) => v.lang && v.lang.startsWith("pt"));
+    const voz = (nomeVozSalva && vozes.find((v) => v.name === nomeVozSalva)) || escolherVozRecomendada(vozes.filter((v) => v.lang && v.lang.startsWith("pt")));
     if (voz) utter.voice = voz;
     window.speechSynthesis.speak(utter);
   };
@@ -4094,7 +4177,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     const voices = window.speechSynthesis.getVoices();
     const nomeVozSalva = localStorage.getItem("polaris_voz_nome");
     const vozEscolhida = (nomeVozSalva && voices.find((v) => v.name === nomeVozSalva))
-      || voices.find((v) => v.lang && v.lang.startsWith("pt"));
+      || escolherVozRecomendada(voices.filter((v) => v.lang && v.lang.startsWith("pt")));
     if (vozEscolhida) utter.voice = vozEscolhida;
     utter.onstart = () => setStatus("speaking");
     utter.onend = () => { setStatus("idle"); restartIfContinuous(); };
@@ -4420,6 +4503,127 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                 </button>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Chamada em tela cheia — alternativa ao chat de bolhas, urso real
+          reagindo ao mesmo `status` (idle/listening/thinking/speaking) */}
+      <button
+        onClick={() => setChamadaAberta(true)}
+        className="polaris-mono"
+        style={{
+          display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, padding: "7px 15px", borderRadius: 999,
+          border: "1px solid #B8935A", background: "rgba(184,147,90,0.1)", color: "#D9BC8C", cursor: "pointer", marginTop: 4,
+        }}
+      >
+        📞 Chamada com o Polaris
+      </button>
+
+      {chamadaAberta && (
+        <div style={{
+          position: "fixed", inset: 0, zIndex: 100,
+          background: "linear-gradient(180deg, #EAF4FA 0%, #F8FCFE 55%, #EAF4FA 100%)",
+          display: "flex", flexDirection: "column", alignItems: "center",
+          padding: "20px 16px 18px", overflow: "hidden",
+        }}>
+          <div style={{ width: "100%", maxWidth: 480, display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+            <div className="polaris-mono" style={{ fontSize: 10.5, letterSpacing: "0.24em", color: "#52697A", textTransform: "uppercase" }}>
+              Chamada com o Polaris
+            </div>
+            <button onClick={() => setChamadaAberta(false)} className="polaris-mono" style={{
+              display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, padding: "7px 13px", borderRadius: 999,
+              border: "1px solid #CFE3EE", background: "rgba(255,255,255,0.75)", color: "#16222C", cursor: "pointer",
+            }}>
+              💬 Voltar ao chat
+            </button>
+          </div>
+
+          <div style={{ flex: 1, width: "100%", maxWidth: 420, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", position: "relative" }}>
+            <div style={{
+              position: "absolute", width: 300, height: 300, borderRadius: "50%",
+              background: isSpeaking ? "radial-gradient(circle, rgba(90,170,230,0.45), transparent 70%)"
+                : isListening ? "radial-gradient(circle, rgba(90,170,230,0.3), transparent 70%)"
+                : isThinking ? "radial-gradient(circle, rgba(184,147,90,0.28), transparent 70%)"
+                : "radial-gradient(circle, rgba(184,147,90,0.12), transparent 70%)",
+              animation: (isListening || isSpeaking || isThinking) ? "chamadaGlow 1.8s ease-in-out infinite" : "none",
+              pointerEvents: "none",
+            }} />
+            {isSpeaking && [0, 1, 2, 3].map((i) => (
+              <div key={i} style={{
+                position: "absolute", bottom: "38%", left: `${46 + i * 4}%`, width: 6, height: 6, borderRadius: "50%",
+                background: "#5AAAE6", boxShadow: "0 0 8px 2px rgba(90,170,230,0.8)",
+                animation: `particulaSubir ${1.4 + i * 0.3}s ease-in-out infinite`, animationDelay: `${i * 0.25}s`,
+                pointerEvents: "none",
+              }} />
+            ))}
+            <img
+              src={(isListening || isThinking || isSpeaking) ? "/mascote/urso-real-principal-v2.png" : "/mascote/urso-real-principal-v1.png"}
+              alt="Polaris"
+              style={{
+                position: "relative", zIndex: 1, maxHeight: "48vh", maxWidth: "100%", objectFit: "contain",
+                filter: isSpeaking ? "drop-shadow(0 0 26px rgba(90,170,230,0.55))" : isListening ? "drop-shadow(0 0 18px rgba(90,170,230,0.4))" : isThinking ? "drop-shadow(0 0 14px rgba(184,147,90,0.4))" : "drop-shadow(0 6px 16px rgba(22,34,44,0.18))",
+                transition: "filter 0.4s ease",
+              }}
+            />
+            <div className="polaris-mono" style={{ marginTop: 14, fontSize: 13, color: "#52697A", textAlign: "center" }}>
+              {isListening
+                ? (continuousMode ? 'Ouvindo… diga "Polaris" antes do pedido' : "Ouvindo…")
+                : isThinking ? "Processando…"
+                : isSpeaking ? "Respondendo…"
+                : supportsSpeech ? "Toque no botão pra falar" : "Voz não suportada — use o texto abaixo"}
+            </div>
+          </div>
+
+          {errorMsg && (
+            <div style={{ fontSize: 12.5, color: "#16222C", background: "rgba(193,68,60,0.1)", border: "1px solid #C1443C", borderRadius: 10, padding: "9px 13px", marginBottom: 10, maxWidth: 420, textAlign: "center" }}>
+              {errorMsg}
+            </div>
+          )}
+
+          <div style={{ width: "100%", maxWidth: 420, display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
+            <button
+              onClick={isListening ? stopListening : startListening}
+              disabled={isThinking || !supportsSpeech}
+              style={{
+                width: 78, height: 78, borderRadius: "50%", border: "none",
+                background: isListening ? "linear-gradient(135deg, #C1443C, #8f3129)" : "linear-gradient(135deg, #B8935A, #3E6B63)",
+                display: "flex", alignItems: "center", justifyContent: "center", cursor: (isThinking || !supportsSpeech) ? "default" : "pointer",
+                boxShadow: "0 6px 20px rgba(22,34,44,0.2)",
+                animation: isListening ? "pulse 1.3s ease-in-out infinite" : "none",
+              }}
+            >
+              <IconVoz color="#FFFFFF" />
+            </button>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+              {supportsSpeech && (
+                <button onClick={toggleContinuousMode} className="polaris-mono" style={{
+                  fontSize: 11, padding: "5px 11px", borderRadius: 999,
+                  border: continuousMode ? "1px solid #C1443C" : "1px solid #CFE3EE",
+                  background: continuousMode ? "rgba(193,68,60,0.1)" : "rgba(255,255,255,0.7)",
+                  color: continuousMode ? "#8f3129" : "#52697A", cursor: "pointer",
+                }}>
+                  📡 {continuousMode ? "Contínuo: ON" : "Modo contínuo"}
+                </button>
+              )}
+              <button onClick={toggleRespostaAudio} className="polaris-mono" style={{
+                fontSize: 11, padding: "5px 11px", borderRadius: 999,
+                border: respostaAudio ? "1px solid #B8935A" : "1px solid #CFE3EE",
+                background: respostaAudio ? "rgba(184,147,90,0.12)" : "rgba(255,255,255,0.7)",
+                color: respostaAudio ? "#96754A" : "#52697A", cursor: "pointer",
+              }}>
+                {respostaAudio ? "🔊 Áudio: ON" : "🔇 Só texto"}
+              </button>
+            </div>
+            <form onSubmit={(e) => { e.preventDefault(); if (textInput.trim()) { handleUserMessage(textInput); setTextInput(""); } }} style={{ width: "100%", display: "flex", gap: 8, marginTop: 4 }}>
+              <input
+                value={textInput}
+                onChange={(e) => setTextInput(e.target.value)}
+                placeholder="Ou digite aqui…"
+                style={{ flex: 1, background: "rgba(255,255,255,0.85)", border: "1px solid #CFE3EE", borderRadius: 10, padding: "11px 14px", color: "#16222C", fontSize: 13.5, outline: "none", boxSizing: "border-box" }}
+              />
+              <button type="submit" style={{ background: "#B8935A", border: "none", borderRadius: 10, padding: "0 16px", color: "#FFFFFF", fontWeight: 600, cursor: "pointer" }}>➤</button>
+            </form>
           </div>
         </div>
       )}
