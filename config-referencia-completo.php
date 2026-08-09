@@ -50,6 +50,12 @@ define('VIDEO_GEN_COST_LITE_USD', 0.40);  // Veo 3.1 Lite
 define('OPENAI_CHAT_MODEL', 'gpt-4o');           // confirme se ainda é o atual
 define('GEMINI_CHAT_MODEL', 'gemini-2.0-flash'); // confirme se ainda é o atual
 
+// --- Portkey (opcional — observabilidade das chamadas de IA) ---
+// Sem essa constante definida (ou vazia), o comportamento é o de sempre:
+// chamada direta a cada provedor. Defina só quando tiver a conta criada em
+// portkey.ai — nenhum outro código precisa mudar quando isso acontecer.
+define('PORTKEY_API_KEY', ''); // 'COLE_QUANDO_TIVER' quando a conta existir
+
 // --- Bíblia (versículo do dia) ---
 define('BIBLE_API_TOKEN', 'COLE_QUANDO_TIVER'); // geralmente funciona sem, é fallback
 

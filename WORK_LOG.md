@@ -789,3 +789,96 @@ pra produção, os dois lados precisam estar sincronizados: aplicar o
 trecho acima (ou equivalente) no repositório do Governed Executor, e só
 então testar a chamada de ponta a ponta com um conector real (ou um mock)
 antes do deploy final.
+
+## Diagnóstico de segurança/observabilidade (LLMOps) e Fase 1 do Portkey
+
+**Pedido:** diagnóstico da arquitetura multi-provedor (Anthropic/OpenAI/
+Google) nos 4 eixos — isolamento de chaves, rate limiting/abuso de custo,
+observabilidade/logs, fallback entre provedores — e recomendação de
+ferramenta (LiteLLM/Helicone/Portkey).
+
+**Achados do diagnóstico** (evidência em `polaris.php`, sem mudança de
+código nesta parte — só leitura):
+- **Chaves**: as 3 (`ANTHROPIC_API_KEY`/`OPENAI_API_KEY`/`GEMINI_API_KEY`)
+  só são usadas em `curl_init`/`CURLOPT_HTTPHEADER` dentro do PHP — busca
+  em todo `index-integrado.html` não encontrou nenhuma referência a elas
+  no lado do cliente. Único ponto de atenção: a moderação de contas
+  infantis (`polaris.php` ~3298-3326) manda o texto bruto da mensagem pra
+  API de moderação da OpenAI, um terceiro processando conteúdo do
+  usuário — esperado de um serviço de moderação, mas vale estar
+  documentado no Termo de Uso.
+- **Rate limit**: existem 3 camadas reais — `polaris_checar_rate_limit()`
+  (20 req/60s por pessoa, aplicado logo após autenticar), limite de gasto
+  diário por pessoa (`LIMITE_DIARIO_NAO_ADMIN`/campo `limite`, com
+  "saldo extra" como válvula de escape), e bloqueio de IP após 5 falhas
+  de login em 5 minutos (`polaris_ip_esta_bloqueado()`). Gap identificado:
+  nenhuma trava de IP genérica pras rotas públicas sem token ainda (ex.:
+  `solicitar_cadastro`) além do que já existe.
+- **Observabilidade**: é o ponto mais fraco. `polaris_log_error()` só
+  registra falha técnica (erro de cURL, HTTP≠200), não conteúdo. Conversas
+  são cifradas por design (ninguém, nem o Master, lê sem passar pela conta
+  dona) — ótimo pra privacidade, ruim pra auditoria centralizada. Custo
+  registrado é uma **estimativa fixa por chamada** (ex.: `0.01` fixo),
+  não o valor real devolvido pela API via tokens consumidos — pode
+  divergir da fatura real. Não existe moderação/checagem na **saída** do
+  modelo (só na entrada, e só pra contas infantis) — se o Claude/GPT/
+  Gemini alucinar ou responder algo tóxico, não há log estruturado
+  pesquisável pra rastrear isso hoje.
+- **Fallback**: não existe fallback automático. GPT/Gemini só entram por
+  escolha manual da pessoa (`modelo_ia` no corpo, restrito a admin/
+  premium) — é troca de preferência, não redundância. Se a Anthropic
+  falhar no fluxo padrão, o código devolve erro direto (HTTP 502/erro),
+  sem tentar outro provedor. O frontend trata isso sem quebrar a tela
+  (`index-integrado.html` ~3880-3884, mostra "Falha ao falar com o
+  servidor"), mas sem continuidade de serviço.
+
+**Recomendação dada:** Portkey (não LiteLLM — exigiria hospedar um
+serviço novo, incompatível com a hospedagem compartilhada atual; não
+Helicone isolado — resolveria só observabilidade, não fallback), em 3
+fases: (1) só observabilidade, troca de URL/headers sem mudar
+comportamento; (2) fallback automático no fluxo principal, com a ressalva
+de que o Claude usa a ferramenta `web_search` nativa da Anthropic, que
+não tem equivalente em GPT/Gemini — fallback é degradação aceitável
+(responde sem busca na web), não transparência total; (3) rate limit de
+IP de verdade (Cloudflare) pras rotas públicas, independente do Portkey.
+
+**Fase 1 implementada nesta rodada** (`polaris.php`): dois helpers novos,
+`polaris_llm_endpoint()`/`polaris_llm_headers()` (definidos antes do
+primeiro uso, ~linha 2730) — se `PORTKEY_API_KEY` não estiver definida ou
+estiver vazia, devolvem a URL/headers originais sem nenhuma mudança
+(comportamento idêntico ao de hoje); se estiver definida, trocam o host
+pra `api.portkey.ai` (preservando o path nativo de cada provedor — não
+usa o formato universal OpenAI-compatible, que quebraria `tools`/
+`cache_control` específicos da Anthropic usados na chamada principal) e
+acrescentam `x-portkey-api-key`/`x-portkey-provider`, mantendo o header
+de autenticação original do provedor (Portkey repassa). Aplicado nos 11
+pontos reais de chamada às APIs de IA — **não** no download de vídeo já
+gerado (`curl_init($videoUri)`, ~linha 2780), que usa uma URL assinada
+dinâmica da Google, não um endpoint de API, e não faz sentido nem
+funcionaria passar por um gateway de LLM.
+
+`PORTKEY_API_KEY` adicionada como opcional em
+`config-referencia-completo.php`, default `''` (string vazia, não
+`'COLE_QUANDO_TIVER'` como os outros placeholders do arquivo) —
+propositalmente, porque o código checa `=== ''` como sentinela de "não
+configurado"; um placeholder de texto ali seria tratado como uma chave
+real inválida e quebraria todas as chamadas de IA em produção.
+
+**Testes rodados:**
+- `php -l polaris.php` — sem erros de sintaxe.
+- Teste isolado dos dois helpers (réplica exata da lógica, fora do
+  `polaris.php` real por não ter `config.php` de produção neste
+  ambiente): 3 cenários — (1) sem `PORTKEY_API_KEY` definida, URL/headers
+  saem idênticos ao original; (2) com a chave definida, URL vira
+  `api.portkey.ai` preservando o path original, headers ganham
+  `x-portkey-api-key`/`x-portkey-provider` **mantendo** o header de auth
+  original do provedor; (3) URL com path dinâmico (caso do polling de
+  vídeo da Gemini, que usa `$opId` no caminho) resolve corretamente. 3/3
+  passos OK.
+
+**Pendência explícita, aguardando o usuário:** ainda não existe conta
+Portkey criada — `PORTKEY_API_KEY` fica `''` até lá, então esta mudança é
+**inerte em produção** até essa configuração ser feita (nenhum
+comportamento muda com o deploy desta rodada). Fase 2 (fallback
+automático) só entra depois que a Fase 1 rodar um tempo observando dados
+reais, conforme combinado.

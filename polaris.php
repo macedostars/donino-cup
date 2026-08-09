@@ -2727,6 +2727,29 @@ function polaris_salvar_videos($dados) {
     @file_put_contents(VIDEOS_FILE, json_encode($dados), LOCK_EX);
 }
 
+// --- Portkey (opcional, observabilidade): se PORTKEY_API_KEY estiver
+// configurado em config.php, as chamadas às APIs de IA (Anthropic/OpenAI/
+// Google) passam pelo gateway da Portkey em vez de ir direto pro provedor —
+// mesma URL nativa de cada provedor, mesmo corpo de requisição (preserva
+// `tools`/`cache_control` da Anthropic sem tradução), só troca o host e
+// acrescenta os headers da Portkey. SEM a chave configurada, o
+// comportamento é idêntico a hoje (chamada direta ao provedor) — isso é
+// só a Fase 1 (observabilidade), sem fallback automático ainda. ---
+function polaris_llm_endpoint($urlOriginal, $provedor) {
+    if (!defined('PORTKEY_API_KEY') || PORTKEY_API_KEY === '') {
+        return $urlOriginal;
+    }
+    return 'https://api.portkey.ai' . parse_url($urlOriginal, PHP_URL_PATH);
+}
+function polaris_llm_headers($headersOriginais, $provedor) {
+    if (!defined('PORTKEY_API_KEY') || PORTKEY_API_KEY === '') {
+        return $headersOriginais;
+    }
+    $headersOriginais[] = 'x-portkey-api-key: ' . PORTKEY_API_KEY;
+    $headersOriginais[] = 'x-portkey-provider: ' . $provedor;
+    return $headersOriginais;
+}
+
 // --- Modo "verificar_video": consulta se um vídeo pedido já terminou de
 // gerar. Só quem pediu pode consultar o próprio vídeo. ---
 if (($body['acao'] ?? '') === 'verificar_video') {
@@ -2748,10 +2771,10 @@ if (($body['acao'] ?? '') === 'verificar_video') {
     }
 
     // Ainda processando — consulta o status na Google
-    $chStatus = curl_init('https://generativelanguage.googleapis.com/v1beta/' . $opId);
+    $chStatus = curl_init(polaris_llm_endpoint('https://generativelanguage.googleapis.com/v1beta/' . $opId, 'google'));
     curl_setopt_array($chStatus, [
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_HTTPHEADER => ['x-goog-api-key: ' . GEMINI_API_KEY],
+        CURLOPT_HTTPHEADER => polaris_llm_headers(['x-goog-api-key: ' . GEMINI_API_KEY], 'google'),
         CURLOPT_TIMEOUT => 30,
     ]);
     $respostaStatus = curl_exec($chStatus);
@@ -3300,11 +3323,11 @@ $lastUserText = polaris_extract_user_text($lastMsgForTrigger['content'] ?? '');
 // aqui TODA mensagem passa pela moderação da OpenAI, e olhando mais
 // categorias (não só sexual) — sexo, ódio, violência, autolesão, assédio.
 if ($currentUserIsCrianca && trim($lastUserText) !== '') {
-    $chModCrianca = curl_init('https://api.openai.com/v1/moderations');
+    $chModCrianca = curl_init(polaris_llm_endpoint('https://api.openai.com/v1/moderations', 'openai'));
     curl_setopt_array($chModCrianca, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode(['input' => $lastUserText]),
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY],
+        CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY], 'openai'),
         CURLOPT_TIMEOUT => 15,
     ]);
     $respostaModCrianca = curl_exec($chModCrianca);
@@ -3679,12 +3702,12 @@ if ($temInequivoco || ($temAmbiguo && $temTipoImg)) {
 
     // --- Moderação de conteúdo: bloqueia pedidos de conteúdo sexual/pornográfico
     // ANTES de gastar gerando a imagem. Usa a API de moderação da OpenAI (gratuita). ---
-    $chMod = curl_init('https://api.openai.com/v1/moderations');
+    $chMod = curl_init(polaris_llm_endpoint('https://api.openai.com/v1/moderations', 'openai'));
     curl_setopt_array($chMod, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode(['input' => $descricaoImagem]),
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY],
+        CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY], 'openai'),
         CURLOPT_TIMEOUT => 20,
     ]);
     $respostaMod = curl_exec($chMod);
@@ -3700,12 +3723,12 @@ if ($temInequivoco || ($temAmbiguo && $temTipoImg)) {
     }
 
     function polaris_chamar_openai_imagem($modelo, $prompt) {
-        $ch = curl_init('https://api.openai.com/v1/images/generations');
+        $ch = curl_init(polaris_llm_endpoint('https://api.openai.com/v1/images/generations', 'openai'));
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_POST => true,
             CURLOPT_POSTFIELDS => json_encode(['model' => $modelo, 'prompt' => $prompt, 'n' => 1, 'size' => '1024x1024']),
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY],
+            CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY], 'openai'),
             CURLOPT_TIMEOUT => 90,
         ]);
         $resposta = curl_exec($ch);
@@ -3844,11 +3867,11 @@ if (($temInequivocoVideo || ($temAmbiguo && $temTipoVideo)) && !($temInequivoco 
     }
 
     // Moderação de conteúdo — mesma trava da imagem, antes de gastar
-    $chModVid = curl_init('https://api.openai.com/v1/moderations');
+    $chModVid = curl_init(polaris_llm_endpoint('https://api.openai.com/v1/moderations', 'openai'));
     curl_setopt_array($chModVid, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode(['input' => $descricaoVideo]),
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY],
+        CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY], 'openai'),
         CURLOPT_TIMEOUT => 20,
     ]);
     $respostaModVid = curl_exec($chModVid);
@@ -3883,11 +3906,11 @@ if (($temInequivocoVideo || ($temAmbiguo && $temTipoVideo)) && !($temInequivoco 
     }
 
     // Inicia a geração (assíncrona) na Google
-    $chVid = curl_init("https://generativelanguage.googleapis.com/v1beta/models/{$modeloVideoEscolhido}:predictLongRunning");
+    $chVid = curl_init(polaris_llm_endpoint("https://generativelanguage.googleapis.com/v1beta/models/{$modeloVideoEscolhido}:predictLongRunning", 'google'));
     curl_setopt_array($chVid, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode(['instances' => [['prompt' => $descricaoVideo]]]),
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . GEMINI_API_KEY],
+        CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'x-goog-api-key: ' . GEMINI_API_KEY], 'google'),
         CURLOPT_TIMEOUT => 30,
     ]);
     $respostaVid = curl_exec($chVid);
@@ -3948,11 +3971,11 @@ Se for gráfico, "colunas" deve ter 2 itens (rótulo e valor), e "linhas" os par
 Preencha com dados realistas baseados no que a pessoa pediu e no que você já sabe da conversa. Se não tiver dado real suficiente, monte uma estrutura de exemplo coerente com o pedido, deixando claro isso no "resumo".
 PROMPTDOC;
 
-    $chDoc = curl_init('https://api.anthropic.com/v1/messages');
+    $chDoc = curl_init(polaris_llm_endpoint('https://api.anthropic.com/v1/messages', 'anthropic'));
     curl_setopt_array($chDoc, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode(['model' => CLAUDE_MODEL_HAIKU, 'max_tokens' => 2000, 'messages' => [['role' => 'user', 'content' => $promptEstrutura]]]),
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01'],
+        CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01'], 'anthropic'),
         CURLOPT_TIMEOUT => 30,
     ]);
     $respDoc = curl_exec($chDoc);
@@ -4046,11 +4069,11 @@ Responda SOMENTE com um JSON válido, sem texto antes ou depois:
 {$formatoJsonEsperado}
 PROMPTCONN;
 
-    $chExtr = curl_init('https://api.anthropic.com/v1/messages');
+    $chExtr = curl_init(polaris_llm_endpoint('https://api.anthropic.com/v1/messages', 'anthropic'));
     curl_setopt_array($chExtr, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode(['model' => CLAUDE_MODEL_HAIKU, 'max_tokens' => 500, 'messages' => [['role' => 'user', 'content' => $promptExtracao]]]),
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01'],
+        CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01'], 'anthropic'),
         CURLOPT_TIMEOUT => 20,
     ]);
     $respExtr = curl_exec($chExtr);
@@ -4147,11 +4170,11 @@ if ($modeloIaEscolhido !== 'claude' && $podeEscolherModelo && in_array($modeloIa
         foreach ($messages as $m) {
             $mensagensGpt[] = ['role' => $m['role'], 'content' => polaris_extract_user_text($m['content'] ?? '')];
         }
-        $chGpt = curl_init('https://api.openai.com/v1/chat/completions');
+        $chGpt = curl_init(polaris_llm_endpoint('https://api.openai.com/v1/chat/completions', 'openai'));
         curl_setopt_array($chGpt, [
             CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
             CURLOPT_POSTFIELDS => json_encode(['model' => OPENAI_CHAT_MODEL, 'messages' => $mensagensGpt]),
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY],
+            CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY], 'openai'),
             CURLOPT_TIMEOUT => 60,
         ]);
         $respGpt = curl_exec($chGpt);
@@ -4166,11 +4189,11 @@ if ($modeloIaEscolhido !== 'claude' && $podeEscolherModelo && in_array($modeloIa
         foreach ($messages as $m) {
             $contatosGemini[] = ['role' => $m['role'] === 'assistant' ? 'model' : 'user', 'parts' => [['text' => polaris_extract_user_text($m['content'] ?? '')]]];
         }
-        $chGem = curl_init('https://generativelanguage.googleapis.com/v1beta/models/' . GEMINI_CHAT_MODEL . ':generateContent');
+        $chGem = curl_init(polaris_llm_endpoint('https://generativelanguage.googleapis.com/v1beta/models/' . GEMINI_CHAT_MODEL . ':generateContent', 'google'));
         curl_setopt_array($chGem, [
             CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
             CURLOPT_POSTFIELDS => json_encode(['contents' => $contatosGemini, 'systemInstruction' => ['parts' => [['text' => $systemPrompt]]]]),
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . GEMINI_API_KEY],
+            CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'x-goog-api-key: ' . GEMINI_API_KEY], 'google'),
             CURLOPT_TIMEOUT => 60,
         ]);
         $respGem = curl_exec($chGem);
@@ -4221,16 +4244,16 @@ $payload = json_encode([
 ]);
 
 // Timeout maior (60s) porque buscas na web podem demorar mais que uma resposta simples.
-$ch = curl_init('https://api.anthropic.com/v1/messages');
+$ch = curl_init(polaris_llm_endpoint('https://api.anthropic.com/v1/messages', 'anthropic'));
 curl_setopt_array($ch, [
     CURLOPT_RETURNTRANSFER => true,
     CURLOPT_POST => true,
     CURLOPT_POSTFIELDS => $payload,
-    CURLOPT_HTTPHEADER => [
+    CURLOPT_HTTPHEADER => polaris_llm_headers([
         'Content-Type: application/json',
         'x-api-key: ' . ANTHROPIC_API_KEY,
         'anthropic-version: 2023-06-01',
-    ],
+    ], 'anthropic'),
     CURLOPT_TIMEOUT => 60,
 ]);
 
