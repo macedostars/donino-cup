@@ -20,8 +20,34 @@ define('POLARIS_USERS', [
         'slug' => 'sergio', 'nome' => 'Sérgio Henrique', 'admin' => true,
     ],
     // Daniela, Luiz, Bruno, Nilton — cada um com slug/nome/admin(false)/
-    // plano/imagem/video/idade/crianca/responsavel conforme o caso
+    // plano/imagem/video/idade/crianca/responsavel conforme o caso, e
+    // opcionalmente 'areas' => ['bling', 'producao', 'jogos'] — as áreas
+    // dela, tanto pra guias passo a passo (POLARIS_GUIAS abaixo) quanto
+    // pra Área de Jogos (POLARIS_JOGOS_URL abaixo) — é o MESMO campo pras
+    // duas coisas. Quem é 'admin' => true já vê/acessa tudo, não precisa
+    // de 'areas'.
 ]);
+
+// --- GUIAS PASSO A PASSO (starspolaris.com/guias/*.html) — catálogo de
+// quais guias existem e qual área cada um exige. A permissão de quem vê
+// cada item é o campo 'areas' de cada pessoa em POLARIS_USERS/pré-cadastro
+// acima — não existe sistema de permissão separado, é o mesmo. Chave do
+// array é o "slug" do guia: mesmo nome do arquivo em /guias/, sem
+// ".html" — é o que a própria página do guia manda pro backend pra se
+// identificar (ver /guias/paleta-1-gelo-polar.html, o template base).
+define('POLARIS_GUIAS', [
+    'bling-nota-fiscal' => ['titulo' => 'Emitir nota fiscal no Bling', 'area' => 'bling', 'url' => '/guias/bling-nota-fiscal.html'],
+    'producao-corte'    => ['titulo' => 'Processo de corte na produção', 'area' => 'producao', 'url' => '/guias/producao-corte.html'],
+    // adiciona uma linha nova aqui pra cada guia novo publicado em /guias/
+]);
+
+// --- ÁREA DE JOGOS — endereço do serviço Node separado (jogo multiplayer
+// unificado: Mundo Simulado + Mundo Real/GPS), depois do deploy (Railway/
+// Render/etc). Quem tem a área 'jogos' (ver POLARIS_USERS acima) recebe
+// esta URL no menu; o próprio serviço confirma token+permissão de novo,
+// direto com este polaris.php, antes de deixar qualquer jogo abrir —
+// ver ação 'jogo_verificar_acesso'. ---
+define('POLARIS_JOGOS_URL', 'https://SEU-SERVICO-DE-JOGOS.up.railway.app/jogos/');
 
 // --- Segurança / memória ---
 define('POLARIS_ENCRYPTION_KEY', 'SUA_CHAVE_DE_CRIPTOGRAFIA_AQUI');

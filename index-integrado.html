@@ -14,10 +14,21 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Polaris">
 <meta name="mobile-web-app-capable" content="yes">
-<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<!-- PERFORMANCE: os 3 scripts abaixo (React + React DOM + Babel standalone,
+     esse último sozinho passa de 2MB) antes vinham SEM defer — o navegador
+     parava de interpretar o resto do HTML pra baixar e rodar cada um, um
+     atrás do outro, antes de mostrar qualquer coisa na tela. "defer" deixa
+     o HTML/CSS/splash abaixo aparecerem na hora, os 3 baixam em paralelo
+     em segundo plano, e continuam rodando na mesma ordem de antes (o
+     Babel standalone só varre a página em busca do bloco de app em JSX
+     depois do DOMContentLoaded, então a ordem de execução não muda em
+     nada — só o bloqueio do primeiro render que some). -->
+<script defer crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script defer crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script defer src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<link rel="preconnect" href="https://unpkg.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
   * { box-sizing: border-box; }
@@ -100,10 +111,31 @@
   @keyframes corpoBalanco { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
   .polaris-scroll::-webkit-scrollbar { width: 4px; }
   .polaris-scroll::-webkit-scrollbar-thumb { background: #2A2F38; border-radius: 4px; }
+
+  /* --- Splash de abertura (puro HTML/CSS, sem depender de JS) ---
+     Some sozinho assim que o React monta (createRoot().render() substitui
+     TODO o conteúdo de #root, incluindo este bloco) — não precisa de
+     nenhuma lógica extra pra remover. Aparece na hora, antes de React,
+     Babel ou qualquer coisa terminar de baixar/rodar, então a pessoa
+     nunca vê tela branca — já é a Frente 1a (urso real na abertura) e o
+     alívio visual da Frente 2 (performance) ao mesmo tempo. */
+  #splash-abertura {
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; padding: 24px; text-align: center;
+  }
+  #splash-abertura img { width: 96px; height: 96px; object-fit: contain; animation: respirar 2.6s ease-in-out infinite; }
+  #splash-abertura .splash-titulo { font-family: 'Space Grotesk', sans-serif; font-size: 15px; letter-spacing: 0.35em; color: #EDEAE3; font-weight: 600; }
+  #splash-abertura .splash-status { font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: #7A8394; }
 </style>
 </head>
 <body>
-<div id="root"></div>
+<div id="root">
+  <div id="splash-abertura">
+    <img src="/urso-mascote.png" alt="Polaris" onerror="this.style.display='none'" />
+    <div class="splash-titulo">POLARIS</div>
+    <div class="splash-status">Carregando…</div>
+  </div>
+</div>
 
 <script type="text/babel">
 const { useState, useRef, useEffect, useCallback, useMemo } = React;
@@ -845,15 +877,15 @@ function FamiliaUrsosNaNeve() {
     duracao: 5 + Math.random() * 5,
     tamanho: 2 + Math.random() * 3,
   }));
-  // Família: pai (maior) → mãe → 3 filhotes (decrescente). Mesma imagem
-  // por ora (só temos a pose de acenar) — espelhada em alguns pra dar
-  // variedade visual, até termos as poses de corrida reais.
+  // Família: pai (maior) → mãe → 3 filhotes (decrescente). Fotos reais da
+  // família de ursos (fundo removido de verdade, não SVG/emoji) — cada
+  // papel usa uma foto distinta, pra não ficar a mesma pose clonada 5x.
   const ursos = [
-    { tamanho: 46, atraso: 0, duracao: 10, top: 14, espelhado: false },   // pai
-    { tamanho: 38, atraso: 1.4, duracao: 10, top: 34, espelhado: true },  // mãe
-    { tamanho: 24, atraso: 2.3, duracao: 10, top: 52, espelhado: false }, // filhote 1
-    { tamanho: 20, atraso: 3.1, duracao: 10, top: 66, espelhado: true },  // filhote 2
-    { tamanho: 18, atraso: 3.8, duracao: 10, top: 78, espelhado: false }, // filhote 3
+    { tamanho: 46, atraso: 0, duracao: 10, top: 14, espelhado: false, img: "/mascote/urso-mini-pai.png" },
+    { tamanho: 38, atraso: 1.4, duracao: 10, top: 34, espelhado: true, img: "/mascote/urso-mini-mae.png" },
+    { tamanho: 24, atraso: 2.3, duracao: 10, top: 52, espelhado: false, img: "/mascote/urso-mini-filhote1.png" },
+    { tamanho: 20, atraso: 3.1, duracao: 10, top: 66, espelhado: true, img: "/mascote/urso-mini-filhote2.png" },
+    { tamanho: 18, atraso: 3.8, duracao: 10, top: 78, espelhado: false, img: "/mascote/urso-mini-pai.png" },
   ];
   return (
     <div style={{ position: "relative", width: "100%", height: 110, overflow: "hidden", marginTop: 14 }}>
@@ -870,7 +902,7 @@ function FamiliaUrsosNaNeve() {
           animation: `ursoCorrendo ${u.duracao}s linear ${u.atraso}s infinite`,
         }}>
           <img
-            src="/urso-mascote.png"
+            src={u.img}
             alt=""
             style={{ width: "100%", height: "100%", objectFit: "contain", transform: u.espelhado ? "scaleX(-1)" : "none" }}
             onError={(e) => { e.target.style.display = "none"; e.target.nextSibling.style.display = "block"; }}
@@ -2176,7 +2208,7 @@ function TarefasAdminView({ T, token }) {
   );
 }
 
-function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdmin, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onNovaConversa }) {
+function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onNovaConversa, onFalar, tourAutomatico }) {
   const T = THEMES[theme];
   const [vista, setVista] = useState(vistaInicial || "recursos"); // "recursos" | "historico" | "custos" | "notificacoes"
   const [grupoAtivo, setGrupoAtivo] = useState(null);
@@ -2718,6 +2750,24 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
     { grupo: "sistema", Icon: IconLocalizacao, nome: "Localização", detalhe: "Só no app Android nativo, com permissão aceita — mostra uma notificação fixa enquanto ativo", acao: abrirLocalizacoes, acaoLabel: "Ver localizações", apenasAdmin: true },
     { grupo: "sistema", Icon: IconMencao, nome: "Menções ao seu nome", detalhe: "Registra quando alguém menciona \"Sérgio\" numa conversa (log, não notificação em tempo real ainda)", acao: abrirMencoes, acaoLabel: "Ver menções", apenasAdmin: true },
     { grupo: "sistema", Icon: IconFinanceiro, nome: "Painel de tarefas", detalhe: "Tarefas de todas as pessoas, com tempo total — restrito ao Master Admin", acao: () => setVista("tarefasadmin"), acaoLabel: "Ver painel", apenasAdmin: true, apenasMaster: true },
+    // --- Guias passo a passo: um item por guia que essa pessoa tem
+    // permissão de área pra ver — a lista já vem filtrada do backend
+    // (acao "guias_disponiveis"), então quem não tem a área nem tem o
+    // item aqui pra começo de conversa. Abre em aba nova, é uma página
+    // estática em /guias/, fora do painel React. ---
+    ...(guiasDisponiveis || []).map((g) => ({
+      grupo: "guias", Icon: IconMemoria, nome: g.titulo, detalhe: "Guia passo a passo — abre em uma aba nova",
+      acao: () => window.open(g.url, "_blank", "noopener"), acaoLabel: "Abrir guia",
+    })),
+    // --- Área de Jogos: mundo simulado + mundo real (GPS), num serviço
+    // separado (não roda dentro do painel). O token vai junto na URL —
+    // mesmo padrão já usado no mapa ao vivo — pra abrir direto logado,
+    // sem pedir login de novo lá. Só existe esse item se o backend
+    // devolveu uma URL (ou seja, só quem tem a área 'jogos'). ---
+    ...(jogosLiberado && jogosLiberado.url ? [{
+      grupo: "jogos", Icon: IconVisao, nome: "Área de Jogos", detalhe: "Mundo Simulado e Mundo Real (GPS), multiplayer ao vivo",
+      acao: () => window.open(jogosLiberado.url + "?token=" + encodeURIComponent(token), "_blank", "noopener"), acaoLabel: "Abrir Área de Jogos",
+    }] : []),
   ];
   // "apenasMaster" é um segundo filtro, mais restrito que "apenasAdmin" —
   // sigilo: quem não é souMasterAdmin nem vê o item na lista (não é só o
@@ -2744,13 +2794,43 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
 
   const [tourAberto, setTourAberto] = useState(false);
   const [tourPasso, setTourPasso] = useState(0);
-  const GUIA_TOUR = [
-    { grupo: "Painel", texto: "Aqui eu mostro quem está online agora, seus leads capturados e a caixa de feedback — sua visão geral do dia, tudo num lugar só." },
-    { grupo: "Conversar", texto: "Aqui é onde a gente conversa de verdade — voz, memória, gerar imagem e vídeo, meu perfil, contatos, versículo do dia, e um agente sênior se você quiser uma resposta mais especializada." },
-    { grupo: "Negócio", texto: "Aqui fica o financeiro (editável direto na tela) e o blog público — onde você publica novidades pra fora." },
-    { grupo: "Pessoas", texto: "Aqui você gerencia quem tem acesso — aprova pedidos, gera acesso direto pra vender ao vivo, manda mensagem pra todos de uma vez." },
-    { grupo: "Sistema", texto: "Aqui fica o histórico de todo mundo, localização, fotos e vídeos gerados, e a caixa de feedback que as pessoas te mandam." },
+  // Onboarding em forma de diálogo entre dois ursos (não é só um narrador
+  // sozinho): "Ursão" explica, "Ursinho" reage/pergunta — pensado pra
+  // parecer conversa de verdade, não uma lista de instruções. Reaproveita
+  // o mesmo conteúdo que já existia por grupo, só reformatado em falas.
+  const GUIA_TOUR_BASE = [
+    { grupo: "Painel", apenasAdmin: false, ursao: "Aqui eu mostro quem está online agora, seus leads capturados e a caixa de feedback — sua visão geral do dia, tudo num lugar só.", ursinho: "Então é tipo o resumo do dia?" },
+    { grupo: "Conversar", apenasAdmin: false, ursao: "Aqui é onde a gente conversa de verdade — voz, memória, gerar imagem e vídeo, meu perfil, contatos, versículo do dia, e um agente sênior se você quiser uma resposta mais especializada.", ursinho: "Posso falar com você por voz também, ou só digitando?" },
+    { grupo: "Negócio", apenasAdmin: true, ursao: "Aqui fica o financeiro (editável direto na tela) e o blog público — onde você publica novidades pra fora.", ursinho: "Só quem é admin mexe aqui, né?" },
+    { grupo: "Pessoas", apenasAdmin: true, ursao: "Aqui você gerencia quem tem acesso — aprova pedidos, gera acesso direto pra vender ao vivo, manda mensagem pra todos de uma vez.", ursinho: "E dá pra falar com todo mundo de uma vez só daqui?" },
+    { grupo: "Sistema", apenasAdmin: true, ursao: "Aqui fica o histórico de todo mundo, localização, fotos e vídeos gerados, e a caixa de feedback que as pessoas te mandam.", ursinho: "Uau, tudo isso junto?" },
   ];
+  // Quem não é admin nem vê os grupos Negócio/Pessoas/Sistema no menu —
+  // não faz sentido o tour explicar telas que a pessoa não tem acesso.
+  const GUIA_TOUR = GUIA_TOUR_BASE.filter((passo) => !passo.apenasAdmin || souAdmin);
+
+  // Onboarding automático: gente nova (primeiro login, sem
+  // "polaris_tour_visto" salvo) recebe o tour sozinho, sem precisar achar
+  // o botão "Oi, eu sou o Polaris" dentro do menu.
+  useEffect(() => {
+    if (tourAutomatico) setTourAberto(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tourAutomatico]);
+
+  const marcarTourVisto = () => {
+    try { localStorage.setItem("polaris_tour_visto", "true"); } catch (e) {}
+  };
+  const fecharTour = () => { setTourAberto(false); marcarTourVisto(); };
+
+  // Fala as duas falas do passo atual em sequência, reaproveitando o
+  // mesmo mecanismo de voz (speechSynthesis + voz salva) que o resto do
+  // Polaris já usa pra responder por áudio — não é um TTS novo.
+  useEffect(() => {
+    if (!tourAberto || !onFalar || !GUIA_TOUR[tourPasso]) return;
+    const passo = GUIA_TOUR[tourPasso];
+    try { onFalar(`${passo.ursao} ... ${passo.ursinho}`); } catch (e) {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tourAberto, tourPasso]);
 
   const GRUPOS = [
     { key: "painel", nome: "Painel", desc: "Visão geral do dia — quem está online agora", Icon: IconEngrenagem, apenasAdmin: false },
@@ -2758,7 +2838,12 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
     { key: "negocio", nome: "Negócio", desc: "Financeiro e dados operacionais", Icon: IconFinanceiro, apenasAdmin: true },
     { key: "pessoas", nome: "Pessoas", desc: "Usuários, permissões e perfis secretos", Icon: IconMultiusuario, apenasAdmin: true },
     { key: "sistema", nome: "Sistema", desc: "Histórico, localização, menções, mídia", Icon: IconLocalizacao, apenasAdmin: true },
-  ].filter((g) => !g.apenasAdmin || souAdmin);
+    // Só aparece pra quem tem pelo menos um guia liberado — sem guia
+    // disponível, o grupo inteiro nem é listado.
+    { key: "guias", nome: "Guias", desc: "Passo a passo das suas tarefas", Icon: IconMemoria, apenasAdmin: false, precisaGuia: true },
+    // Idem pra Jogos — só aparece pra quem tem a área 'jogos' liberada.
+    { key: "jogos", nome: "Jogos", desc: "Mundo Simulado e Mundo Real (GPS)", Icon: IconVisao, apenasAdmin: false, precisaJogos: true },
+  ].filter((g) => (!g.apenasAdmin || souAdmin) && (!g.precisaGuia || (guiasDisponiveis || []).length > 0) && (!g.precisaJogos || (jogosLiberado && jogosLiberado.url)));
 
 
 
@@ -3476,15 +3561,48 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
         )}
       </div>
 
-      {tourAberto && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(11,14,20,0.8)", zIndex: 70, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }} onClick={() => setTourAberto(false)}>
-          <div onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxWidth: 340, background: T.panel, border: "1px solid #B8935A", borderRadius: 18, padding: 22, boxShadow: "0 0 40px rgba(184,147,90,0.2)" }}>
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center" }}>
-              <div style={{ width: 68, height: 68, borderRadius: 999, background: T.panelAlt, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", marginBottom: 14, boxShadow: "0 0 20px rgba(184,147,90,0.25)" }}>
-                <img src="/urso-mascote.png" alt="Polaris" style={{ width: 58, height: 58, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; e.target.parentElement.textContent = "🐻"; }} />
+      {tourAberto && GUIA_TOUR[tourPasso] && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(11,14,20,0.8)", zIndex: 70, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }} onClick={fecharTour}>
+          <div onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxWidth: 360, background: T.panel, border: "1px solid #B8935A", borderRadius: 18, padding: 22, boxShadow: "0 0 40px rgba(184,147,90,0.2)" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+              <div style={{ fontSize: 15, fontWeight: 700, color: "#D9BC8C" }}>{GUIA_TOUR[tourPasso].grupo}</div>
+              {onFalar && (
+                <button
+                  onClick={() => { try { onFalar(`${GUIA_TOUR[tourPasso].ursao} ... ${GUIA_TOUR[tourPasso].ursinho}`); } catch (e) {} }}
+                  title="Ouvir de novo"
+                  className="polaris-mono"
+                  style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "4px 8px", color: T.muted, fontSize: 12, cursor: "pointer" }}
+                >
+                  🔊
+                </button>
+              )}
+            </div>
+
+            {/* Diálogo entre os dois ursos — Ursão explica, Ursinho reage.
+                Não é um narrador único: cada fala tem seu próprio avatar,
+                como uma troca de mensagens de verdade. */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 18 }}>
+              <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+                <div style={{ width: 40, height: 40, borderRadius: 999, background: T.panelAlt, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0, boxShadow: "0 0 12px rgba(184,147,90,0.25)" }}>
+                  <img src="/urso-mascote.png" alt="Ursão" style={{ width: 34, height: 34, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; e.target.parentElement.textContent = "🐻"; }} />
+                </div>
+                <div style={{ flex: 1, background: T.panelAlt, border: `1px solid ${T.borderSoft}`, borderRadius: "4px 14px 14px 14px", padding: "9px 12px" }}>
+                  <div className="polaris-mono" style={{ fontSize: 9.5, color: "#B8935A", letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 3 }}>Ursão</div>
+                  <div style={{ fontSize: 13, color: T.text, lineHeight: 1.5 }}>{GUIA_TOUR[tourPasso].ursao}</div>
+                </div>
               </div>
-              <div style={{ fontSize: 15, fontWeight: 700, color: "#D9BC8C", marginBottom: 8 }}>{GUIA_TOUR[tourPasso].grupo}</div>
-              <div style={{ fontSize: 13.5, color: T.text, lineHeight: 1.6, marginBottom: 20 }}>{GUIA_TOUR[tourPasso].texto}</div>
+              <div style={{ display: "flex", gap: 10, alignItems: "flex-start", flexDirection: "row-reverse" }}>
+                <div style={{ width: 32, height: 32, borderRadius: 999, background: T.panelAlt, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0, boxShadow: "0 0 12px rgba(184,147,90,0.2)" }}>
+                  <img src="/mascote/urso-mini-filhote1.png" alt="Ursinho" style={{ width: 26, height: 26, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; e.target.parentElement.textContent = "🐻"; }} />
+                </div>
+                <div style={{ flex: 1, background: "rgba(184,147,90,0.1)", border: "1px solid rgba(184,147,90,0.3)", borderRadius: "14px 4px 14px 14px", padding: "9px 12px" }}>
+                  <div className="polaris-mono" style={{ fontSize: 9.5, color: "#B8935A", letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 3, textAlign: "right" }}>Ursinho</div>
+                  <div style={{ fontSize: 13, color: T.text, lineHeight: 1.5, textAlign: "right" }}>{GUIA_TOUR[tourPasso].ursinho}</div>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
               <div style={{ display: "flex", gap: 5, marginBottom: 18 }}>
                 {GUIA_TOUR.map((_, idx) => (
                   <span key={idx} style={{ width: 6, height: 6, borderRadius: 999, background: idx === tourPasso ? "#B8935A" : T.border }} />
@@ -3501,7 +3619,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                     Próximo ›
                   </button>
                 ) : (
-                  <button onClick={() => setTourAberto(false)} className="polaris-mono" style={{ flex: 1, background: "#B8935A", border: "none", borderRadius: 8, padding: "10px", color: "#12151A", fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>
+                  <button onClick={fecharTour} className="polaris-mono" style={{ flex: 1, background: "#B8935A", border: "none", borderRadius: 8, padding: "10px", color: "#12151A", fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>
                     Entendi ✓
                   </button>
                 )}
@@ -3601,7 +3719,13 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   const [supportsSpeech, setSupportsSpeech] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
   const [continuousMode, setContinuousMode] = useState(false);
-  const [respostaAudio, setRespostaAudio] = useState(() => localStorage.getItem("polaris_resposta_audio") === "on");
+  // BUG CORRIGIDO: antes, o padrão era "off" (só liga se a pessoa
+  // marcasse "on" salvo no localStorage) — então quem falava com o
+  // Polaris (voz ou modo contínuo) recebia resposta em texto normal, mas
+  // nunca ouvia nada de volta, e parecia que "não respondia". Um produto
+  // de voz precisa responder em voz por padrão; quem preferir só texto
+  // desliga no botão "🔊 Áudio".
+  const [respostaAudio, setRespostaAudio] = useState(() => localStorage.getItem("polaris_resposta_audio") !== "off");
   const toggleRespostaAudio = () => {
     const novo = !respostaAudio;
     setRespostaAudio(novo);
@@ -3737,6 +3861,20 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   };
 
   const [showPainel, setShowPainel] = useState(false);
+  // Onboarding automático: primeiro login de verdade (nunca viu o tour
+  // dos ursos) abre o painel direto na tela de recursos, com o tour já
+  // se abrindo sozinho lá dentro — não depende da pessoa achar o botão.
+  const [tourAutomatico, setTourAutomatico] = useState(false);
+  useEffect(() => {
+    let jaViu = false;
+    try { jaViu = localStorage.getItem("polaris_tour_visto") === "true"; } catch (e) {}
+    if (!jaViu) {
+      setTourAutomatico(true);
+      setVistaAoAbrirPainel("recursos");
+      setShowPainel(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [souAdmin, setSouAdmin] = useState(false);
   // Master Admin (Parte 2): nível acima do admin comum, só pro painel de
   // rastreamento de tarefa de todas as pessoas. O backend só inclui a
@@ -3772,6 +3910,34 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       .then((data) => { setSouAdmin(!!data.admin); setSouMasterAdmin(!!data.master); setMeuNome(data.meu_nome || ""); setPodeEscolherModelo(!!data.pode_escolher_modelo); })
       .catch(() => {});
     buscarMeuPerfil();
+  }, [token]);
+  // Guias passo a passo liberados pra essa pessoa — já vem filtrado pelo
+  // backend por área de permissão (acao "guias_disponiveis"), nunca pelo
+  // frontend. Ver PainelStatus/GRUPOS para onde isso vira item de menu.
+  const [guiasDisponiveis, setGuiasDisponiveis] = useState([]);
+  useEffect(() => {
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "guias_disponiveis" }),
+    })
+      .then((r) => r.json())
+      .then((data) => setGuiasDisponiveis(Array.isArray(data.guias) ? data.guias : []))
+      .catch(() => setGuiasDisponiveis([]));
+  }, [token]);
+  // Área de Jogos — mesma ideia dos guias: o backend decide se essa
+  // pessoa tem a área 'jogos' liberada e, se tiver, devolve a URL do
+  // serviço. Sem isso, o item nem aparece no menu.
+  const [jogosLiberado, setJogosLiberado] = useState(null);
+  useEffect(() => {
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "jogos_disponiveis" }),
+    })
+      .then((r) => r.json())
+      .then((data) => setJogosLiberado(data && data.liberado ? { url: data.url } : null))
+      .catch(() => setJogosLiberado(null));
   }, [token]);
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_STORAGE_KEY) || "dark");
   const T = THEMES[theme];
@@ -4076,7 +4242,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         </div>
       </div>
 
-      {showPainel && <PainelStatus onClose={() => setShowPainel(false)} costToday={costToday} token={token} theme={theme} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} />}
+      {showPainel && <PainelStatus onClose={() => { setShowPainel(false); setTourAutomatico(false); }} costToday={costToday} token={token} theme={theme} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} tourAutomatico={tourAutomatico} />}
 
       {conectorEditando && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(11,14,20,0.72)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 60 }} onClick={() => setConectorEditando(null)}>

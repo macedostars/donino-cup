@@ -355,6 +355,7 @@ if ($currentUser === null) {
                 'nome' => $pc['nome'],
                 'admin' => false,
                 'limite' => $pc['limite'] ?? LIMITE_DIARIO_NAO_ADMIN,
+                'areas' => $pc['areas'] ?? [], // permissão de área pra guias passo a passo, se atribuída
             ];
             break;
         }
@@ -2974,6 +2975,101 @@ if (($body['acao'] ?? '') === 'usuarios') {
     // até pra ele. undefined vira false no frontend igual antes, então
     // isso não muda nada pra quem não é master.
     echo json_encode(['usuarios' => $lista, 'admin' => true, 'master' => $currentUserIsMasterAdmin, 'meu_nome' => $meuNome, 'pode_escolher_modelo' => $podeEscolherModeloResp]);
+    exit;
+}
+
+// ============================================================
+// GUIAS PASSO A PASSO — hospedados em /guias/, vinculados por área
+// ============================================================
+// Catálogo de guias fica em POLARIS_GUIAS (config.php), no formato:
+//   'bling-nota-fiscal' => ['titulo' => 'Emitir nota fiscal no Bling', 'area' => 'bling', 'url' => '/guias/bling-nota-fiscal.html']
+// Permissão por pessoa reaproveita o mesmo POLARIS_USERS/pré-cadastro que já
+// existe: campo 'areas' => ['bling', 'producao']. Admin (e Master Admin, que
+// já herda admin) sempre vê e acessa todos os guias, igual já acontece com
+// o resto do painel — não precisa listar área nenhuma pra eles.
+function polaris_catalogo_guias() {
+    return defined('POLARIS_GUIAS') ? POLARIS_GUIAS : [];
+}
+function polaris_usuario_tem_area($infoUsuario, $area) {
+    if (!empty($infoUsuario['admin'])) return true;
+    return in_array($area, $infoUsuario['areas'] ?? [], true);
+}
+
+// --- Lista, pro menu do painel, só os guias que a pessoa logada tem
+// permissão de área pra ver. Quem não tem a área nem recebe o item nesta
+// resposta — o item não fica "escondido" no frontend, ele simplesmente
+// nunca chega até lá. ---
+if (($body['acao'] ?? '') === 'guias_disponiveis') {
+    $guiasResp = [];
+    foreach (polaris_catalogo_guias() as $slugGuia => $infoGuia) {
+        if (polaris_usuario_tem_area($currentUser, $infoGuia['area'] ?? '')) {
+            $guiasResp[] = [
+                'slug' => $slugGuia,
+                'titulo' => $infoGuia['titulo'] ?? $slugGuia,
+                'url' => $infoGuia['url'] ?? "/guias/{$slugGuia}.html",
+            ];
+        }
+    }
+    echo json_encode(['guias' => $guiasResp]);
+    exit;
+}
+
+// --- Chamado pela própria página do guia (em /guias/*.html), depois que
+// ela lê o token salvo no navegador (mesmo TOKEN_STORAGE_KEY do painel,
+// mesmo domínio — sem exigir login de novo dentro da página do guia).
+// Confirma que o token é válido (já checado lá em cima, no bloco de
+// autenticação — quem chegou até aqui sem token válido já tomou 401) E que
+// a pessoa tem permissão pra área daquele guia especificamente. Resposta
+// genérica de propósito — não diz "guia não existe" vs "sem permissão pra
+// essa área", pra não vazar o catálogo completo de guias pra quem não tem
+// acesso a ele. ---
+if (($body['acao'] ?? '') === 'guia_verificar_acesso') {
+    $slugSolicitado = trim($body['guia'] ?? '');
+    $infoGuiaSolicitado = polaris_catalogo_guias()[$slugSolicitado] ?? null;
+    if (!$infoGuiaSolicitado || !polaris_usuario_tem_area($currentUser, $infoGuiaSolicitado['area'] ?? '')) {
+        polaris_registrar_auditoria($currentUserSlug, 'guia_acesso_negado', $slugSolicitado);
+        echo json_encode(['ok' => false, 'erro' => 'Você não tem permissão para acessar este guia.']);
+        exit;
+    }
+    echo json_encode(['ok' => true, 'titulo' => $infoGuiaSolicitado['titulo'] ?? $slugSolicitado]);
+    exit;
+}
+
+// ============================================================
+// ÁREA DE JOGOS — mesmo mecanismo dos guias, reaproveitado
+// ============================================================
+// Não é um sistema paralelo: mesma área/permissão ('areas' em
+// POLARIS_USERS/pré-cadastro), mesma função polaris_usuario_tem_area().
+// A diferença é só onde a verificação acontece — o jogo roda num serviço
+// Node separado (a HostGator/PHP não sustenta WebSocket, mesma limitação
+// já resolvida antes no polaris-live-location), então quem chama
+// 'jogo_verificar_acesso' não é o navegador da pessoa, é o SERVIDOR do
+// jogo, servidor-a-servidor, com o token que a pessoa mandou pra ele.
+define('POLARIS_AREA_JOGOS', 'jogos');
+
+// --- Chamada pelo painel, pra decidir se mostra o card "Jogos" no menu
+// (e com qual URL) — mesmo padrão de guias_disponiveis. ---
+if (($body['acao'] ?? '') === 'jogos_disponiveis') {
+    $liberado = polaris_usuario_tem_area($currentUser, POLARIS_AREA_JOGOS);
+    echo json_encode([
+        'liberado' => $liberado,
+        'url' => $liberado && defined('POLARIS_JOGOS_URL') ? POLARIS_JOGOS_URL : null,
+    ]);
+    exit;
+}
+
+// --- Chamada pelo SERVIDOR da Área de Jogos (não pelo navegador da
+// pessoa) — recebe o token dela via X-Polaris-Token, igual todo o resto
+// deste arquivo, e confirma token válido + área 'jogos' liberada. Devolve
+// nome/slug pra a Área de Jogos já entrar com o nome certo, sem a pessoa
+// digitar de novo quem ela é. ---
+if (($body['acao'] ?? '') === 'jogo_verificar_acesso') {
+    if (!polaris_usuario_tem_area($currentUser, POLARIS_AREA_JOGOS)) {
+        polaris_registrar_auditoria($currentUserSlug, 'jogo_acesso_negado', '');
+        echo json_encode(['ok' => false, 'erro' => 'Você não tem permissão para acessar a Área de Jogos.']);
+        exit;
+    }
+    echo json_encode(['ok' => true, 'nome' => $currentUser['nome'] ?? $currentUserSlug, 'slug' => $currentUserSlug]);
     exit;
 }
 
