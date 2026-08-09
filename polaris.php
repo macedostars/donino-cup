@@ -2966,7 +2966,14 @@ if (($body['acao'] ?? '') === 'usuarios') {
     foreach (polaris_todos_usuarios() as $infoUsuario) {
         $lista[] = ['slug' => $infoUsuario['slug'], 'nome' => $infoUsuario['nome'] ?? $infoUsuario['slug']];
     }
-    echo json_encode(['usuarios' => $lista, 'admin' => true, 'meu_nome' => $meuNome, 'pode_escolher_modelo' => $podeEscolherModeloResp]);
+    // BUG CORRIGIDO (achado na regressão pós-troca de base pra v2.5.0):
+    // a chave 'master' nunca era incluída aqui — o backend sempre
+    // protegeu 'tarefas_painel' corretamente (fail closed, não é falha
+    // de segurança), mas o frontend nunca aprendia que o Master Admin
+    // de verdade é master, então "Painel de tarefas" ficava invisível
+    // até pra ele. undefined vira false no frontend igual antes, então
+    // isso não muda nada pra quem não é master.
+    echo json_encode(['usuarios' => $lista, 'admin' => true, 'master' => $currentUserIsMasterAdmin, 'meu_nome' => $meuNome, 'pode_escolher_modelo' => $podeEscolherModeloResp]);
     exit;
 }
 

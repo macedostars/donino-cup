@@ -904,3 +904,45 @@ com dados reais em vez de suposição. A ressalva já registrada sobre o
 `web_search` (ferramenta nativa da Anthropic, sem equivalente em GPT/
 Gemini — fallback nesse caso é degradação aceitável, não paridade total)
 continua valendo quando essa fase começar.
+
+## 2026-08-09 — Execução das pendências do Raio-X técnico
+
+Recebido `RAIOXEXECUTOR20260809.md` (documento de handoff gerado por
+outra sessão, descrevendo o estado da branch `claude/polaris-
+conversations-tasks-terms-af7ty8` em `39e8f1c`). Fetch confirmou os 3
+commits novos (`28a4bdf`, `b523165`, `39e8f1c` — Portkey Fase 1) que essa
+sessão não tinha visto antes (o trabalho anterior desta mesma sessão
+tinha divergido pra uma branch irmã, `claude/guias-permissao-
+starspolaris-x1czo9`, a partir do commit comum `96aec6a`).
+
+**Executado** (itens do documento que estavam de fato ao alcance desta
+sessão, sem precisar de acesso a servidor/banco/DNS):
+
+- **Item 3.3** (remover `diagnostico-portkey.php`): removido do
+  repositório (`git rm`). Só cobre o lado do repo — apagar do servidor
+  ao vivo continua sendo ação de quem tem acesso SSH/cPanel, que esta
+  sessão não tem.
+- **Item 3.2** (ponte Governed Executor): reconfirmado que o repositório
+  separado do Governed Executor não está acessível nesta conta GitHub
+  (mesma conclusão de uma verificação anterior, nesta mesma sessão,
+  numa tarefa não relacionada). Bloqueado, sem novidade.
+- **Item 3.7** (regressão de navegador pós-troca de base): rodada de
+  verdade (Playwright, mockando `polaris.php`) — login, sigilo do
+  "Painel de tarefas" (Master vs admin comum), "Conversas", "Minha
+  tarefa". **Achado real durante o teste**: a ação `usuarios` nunca
+  incluía a chave `'master'` na resposta — o backend sempre protegeu
+  `tarefas_painel` corretamente (fail closed, não é falha de segurança),
+  mas o frontend nunca aprendia que o Master Admin de verdade é master,
+  então o item ficava invisível até pra ele. Corrigido em `polaris.php`
+  (ação `usuarios`, ramo admin): agora inclui `'master' =>
+  $currentUserIsMasterAdmin`. Reteste confirmou: Master vê e carrega o
+  painel; admin comum continua sem ver (sigilo preservado); Conversas
+  carrega sem erro.
+
+**Não executado, fora do alcance desta sessão** (sem credencial/acesso):
+item 3.1 (deploy real no servidor), item 3.4 (Cloudflare/rate limit de
+IP — configuração de DNS/CDN, não código), item 3.6 (migração de
+mensagens legadas — exige acesso ao MySQL de produção pra confirmar se
+há linhas em texto puro antes de rodar). Item 3.5 (Fase 2 do Portkey)
+não foi tocado de propósito — é decisão consciente já registrada de
+esperar dados reais antes de configurar fallback automático.
