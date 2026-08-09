@@ -882,3 +882,25 @@ Portkey criada — `PORTKEY_API_KEY` fica `''` até lá, então esta mudança é
 comportamento muda com o deploy desta rodada). Fase 2 (fallback
 automático) só entra depois que a Fase 1 rodar um tempo observando dados
 reais, conforme combinado.
+
+## Fase 1 do Portkey — confirmada em produção pelo usuário
+
+Usuário criou a conta, configurou `PORTKEY_API_KEY` no `config.php` real
+do servidor, e rodou `diagnostico-portkey.php` (commit `b523165`) via
+SSH: chamada de teste real retornou HTTP 200 e apareceu no dashboard do
+Portkey (`app.portkey.ai` → Logs). **Fase 1 está ativa e confirmada de
+ponta a ponta** — não é mais teórica, é o estado real de produção agora.
+
+Lembrete registrado aqui (não é uma ação minha, é um lembrete pro
+usuário): apagar `diagnostico-portkey.php` do servidor depois de
+confirmado — ele não tem trava de autenticação própria (só CLI) e faz
+chamada paga real, não é pra ficar residente.
+
+**Próximo marco combinado:** deixar a Fase 1 rodando um tempo (semanas,
+não dias) só observando os dados reais de custo/latência/erro no
+dashboard do Portkey, e só então entrar na Fase 2 (fallback automático
+Claude→GPT/Gemini no fluxo principal), calibrando os limites de retry
+com dados reais em vez de suposição. A ressalva já registrada sobre o
+`web_search` (ferramenta nativa da Anthropic, sem equivalente em GPT/
+Gemini — fallback nesse caso é degradação aceitável, não paridade total)
+continua valendo quando essa fase começar.
