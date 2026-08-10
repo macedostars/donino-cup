@@ -1439,6 +1439,280 @@ function DashboardExecutivoView({ T, token }) {
   );
 }
 
+const REDES_SOCIAIS_CONECTORES = [
+  { chave: "whatsapp", nome: "WhatsApp", campos: ["para_numero", "texto"] },
+  { chave: "instagram", nome: "Instagram", campos: ["texto", "url_midia"] },
+  { chave: "tiktok", nome: "TikTok", campos: ["texto", "url_midia"] },
+  { chave: "youtube", nome: "YouTube", campos: ["titulo", "descricao", "url_midia"] },
+  { chave: "facebook", nome: "Facebook", campos: ["texto"] },
+  { chave: "linkedin", nome: "LinkedIn", campos: ["texto"] },
+  { chave: "x", nome: "X (Twitter)", campos: ["texto"] },
+];
+
+const CAMPOS_LABEL_REDE = {
+  para_numero: "Número (com DDI, ex: 5511999999999)",
+  texto: "Texto / legenda",
+  url_midia: "URL da imagem ou vídeo",
+  titulo: "Título (YouTube)",
+  descricao: "Descrição (YouTube)",
+};
+
+function PublicarRedesSociaisView({ T, token }) {
+  const [rede, setRede] = useState("whatsapp");
+  const [campos, setCampos] = useState({});
+  const [enviando, setEnviando] = useState(false);
+  const [resultado, setResultado] = useState(null);
+
+  const redeAtual = REDES_SOCIAIS_CONECTORES.find((r) => r.chave === rede);
+
+  const publicar = async () => {
+    setEnviando(true);
+    setResultado(null);
+    try {
+      const resp = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify({ acao: "postar_rede_social", rede, ...campos }),
+      });
+      const data = await resp.json();
+      setResultado(data);
+    } catch (e) {
+      setResultado({ ok: false, erro: "Falha ao falar com o servidor." });
+    }
+    setEnviando(false);
+  };
+
+  return (
+    <div>
+      <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginBottom: 14, lineHeight: 1.7 }}>
+        Publica direto na rede escolhida, via API oficial de cada plataforma. Se a credencial da rede não estiver configurada no servidor, o retorno abaixo mostra exatamente isso — nunca finge que publicou.
+      </div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
+        {REDES_SOCIAIS_CONECTORES.map((r) => (
+          <button
+            key={r.chave}
+            onClick={() => { setRede(r.chave); setCampos({}); setResultado(null); }}
+            className="polaris-mono"
+            style={{
+              padding: "7px 13px", borderRadius: 999, fontSize: 12, cursor: "pointer",
+              border: `1px solid ${rede === r.chave ? T.accent || "#4fc3f7" : T.border2}`,
+              background: rede === r.chave ? "rgba(79,195,247,0.14)" : "transparent",
+              color: rede === r.chave ? (T.accent || "#4fc3f7") : T.muted,
+            }}
+          >
+            {r.nome}
+          </button>
+        ))}
+      </div>
+
+      {(redeAtual?.campos || []).map((campo) => (
+        <div key={campo} style={{ marginBottom: 10 }}>
+          <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted3, marginBottom: 4 }}>{CAMPOS_LABEL_REDE[campo]}</div>
+          {campo === "texto" || campo === "descricao" ? (
+            <textarea
+              value={campos[campo] || ""}
+              onChange={(e) => setCampos((c) => ({ ...c, [campo]: e.target.value }))}
+              rows={3}
+              style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "10px 12px", color: T.text, fontSize: 13.5, outline: "none", resize: "vertical", fontFamily: "inherit" }}
+            />
+          ) : (
+            <input
+              type="text"
+              value={campos[campo] || ""}
+              onChange={(e) => setCampos((c) => ({ ...c, [campo]: e.target.value }))}
+              style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "10px 12px", color: T.text, fontSize: 13.5, outline: "none" }}
+            />
+          )}
+        </div>
+      ))}
+
+      <button onClick={publicar} disabled={enviando} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: 8, padding: "11px 18px", color: "#12151A", fontWeight: 600, fontSize: 13, cursor: "pointer", marginTop: 6 }}>
+        {enviando ? "Publicando..." : "Publicar"}
+      </button>
+
+      {resultado && (
+        <div style={{ marginTop: 16, padding: "12px 14px", borderRadius: 10, border: `1px solid ${resultado.ok ? "#8FB3AA" : "#C1443C"}`, background: T.panelAlt }}>
+          <div className="polaris-mono" style={{ fontSize: 12.5, color: resultado.ok ? "#8FB3AA" : "#C1443C", marginBottom: 4 }}>
+            {resultado.ok ? "Publicado ✓" : (resultado.erro || "Falha ao publicar")}
+          </div>
+          {resultado.detalhe && (
+            <pre className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, whiteSpace: "pre-wrap", wordBreak: "break-word", margin: 0 }}>{JSON.stringify(resultado.detalhe, null, 2)}</pre>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const PLATAFORMAS_VENDAS = [
+  { chave: "hotmart", nome: "Hotmart" },
+  { chave: "eduzz", nome: "Eduzz" },
+  { chave: "kiwify", nome: "Kiwify" },
+  { chave: "monetizze", nome: "Monetizze" },
+];
+
+function VendasPlataformaView({ T, token }) {
+  const [plataforma, setPlataforma] = useState("hotmart");
+  const [carregando, setCarregando] = useState(false);
+  const [resultado, setResultado] = useState(null);
+
+  const consultar = async () => {
+    setCarregando(true);
+    setResultado(null);
+    try {
+      const resp = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify({ acao: "ver_vendas_plataforma", plataforma }),
+      });
+      const data = await resp.json();
+      setResultado(data);
+    } catch (e) {
+      setResultado({ ok: false, erro: "Falha ao falar com o servidor." });
+    }
+    setCarregando(false);
+  };
+
+  return (
+    <div>
+      <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginBottom: 14, lineHeight: 1.7 }}>
+        Consulta vendas dos últimos 30 dias direto na API oficial da plataforma escolhida. Sem credencial configurada no servidor, o retorno diz isso claramente — nunca mostra um número inventado.
+      </div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
+        {PLATAFORMAS_VENDAS.map((p) => (
+          <button
+            key={p.chave}
+            onClick={() => { setPlataforma(p.chave); setResultado(null); }}
+            className="polaris-mono"
+            style={{
+              padding: "7px 13px", borderRadius: 999, fontSize: 12, cursor: "pointer",
+              border: `1px solid ${plataforma === p.chave ? T.accent || "#4fc3f7" : T.border2}`,
+              background: plataforma === p.chave ? "rgba(79,195,247,0.14)" : "transparent",
+              color: plataforma === p.chave ? (T.accent || "#4fc3f7") : T.muted,
+            }}
+          >
+            {p.nome}
+          </button>
+        ))}
+      </div>
+      <button onClick={consultar} disabled={carregando} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: 8, padding: "11px 18px", color: "#12151A", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
+        {carregando ? "Consultando..." : "Consultar vendas"}
+      </button>
+
+      {resultado && (
+        <div style={{ marginTop: 16, padding: "12px 14px", borderRadius: 10, border: `1px solid ${resultado.ok ? "#8FB3AA" : "#C1443C"}`, background: T.panelAlt }}>
+          <div className="polaris-mono" style={{ fontSize: 12.5, color: resultado.ok ? "#8FB3AA" : "#C1443C", marginBottom: 4 }}>
+            {resultado.ok ? "Consulta OK" : (resultado.erro || "Falha na consulta")}
+          </div>
+          <pre className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, whiteSpace: "pre-wrap", wordBreak: "break-word", margin: 0, maxHeight: 260, overflowY: "auto" }}>
+            {JSON.stringify(resultado.vendas ?? resultado.detalhe ?? resultado, null, 2)}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const CONECTORES_RISCO = [
+  { chave: "bling_erp", nome: "Bling ERP" },
+  { chave: "mercado_pago", nome: "Mercado Pago" },
+  { chave: "zapi_whatsapp", nome: "Z-API WhatsApp" },
+  { chave: "woocommerce", nome: "WooCommerce" },
+];
+
+function ConectoresRiscoView({ T, token }) {
+  const [connector, setConnector] = useState("bling_erp");
+  const [acaoGe, setAcaoGe] = useState("");
+  const [paramsTexto, setParamsTexto] = useState("{}");
+  const [erroParams, setErroParams] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [resultado, setResultado] = useState(null);
+
+  const executar = async () => {
+    let params;
+    try {
+      params = JSON.parse(paramsTexto || "{}");
+    } catch (e) {
+      setErroParams("Params precisa ser um JSON válido.");
+      return;
+    }
+    setErroParams("");
+    setEnviando(true);
+    setResultado(null);
+    try {
+      const resp = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify({ acao: "executar_conector_risco", connector, acao_ge: acaoGe, params }),
+      });
+      const data = await resp.json();
+      setResultado(data);
+    } catch (e) {
+      setResultado({ ok: false, erro: "Falha ao falar com o servidor." });
+    }
+    setEnviando(false);
+  };
+
+  return (
+    <div>
+      <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginBottom: 14, lineHeight: 1.7 }}>
+        Estes 4 conectores só rodam através do Governed Executor (kernel de governança separado, com aprovação/política/kill-switch) — nunca direto. Enquanto esse kernel não estiver instalado no servidor, toda execução aqui retorna erro claro, mesmo com a credencial preenchida — é intencional (fail closed).
+      </div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
+        {CONECTORES_RISCO.map((c) => (
+          <button
+            key={c.chave}
+            onClick={() => { setConnector(c.chave); setResultado(null); }}
+            className="polaris-mono"
+            style={{
+              padding: "7px 13px", borderRadius: 999, fontSize: 12, cursor: "pointer",
+              border: `1px solid ${connector === c.chave ? T.accent || "#4fc3f7" : T.border2}`,
+              background: connector === c.chave ? "rgba(79,195,247,0.14)" : "transparent",
+              color: connector === c.chave ? (T.accent || "#4fc3f7") : T.muted,
+            }}
+          >
+            {c.nome}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ marginBottom: 10 }}>
+        <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted3, marginBottom: 4 }}>Ação (ex: emitir_nota, criar_cobranca, enviar_mensagem)</div>
+        <input
+          type="text"
+          value={acaoGe}
+          onChange={(e) => setAcaoGe(e.target.value)}
+          style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "10px 12px", color: T.text, fontSize: 13.5, outline: "none" }}
+        />
+      </div>
+      <div style={{ marginBottom: 10 }}>
+        <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted3, marginBottom: 4 }}>Params (JSON)</div>
+        <textarea
+          value={paramsTexto}
+          onChange={(e) => setParamsTexto(e.target.value)}
+          rows={4}
+          className="polaris-mono"
+          style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "10px 12px", color: T.text, fontSize: 12.5, outline: "none", resize: "vertical" }}
+        />
+        {erroParams && <div style={{ color: "#C1443C", fontSize: 11.5, marginTop: 4 }}>{erroParams}</div>}
+      </div>
+
+      <button onClick={executar} disabled={enviando} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: 8, padding: "11px 18px", color: "#12151A", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
+        {enviando ? "Executando..." : "Executar"}
+      </button>
+
+      {resultado && (
+        <div style={{ marginTop: 16, padding: "12px 14px", borderRadius: 10, border: `1px solid ${resultado.ok ? "#8FB3AA" : "#C1443C"}`, background: T.panelAlt }}>
+          <div className="polaris-mono" style={{ fontSize: 12.5, color: resultado.ok ? "#8FB3AA" : "#C1443C", marginBottom: 4 }}>
+            {resultado.status === "pending_approval" ? "Aguardando aprovação" : resultado.ok ? "Executado ✓" : (resultado.erro || "Falha na execução")}
+          </div>
+          {resultado.mensagem && <div className="polaris-mono" style={{ fontSize: 11, color: T.muted }}>{resultado.mensagem}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function EnviarFeedbackView({ T, token }) {
   const [mensagem, setMensagem] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -2951,6 +3225,9 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
     { grupo: "conversar", Icon: IconMultiusuario, nome: "Suporte", detalhe: "Precisa de ajuda? Fale direto com o time StarsPolaris", acao: () => setVista("suporte"), acaoLabel: "Ver suporte" },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Financeiro", detalhe: "Custos atuais e o que falta pra concluir o roadmap do projeto", acao: () => setVista("financeiro"), acaoLabel: "Ver financeiro", apenasAdmin: true },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Dashboard Executivo", detalhe: "KPIs de Macedo Stars / Sentinel Premium — conversão, CAC, produção, estoque e mais", acao: () => setVista("dashboardExecutivo"), acaoLabel: "Ver dashboard", apenasAdmin: true },
+    { grupo: "negocio", Icon: IconFinanceiro, nome: "Publicar nas redes sociais", detalhe: "Posta direto no WhatsApp, Instagram, TikTok, YouTube, Facebook, LinkedIn ou X", acao: () => setVista("publicarRedes"), acaoLabel: "Publicar", apenasAdmin: true },
+    { grupo: "negocio", Icon: IconFinanceiro, nome: "Vendas por plataforma", detalhe: "Consulta vendas na Hotmart, Eduzz, Kiwify ou Monetizze", acao: () => setVista("vendasPlataforma"), acaoLabel: "Ver vendas", apenasAdmin: true },
+    { grupo: "negocio", Icon: IconFinanceiro, nome: "Conectores de risco (Governed Executor)", detalhe: "Bling ERP, Mercado Pago, Z-API WhatsApp, WooCommerce — só via kernel de governança", acao: () => setVista("conectoresRisco"), acaoLabel: "Abrir", apenasAdmin: true },
     { grupo: "pessoas", Icon: IconMultiusuario, nome: "Multiusuário", detalhe: "Cada pessoa autorizada tem acesso e memória próprios", apenasAdmin: true },
     { grupo: "pessoas", Icon: IconPerfilSecreto, nome: "Perfil secreto", detalhe: "Protegido por senha falada, restrito ao administrador", apenasAdmin: true },
     { grupo: "pessoas", Icon: IconConector, nome: "Conectores das pessoas", detalhe: "Quais plataformas cada um já conectou (nunca as credenciais em si)", acao: abrirConectoresTodos, acaoLabel: "Ver conectores", apenasAdmin: true },
@@ -2992,7 +3269,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
 
   // --- Selo "NOVO" — marca o que foi lançado nessa leva de melhorias,
   // some sozinho depois que a pessoa clica no item pela primeira vez. ---
-  const ITENS_NOVOS = ["Meu Perfil", "Meus contatos", "Blog", "Painel", "Leads capturados", "Mensagem pra todos", "Caixa de feedback", "Notificações", "Uso & créditos", "Agente sênior", "Modelo de IA", "Falar com o admin", "Polaris Shield", "Conversas", "Minha tarefa", "Painel de tarefas", "Dashboard Executivo"];
+  const ITENS_NOVOS = ["Meu Perfil", "Meus contatos", "Blog", "Painel", "Leads capturados", "Mensagem pra todos", "Caixa de feedback", "Notificações", "Uso & créditos", "Agente sênior", "Modelo de IA", "Falar com o admin", "Polaris Shield", "Conversas", "Minha tarefa", "Painel de tarefas", "Dashboard Executivo", "Publicar nas redes sociais", "Vendas por plataforma", "Conectores de risco (Governed Executor)"];
   const [itensVistos, setItensVistos] = useState(() => {
     try { return new Set(JSON.parse(localStorage.getItem("polaris_itens_vistos") || "[]")); } catch (e) { return new Set(); }
   });
@@ -3072,7 +3349,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <div className="polaris-mono" style={{ fontSize: 11, letterSpacing: "0.2em", color: T.muted, textTransform: "uppercase" }}>
-            {vista === "conversas" ? "Conversas" : vista === "minhatarefa" ? "Minha tarefa" : vista === "tarefasadmin" ? "Painel de tarefas" : vista === "historico" ? "Histórico de conversas" : vista === "custos" ? "Gastos de hoje" : vista === "localizacao" ? "Localização" : vista === "mencoes" ? "Menções ao seu nome" : vista === "midias" ? "Fotos e vídeos" : vista === "voz" ? "Escolher voz" : vista === "financeiro" ? "Financeiro" : vista === "dashboardExecutivo" ? "Dashboard Executivo" : vista === "precadastros" ? "Pré-cadastros" : vista === "conectoresTodos" ? "Conectores das pessoas" : vista === "sobremim" ? "Sobre mim" : vista === "versiculo" ? "Versículo do dia" : vista === "sugerirlivro" ? "Sugerir livro" : vista === "pedidoslivros" ? "Pedidos de livros" : vista === "meusarquivos" ? "Meus arquivos" : vista === "ranking" ? "Meu desempenho" : vista === "meuplano" ? "Meu plano" : vista === "seguranca" ? "Segurança" : vista === "suporte" ? "Suporte" : vista === "biometria" ? "Biometria" : vista === "notificacoes" ? "Notificações" : vista === "mensagemtodos" ? "Mensagem pra todos" : vista === "enviarfeedback" ? "Falar com o admin" : vista === "caixafeedback" ? "Caixa de feedback" : vista === "blogadmin" ? "Blog" : vista === "painelhome" ? "Painel" : vista === "leadsview" ? "Leads capturados" : vista === "meuperfil" ? "Meu Perfil" : vista === "meuscontatos" ? "Meus Contatos" : vista === "acessodireto" ? "Criar acesso direto" : (vista === "recursos" && grupoAtivo) ? (GRUPOS.find((g) => g.key === grupoAtivo)?.nome || "Menu") : "Menu"}
+            {vista === "conversas" ? "Conversas" : vista === "minhatarefa" ? "Minha tarefa" : vista === "tarefasadmin" ? "Painel de tarefas" : vista === "historico" ? "Histórico de conversas" : vista === "custos" ? "Gastos de hoje" : vista === "localizacao" ? "Localização" : vista === "mencoes" ? "Menções ao seu nome" : vista === "midias" ? "Fotos e vídeos" : vista === "voz" ? "Escolher voz" : vista === "financeiro" ? "Financeiro" : vista === "dashboardExecutivo" ? "Dashboard Executivo" : vista === "publicarRedes" ? "Publicar nas redes sociais" : vista === "vendasPlataforma" ? "Vendas por plataforma" : vista === "conectoresRisco" ? "Conectores de risco (Governed Executor)" : vista === "precadastros" ? "Pré-cadastros" : vista === "conectoresTodos" ? "Conectores das pessoas" : vista === "sobremim" ? "Sobre mim" : vista === "versiculo" ? "Versículo do dia" : vista === "sugerirlivro" ? "Sugerir livro" : vista === "pedidoslivros" ? "Pedidos de livros" : vista === "meusarquivos" ? "Meus arquivos" : vista === "ranking" ? "Meu desempenho" : vista === "meuplano" ? "Meu plano" : vista === "seguranca" ? "Segurança" : vista === "suporte" ? "Suporte" : vista === "biometria" ? "Biometria" : vista === "notificacoes" ? "Notificações" : vista === "mensagemtodos" ? "Mensagem pra todos" : vista === "enviarfeedback" ? "Falar com o admin" : vista === "caixafeedback" ? "Caixa de feedback" : vista === "blogadmin" ? "Blog" : vista === "painelhome" ? "Painel" : vista === "leadsview" ? "Leads capturados" : vista === "meuperfil" ? "Meu Perfil" : vista === "meuscontatos" ? "Meus Contatos" : vista === "acessodireto" ? "Criar acesso direto" : (vista === "recursos" && grupoAtivo) ? (GRUPOS.find((g) => g.key === grupoAtivo)?.nome || "Menu") : "Menu"}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             {vista !== "recursos" && (
@@ -3455,6 +3732,9 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
         {vista === "financeiro" && <PolarisDashboard T={T} token={token} souAdmin={souAdmin} />}
 
         {vista === "dashboardExecutivo" && <DashboardExecutivoView T={T} token={token} />}
+        {vista === "publicarRedes" && <PublicarRedesSociaisView T={T} token={token} />}
+        {vista === "vendasPlataforma" && <VendasPlataformaView T={T} token={token} />}
+        {vista === "conectoresRisco" && <ConectoresRiscoView T={T} token={token} />}
 
         {vista === "precadastros" && (
           <div>

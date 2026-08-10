@@ -91,6 +91,13 @@ define('PORTKEY_API_KEY', ''); // 'COLE_QUANDO_TIVER' quando a conta existir
 define('POLARIS_ENV', 'producao'); // ou 'staging', conforme o ambiente real
 define('ADMIN_TOKEN', 'COLE_UM_TOKEN_SO_SEU_AQUI'); // não é nenhum token de POLARIS_USERS — é exclusivo do fases.php, header X-Admin-Token
 
+// --- Governed Executor (ponte pros 4 conectores de risco de negócio: bling_erp,
+// mercado_pago, zapi_whatsapp, woocommerce) — SEM EFEITO enquanto o kernel de
+// governança (repositório separado) não existir neste servidor em
+// GE_CLI_PATH (ver polaris.php); a ação 'executar_conector_risco' já checa
+// isso e nega de forma clara nesse caso, mesmo com o token abaixo preenchido. ---
+define('GOVERNED_EXECUTOR_TOKEN', 'COLE_QUANDO_TIVER');
+
 // --- Bíblia (versículo do dia) ---
 define('BIBLE_API_TOKEN', 'COLE_QUANDO_TIVER'); // geralmente funciona sem, é fallback
 

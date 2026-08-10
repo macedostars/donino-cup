@@ -1384,6 +1384,80 @@ if (($body['acao'] ?? '') === 'ver_vendas_hotmart') {
     exit;
 }
 
+// --- Publicar nas redes sociais, direto pelo Polaris — admin only ---
+// Dispatch genérico por $body['rede'] pros 7 conectores de publicação em
+// conectores.php. Cada conector já checa sozinho se a credencial dele está
+// configurada e devolve erro real (nunca finge sucesso).
+if (($body['acao'] ?? '') === 'postar_rede_social') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin publica nas redes.']);
+        exit;
+    }
+    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+    require_once __DIR__ . '/conectores.php';
+    $rede = $body['rede'] ?? '';
+    $texto = $body['texto'] ?? '';
+    $urlMidia = $body['url_midia'] ?? '';
+    switch ($rede) {
+        case 'whatsapp':
+            echo json_encode(polaris_conector_whatsapp_enviar($body['para_numero'] ?? '', $texto));
+            break;
+        case 'instagram':
+            echo json_encode(polaris_conector_instagram_postar($texto, $urlMidia));
+            break;
+        case 'tiktok':
+            echo json_encode(polaris_conector_tiktok_postar_video($urlMidia, $texto));
+            break;
+        case 'youtube':
+            echo json_encode(polaris_conector_youtube_upload($urlMidia, $body['titulo'] ?? $texto, $body['descricao'] ?? $texto));
+            break;
+        case 'facebook':
+            echo json_encode(polaris_conector_facebook_postar($texto));
+            break;
+        case 'linkedin':
+            echo json_encode(polaris_conector_linkedin_postar($texto));
+            break;
+        case 'x':
+            echo json_encode(polaris_conector_x_postar($texto));
+            break;
+        default:
+            echo json_encode(['ok' => false, 'erro' => 'Rede social não reconhecida: ' . $rede]);
+    }
+    exit;
+}
+
+// --- Vendas por plataforma, direto pelo Polaris — admin only ---
+// Dispatch genérico por $body['plataforma'] pros 4 conectores de vendas.
+// (ver_vendas_hotmart continua existindo à parte, sem quebrar quem já usa.)
+if (($body['acao'] ?? '') === 'ver_vendas_plataforma') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin vê isso.']);
+        exit;
+    }
+    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+    require_once __DIR__ . '/conectores.php';
+    $plataforma = $body['plataforma'] ?? '';
+    switch ($plataforma) {
+        case 'hotmart':
+            $dataInicioVendas = $body['data_inicio'] ?? date('Y-m-d', strtotime('-30 days'));
+            $dataFimVendas = $body['data_fim'] ?? date('Y-m-d');
+            echo json_encode(polaris_hotmart_vendas($dataInicioVendas, $dataFimVendas));
+            break;
+        case 'eduzz':
+            echo json_encode(polaris_eduzz_vendas());
+            break;
+        case 'kiwify':
+            echo json_encode(polaris_kiwify_vendas());
+            break;
+        case 'monetizze':
+            echo json_encode(polaris_monetizze_vendas());
+            break;
+        default:
+            echo json_encode(['ok' => false, 'erro' => 'Plataforma não reconhecida: ' . $plataforma]);
+    }
+    exit;
+}
+
 // --- Notificações internas: criar (admin), listar, marcar como lida ---
 // --- DADOS EDITÁVEIS DO DASHBOARD (Custos e Roadmap) ---
 // Antes ficava fixo no código — agora vive num arquivo, editável direto
@@ -2285,6 +2359,28 @@ function polaris_ge_execute($currentUserSlug, $tokenGE, $connector, $acao, $para
         return ['ok' => true, 'status' => 'success', 'resultado' => $decodificado['result'] ?? null];
     }
     return ['ok' => false, 'status' => $decodificado['status'] ?? 'error', 'erro' => $decodificado['reason'] ?? 'ação negada pela política de governança'];
+}
+
+// --- Conectores de risco de negócio, via Governed Executor — admin only ---
+// Único ponto de entrada pros 4 conectores do stack real (bling_erp,
+// mercado_pago, zapi_whatsapp, woocommerce). Nunca chama a API do parceiro
+// direto — sempre passa pelo kernel de governança externo (fail closed se
+// ele não existir no servidor, como hoje: GE_CLI_PATH não existe ainda).
+if (($body['acao'] ?? '') === 'executar_conector_risco') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin executa conectores de risco.']);
+        exit;
+    }
+    $tokenGE = defined('GOVERNED_EXECUTOR_TOKEN') ? GOVERNED_EXECUTOR_TOKEN : null;
+    if (!$tokenGE) {
+        echo json_encode(['ok' => false, 'erro' => 'Governed Executor ainda não configurado — adicione GOVERNED_EXECUTOR_TOKEN no config.php']);
+        exit;
+    }
+    $conector = $body['connector'] ?? '';
+    $acaoGe = $body['acao_ge'] ?? '';
+    $paramsGe = $body['params'] ?? [];
+    echo json_encode(polaris_ge_execute($currentUserSlug, $tokenGE, $conector, $acaoGe, $paramsGe));
+    exit;
 }
 
 function polaris_gmail_enviar($currentUserSlug, $paraEmail, $assunto, $corpo) {

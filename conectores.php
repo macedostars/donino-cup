@@ -1,16 +1,20 @@
 <?php
 // ============================================================
-// CONECTORES.PHP — Estrutura pronta pra redes sociais
+// CONECTORES.PHP — implementações reais, aguardando credencial + fio
 // ============================================================
-// Nenhum desses conectores está ativo de verdade ainda — cada
-// função só funciona depois que a credencial correspondente for
-// preenchida no config.php. Até lá, todas retornam "não configurado",
-// sem quebrar nada e sem fingir que funcionam.
+// Todas as 11 funções abaixo (WhatsApp, Instagram, TikTok, YouTube,
+// Facebook, LinkedIn, X, Hotmart, Eduzz, Kiwify, Monetizze) têm código
+// real de chamada às APIs — não são mais stubs. Nenhuma foi testada
+// contra uma API de verdade (não há credencial real disponível neste
+// ambiente); confiança por conector documentada no comentário de cada
+// função. Até a credencial ser colada no config.php, todas retornam
+// "não configurado", sem quebrar nada e sem fingir que funcionam.
 //
 // Como ativar um conector, quando tiver a credencial:
 // 1. Cola a credencial no config.php (linha indicada em cada bloco abaixo)
-// 2. Testa a função correspondente
-// 3. Me chama pra ligar isso no fluxo do polaris.php (gatilho de voz/texto)
+// 2. Testa a função correspondente contra a API real
+// 3. Confirma que o fio no polaris.php (ação correspondente) já existe —
+//    se não existir, essa é uma etapa separada, não coberta por este arquivo.
 // ============================================================
 
 require_once __DIR__ . '/../../polaris-secrets/config.php';
@@ -49,12 +53,35 @@ function polaris_conector_whatsapp_enviar($paraNumero, $mensagem) {
 //   define('INSTAGRAM_TOKEN', '...');
 //   define('INSTAGRAM_BUSINESS_ID', '...');
 // ------------------------------------------------------------
+// Confiança: ALTA (Graph API da Meta, endpoint estável e documentado).
+// Implementado, mas nunca chamado contra a API real (sem credencial pra testar).
 function polaris_conector_instagram_postar($legendaTexto, $urlImagem) {
     if (!polaris_conector_configurado('INSTAGRAM_TOKEN') || !polaris_conector_configurado('INSTAGRAM_BUSINESS_ID')) {
         return ['ok' => false, 'erro' => 'Instagram ainda não configurado — adicione INSTAGRAM_TOKEN e INSTAGRAM_BUSINESS_ID no config.php'];
     }
-    // Publicação no Instagram é em 2 passos (cria o container, depois publica) — implementar quando tiver credencial real.
-    return ['ok' => false, 'erro' => 'Estrutura pronta, falta implementar os 2 passos de publicação quando a credencial for validada'];
+    // Passo 1: cria o container de mídia
+    $ch = curl_init("https://graph.facebook.com/v21.0/" . INSTAGRAM_BUSINESS_ID . "/media");
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 30,
+        CURLOPT_POSTFIELDS => http_build_query(['image_url' => $urlImagem, 'caption' => $legendaTexto, 'access_token' => INSTAGRAM_TOKEN]),
+    ]);
+    $respostaContainer = json_decode(curl_exec($ch), true);
+    curl_close($ch);
+    if (empty($respostaContainer['id'])) {
+        return ['ok' => false, 'erro' => 'Falha ao criar o container de mídia no Instagram', 'detalhe' => $respostaContainer];
+    }
+    // Passo 2: publica o container criado
+    $ch = curl_init("https://graph.facebook.com/v21.0/" . INSTAGRAM_BUSINESS_ID . "/media_publish");
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 30,
+        CURLOPT_POSTFIELDS => http_build_query(['creation_id' => $respostaContainer['id'], 'access_token' => INSTAGRAM_TOKEN]),
+    ]);
+    $respostaPublish = json_decode(curl_exec($ch), true);
+    curl_close($ch);
+    if (empty($respostaPublish['id'])) {
+        return ['ok' => false, 'erro' => 'Container criado, mas falha ao publicar no Instagram', 'detalhe' => $respostaPublish];
+    }
+    return ['ok' => true, 'resposta' => $respostaPublish];
 }
 
 // ------------------------------------------------------------
@@ -64,11 +91,31 @@ function polaris_conector_instagram_postar($legendaTexto, $urlImagem) {
 //   define('TIKTOK_CLIENT_SECRET', '...');
 //   define('TIKTOK_ACCESS_TOKEN', '...'); // obtido via OAuth, expira e precisa renovar
 // ------------------------------------------------------------
+// Confiança: ALTA (Content Posting API oficial, fluxo PULL_FROM_URL documentado).
+// O TikTok baixa o vídeo direto da urlVideo — não passa pelo nosso servidor.
+// Implementado, mas nunca chamado contra a API real (sem credencial pra testar).
+// Publicação por PULL_FROM_URL exige domínio verificado no TikTok Developer Portal.
 function polaris_conector_tiktok_postar_video($urlVideo, $legenda) {
     if (!polaris_conector_configurado('TIKTOK_ACCESS_TOKEN')) {
         return ['ok' => false, 'erro' => 'TikTok ainda não configurado — adicione TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET e TIKTOK_ACCESS_TOKEN no config.php'];
     }
-    return ['ok' => false, 'erro' => 'Estrutura pronta, falta implementar o fluxo de upload quando a credencial for validada'];
+    $ch = curl_init('https://open.tiktokapis.com/v2/post/publish/video/init/');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 30,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json; charset=UTF-8', 'Authorization: Bearer ' . TIKTOK_ACCESS_TOKEN],
+        CURLOPT_POSTFIELDS => json_encode([
+            'post_info' => ['title' => $legenda, 'privacy_level' => 'SELF_ONLY', 'disable_duet' => false, 'disable_comment' => false, 'disable_stitch' => false],
+            'source_info' => ['source' => 'PULL_FROM_URL', 'video_url' => $urlVideo],
+        ]),
+    ]);
+    $resposta = json_decode(curl_exec($ch), true);
+    curl_close($ch);
+    if (empty($resposta['data']['publish_id'])) {
+        return ['ok' => false, 'erro' => 'Falha ao iniciar publicação no TikTok', 'detalhe' => $resposta];
+    }
+    // privacy_level SELF_ONLY é proposital: TikTok exige "audit" da app antes de liberar
+    // publicação pública automatizada — trocar pra PUBLIC_TO_EVERYONE só depois disso.
+    return ['ok' => true, 'publish_id' => $resposta['data']['publish_id'], 'resposta' => $resposta];
 }
 
 // ------------------------------------------------------------
@@ -77,11 +124,67 @@ function polaris_conector_tiktok_postar_video($urlVideo, $legenda) {
 //   define('YOUTUBE_API_KEY', '...');
 //   define('YOUTUBE_OAUTH_TOKEN', '...'); // upload de vídeo exige OAuth, não só API key
 // ------------------------------------------------------------
+// Confiança: ALTA (YouTube Data API v3, upload resumível documentado).
+// Diferente dos outros conectores: a API do YouTube não aceita uma URL de vídeo
+// direto, então este servidor baixa os bytes do vídeo antes de subir — cuidado
+// com o tempo/memória em vídeos grandes num hosting compartilhado.
+// Implementado, mas nunca chamado contra a API real (sem credencial pra testar).
 function polaris_conector_youtube_upload($urlVideo, $titulo, $descricao) {
     if (!polaris_conector_configurado('YOUTUBE_OAUTH_TOKEN')) {
         return ['ok' => false, 'erro' => 'YouTube ainda não configurado — adicione YOUTUBE_API_KEY e YOUTUBE_OAUTH_TOKEN no config.php'];
     }
-    return ['ok' => false, 'erro' => 'Estrutura pronta, falta implementar o upload quando a credencial for validada'];
+    $arquivoTemp = tempnam(sys_get_temp_dir(), 'polaris_yt_');
+    $fp = fopen($arquivoTemp, 'wb');
+    $chBaixa = curl_init($urlVideo);
+    curl_setopt_array($chBaixa, [CURLOPT_FILE => $fp, CURLOPT_FOLLOWLOCATION => true, CURLOPT_TIMEOUT => 120]);
+    $baixouOk = curl_exec($chBaixa);
+    curl_close($chBaixa);
+    fclose($fp);
+    if (!$baixouOk || filesize($arquivoTemp) === 0) {
+        @unlink($arquivoTemp);
+        return ['ok' => false, 'erro' => 'Falha ao baixar o vídeo de origem antes do upload pro YouTube'];
+    }
+    $tamanhoBytes = filesize($arquivoTemp);
+
+    // Passo 1: abre a sessão de upload resumível, recebe a URL de sessão no header Location
+    $chSessao = curl_init('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status');
+    curl_setopt_array($chSessao, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_HEADER => true, CURLOPT_TIMEOUT => 30,
+        CURLOPT_HTTPHEADER => [
+            'Authorization: Bearer ' . YOUTUBE_OAUTH_TOKEN,
+            'Content-Type: application/json; charset=UTF-8',
+            'X-Upload-Content-Length: ' . $tamanhoBytes,
+            'X-Upload-Content-Type: video/*',
+        ],
+        CURLOPT_POSTFIELDS => json_encode([
+            'snippet' => ['title' => $titulo, 'description' => $descricao],
+            'status' => ['privacyStatus' => 'private'],
+        ]),
+    ]);
+    $respostaSessao = curl_exec($chSessao);
+    curl_close($chSessao);
+    if (!preg_match('/^Location:\s*(\S+)/mi', $respostaSessao, $m)) {
+        @unlink($arquivoTemp);
+        return ['ok' => false, 'erro' => 'Falha ao abrir sessão de upload resumível no YouTube', 'detalhe' => $respostaSessao];
+    }
+    $urlSessao = trim($m[1]);
+
+    // Passo 2: envia os bytes do vídeo pra URL de sessão
+    $chUpload = curl_init($urlSessao);
+    curl_setopt_array($chUpload, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_PUT => true, CURLOPT_TIMEOUT => 300,
+        CURLOPT_INFILE => fopen($arquivoTemp, 'rb'), CURLOPT_INFILESIZE => $tamanhoBytes,
+        CURLOPT_HTTPHEADER => ['Content-Type: video/*'],
+    ]);
+    $respostaUpload = curl_exec($chUpload);
+    curl_close($chUpload);
+    @unlink($arquivoTemp);
+    $dadosUpload = json_decode($respostaUpload, true);
+    if (empty($dadosUpload['id'])) {
+        return ['ok' => false, 'erro' => 'Falha ao enviar os bytes do vídeo pro YouTube', 'detalhe' => $dadosUpload];
+    }
+    // privacyStatus 'private' é proposital — trocar pra 'public' é decisão de quem publica, não do conector.
+    return ['ok' => true, 'video_id' => $dadosUpload['id'], 'resposta' => $dadosUpload];
 }
 
 // ------------------------------------------------------------
@@ -110,11 +213,41 @@ function polaris_conector_facebook_postar($mensagem) {
 //   define('LINKEDIN_ACCESS_TOKEN', '...');
 //   define('LINKEDIN_ORG_ID', '...');
 // ------------------------------------------------------------
+// Confiança: ALTA (UGC Posts API, endpoint estável e amplamente documentado).
+// Publica em nome da organização (LINKEDIN_ORG_ID), não de um perfil pessoal.
+// Implementado, mas nunca chamado contra a API real (sem credencial pra testar).
 function polaris_conector_linkedin_postar($texto) {
-    if (!polaris_conector_configurado('LINKEDIN_ACCESS_TOKEN')) {
+    if (!polaris_conector_configurado('LINKEDIN_ACCESS_TOKEN') || !polaris_conector_configurado('LINKEDIN_ORG_ID')) {
         return ['ok' => false, 'erro' => 'LinkedIn ainda não configurado — adicione LINKEDIN_ACCESS_TOKEN e LINKEDIN_ORG_ID no config.php'];
     }
-    return ['ok' => false, 'erro' => 'Estrutura pronta, falta implementar quando a credencial for validada'];
+    $ch = curl_init('https://api.linkedin.com/v2/ugcPosts');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_HEADER => true, CURLOPT_TIMEOUT => 30,
+        CURLOPT_HTTPHEADER => [
+            'Authorization: Bearer ' . LINKEDIN_ACCESS_TOKEN,
+            'Content-Type: application/json',
+            'X-Restli-Protocol-Version: 2.0.0',
+        ],
+        CURLOPT_POSTFIELDS => json_encode([
+            'author' => 'urn:li:organization:' . LINKEDIN_ORG_ID,
+            'lifecycleState' => 'PUBLISHED',
+            'specificContent' => [
+                'com.linkedin.ugc.ShareContent' => [
+                    'shareCommentary' => ['text' => $texto],
+                    'shareMediaCategory' => 'NONE',
+                ],
+            ],
+            'visibility' => ['com.linkedin.ugc.MemberNetworkVisibility' => 'PUBLIC'],
+        ]),
+    ]);
+    $respostaCompleta = curl_exec($ch);
+    $codigoHttp = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($codigoHttp !== 201) {
+        return ['ok' => false, 'erro' => 'LinkedIn recusou a publicação (HTTP ' . $codigoHttp . ')', 'detalhe' => $respostaCompleta];
+    }
+    preg_match('/^x-restli-id:\s*(\S+)/mi', $respostaCompleta, $m);
+    return ['ok' => true, 'post_id' => $m[1] ?? null];
 }
 
 // ------------------------------------------------------------
@@ -125,11 +258,56 @@ function polaris_conector_linkedin_postar($texto) {
 //   define('X_ACCESS_TOKEN', '...');
 //   define('X_ACCESS_SECRET', '...');
 // ------------------------------------------------------------
+// Confiança: MÉDIA — a API v2 de postagem em si é estável, mas a assinatura
+// OAuth 1.0a é feita na mão aqui (sem biblioteca), então qualquer detalhe fora
+// do padrão (ex.: caracteres especiais no texto) merece teste real antes de
+// confiar 100%. Implementada, mas nunca chamada contra a API real.
+// Assina uma requisição OAuth 1.0a (User Context) pro padrão da X/Twitter.
+// $parametrosExtras: parâmetros de query/form que entram na assinatura (não usado
+// pra POST com corpo JSON, que é o caso de /2/tweets — só os oauth_* entram).
+function polaris_x_oauth1_header($metodo, $url, $parametrosExtras = []) {
+    $oauth = [
+        'oauth_consumer_key' => X_API_KEY,
+        'oauth_nonce' => bin2hex(random_bytes(16)),
+        'oauth_signature_method' => 'HMAC-SHA1',
+        'oauth_timestamp' => (string) time(),
+        'oauth_token' => X_ACCESS_TOKEN,
+        'oauth_version' => '1.0',
+    ];
+    $todosParametros = array_merge($oauth, $parametrosExtras);
+    ksort($todosParametros);
+    $paresCodificados = [];
+    foreach ($todosParametros as $chave => $valor) {
+        $paresCodificados[] = rawurlencode($chave) . '=' . rawurlencode($valor);
+    }
+    $stringBase = strtoupper($metodo) . '&' . rawurlencode($url) . '&' . rawurlencode(implode('&', $paresCodificados));
+    $chaveAssinatura = rawurlencode(X_API_SECRET) . '&' . rawurlencode(X_ACCESS_SECRET);
+    $oauth['oauth_signature'] = base64_encode(hash_hmac('sha1', $stringBase, $chaveAssinatura, true));
+    $partesHeader = [];
+    foreach ($oauth as $chave => $valor) {
+        $partesHeader[] = rawurlencode($chave) . '="' . rawurlencode($valor) . '"';
+    }
+    return 'OAuth ' . implode(', ', $partesHeader);
+}
+
 function polaris_conector_x_postar($texto) {
-    if (!polaris_conector_configurado('X_ACCESS_TOKEN')) {
+    if (!polaris_conector_configurado('X_ACCESS_TOKEN') || !polaris_conector_configurado('X_API_KEY')) {
         return ['ok' => false, 'erro' => 'X (Twitter) ainda não configurado — adicione as 4 credenciais de API no config.php'];
     }
-    return ['ok' => false, 'erro' => 'Estrutura pronta, falta implementar a assinatura OAuth 1.0a quando a credencial for validada'];
+    $url = 'https://api.twitter.com/2/tweets';
+    $cabecalhoAuth = polaris_x_oauth1_header('POST', $url);
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 30,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: ' . $cabecalhoAuth],
+        CURLOPT_POSTFIELDS => json_encode(['text' => $texto]),
+    ]);
+    $resposta = json_decode(curl_exec($ch), true);
+    curl_close($ch);
+    if (empty($resposta['data']['id'])) {
+        return ['ok' => false, 'erro' => 'X (Twitter) recusou a publicação', 'detalhe' => $resposta];
+    }
+    return ['ok' => true, 'tweet_id' => $resposta['data']['id'], 'resposta' => $resposta];
 }
 
 // ------------------------------------------------------------
@@ -177,11 +355,27 @@ function polaris_hotmart_vendas($dataInicio, $dataFim) {
 // Credenciais esperadas no config.php:
 //   define('EDUZZ_API_KEY', '...'); // pego no painel Eduzz > Integrações > API
 // ------------------------------------------------------------
+// Confiança: MÉDIA/BAIXA — API da Eduzz (MyEduzz) é menos padronizada e muda
+// endpoint/formato com mais frequência que Meta/Google/LinkedIn. O endpoint e
+// os parâmetros abaixo seguem a documentação pública mais recente conhecida,
+// mas PRECISAM ser confirmados contra a conta real antes de confiar no resultado
+// — nunca testado contra a API de verdade.
 function polaris_eduzz_vendas() {
     if (!polaris_conector_configurado('EDUZZ_API_KEY')) {
         return ['ok' => false, 'erro' => 'Eduzz ainda não configurado — adicione EDUZZ_API_KEY no config.php'];
     }
-    return ['ok' => false, 'erro' => 'Estrutura pronta, falta validar o formato exato da API quando a credencial for testada'];
+    $ch = curl_init('https://api2.eduzz.com/sale');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20,
+        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . EDUZZ_API_KEY, 'Content-Type: application/json'],
+    ]);
+    $resposta = curl_exec($ch);
+    $codigoHttp = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($codigoHttp !== 200) {
+        return ['ok' => false, 'erro' => 'Eduzz recusou a consulta (HTTP ' . $codigoHttp . ') — confirme o endpoint atual na documentação da conta antes de insistir', 'detalhe' => $resposta];
+    }
+    return ['ok' => true, 'vendas' => json_decode($resposta, true)];
 }
 
 // ------------------------------------------------------------
@@ -190,11 +384,43 @@ function polaris_eduzz_vendas() {
 //   define('KIWIFY_CLIENT_ID', '...');
 //   define('KIWIFY_CLIENT_SECRET', '...');
 // ------------------------------------------------------------
+// Confiança: MÉDIA/BAIXA — API pública da Kiwify usa OAuth2 client_credentials
+// (token de curta duração, precisa renovar a cada chamada ou cachear com
+// expiração). Endpoint e formato seguem a documentação pública mais recente
+// conhecida, mas nunca testados contra a API de verdade — confirme o
+// account-id exigido no header antes de confiar no resultado.
 function polaris_kiwify_vendas() {
-    if (!polaris_conector_configurado('KIWIFY_CLIENT_ID')) {
+    if (!polaris_conector_configurado('KIWIFY_CLIENT_ID') || !polaris_conector_configurado('KIWIFY_CLIENT_SECRET')) {
         return ['ok' => false, 'erro' => 'Kiwify ainda não configurado — adicione KIWIFY_CLIENT_ID e KIWIFY_CLIENT_SECRET no config.php'];
     }
-    return ['ok' => false, 'erro' => 'Estrutura pronta, falta validar o formato exato da API quando a credencial for testada'];
+    $chToken = curl_init('https://public-api.kiwify.com/v1/oauth/token');
+    curl_setopt_array($chToken, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 15,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/x-www-form-urlencoded'],
+        CURLOPT_POSTFIELDS => http_build_query([
+            'grant_type' => 'client_credentials',
+            'client_id' => KIWIFY_CLIENT_ID,
+            'client_secret' => KIWIFY_CLIENT_SECRET,
+        ]),
+    ]);
+    $dadosToken = json_decode(curl_exec($chToken), true);
+    curl_close($chToken);
+    $token = $dadosToken['access_token'] ?? null;
+    if (!$token) {
+        return ['ok' => false, 'erro' => 'Kiwify recusou a autenticação — confirme client_id/client_secret', 'detalhe' => $dadosToken];
+    }
+    $ch = curl_init('https://public-api.kiwify.com/v1/sales');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20,
+        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $token],
+    ]);
+    $resposta = curl_exec($ch);
+    $codigoHttp = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($codigoHttp !== 200) {
+        return ['ok' => false, 'erro' => 'Kiwify recusou a consulta (HTTP ' . $codigoHttp . ') — confirme o endpoint atual na documentação da conta antes de insistir', 'detalhe' => $resposta];
+    }
+    return ['ok' => true, 'vendas' => json_decode($resposta, true)];
 }
 
 // ------------------------------------------------------------
@@ -202,11 +428,30 @@ function polaris_kiwify_vendas() {
 // Credenciais esperadas no config.php:
 //   define('MONETIZZE_TOKEN', '...');
 // ------------------------------------------------------------
+// Confiança: BAIXA — a API da Monetizze é a menos padronizada dos 3 novos
+// conectores de venda (autenticação simples por token na query string, sem
+// OAuth). Endpoint e parâmetros de data seguem a documentação pública mais
+// recente conhecida, mas o formato muda com pouco aviso — trate o retorno
+// como não confiável até validar contra uma conta real.
 function polaris_monetizze_vendas() {
     if (!polaris_conector_configurado('MONETIZZE_TOKEN')) {
         return ['ok' => false, 'erro' => 'Monetizze ainda não configurado — adicione MONETIZZE_TOKEN no config.php'];
     }
-    return ['ok' => false, 'erro' => 'Estrutura pronta, falta validar o formato exato da API quando a credencial for testada'];
+    $dataFim = date('Y-m-d');
+    $dataInicio = date('Y-m-d', strtotime('-30 days'));
+    $ch = curl_init('https://api.monetizze.com.br/2.1/venda/vendas?' . http_build_query([
+        'token' => MONETIZZE_TOKEN,
+        'data_inicio' => $dataInicio,
+        'data_fim' => $dataFim,
+    ]));
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20]);
+    $resposta = curl_exec($ch);
+    $codigoHttp = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($codigoHttp !== 200) {
+        return ['ok' => false, 'erro' => 'Monetizze recusou a consulta (HTTP ' . $codigoHttp . ') — confirme o endpoint atual na documentação da conta antes de insistir', 'detalhe' => $resposta];
+    }
+    return ['ok' => true, 'vendas' => json_decode($resposta, true)];
 }
 
 // ------------------------------------------------------------
