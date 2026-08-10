@@ -4583,6 +4583,14 @@ $payload = json_encode([
 ]);
 
 // Timeout maior (60s) porque buscas na web podem demorar mais que uma resposta simples.
+// set_time_limit por padrão NÃO conta tempo bloqueado em curl_exec (é
+// documentado assim no PHP — confirmado com reprodução local antes deste
+// fix), mas alguns SAPIs/hospedagens contam de um jeito diferente do
+// esperado. Estender explicitamente pra 65s aqui (5s de folga sobre o
+// timeout do curl) é seguro e barato — nunca reduz nada, só garante que o
+// script tenha ao menos esse tempo mesmo se a hospedagem se comportar
+// diferente do documentado.
+if (function_exists('set_time_limit')) { @set_time_limit(65); }
 $ch = curl_init(polaris_llm_endpoint('https://api.anthropic.com/v1/messages', 'anthropic'));
 curl_setopt_array($ch, [
     CURLOPT_RETURNTRANSFER => true,

@@ -4910,26 +4910,38 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     setStatus("thinking");
 
     let respostaHttpStatus = null;
+    // Timeout explícito no cliente, um pouco abaixo do limite que o backend já
+    // se dá pra chamar a Anthropic (60s — CURLOPT_TIMEOUT em polaris.php,
+    // deliberadamente alto porque web_search pode demorar mais que uma
+    // resposta simples). Sem isso, uma resposta que trava de verdade (rede
+    // do celular, proxy do servidor) fica indistinguível de qualquer outro
+    // tipo de falha — sempre a mesma mensagem genérica, sem dar pra saber se
+    // foi demora, erro real do servidor, ou falta de conexão.
+    const controleTimeout = new AbortController();
+    const timeoutId = setTimeout(() => controleTimeout.abort(), 58000);
     try {
       const response = await fetch(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ messages: nextMessages.map((m) => ({ role: m.role, content: m.content })), agente: agenteAtivo || undefined, modelo_ia: modeloIaAtivo, conversa_id: conversaIdAtual || undefined }),
+        signal: controleTimeout.signal,
       });
+      clearTimeout(timeoutId);
       respostaHttpStatus = response.status;
       if (response.status === 401) {
         onAuthFailure();
         return;
       }
-      // BUG DE DIAGNÓSTICO CORRIGIDO: antes, qualquer falha aqui (rede,
-      // JSON inválido na resposta, erro do servidor) virava sempre a mesma
-      // mensagem genérica pro usuário E o motivo real (err.message) nunca
-      // era logado em lugar nenhum — nem console, nem servidor. Isso fazia
-      // qualquer investigação futura depender só do error_log do PHP (que
-      // vive em polaris-secrets/error.log, não no error_log solto dentro
-      // de api/). Agora o motivo real fica no console do navegador, pra
-      // quem estiver com o DevTools aberto conseguir ver na hora.
-      const data = await response.json();
+      // Corpo da resposta pode não ser JSON válido (ex.: o proxy do servidor
+      // devolve uma página de erro HTML se cortar a conexão antes do PHP
+      // terminar) — trata isso como uma causa distinta, não mistura com o
+      // "erro no servidor" (que É JSON, só que com ok:false).
+      let data;
+      try {
+        data = await response.json();
+      } catch (parseErr) {
+        throw new Error("RESPOSTA_INESPERADA:" + response.status);
+      }
       if (!response.ok) throw new Error(data.error || "Erro no servidor");
       const replyText = data.reply || "Não consegui processar isso agora.";
       if (typeof data.cost_today_usd === "number") setCostToday(data.cost_today_usd);
@@ -4949,10 +4961,23 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         restartIfContinuous();
       }
     } catch (err) {
+      clearTimeout(timeoutId);
       // eslint-disable-next-line no-console
       console.error("Polaris: falha ao processar mensagem (status HTTP " + respostaHttpStatus + "):", err);
       setStatus("idle");
-      setErrorMsg("Falha ao falar com o servidor. Tente novamente.");
+      // Mensagem diferente por causa — antes, qualquer motivo (timeout, sem
+      // rede, erro real do servidor, resposta malformada) virava sempre o
+      // mesmo texto genérico, o que tornava impossível distinguir um do
+      // outro sem abrir o console do navegador.
+      if (err.name === "AbortError") {
+        setErrorMsg("O servidor demorou demais pra responder. Perguntas que buscam informação atualizada na internet podem levar mais tempo — tenta de novo.");
+      } else if (typeof err.message === "string" && err.message.startsWith("RESPOSTA_INESPERADA:")) {
+        setErrorMsg("O servidor respondeu de um jeito inesperado (código " + err.message.split(":")[1] + "). Tenta de novo em instantes.");
+      } else if (err instanceof TypeError) {
+        setErrorMsg("Sem conexão com o servidor. Verifica sua internet e tenta de novo.");
+      } else {
+        setErrorMsg(err.message || "Falha ao falar com o servidor. Tente novamente.");
+      }
       restartIfContinuous();
     }
   }, [messages, speak, restartIfContinuous, token, onAuthFailure, respostaAudio, monitorarVideo, agenteAtivo, modeloIaAtivo, conversaIdAtual]);
