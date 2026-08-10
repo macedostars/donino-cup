@@ -1432,6 +1432,77 @@ if (($body['acao'] ?? '') === 'salvar_dashboard_dados') {
     exit;
 }
 
+// ============================================================
+// DASHBOARD EXECUTIVO — KPIs de Macedo Stars / Sentinel Premium
+// ============================================================
+// Arquitetura-alvo (ainda não implementada): pedido -> Bling (ERP, fonte
+// única de verdade de estoque) -> Make.com (baixa de estoque + NF-e +
+// WhatsApp) -> este painel mostra em tempo real -> planilha de produção
+// recebe gatilho de reposição.
+//
+// HOJE nenhuma dessas integrações existe de verdade neste servidor:
+// nenhuma constante BLING_*/WOOCOMMERCE_*/MAKE_* está definida em
+// config.php, nenhuma chamada HTTP real pra Bling/WooCommerce/Make.com
+// existe neste arquivo, e não há webhook recebendo dados delas. Por
+// isso TODO card abaixo nasce em 'aguardando_conexao' — nunca um
+// número simulado. Quando as credenciais reais existirem, ainda falta
+// escrever a lógica de busca de cada fonte (isso não é só "colar a
+// chave"): documentado explicitamente em cada card via 'pendente_codigo'.
+function polaris_dashboard_executivo_kpis() {
+    // Helper: todo KPI hoje é 'aguardando_conexao' porque a fonte declarada
+    // não está integrada — nem por credencial, nem por código de busca.
+    $kpi = function ($id, $nome, $grupo, $fonte, $alerta = null) {
+        return [
+            'id' => $id, 'nome' => $nome, 'grupo' => $grupo, 'fonte' => $fonte,
+            'status' => 'aguardando_conexao', 'valor' => null,
+            'alerta' => $alerta, 'pendente_codigo' => true,
+        ];
+    };
+    return [
+        // --- Os 5 KPIs de alerta já definidos (não recriar outro conjunto) ---
+        $kpi('conversao_loja', 'Conversão da loja', 'Vendas', 'WooCommerce', 'abaixo de 1%'),
+        $kpi('cac', 'CAC (custo de aquisição)', 'Marketing', 'Marketing/Ads', 'acima de R$ 59'),
+        $kpi('producao', 'Tempo de produção', 'Produção', 'Planilha de produção', 'acima de 7 dias'),
+        $kpi('devolucao', 'Taxa de devolução', 'Vendas', 'WooCommerce + Bling', 'acima de 5%'),
+        $kpi('ticket_medio', 'Ticket médio', 'Vendas', 'WooCommerce', 'abaixo de R$ 89'),
+        // --- Demais KPIs pedidos ---
+        $kpi('faturamento', 'Faturamento', 'Financeiro', 'WooCommerce + Bling'),
+        $kpi('vendas', 'Vendas', 'Vendas', 'WooCommerce'),
+        $kpi('pedidos', 'Pedidos', 'Vendas', 'WooCommerce + Bling'),
+        $kpi('estoque', 'Estoque', 'Produção', 'Bling (fonte única de verdade)'),
+        $kpi('produtos_mais_vendidos', 'Produtos mais vendidos', 'Vendas', 'WooCommerce + Bling'),
+        $kpi('clientes', 'Clientes', 'Clientes', 'WooCommerce'),
+        $kpi('aquisicao', 'Aquisição', 'Marketing', 'Marketing/Ads'),
+        $kpi('recompra', 'Recompra', 'Clientes', 'WooCommerce + Bling'),
+        $kpi('indicacoes', 'Indicações', 'Clientes', 'WooCommerce + Make.com'),
+        $kpi('custos', 'Custos (operação da loja)', 'Financeiro', 'Bling + planilha'),
+        $kpi('fornecedores', 'Fornecedores', 'Produção', 'Bling'),
+        $kpi('fluxo_financeiro', 'Fluxo financeiro', 'Financeiro', 'Bling'),
+        $kpi('marketing', 'Marketing (campanhas/gasto)', 'Marketing', 'Ads/Analytics'),
+        $kpi('metas', 'Metas', 'Financeiro', 'Definido manualmente (interno)'),
+    ];
+}
+
+if (($body['acao'] ?? '') === 'dashboard_executivo') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin vê o dashboard executivo.']);
+        exit;
+    }
+    echo json_encode([
+        'ok' => true,
+        'kpis' => polaris_dashboard_executivo_kpis(),
+        'fontes_status' => [
+            // Nenhuma das 3 integrações da arquitetura-alvo está plugada —
+            // nem credencial, nem código de busca. Sinaliza pro front não
+            // desenhar como se "quase" funcionasse.
+            ['fonte' => 'Bling', 'conectado' => false],
+            ['fonte' => 'WooCommerce', 'conectado' => false],
+            ['fonte' => 'Make.com', 'conectado' => false],
+        ],
+    ]);
+    exit;
+}
+
 // --- Ver leads capturados (Polaris e produto, sempre separados) ---
 if (($body['acao'] ?? '') === 'ver_leads') {
     if (!$currentUserIsAdmin) {

@@ -1342,6 +1342,93 @@ function PolarisDashboard({ T, token, souAdmin }) {
   );
 }
 
+// --- Dashboard Executivo: KPIs de Macedo Stars / Sentinel Premium.
+// Cada card nasce em "aguardando conexão" enquanto Bling/WooCommerce/
+// Make.com não estiverem plugados de verdade no backend — nunca mostra
+// número de exemplo passando por dado real (regra dura do pedido). ---
+function DashboardExecutivoView({ T, token }) {
+  const [dados, setDados] = useState(null);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState("");
+
+  useEffect(() => {
+    setCarregando(true);
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "dashboard_executivo" }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!data.ok) { setErro(data.erro || "Não consegui carregar o dashboard."); return; }
+        setDados(data);
+      })
+      .catch(() => setErro("Falha ao falar com o servidor."))
+      .finally(() => setCarregando(false));
+  }, [token]);
+
+  if (carregando) {
+    return <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>Carregando…</div>;
+  }
+  if (erro) {
+    return <div style={{ color: "#C1443C", fontSize: 13, padding: "12px 0" }}>{erro}</div>;
+  }
+
+  const kpis = dados?.kpis || [];
+  const kpisAlerta = kpis.filter((k) => k.alerta);
+  const grupos = [...new Set(kpis.filter((k) => !k.alerta).map((k) => k.grupo))];
+
+  const CardKpi = ({ k }) => (
+    <div style={{
+      background: T.panelAlt, border: `1px solid ${k.alerta ? "#B8935A" : T.border}`, borderRadius: 12, padding: "13px 15px",
+      display: "flex", flexDirection: "column", gap: 6,
+    }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+        <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text }}>{k.nome}</div>
+        <span className="polaris-mono" style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 999, background: "rgba(122,131,148,0.16)", color: T.muted3, whiteSpace: "nowrap", flexShrink: 0 }}>
+          Aguardando conexão
+        </span>
+      </div>
+      <div className="polaris-mono" style={{ fontSize: 20, fontWeight: 700, color: T.faint }}>— —</div>
+      {k.alerta && (
+        <div className="polaris-mono" style={{ fontSize: 10.5, color: "#B8935A" }}>Alerta configurado: {k.alerta}</div>
+      )}
+      <div className="polaris-mono" style={{ fontSize: 10, color: T.faint }}>Fonte: {k.fonte}</div>
+    </div>
+  );
+
+  return (
+    <div>
+      <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12, padding: "12px 14px", marginBottom: 18 }}>
+        <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.6 }}>
+          Nenhuma fonte externa está plugada ainda (Bling, WooCommerce, Make.com) — nem credencial, nem a lógica de busca de cada uma. Por isso todo card abaixo mostra "Aguardando conexão", nunca um número. Assim que cada fonte for conectada de verdade, os cards passam a mostrar dado real automaticamente, sem trocar a tela.
+        </div>
+        <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+          {(dados?.fontes_status || []).map((f) => (
+            <span key={f.fonte} className="polaris-mono" style={{ fontSize: 10.5, padding: "4px 10px", borderRadius: 999, border: `1px solid ${T.border2}`, color: T.muted3 }}>
+              ○ {f.fonte} — não conectado
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div className="polaris-mono" style={{ fontSize: 11, color: "#B8935A", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>KPIs de alerta</div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 20 }}>
+        {kpisAlerta.map((k) => <CardKpi key={k.id} k={k} />)}
+      </div>
+
+      {grupos.map((grupo) => (
+        <div key={grupo} style={{ marginBottom: 20 }}>
+          <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>{grupo}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            {kpis.filter((k) => !k.alerta && k.grupo === grupo).map((k) => <CardKpi key={k.id} k={k} />)}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function EnviarFeedbackView({ T, token }) {
   const [mensagem, setMensagem] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -2853,6 +2940,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
     { grupo: "conversar", Icon: IconPerfilSecreto, nome: "Segurança", detalhe: "Como seu acesso e suas conversas são protegidos", acao: () => setVista("seguranca"), acaoLabel: "Ver segurança" },
     { grupo: "conversar", Icon: IconMultiusuario, nome: "Suporte", detalhe: "Precisa de ajuda? Fale direto com o time StarsPolaris", acao: () => setVista("suporte"), acaoLabel: "Ver suporte" },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Financeiro", detalhe: "Custos atuais e o que falta pra concluir o roadmap do projeto", acao: () => setVista("financeiro"), acaoLabel: "Ver financeiro", apenasAdmin: true },
+    { grupo: "negocio", Icon: IconFinanceiro, nome: "Dashboard Executivo", detalhe: "KPIs de Macedo Stars / Sentinel Premium — conversão, CAC, produção, estoque e mais", acao: () => setVista("dashboardExecutivo"), acaoLabel: "Ver dashboard", apenasAdmin: true },
     { grupo: "pessoas", Icon: IconMultiusuario, nome: "Multiusuário", detalhe: "Cada pessoa autorizada tem acesso e memória próprios", apenasAdmin: true },
     { grupo: "pessoas", Icon: IconPerfilSecreto, nome: "Perfil secreto", detalhe: "Protegido por senha falada, restrito ao administrador", apenasAdmin: true },
     { grupo: "pessoas", Icon: IconConector, nome: "Conectores das pessoas", detalhe: "Quais plataformas cada um já conectou (nunca as credenciais em si)", acao: abrirConectoresTodos, acaoLabel: "Ver conectores", apenasAdmin: true },
@@ -2894,7 +2982,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
 
   // --- Selo "NOVO" — marca o que foi lançado nessa leva de melhorias,
   // some sozinho depois que a pessoa clica no item pela primeira vez. ---
-  const ITENS_NOVOS = ["Meu Perfil", "Meus contatos", "Blog", "Painel", "Leads capturados", "Mensagem pra todos", "Caixa de feedback", "Notificações", "Uso & créditos", "Agente sênior", "Modelo de IA", "Falar com o admin", "Polaris Shield", "Conversas", "Minha tarefa", "Painel de tarefas"];
+  const ITENS_NOVOS = ["Meu Perfil", "Meus contatos", "Blog", "Painel", "Leads capturados", "Mensagem pra todos", "Caixa de feedback", "Notificações", "Uso & créditos", "Agente sênior", "Modelo de IA", "Falar com o admin", "Polaris Shield", "Conversas", "Minha tarefa", "Painel de tarefas", "Dashboard Executivo"];
   const [itensVistos, setItensVistos] = useState(() => {
     try { return new Set(JSON.parse(localStorage.getItem("polaris_itens_vistos") || "[]")); } catch (e) { return new Set(); }
   });
@@ -2974,7 +3062,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <div className="polaris-mono" style={{ fontSize: 11, letterSpacing: "0.2em", color: T.muted, textTransform: "uppercase" }}>
-            {vista === "conversas" ? "Conversas" : vista === "minhatarefa" ? "Minha tarefa" : vista === "tarefasadmin" ? "Painel de tarefas" : vista === "historico" ? "Histórico de conversas" : vista === "custos" ? "Gastos de hoje" : vista === "localizacao" ? "Localização" : vista === "mencoes" ? "Menções ao seu nome" : vista === "midias" ? "Fotos e vídeos" : vista === "voz" ? "Escolher voz" : vista === "financeiro" ? "Financeiro" : vista === "precadastros" ? "Pré-cadastros" : vista === "conectoresTodos" ? "Conectores das pessoas" : vista === "sobremim" ? "Sobre mim" : vista === "versiculo" ? "Versículo do dia" : vista === "sugerirlivro" ? "Sugerir livro" : vista === "pedidoslivros" ? "Pedidos de livros" : vista === "meusarquivos" ? "Meus arquivos" : vista === "ranking" ? "Meu desempenho" : vista === "meuplano" ? "Meu plano" : vista === "seguranca" ? "Segurança" : vista === "suporte" ? "Suporte" : vista === "biometria" ? "Biometria" : vista === "notificacoes" ? "Notificações" : vista === "mensagemtodos" ? "Mensagem pra todos" : vista === "enviarfeedback" ? "Falar com o admin" : vista === "caixafeedback" ? "Caixa de feedback" : vista === "blogadmin" ? "Blog" : vista === "painelhome" ? "Painel" : vista === "leadsview" ? "Leads capturados" : vista === "meuperfil" ? "Meu Perfil" : vista === "meuscontatos" ? "Meus Contatos" : vista === "acessodireto" ? "Criar acesso direto" : (vista === "recursos" && grupoAtivo) ? (GRUPOS.find((g) => g.key === grupoAtivo)?.nome || "Menu") : "Menu"}
+            {vista === "conversas" ? "Conversas" : vista === "minhatarefa" ? "Minha tarefa" : vista === "tarefasadmin" ? "Painel de tarefas" : vista === "historico" ? "Histórico de conversas" : vista === "custos" ? "Gastos de hoje" : vista === "localizacao" ? "Localização" : vista === "mencoes" ? "Menções ao seu nome" : vista === "midias" ? "Fotos e vídeos" : vista === "voz" ? "Escolher voz" : vista === "financeiro" ? "Financeiro" : vista === "dashboardExecutivo" ? "Dashboard Executivo" : vista === "precadastros" ? "Pré-cadastros" : vista === "conectoresTodos" ? "Conectores das pessoas" : vista === "sobremim" ? "Sobre mim" : vista === "versiculo" ? "Versículo do dia" : vista === "sugerirlivro" ? "Sugerir livro" : vista === "pedidoslivros" ? "Pedidos de livros" : vista === "meusarquivos" ? "Meus arquivos" : vista === "ranking" ? "Meu desempenho" : vista === "meuplano" ? "Meu plano" : vista === "seguranca" ? "Segurança" : vista === "suporte" ? "Suporte" : vista === "biometria" ? "Biometria" : vista === "notificacoes" ? "Notificações" : vista === "mensagemtodos" ? "Mensagem pra todos" : vista === "enviarfeedback" ? "Falar com o admin" : vista === "caixafeedback" ? "Caixa de feedback" : vista === "blogadmin" ? "Blog" : vista === "painelhome" ? "Painel" : vista === "leadsview" ? "Leads capturados" : vista === "meuperfil" ? "Meu Perfil" : vista === "meuscontatos" ? "Meus Contatos" : vista === "acessodireto" ? "Criar acesso direto" : (vista === "recursos" && grupoAtivo) ? (GRUPOS.find((g) => g.key === grupoAtivo)?.nome || "Menu") : "Menu"}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             {vista !== "recursos" && (
@@ -3355,6 +3443,8 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
         })()}
 
         {vista === "financeiro" && <PolarisDashboard T={T} token={token} souAdmin={souAdmin} />}
+
+        {vista === "dashboardExecutivo" && <DashboardExecutivoView T={T} token={token} />}
 
         {vista === "precadastros" && (
           <div>
