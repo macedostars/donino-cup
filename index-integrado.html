@@ -185,27 +185,187 @@ function saudacaoPorHorario() {
 }
 // Chave do Google Maps — protegida por domínio (referenciador HTTP), não é secreta como as outras.
 const GOOGLE_MAPS_API_KEY = "AIzaSyB1_KL42EKz3F37LKnhI1C4cTdJw8nK1iI";
+// Preferência de tema é por conta (mesmo padrão de conversaAtivaKey) — cada
+// pessoa no mesmo dispositivo mantém sua própria escolha, nunca a de outra.
+function temaKey(token) { return `polaris_tema_${token}`; }
+function modoKey(token) { return `polaris_modo_${token}`; }
+// Nome antigo (sem token, valores "dark"/"light"), mantido só pra migrar
+// quem já tinha escolhido antes desse sistema de 7 temas existir.
 const THEME_STORAGE_KEY = "polaris_theme";
 
-// Paletas do app (a tela de login e o mascote no orbe continuam sempre
-// escuros de propósito — é a "vitrine" do produto; só o espaço de
-// trabalho depois do login muda entre claro e escuro).
-const THEMES = {
-  dark: {
-    bg: "#12151A", panel: "#161B24", panelAlt: "#1B1F26", input: "#1B1F26",
-    border: "#2A3342", borderSoft: "#1D2430", border2: "#2A2F38",
-    text: "#EDEAE3", textIcon: "#F3F1EC",
-    muted: "#7A8394", muted2: "#6B7280", muted3: "#8A8F98", faint: "#5C6068",
-    userBubble: "#1E2733", userBubbleBorder: "#2E4A44",
+// Cores de status: propositalmente as MESMAS nos 7 temas × 2 modos —
+// erro é erro, sucesso é sucesso, não faz sentido variar por tema, e essas
+// já foram validadas visualmente em claro e escuro há tempo, sem queixa
+// de contraste em nenhum dos dois.
+const CORES_STATUS = {
+  error: "#C1443C", errorSoft: "#E38B84",
+  success: "#8FB3AA", successDot: "#3E6B63",
+  warn: "#D9BC8C",
+  premium: "#8354E8", premiumSoft: "#B39DDB",
+};
+
+// 7 temas nomeados × 2 modos (sol = claro, lua = escuro) = 14 paletas.
+// GELO POLAR/lua e as próximas 5 vieram com hex exato do pedido original;
+// a variante "sol" de cada uma foi derivada (mesma família de cor, luz
+// invertida, contraste ajustado pra ficar legível em fundo claro) — nos
+// temas futuristas (Neon Synth, Holograma) o brilho/transparência perdem
+// impacto no claro DE PROPÓSITO, combinado com quem pediu. "Claro" é o
+// único tema cujas DUAS variantes são literalmente o claro/escuro que o
+// app já tinha antes desse sistema — zero risco de regressão pra quem
+// ficar nele.
+const TEMAS_NOMEADOS = {
+  claro: {
+    nome: "Claro",
+    sol: {
+      bg: "#F3EFE6", panel: "#FFFFFF", panelAlt: "#FBF8F2", card: "#FFFFFF", input: "#FFFFFF",
+      border: "#DAD3C3", borderSoft: "#E8E2D3", border2: "#DDD6C6",
+      text: "#242017", textIcon: "#3A3428",
+      muted: "#7A7160", muted2: "#8A8272", muted3: "#948C7C", faint: "#A39B8A",
+      userBubble: "#EFE9DB", userBubbleBorder: "#D8CDA9",
+      accent: "#B8935A", accent2: "#D9BC8C", onAccent: "#12151A",
+    },
+    lua: {
+      bg: "#12151A", panel: "#161B24", panelAlt: "#1B1F26", card: "#161B24", input: "#1B1F26",
+      border: "#2A3342", borderSoft: "#1D2430", border2: "#2A2F38",
+      text: "#EDEAE3", textIcon: "#F3F1EC",
+      muted: "#7A8394", muted2: "#6B7280", muted3: "#8A8F98", faint: "#5C6068",
+      userBubble: "#1E2733", userBubbleBorder: "#2E4A44",
+      accent: "#B8935A", accent2: "#D9BC8C", onAccent: "#12151A",
+    },
   },
-  light: {
-    bg: "#F3EFE6", panel: "#FFFFFF", panelAlt: "#FBF8F2", input: "#FFFFFF",
-    border: "#DAD3C3", borderSoft: "#E8E2D3", border2: "#DDD6C6",
-    text: "#242017", textIcon: "#3A3428",
-    muted: "#7A7160", muted2: "#8A8272", muted3: "#948C7C", faint: "#A39B8A",
-    userBubble: "#EFE9DB", userBubbleBorder: "#D8CDA9",
+  gelo_polar: {
+    nome: "Gelo Polar",
+    sol: {
+      bg: "#EEF6FB", panel: "#FFFFFF", panelAlt: "#F5FAFD", card: "#FFFFFF", input: "#FFFFFF",
+      border: "#CFE6F0", borderSoft: "#E2F0F6", border2: "#D3E8F0",
+      text: "#0A2233", textIcon: "#0A2233",
+      muted: "#587A91", muted2: "#6C8FA6", muted3: "#7A97AB", faint: "#9DB3C2",
+      userBubble: "#E3F3FA", userBubbleBorder: "#B8DCED",
+      accent: "#0F8FC4", accent2: "#1FB8E8", onAccent: "#FFFFFF",
+    },
+    lua: {
+      bg: "#0A0F18", panel: "#101826", panelAlt: "#0D1420", card: "#101826", input: "#101826",
+      border: "#1C2C3D", borderSoft: "#14202D", border2: "#1A2836",
+      text: "#EAF4FA", textIcon: "#EAF4FA",
+      muted: "#6F8FA8", muted2: "#5C7D94", muted3: "#7F9DB3", faint: "#46617A",
+      userBubble: "#132234", userBubbleBorder: "#23445C",
+      accent: "#4FC3F7", accent2: "#7FD8FF", onAccent: "#071018",
+    },
+  },
+  estelar_dourada: {
+    nome: "Estelar Dourada",
+    sol: {
+      bg: "#FBF5E6", panel: "#FFFFFF", panelAlt: "#FDF8EC", card: "#FFFFFF", input: "#FFFFFF",
+      border: "#ECDCB8", borderSoft: "#F5EAD0", border2: "#E8D6AB",
+      text: "#2B1A4A", textIcon: "#2B1A4A",
+      muted: "#7A6A94", muted2: "#6D5C88", muted3: "#8A7AA3", faint: "#A698C0",
+      userBubble: "#F7ECD2", userBubbleBorder: "#E6CF9C",
+      accent: "#B8860B", accent2: "#D4A017", onAccent: "#FFFAF0",
+    },
+    lua: {
+      bg: "#1A1130", panel: "#241A3D", panelAlt: "#1F1636", card: "#241A3D", input: "#241A3D",
+      border: "#392A56", borderSoft: "#2A1F47", border2: "#33254E",
+      text: "#FDF3E0", textIcon: "#FDF3E0",
+      muted: "#B9A4D9", muted2: "#A390C4", muted3: "#CBB9E6", faint: "#8776A8",
+      userBubble: "#2C2049", userBubbleBorder: "#4A3670",
+      accent: "#FFC94D", accent2: "#FFE08A", onAccent: "#241505",
+    },
+  },
+  aurora: {
+    nome: "Aurora",
+    sol: {
+      bg: "#EAFAF7", panel: "#FFFFFF", panelAlt: "#F2FBF9", card: "#FFFFFF", input: "#FFFFFF",
+      border: "#CDECE5", borderSoft: "#E0F5F0", border2: "#D3ECE5",
+      text: "#0A3330", textIcon: "#0A3330",
+      muted: "#4E8A80", muted2: "#457B72", muted3: "#6A9B92", faint: "#8FB8B0",
+      userBubble: "#DDF5EF", userBubbleBorder: "#B9E4D9",
+      accent: "#0D9488", accent2: "#14B8A6", onAccent: "#FFFFFF",
+    },
+    lua: {
+      bg: "#0A1A1C", panel: "#0F2528", panelAlt: "#0C2023", card: "#0F2528", input: "#0F2528",
+      border: "#1C3A3D", borderSoft: "#153033", border2: "#193437",
+      text: "#E3FBF7", textIcon: "#E3FBF7",
+      muted: "#7FB8AE", muted2: "#6BA59B", muted3: "#94C7BD", faint: "#4D766F",
+      userBubble: "#123330", userBubbleBorder: "#1F544C",
+      accent: "#2DD4BF", accent2: "#7FF5E6", onAccent: "#04211D",
+    },
+  },
+  neon_synth: {
+    nome: "Neon Synth",
+    glow: { sol: false, lua: true },
+    sol: {
+      bg: "#F7F5FB", panel: "#FFFFFF", panelAlt: "#F9F7FC", card: "#FFFFFF", input: "#FFFFFF",
+      border: "#E6DFF0", borderSoft: "#F0ECF7", border2: "#E3DCF0",
+      text: "#1A0F2E", textIcon: "#1A0F2E",
+      muted: "#7A6F99", muted2: "#6C6189", muted3: "#9086AC", faint: "#ABA2C4",
+      userBubble: "#F3E8FA", userBubbleBorder: "#E0C9F0",
+      accent: "#C400A0", accent2: "#00B8AD", onAccent: "#FFFFFF",
+    },
+    lua: {
+      bg: "#05060A", panel: "#0D0E1A", panelAlt: "#0A0B14", card: "#0D0E1A", input: "#0D0E1A",
+      border: "#23233A", borderSoft: "#17172A", border2: "#1C1C30",
+      text: "#F5F0FF", textIcon: "#F5F0FF",
+      muted: "#8B8BB3", muted2: "#7676A0", muted3: "#9D9DC4", faint: "#55557A",
+      userBubble: "#17182B", userBubbleBorder: "#362F56",
+      accent: "#FF2FD1", accent2: "#00FFF2", onAccent: "#FFFFFF",
+    },
+  },
+  holograma: {
+    nome: "Holograma",
+    blur: true,
+    sol: {
+      bg: "#EEF4FC", panel: "#FFFFFF", panelAlt: "rgba(15,143,196,0.05)", card: "rgba(15,143,196,0.05)", input: "#FFFFFF",
+      border: "rgba(15,143,196,0.18)", borderSoft: "rgba(15,143,196,0.10)", border2: "rgba(15,143,196,0.14)",
+      text: "#0A2140", textIcon: "#0A2140",
+      muted: "#5C7396", muted2: "#52678C", muted3: "#7690B8", faint: "#9FB2D1",
+      userBubble: "rgba(124,92,255,0.08)", userBubbleBorder: "rgba(124,92,255,0.22)",
+      accent: "#0D8FC0", accent2: "#7C5CFF", onAccent: "#FFFFFF",
+    },
+    lua: {
+      bg: "#0A1128", panel: "rgba(125,249,255,0.06)", panelAlt: "rgba(125,249,255,0.04)", card: "rgba(125,249,255,0.06)", input: "rgba(125,249,255,0.08)",
+      border: "rgba(125,249,255,0.15)", borderSoft: "rgba(125,249,255,0.10)", border2: "rgba(125,249,255,0.12)",
+      text: "#EAF2FF", textIcon: "#EAF2FF",
+      muted: "#8FA3C9", muted2: "#7F96C0", muted3: "#A8B9DC", faint: "#5C709A",
+      userBubble: "rgba(179,136,255,0.10)", userBubbleBorder: "rgba(179,136,255,0.22)",
+      accent: "#7DF9FF", accent2: "#B388FF", onAccent: "#071023",
+    },
+  },
+  vermelho_igneo: {
+    nome: "Vermelho Ígneo",
+    glow: { sol: false, lua: true },
+    sol: {
+      bg: "#FDF1EE", panel: "#FFFFFF", panelAlt: "#FDF5F3", card: "#FFFFFF", input: "#FFFFFF",
+      border: "#F3D6CF", borderSoft: "#F8E6E1", border2: "#F0CEC5",
+      text: "#3A0D08", textIcon: "#3A0D08",
+      muted: "#96594F", muted2: "#874E45", muted3: "#AB776D", faint: "#C49890",
+      userBubble: "#FBE4DE", userBubbleBorder: "#EEBFB0",
+      accent: "#D92E1F", accent2: "#E8623F", onAccent: "#FFFFFF",
+    },
+    lua: {
+      bg: "#140505", panel: "#1F0A09", panelAlt: "#190807", card: "#1F0A09", input: "#1F0A09",
+      border: "#3A1512", borderSoft: "#2A0F0D", border2: "#331210",
+      text: "#FFF0EE", textIcon: "#FFF0EE",
+      muted: "#C98F8A", muted2: "#B57E79", muted3: "#D9A49E", faint: "#8F625D",
+      userBubble: "#26100E", userBubbleBorder: "#4A1C17",
+      accent: "#FF3B30", accent2: "#FF9478", onAccent: "#FFFFFF",
+    },
   },
 };
+
+const TEMA_PADRAO = "gelo_polar"; // obrigatório em conteúdo compartilhado/exportado
+const MODO_PADRAO = "lua";
+
+function montarPaleta(temaKey, modo) {
+  const tema = TEMAS_NOMEADOS[temaKey] || TEMAS_NOMEADOS[TEMA_PADRAO];
+  const paleta = tema[modo] || tema[MODO_PADRAO];
+  const temGlow = typeof tema.glow === "object" ? !!tema.glow[modo] : !!tema.glow;
+  return { ...paleta, ...CORES_STATUS, _temaKey: temaKey, _modo: modo, _nomeTema: tema.nome, _glow: temGlow, _blur: !!tema.blur };
+}
+
+// Paleta Gelo Polar fixa (modo lua) — obrigatória em qualquer conteúdo
+// compartilhado/exportado (guias, dashboard executivo, PDF, link público),
+// independente do tema pessoal escolhido. Ver regra no comando original.
+const PALETA_GELO_POLAR_FIXA = montarPaleta("gelo_polar", "lua");
 
 // --- Tela de login (token de acesso) ---
 function LoginGate({ onUnlock, contasSalvas }) {
@@ -761,13 +921,17 @@ const roadmapData = [
   { frente: "Infra", item: "Consolidação no plano Claude Pro", status: "Planejado", custo: 100, prioridade: "Média" },
 ];
 
+// Estilo fixo (não T.xxx): esse objeto é módulo-level, definido antes de
+// qualquer componente existir — T só existe dentro do render, então essas
+// cores usam CORES_STATUS direto (mesmos valores, sempre iguais nos 14
+// temas×modo, por design — ver comentário em CORES_STATUS).
 const STATUS_STYLE_FIN = {
-  "Em andamento": { fg: "#8FB3AA", dot: "#3E6B63" },
+  "Em andamento": { fg: CORES_STATUS.success, dot: CORES_STATUS.successDot },
   "Não iniciado": { fg: "#8A8F98", dot: "#5C6068" },
-  "Aguardando compilação": { fg: "#D9BC8C", dot: "#B8935A" },
-  "Planejado": { fg: "#B39DDB", dot: "#8354E8" },
+  "Aguardando compilação": { fg: CORES_STATUS.warn, dot: "#B8935A" },
+  "Planejado": { fg: CORES_STATUS.premiumSoft, dot: CORES_STATUS.premium },
 };
-const PRIORITY_STYLE_FIN = { Alta: "#C1443C", Média: "#B8935A", Baixa: "#8A8F98" };
+const PRIORITY_STYLE_FIN = { Alta: CORES_STATUS.error, Média: "#B8935A", Baixa: "#8A8F98" };
 
 const fmtBRL = (v) =>
   v === null || v === undefined ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -1146,10 +1310,10 @@ function PolarisDashboard({ T, token, souAdmin }) {
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px,1fr))", gap: 10, marginBottom: 16 }}>
-        <KpiFin T={T} label="Comprometido/mês" value={fmtBRL(totalsFin.mensalComprometido)} note={`${totalsFin.naoPreenchidos} sem valor`} accent="#B8935A" />
-        <KpiFin T={T} label="Já investido" value={fmtBRL(totalsFin.jaGasto)} note="recarga Cloud" accent="#3E6B63" />
-        <KpiFin T={T} label="Até concluir" value={fmtBRL(totalsFin.restante)} note={`${roadmapData.length} itens`} accent="#8354E8" />
-        <KpiFin T={T} label="Frentes ativas" value={`${totalsFin.emAndamento}/${roadmapData.length}`} note="em andamento" accent="#C1443C" />
+        <KpiFin T={T} label="Comprometido/mês" value={fmtBRL(totalsFin.mensalComprometido)} note={`${totalsFin.naoPreenchidos} sem valor`} accent={T.accent} />
+        <KpiFin T={T} label="Já investido" value={fmtBRL(totalsFin.jaGasto)} note="recarga Cloud" accent={T.successDot} />
+        <KpiFin T={T} label="Até concluir" value={fmtBRL(totalsFin.restante)} note={`${roadmapData.length} itens`} accent={T.premium} />
+        <KpiFin T={T} label="Frentes ativas" value={`${totalsFin.emAndamento}/${roadmapData.length}`} note="em andamento" accent={T.error} />
       </div>
 
       {tabFin === "resumo" && (
@@ -1177,11 +1341,11 @@ function PolarisDashboard({ T, token, souAdmin }) {
           {souAdmin && (
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginBottom: 10 }}>
               {modoEdicao ? (
-                <button onClick={salvarDadosDashboard} disabled={salvandoDados} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: 6, padding: "6px 14px", color: "#12151A", fontWeight: 600, fontSize: 11.5, cursor: "pointer" }}>
+                <button onClick={salvarDadosDashboard} disabled={salvandoDados} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: 6, padding: "6px 14px", color: T.onAccent, fontWeight: 600, fontSize: 11.5, cursor: "pointer" }}>
                   {salvandoDados ? "Salvando..." : "Salvar"}
                 </button>
               ) : (
-                <button onClick={() => setModoEdicao(true)} className="polaris-mono" style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: 6, padding: "6px 14px", color: "#B8935A", fontSize: 11.5, cursor: "pointer" }}>
+                <button onClick={() => setModoEdicao(true)} className="polaris-mono" style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: 6, padding: "6px 14px", color: T.accent, fontSize: 11.5, cursor: "pointer" }}>
                   Editar
                 </button>
               )}
@@ -1200,7 +1364,7 @@ function PolarisDashboard({ T, token, souAdmin }) {
                   <input value={c.item} onChange={(e) => editarCusto(i, "item", e.target.value)} style={{ background: T.input, border: `1px solid ${T.border2}`, borderRadius: 5, padding: "5px 7px", color: T.text, fontSize: 11.5 }} />
                   <input type="number" value={c.mensal ?? ""} placeholder="mensal" onChange={(e) => editarCusto(i, "mensal", e.target.value === "" ? null : parseFloat(e.target.value))} style={{ background: T.input, border: `1px solid ${T.border2}`, borderRadius: 5, padding: "5px 7px", color: T.text, fontSize: 11.5 }} />
                   <input type="number" value={c.unico ?? ""} placeholder="único" onChange={(e) => editarCusto(i, "unico", e.target.value === "" ? null : parseFloat(e.target.value))} style={{ background: T.input, border: `1px solid ${T.border2}`, borderRadius: 5, padding: "5px 7px", color: T.text, fontSize: 11.5 }} />
-                  <button onClick={() => removerCusto(i)} style={{ background: "none", border: "none", color: "#E38B84", cursor: "pointer", fontSize: 14 }}>✕</button>
+                  <button onClick={() => removerCusto(i)} style={{ background: "none", border: "none", color: T.errorSoft, cursor: "pointer", fontSize: 14 }}>✕</button>
                 </div>
               ))}
               <button onClick={adicionarCusto} className="polaris-mono" style={{ marginTop: 10, background: "none", border: `1px dashed ${T.border}`, borderRadius: 6, padding: "8px", color: T.muted, fontSize: 11.5, cursor: "pointer", width: "100%" }}>
@@ -1216,11 +1380,11 @@ function PolarisDashboard({ T, token, souAdmin }) {
           {souAdmin && (
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginBottom: 10 }}>
               {modoEdicao ? (
-                <button onClick={salvarDadosDashboard} disabled={salvandoDados} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: 6, padding: "6px 14px", color: "#12151A", fontWeight: 600, fontSize: 11.5, cursor: "pointer" }}>
+                <button onClick={salvarDadosDashboard} disabled={salvandoDados} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: 6, padding: "6px 14px", color: T.onAccent, fontWeight: 600, fontSize: 11.5, cursor: "pointer" }}>
                   {salvandoDados ? "Salvando..." : "Salvar"}
                 </button>
               ) : (
-                <button onClick={() => setModoEdicao(true)} className="polaris-mono" style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: 6, padding: "6px 14px", color: "#B8935A", fontSize: 11.5, cursor: "pointer" }}>
+                <button onClick={() => setModoEdicao(true)} className="polaris-mono" style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: 6, padding: "6px 14px", color: T.accent, fontSize: 11.5, cursor: "pointer" }}>
                   Editar
                 </button>
               )}
@@ -1248,7 +1412,7 @@ function PolarisDashboard({ T, token, souAdmin }) {
                 <div key={i} style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
                   <div style={{ display: "flex", gap: 6 }}>
                     <input value={r.frente} onChange={(e) => editarRoadmap(i, "frente", e.target.value)} placeholder="frente" style={{ flex: 1, background: T.input, border: `1px solid ${T.border2}`, borderRadius: 5, padding: "5px 7px", color: T.text, fontSize: 11.5 }} />
-                    <button onClick={() => removerRoadmapItem(i)} style={{ background: "none", border: "none", color: "#E38B84", cursor: "pointer", fontSize: 14 }}>✕</button>
+                    <button onClick={() => removerRoadmapItem(i)} style={{ background: "none", border: "none", color: T.errorSoft, cursor: "pointer", fontSize: 14 }}>✕</button>
                   </div>
                   <input value={r.item} onChange={(e) => editarRoadmap(i, "item", e.target.value)} placeholder="item" style={{ background: T.input, border: `1px solid ${T.border2}`, borderRadius: 5, padding: "5px 7px", color: T.text, fontSize: 11.5 }} />
                   <div style={{ display: "flex", gap: 6 }}>
@@ -1284,16 +1448,16 @@ function PolarisDashboard({ T, token, souAdmin }) {
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: T.muted, marginBottom: 5 }}>
                 <span>${u.gasto_hoje.toFixed(3)} de ${u.limite.toFixed(2)}/dia</span>
-                <span style={{ color: u.limite_atingido ? "#E38B84" : T.muted }}>{u.percentual}%</span>
+                <span style={{ color: u.limite_atingido ? T.errorSoft : T.muted }}>{u.percentual}%</span>
               </div>
               <div style={{ width: "100%", height: 6, background: T.borderSoft, borderRadius: 999, overflow: "hidden", marginBottom: 8 }}>
-                <div style={{ width: `${u.percentual}%`, height: "100%", background: u.limite_atingido ? "#C1443C" : "linear-gradient(90deg,#B8935A,#8354E8)", borderRadius: 999 }} />
+                <div style={{ width: `${u.percentual}%`, height: "100%", background: u.limite_atingido ? T.error : "linear-gradient(90deg,#B8935A,#8354E8)", borderRadius: 999 }} />
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span className="polaris-mono" style={{ fontSize: 10.5, color: u.saldo_extra > 0 ? "#8FB3AA" : T.faint }}>
+                <span className="polaris-mono" style={{ fontSize: 10.5, color: u.saldo_extra > 0 ? T.success : T.faint }}>
                   Saldo extra: ${u.saldo_extra.toFixed(2)}
                 </span>
-                <button onClick={() => adicionarCredito(u.slug, u.nome)} className="polaris-mono" style={{ fontSize: 10.5, background: "none", border: `1px solid ${T.border}`, borderRadius: 6, padding: "4px 10px", color: "#B8935A", cursor: "pointer" }}>
+                <button onClick={() => adicionarCredito(u.slug, u.nome)} className="polaris-mono" style={{ fontSize: 10.5, background: "none", border: `1px solid ${T.border}`, borderRadius: 6, padding: "4px 10px", color: T.accent, cursor: "pointer" }}>
                   + Adicionar crédito
                 </button>
               </div>
@@ -1308,11 +1472,11 @@ function PolarisDashboard({ T, token, souAdmin }) {
             <div key={i} style={{ padding: "12px 0", borderBottom: i < MATURIDADE_DATA.length - 1 ? `1px solid ${T.borderSoft}` : "none" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
                 <span style={{ fontSize: 13, fontWeight: 600, color: T.text }}>{c.camada}</span>
-                <span style={{ fontSize: 13, fontWeight: 700, color: c.pct === 100 ? "#8FB3AA" : c.pct === 0 ? T.faint : "#B8935A" }}>{c.pct}%</span>
+                <span style={{ fontSize: 13, fontWeight: 700, color: c.pct === 100 ? T.success : c.pct === 0 ? T.faint : T.accent }}>{c.pct}%</span>
               </div>
               <div style={{ fontSize: 11.5, color: T.muted, marginBottom: 7 }}>{c.desc}</div>
               <div style={{ width: "100%", height: 6, background: T.borderSoft, borderRadius: 999, overflow: "hidden", marginBottom: 5 }}>
-                <div style={{ width: `${c.pct}%`, height: "100%", background: c.pct === 100 ? "#3E6B63" : "linear-gradient(90deg,#B8935A,#8354E8)", borderRadius: 999 }} />
+                <div style={{ width: `${c.pct}%`, height: "100%", background: c.pct === 100 ? T.successDot : "linear-gradient(90deg,#B8935A,#8354E8)", borderRadius: 999 }} />
               </div>
               <div className="polaris-mono" style={{ fontSize: 10, color: T.faint }}>{c.status}</div>
             </div>
@@ -1325,11 +1489,11 @@ function PolarisDashboard({ T, token, souAdmin }) {
           {carregandoMetricas && <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "16px 0", textAlign: "center" }}>Carregando…</div>}
           {metricas && (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px,1fr))", gap: 10 }}>
-              <KpiFin T={T} label="Pessoas ativas" value={String(metricas.total_pessoas)} note={`${metricas.total_nao_admin} não-admin`} accent="#B8935A" />
-              <KpiFin T={T} label="Contas infantis" value={String(metricas.total_criancas)} note="com supervisão" accent="#8FB3AA" />
-              <KpiFin T={T} label="Gasto hoje" value={`$${metricas.gasto_hoje.toFixed(3)}`} note="todas as APIs" accent="#3E6B63" />
-              <KpiFin T={T} label="Mensagens hoje" value={String(metricas.mensagens_hoje)} note="todo o sistema" accent="#8354E8" />
-              <KpiFin T={T} label="Mídia hoje" value={String(metricas.midias_hoje)} note="fotos/vídeos" accent="#C1443C" />
+              <KpiFin T={T} label="Pessoas ativas" value={String(metricas.total_pessoas)} note={`${metricas.total_nao_admin} não-admin`} accent={T.accent} />
+              <KpiFin T={T} label="Contas infantis" value={String(metricas.total_criancas)} note="com supervisão" accent={T.success} />
+              <KpiFin T={T} label="Gasto hoje" value={`$${metricas.gasto_hoje.toFixed(3)}`} note="todas as APIs" accent={T.successDot} />
+              <KpiFin T={T} label="Mensagens hoje" value={String(metricas.mensagens_hoje)} note="todo o sistema" accent={T.premium} />
+              <KpiFin T={T} label="Mídia hoje" value={String(metricas.midias_hoje)} note="fotos/vídeos" accent={T.error} />
               <KpiFin T={T} label="Pendências" value={String(metricas.precadastros_pendentes + metricas.livros_pendentes)} note="pré-cadastro + livros" accent="#F0A400" />
             </div>
           )}
@@ -1340,7 +1504,7 @@ function PolarisDashboard({ T, token, souAdmin }) {
         <CardFin title="Histórico de evolução do projeto" T={T}>
           {CHANGELOG_DATA.slice().reverse().map((c, i) => (
             <div key={i} style={{ display: "flex", gap: 12, padding: "10px 0", borderBottom: i < CHANGELOG_DATA.length - 1 ? `1px solid ${T.borderSoft}` : "none" }}>
-              <div className="polaris-mono" style={{ fontSize: 10.5, color: "#B8935A", whiteSpace: "nowrap", minWidth: 78 }}>
+              <div className="polaris-mono" style={{ fontSize: 10.5, color: T.accent, whiteSpace: "nowrap", minWidth: 78 }}>
                 {new Date(c.data + "T12:00:00").toLocaleDateString("pt-BR")}
               </div>
               <div style={{ fontSize: 12.5, color: T.text, lineHeight: 1.5 }}>{c.item}</div>
@@ -1381,7 +1545,7 @@ function DashboardExecutivoView({ T, token }) {
     return <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>Carregando…</div>;
   }
   if (erro) {
-    return <div style={{ color: "#C1443C", fontSize: 13, padding: "12px 0" }}>{erro}</div>;
+    return <div style={{ color: T.error, fontSize: 13, padding: "12px 0" }}>{erro}</div>;
   }
 
   const kpis = dados?.kpis || [];
@@ -1390,7 +1554,7 @@ function DashboardExecutivoView({ T, token }) {
 
   const CardKpi = ({ k }) => (
     <div style={{
-      background: T.panelAlt, border: `1px solid ${k.alerta ? "#B8935A" : T.border}`, borderRadius: 12, padding: "13px 15px",
+      background: T.panelAlt, border: `1px solid ${k.alerta ? T.accent : T.border}`, borderRadius: 12, padding: "13px 15px",
       display: "flex", flexDirection: "column", gap: 6,
     }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
@@ -1401,7 +1565,7 @@ function DashboardExecutivoView({ T, token }) {
       </div>
       <div className="polaris-mono" style={{ fontSize: 20, fontWeight: 700, color: T.faint }}>— —</div>
       {k.alerta && (
-        <div className="polaris-mono" style={{ fontSize: 10.5, color: "#B8935A" }}>Alerta configurado: {k.alerta}</div>
+        <div className="polaris-mono" style={{ fontSize: 10.5, color: T.accent }}>Alerta configurado: {k.alerta}</div>
       )}
       <div className="polaris-mono" style={{ fontSize: 10, color: T.faint }}>Fonte: {k.fonte}</div>
     </div>
@@ -1422,7 +1586,7 @@ function DashboardExecutivoView({ T, token }) {
         </div>
       </div>
 
-      <div className="polaris-mono" style={{ fontSize: 11, color: "#B8935A", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>KPIs de alerta</div>
+      <div className="polaris-mono" style={{ fontSize: 11, color: T.accent, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>KPIs de alerta</div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 20 }}>
         {kpisAlerta.map((k) => <CardKpi key={k.id} k={k} />)}
       </div>
@@ -1495,9 +1659,9 @@ function PublicarRedesSociaisView({ T, token }) {
             className="polaris-mono"
             style={{
               padding: "7px 13px", borderRadius: 999, fontSize: 12, cursor: "pointer",
-              border: `1px solid ${rede === r.chave ? T.accent || "#4fc3f7" : T.border2}`,
+              border: `1px solid ${rede === r.chave ? T.accent : T.border2}`,
               background: rede === r.chave ? "rgba(79,195,247,0.14)" : "transparent",
-              color: rede === r.chave ? (T.accent || "#4fc3f7") : T.muted,
+              color: rede === r.chave ? (T.accent) : T.muted,
             }}
           >
             {r.nome}
@@ -1526,13 +1690,13 @@ function PublicarRedesSociaisView({ T, token }) {
         </div>
       ))}
 
-      <button onClick={publicar} disabled={enviando} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: 8, padding: "11px 18px", color: "#12151A", fontWeight: 600, fontSize: 13, cursor: "pointer", marginTop: 6 }}>
+      <button onClick={publicar} disabled={enviando} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: 8, padding: "11px 18px", color: T.onAccent, fontWeight: 600, fontSize: 13, cursor: "pointer", marginTop: 6 }}>
         {enviando ? "Publicando..." : "Publicar"}
       </button>
 
       {resultado && (
-        <div style={{ marginTop: 16, padding: "12px 14px", borderRadius: 10, border: `1px solid ${resultado.ok ? "#8FB3AA" : "#C1443C"}`, background: T.panelAlt }}>
-          <div className="polaris-mono" style={{ fontSize: 12.5, color: resultado.ok ? "#8FB3AA" : "#C1443C", marginBottom: 4 }}>
+        <div style={{ marginTop: 16, padding: "12px 14px", borderRadius: 10, border: `1px solid ${resultado.ok ? T.success : T.error}`, background: T.panelAlt }}>
+          <div className="polaris-mono" style={{ fontSize: 12.5, color: resultado.ok ? T.success : T.error, marginBottom: 4 }}>
             {resultado.ok ? "Publicado ✓" : (resultado.erro || "Falha ao publicar")}
           </div>
           {resultado.detalhe && (
@@ -1586,22 +1750,22 @@ function VendasPlataformaView({ T, token }) {
             className="polaris-mono"
             style={{
               padding: "7px 13px", borderRadius: 999, fontSize: 12, cursor: "pointer",
-              border: `1px solid ${plataforma === p.chave ? T.accent || "#4fc3f7" : T.border2}`,
+              border: `1px solid ${plataforma === p.chave ? T.accent : T.border2}`,
               background: plataforma === p.chave ? "rgba(79,195,247,0.14)" : "transparent",
-              color: plataforma === p.chave ? (T.accent || "#4fc3f7") : T.muted,
+              color: plataforma === p.chave ? (T.accent) : T.muted,
             }}
           >
             {p.nome}
           </button>
         ))}
       </div>
-      <button onClick={consultar} disabled={carregando} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: 8, padding: "11px 18px", color: "#12151A", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
+      <button onClick={consultar} disabled={carregando} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: 8, padding: "11px 18px", color: T.onAccent, fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
         {carregando ? "Consultando..." : "Consultar vendas"}
       </button>
 
       {resultado && (
-        <div style={{ marginTop: 16, padding: "12px 14px", borderRadius: 10, border: `1px solid ${resultado.ok ? "#8FB3AA" : "#C1443C"}`, background: T.panelAlt }}>
-          <div className="polaris-mono" style={{ fontSize: 12.5, color: resultado.ok ? "#8FB3AA" : "#C1443C", marginBottom: 4 }}>
+        <div style={{ marginTop: 16, padding: "12px 14px", borderRadius: 10, border: `1px solid ${resultado.ok ? T.success : T.error}`, background: T.panelAlt }}>
+          <div className="polaris-mono" style={{ fontSize: 12.5, color: resultado.ok ? T.success : T.error, marginBottom: 4 }}>
             {resultado.ok ? "Consulta OK" : (resultado.erro || "Falha na consulta")}
           </div>
           <pre className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, whiteSpace: "pre-wrap", wordBreak: "break-word", margin: 0, maxHeight: 260, overflowY: "auto" }}>
@@ -1666,9 +1830,9 @@ function ConectoresRiscoView({ T, token }) {
             className="polaris-mono"
             style={{
               padding: "7px 13px", borderRadius: 999, fontSize: 12, cursor: "pointer",
-              border: `1px solid ${connector === c.chave ? T.accent || "#4fc3f7" : T.border2}`,
+              border: `1px solid ${connector === c.chave ? T.accent : T.border2}`,
               background: connector === c.chave ? "rgba(79,195,247,0.14)" : "transparent",
-              color: connector === c.chave ? (T.accent || "#4fc3f7") : T.muted,
+              color: connector === c.chave ? (T.accent) : T.muted,
             }}
           >
             {c.nome}
@@ -1694,21 +1858,81 @@ function ConectoresRiscoView({ T, token }) {
           className="polaris-mono"
           style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "10px 12px", color: T.text, fontSize: 12.5, outline: "none", resize: "vertical" }}
         />
-        {erroParams && <div style={{ color: "#C1443C", fontSize: 11.5, marginTop: 4 }}>{erroParams}</div>}
+        {erroParams && <div style={{ color: T.error, fontSize: 11.5, marginTop: 4 }}>{erroParams}</div>}
       </div>
 
-      <button onClick={executar} disabled={enviando} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: 8, padding: "11px 18px", color: "#12151A", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
+      <button onClick={executar} disabled={enviando} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: 8, padding: "11px 18px", color: T.onAccent, fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
         {enviando ? "Executando..." : "Executar"}
       </button>
 
       {resultado && (
-        <div style={{ marginTop: 16, padding: "12px 14px", borderRadius: 10, border: `1px solid ${resultado.ok ? "#8FB3AA" : "#C1443C"}`, background: T.panelAlt }}>
-          <div className="polaris-mono" style={{ fontSize: 12.5, color: resultado.ok ? "#8FB3AA" : "#C1443C", marginBottom: 4 }}>
+        <div style={{ marginTop: 16, padding: "12px 14px", borderRadius: 10, border: `1px solid ${resultado.ok ? T.success : T.error}`, background: T.panelAlt }}>
+          <div className="polaris-mono" style={{ fontSize: 12.5, color: resultado.ok ? T.success : T.error, marginBottom: 4 }}>
             {resultado.status === "pending_approval" ? "Aguardando aprovação" : resultado.ok ? "Executado ✓" : (resultado.erro || "Falha na execução")}
           </div>
           {resultado.mensagem && <div className="polaris-mono" style={{ fontSize: 11, color: T.muted }}>{resultado.mensagem}</div>}
         </div>
       )}
+    </div>
+  );
+}
+
+function AparenciaView({ T, tema, modo, setTema, setModo }) {
+  return (
+    <div>
+      <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginBottom: 16, lineHeight: 1.7 }}>
+        Sua escolha vale só pra sua tela — ninguém mais vê o tema que você escolheu. Conteúdo compartilhado (guias, dashboard executivo, o que sai em PDF ou link público) sempre usa Gelo Polar, independente do que você escolher aqui.
+      </div>
+
+      <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>
+        {[{ chave: "sol", nome: "☀️ Sol (claro)" }, { chave: "lua", nome: "🌙 Lua (escuro)" }].map((m) => (
+          <button
+            key={m.chave}
+            onClick={() => setModo(m.chave)}
+            className="polaris-mono"
+            style={{
+              flex: 1, padding: "11px 10px", borderRadius: 10, fontSize: 13, cursor: "pointer",
+              border: `1px solid ${modo === m.chave ? T.accent : T.border2}`,
+              background: modo === m.chave ? "rgba(79,195,247,0.10)" : "transparent",
+              color: modo === m.chave ? T.accent : T.muted, fontWeight: modo === m.chave ? 700 : 400,
+            }}
+          >
+            {m.nome}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+        {Object.keys(TEMAS_NOMEADOS).map((chave) => {
+          const paletaPreview = montarPaleta(chave, modo);
+          const ativo = tema === chave;
+          return (
+            <button
+              key={chave}
+              onClick={() => setTema(chave)}
+              style={{
+                textAlign: "left", cursor: "pointer", borderRadius: 12, padding: 12,
+                border: ativo ? `2px solid ${paletaPreview.accent}` : `1px solid ${T.border2}`,
+                background: paletaPreview.bg,
+              }}
+            >
+              <div style={{ display: "flex", gap: 5, marginBottom: 9 }}>
+                <div style={{ width: 18, height: 18, borderRadius: 999, background: paletaPreview.accent, border: `1px solid ${paletaPreview.border}` }} />
+                <div style={{ width: 18, height: 18, borderRadius: 999, background: paletaPreview.accent2, border: `1px solid ${paletaPreview.border}` }} />
+                <div style={{ width: 18, height: 18, borderRadius: 999, background: paletaPreview.card, border: `1px solid ${paletaPreview.border}` }} />
+              </div>
+              <div className="polaris-mono" style={{ fontSize: 12.5, fontWeight: 700, color: paletaPreview.text }}>
+                {TEMAS_NOMEADOS[chave].nome} {ativo && "✓"}
+              </div>
+              {chave === TEMA_PADRAO && (
+                <div className="polaris-mono" style={{ fontSize: 9, color: paletaPreview.muted, marginTop: 3, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                  Padrão
+                </div>
+              )}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -1745,10 +1969,10 @@ function EnviarFeedbackView({ T, token }) {
         rows={4}
         style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "10px 12px", color: T.text, fontSize: 13.5, marginBottom: 10, outline: "none", resize: "vertical", fontFamily: "inherit" }}
       />
-      <button onClick={enviar} disabled={enviando} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: 8, padding: "11px 18px", color: "#12151A", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
+      <button onClick={enviar} disabled={enviando} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: 8, padding: "11px 18px", color: T.onAccent, fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
         {enviando ? "Enviando..." : "Enviar"}
       </button>
-      {enviado && <div style={{ marginTop: 12, fontSize: 12.5, color: "#8FB3AA" }}>Enviado ✓</div>}
+      {enviado && <div style={{ marginTop: 12, fontSize: 12.5, color: T.success }}>Enviado ✓</div>}
     </div>
   );
 }
@@ -1785,21 +2009,21 @@ function CaixaFeedbackView({ T, token }) {
       {feedback && feedback.map((f) => (
         <div key={f.id} onClick={() => !f.lida && marcarLido(f.id)} style={{
           padding: "12px 10px", marginBottom: 8, borderRadius: 8, cursor: f.lida ? "default" : "pointer",
-          border: `1px solid ${f.lida ? T.borderSoft : "#B8935A"}`,
+          border: `1px solid ${f.lida ? T.borderSoft : T.accent}`,
           background: f.lida ? "transparent" : "rgba(184,147,90,0.06)",
         }}>
           <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4, alignItems: "center", gap: 8 }}>
             <span style={{ fontSize: 12.5, fontWeight: 700, color: T.text, display: "flex", alignItems: "center", gap: 6 }}>
               {f.de_nome}
               {f.tipo === "pedido_plano" && (
-                <span className="polaris-mono" style={{ fontSize: 8.5, fontWeight: 700, background: "#B8935A", color: "#12151A", padding: "2px 6px", borderRadius: 999, letterSpacing: "0.04em" }}>PEDIDO DE PLANO</span>
+                <span className="polaris-mono" style={{ fontSize: 8.5, fontWeight: 700, background: T.accent, color: T.onAccent, padding: "2px 6px", borderRadius: 999, letterSpacing: "0.04em" }}>PEDIDO DE PLANO</span>
               )}
             </span>
             <span className="polaris-mono" style={{ fontSize: 9.5, color: T.faint, flexShrink: 0 }}>{new Date(f.ts * 1000).toLocaleString("pt-BR")}</span>
           </div>
           <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.6 }}>{f.mensagem}</div>
           {f.tipo === "pedido_plano" && (
-            <div className="polaris-mono" style={{ fontSize: 10.5, color: "#B8935A", marginTop: 4 }}>
+            <div className="polaris-mono" style={{ fontSize: 10.5, color: T.accent, marginTop: 4 }}>
               Ajusta o campo 'plano' de {f.de_slug} pra '{f.plano_desejado}' no config.php quando aprovar.
             </div>
           )}
@@ -1867,7 +2091,7 @@ function MeuPerfilView({ T, token, onAtualizado, irParaContatos }) {
           }}>
             {!avatarPreview && "👤"}
           </div>
-          <span className="polaris-mono" style={{ fontSize: 11, color: "#B8935A" }}>Trocar foto</span>
+          <span className="polaris-mono" style={{ fontSize: 11, color: T.accent }}>Trocar foto</span>
           <input type="file" accept="image/*" onChange={escolherFoto} style={{ display: "none" }} />
         </label>
       </div>
@@ -1880,12 +2104,12 @@ function MeuPerfilView({ T, token, onAtualizado, irParaContatos }) {
         rows={4}
         style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "10px 12px", color: T.text, fontSize: 13.5, marginBottom: 14, outline: "none", resize: "vertical", fontFamily: "inherit" }}
       />
-      <button onClick={salvar} disabled={salvando} className="polaris-mono" style={{ width: "100%", background: "#B8935A", border: "none", borderRadius: 8, padding: "11px", color: "#12151A", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
+      <button onClick={salvar} disabled={salvando} className="polaris-mono" style={{ width: "100%", background: T.accent, border: "none", borderRadius: 8, padding: "11px", color: T.onAccent, fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
         {salvando ? "Salvando..." : "Salvar perfil"}
       </button>
-      {salvo && <div style={{ marginTop: 10, fontSize: 12.5, color: "#8FB3AA", textAlign: "center" }}>Salvo ✓</div>}
+      {salvo && <div style={{ marginTop: 10, fontSize: 12.5, color: T.success, textAlign: "center" }}>Salvo ✓</div>}
 
-      <button onClick={irParaContatos} className="polaris-mono" style={{ marginTop: 20, width: "100%", background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px", color: "#B8935A", fontSize: 12, cursor: "pointer" }}>
+      <button onClick={irParaContatos} className="polaris-mono" style={{ marginTop: 20, width: "100%", background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px", color: T.accent, fontSize: 12, cursor: "pointer" }}>
         Meus contatos →
       </button>
     </div>
@@ -1932,20 +2156,20 @@ function AcessoDiretoView({ T, token }) {
       </div>
       <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome da pessoa" style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "10px 12px", color: T.text, fontSize: 13.5, marginBottom: 10, outline: "none" }} />
       <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-mail (opcional)" style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "10px 12px", color: T.text, fontSize: 13.5, marginBottom: 14, outline: "none" }} />
-      <button onClick={criar} disabled={criando} className="polaris-mono" style={{ width: "100%", background: "#B8935A", border: "none", borderRadius: 8, padding: "11px", color: "#12151A", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
+      <button onClick={criar} disabled={criando} className="polaris-mono" style={{ width: "100%", background: T.accent, border: "none", borderRadius: 8, padding: "11px", color: T.onAccent, fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
         {criando ? "Criando..." : "Gerar token"}
       </button>
 
       {resultado?.token && (
-        <div style={{ marginTop: 16, padding: 14, borderRadius: 10, border: "1px solid #B8935A", background: "rgba(184,147,90,0.08)" }}>
+        <div style={{ marginTop: 16, padding: 14, borderRadius: 10, border: `1px solid ${T.accent}`, background: "rgba(184,147,90,0.08)" }}>
           <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginBottom: 6 }}>Token de {resultado.nome}:</div>
-          <div className="polaris-mono" style={{ fontSize: 15, color: "#D9BC8C", fontWeight: 700, letterSpacing: "0.05em", wordBreak: "break-all" }}>{resultado.token}</div>
-          <button onClick={copiarToken} className="polaris-mono" style={{ marginTop: 10, background: "none", border: `1px solid ${T.border}`, borderRadius: 6, padding: "6px 12px", color: "#B8935A", fontSize: 11, cursor: "pointer" }}>
+          <div className="polaris-mono" style={{ fontSize: 15, color: T.warn, fontWeight: 700, letterSpacing: "0.05em", wordBreak: "break-all" }}>{resultado.token}</div>
+          <button onClick={copiarToken} className="polaris-mono" style={{ marginTop: 10, background: "none", border: `1px solid ${T.border}`, borderRadius: 6, padding: "6px 12px", color: T.accent, fontSize: 11, cursor: "pointer" }}>
             Copiar
           </button>
         </div>
       )}
-      {resultado?.erro && <div style={{ marginTop: 12, fontSize: 12.5, color: "#E38B84" }}>{resultado.erro}</div>}
+      {resultado?.erro && <div style={{ marginTop: 12, fontSize: 12.5, color: T.errorSoft }}>{resultado.erro}</div>}
     </div>
   );
 }
@@ -2016,7 +2240,7 @@ function MeusContatosView({ T, token }) {
 
   return (
     <div>
-      <button onClick={importarDoCelular} disabled={importando} className="polaris-mono" style={{ width: "100%", background: "none", border: `1px solid #B8935A`, borderRadius: 8, padding: "11px", color: "#D9BC8C", fontSize: 12.5, cursor: "pointer", marginBottom: 8 }}>
+      <button onClick={importarDoCelular} disabled={importando} className="polaris-mono" style={{ width: "100%", background: "none", border: `1px solid ${T.accent}`, borderRadius: 8, padding: "11px", color: T.warn, fontSize: 12.5, cursor: "pointer", marginBottom: 8 }}>
         {importando ? "Importando..." : "📱 Importar contatos do celular"}
       </button>
       {msgImportacao && <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginBottom: 14, textAlign: "center" }}>{msgImportacao}</div>}
@@ -2024,7 +2248,7 @@ function MeusContatosView({ T, token }) {
       <div style={{ display: "flex", gap: 6, marginBottom: 16 }}>
         <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome" style={{ flex: 1, background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "9px 10px", color: T.text, fontSize: 12.5, outline: "none" }} />
         <input value={telefone} onChange={(e) => setTelefone(e.target.value)} placeholder="Telefone" style={{ flex: 1, background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "9px 10px", color: T.text, fontSize: 12.5, outline: "none" }} />
-        <button onClick={adicionar} style={{ background: "#B8935A", border: "none", borderRadius: 8, padding: "0 14px", color: "#12151A", fontWeight: 600, cursor: "pointer" }}>+</button>
+        <button onClick={adicionar} style={{ background: T.accent, border: "none", borderRadius: 8, padding: "0 14px", color: T.onAccent, fontWeight: 600, cursor: "pointer" }}>+</button>
       </div>
 
       {contatos && contatos.length === 0 && (
@@ -2036,7 +2260,7 @@ function MeusContatosView({ T, token }) {
             <div style={{ fontSize: 13, color: T.text }}>{c.nome}</div>
             {c.telefone && <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted }}>{c.telefone}</div>}
           </div>
-          <button onClick={() => remover(c.id)} style={{ background: "none", border: "none", color: "#E38B84", cursor: "pointer", fontSize: 14 }}>✕</button>
+          <button onClick={() => remover(c.id)} style={{ background: "none", border: "none", color: T.errorSoft, cursor: "pointer", fontSize: 14 }}>✕</button>
         </div>
       ))}
     </div>
@@ -2064,10 +2288,10 @@ function LeadsView({ T, token }) {
   return (
     <div>
       <div style={{ display: "flex", gap: 6, marginBottom: 16 }}>
-        <button onClick={() => setAba("polaris")} className="polaris-mono" style={{ fontSize: 11.5, padding: "6px 14px", borderRadius: 999, cursor: "pointer", border: aba === "polaris" ? "1px solid #B8935A" : `1px solid ${T.border}`, background: aba === "polaris" ? "rgba(184,147,90,0.15)" : "transparent", color: aba === "polaris" ? "#B8935A" : T.muted }}>
+        <button onClick={() => setAba("polaris")} className="polaris-mono" style={{ fontSize: 11.5, padding: "6px 14px", borderRadius: 999, cursor: "pointer", border: aba === "polaris" ? `1px solid ${T.accent}` : `1px solid ${T.border}`, background: aba === "polaris" ? "rgba(184,147,90,0.15)" : "transparent", color: aba === "polaris" ? T.accent : T.muted }}>
           Polaris ({leadsPolaris ? leadsPolaris.length : "…"})
         </button>
-        <button onClick={() => setAba("produto")} className="polaris-mono" style={{ fontSize: 11.5, padding: "6px 14px", borderRadius: 999, cursor: "pointer", border: aba === "produto" ? "1px solid #B8935A" : `1px solid ${T.border}`, background: aba === "produto" ? "rgba(184,147,90,0.15)" : "transparent", color: aba === "produto" ? "#B8935A" : T.muted }}>
+        <button onClick={() => setAba("produto")} className="polaris-mono" style={{ fontSize: 11.5, padding: "6px 14px", borderRadius: 999, cursor: "pointer", border: aba === "produto" ? `1px solid ${T.accent}` : `1px solid ${T.border}`, background: aba === "produto" ? "rgba(184,147,90,0.15)" : "transparent", color: aba === "produto" ? T.accent : T.muted }}>
           Produto ({leadsProduto ? leadsProduto.length : "…"})
         </button>
       </div>
@@ -2078,7 +2302,7 @@ function LeadsView({ T, token }) {
         <div key={i} style={{ padding: "10px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
           <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text }}>{l.nome}</div>
           <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginTop: 2 }}>{l.email} {l.whatsapp ? `· ${l.whatsapp}` : ""}</div>
-          {l.interesse && <div className="polaris-mono" style={{ fontSize: 10.5, color: "#B8935A", marginTop: 2 }}>{l.interesse}</div>}
+          {l.interesse && <div className="polaris-mono" style={{ fontSize: 10.5, color: T.accent, marginTop: 2 }}>{l.interesse}</div>}
           <div className="polaris-mono" style={{ fontSize: 10, color: T.faint, marginTop: 2 }}>{new Date(l.ts * 1000).toLocaleString("pt-BR")}</div>
         </div>
       ))}
@@ -2131,11 +2355,11 @@ function PainelHomeView({ T, token, souAdmin, irParaCaixaFeedback, irParaLeads }
     <div>
       <div style={{ display: "flex", gap: 10, marginBottom: 18 }}>
         <div style={{ flex: 1, background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 10, padding: 14, textAlign: "center" }}>
-          <div style={{ fontSize: 22, fontWeight: 700, color: "#8FB3AA" }}>{qtdOnline}</div>
+          <div style={{ fontSize: 22, fontWeight: 700, color: T.success }}>{qtdOnline}</div>
           <div className="polaris-mono" style={{ fontSize: 9.5, color: T.muted, textTransform: "uppercase", marginTop: 2 }}>Online agora</div>
         </div>
         <div style={{ flex: 1, background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 10, padding: 14, textAlign: "center" }}>
-          <div style={{ fontSize: 22, fontWeight: 700, color: "#B8935A" }}>{pessoas ? pessoas.length : "—"}</div>
+          <div style={{ fontSize: 22, fontWeight: 700, color: T.accent }}>{pessoas ? pessoas.length : "—"}</div>
           <div className="polaris-mono" style={{ fontSize: 9.5, color: T.muted, textTransform: "uppercase", marginTop: 2 }}>Total de pessoas</div>
         </div>
       </div>
@@ -2144,19 +2368,19 @@ function PainelHomeView({ T, token, souAdmin, irParaCaixaFeedback, irParaLeads }
       {pessoas && pessoas.map((p) => (
         <div key={p.slug} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "9px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ width: 8, height: 8, borderRadius: 999, background: p.online ? "#3E6B63" : "#5C6068", boxShadow: p.online ? "0 0 6px #3E6B63" : "none" }} />
+            <span style={{ width: 8, height: 8, borderRadius: 999, background: p.online ? T.successDot : "#5C6068", boxShadow: p.online ? "0 0 6px #3E6B63" : "none" }} />
             <span style={{ fontSize: 13, color: T.text }}>{p.nome}</span>
           </div>
-          <span className="polaris-mono" style={{ fontSize: 10.5, color: p.online ? "#8FB3AA" : T.faint }}>
+          <span className="polaris-mono" style={{ fontSize: 10.5, color: p.online ? T.success : T.faint }}>
             {p.online ? "online" : formatarUltimaVez(p.ultima_atividade)}
           </span>
         </div>
       ))}
 
-      <button onClick={irParaCaixaFeedback} className="polaris-mono" style={{ marginTop: 20, width: "100%", background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px", color: "#B8935A", fontSize: 12, cursor: "pointer" }}>
+      <button onClick={irParaCaixaFeedback} className="polaris-mono" style={{ marginTop: 20, width: "100%", background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px", color: T.accent, fontSize: 12, cursor: "pointer" }}>
         Ver caixa de feedback →
       </button>
-      <button onClick={irParaLeads} className="polaris-mono" style={{ marginTop: 8, width: "100%", background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px", color: "#B8935A", fontSize: 12, cursor: "pointer" }}>
+      <button onClick={irParaLeads} className="polaris-mono" style={{ marginTop: 8, width: "100%", background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px", color: T.accent, fontSize: 12, cursor: "pointer" }}>
         Ver leads capturados →
       </button>
     </div>
@@ -2221,7 +2445,7 @@ function BlogAdminView({ T, token }) {
         <input value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder="Título" style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "9px 12px", color: T.text, fontSize: 13, marginBottom: 8, outline: "none" }} />
         <input value={resumo} onChange={(e) => setResumo(e.target.value)} placeholder="Resumo curto (opcional, aparece na lista)" style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "9px 12px", color: T.text, fontSize: 13, marginBottom: 8, outline: "none" }} />
         <textarea value={conteudo} onChange={(e) => setConteudo(e.target.value)} placeholder="Conteúdo do post" rows={6} style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "9px 12px", color: T.text, fontSize: 13, marginBottom: 8, outline: "none", resize: "vertical", fontFamily: "inherit" }} />
-        <button onClick={publicar} disabled={publicando} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: 8, padding: "9px 16px", color: "#12151A", fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>
+        <button onClick={publicar} disabled={publicando} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: 8, padding: "9px 16px", color: T.onAccent, fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>
           {publicando ? "Publicando..." : "Publicar"}
         </button>
       </div>
@@ -2233,14 +2457,14 @@ function BlogAdminView({ T, token }) {
         <div key={p.slug} style={{ padding: "12px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text }}>{p.titulo}</div>
-            <span className="polaris-mono" style={{ fontSize: 10, color: p.publicado ? "#8FB3AA" : T.faint }}>{p.publicado ? "publicado" : "rascunho"}</span>
+            <span className="polaris-mono" style={{ fontSize: 10, color: p.publicado ? T.success : T.faint }}>{p.publicado ? "publicado" : "rascunho"}</span>
           </div>
           <div className="polaris-mono" style={{ fontSize: 10, color: T.faint, marginTop: 3 }}>{new Date(p.ts * 1000).toLocaleDateString("pt-BR")} · /blog.php?post={p.slug}</div>
           <div style={{ display: "flex", gap: 10, marginTop: 6 }}>
-            <button onClick={() => alternarPublicado(p)} style={{ background: "none", border: "none", color: "#B8935A", cursor: "pointer", fontSize: 11.5, padding: 0 }}>
+            <button onClick={() => alternarPublicado(p)} style={{ background: "none", border: "none", color: T.accent, cursor: "pointer", fontSize: 11.5, padding: 0 }}>
               {p.publicado ? "Despublicar" : "Publicar"}
             </button>
-            <button onClick={() => excluir(p.slug)} style={{ background: "none", border: "none", color: "#E38B84", cursor: "pointer", fontSize: 11.5, padding: 0 }}>
+            <button onClick={() => excluir(p.slug)} style={{ background: "none", border: "none", color: T.errorSoft, cursor: "pointer", fontSize: 11.5, padding: 0 }}>
               Excluir
             </button>
           </div>
@@ -2290,11 +2514,11 @@ function MensagemTodosView({ T, token }) {
         rows={4}
         style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "10px 12px", color: T.text, fontSize: 13.5, marginBottom: 10, outline: "none", resize: "vertical", fontFamily: "inherit" }}
       />
-      <button onClick={enviar} disabled={enviando} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: 8, padding: "11px 18px", color: "#12151A", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
+      <button onClick={enviar} disabled={enviando} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: 8, padding: "11px 18px", color: T.onAccent, fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
         {enviando ? "Enviando..." : "Enviar pra todos os sócios"}
       </button>
       {resultado && (
-        <div style={{ marginTop: 12, fontSize: 12.5, color: resultado.ok ? "#8FB3AA" : "#E38B84" }}>{resultado.texto}</div>
+        <div style={{ marginTop: 12, fontSize: 12.5, color: resultado.ok ? T.success : T.errorSoft }}>{resultado.texto}</div>
       )}
     </div>
   );
@@ -2307,7 +2531,7 @@ function NotificacoesView({ T, souAdmin, token, notificacoesProp, marcarComoLida
   const [publicando, setPublicando] = useState(false);
   const [expandida, setExpandida] = useState(null);
 
-  const TIPO_COR = { aviso: "#8354E8", upgrade: "#B8935A", urgente: "#C1443C" };
+  const TIPO_COR = { aviso: T.premium, upgrade: T.accent, urgente: T.error };
   const TIPO_ICONE = { aviso: "📣", upgrade: "🚀", urgente: "⚠️" };
 
   const publicar = async () => {
@@ -2347,7 +2571,7 @@ function NotificacoesView({ T, souAdmin, token, notificacoesProp, marcarComoLida
               }}>{TIPO_ICONE[t]} {t}</button>
             ))}
           </div>
-          <button onClick={publicar} disabled={publicando} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: 8, padding: "9px 16px", color: "#12151A", fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>
+          <button onClick={publicar} disabled={publicando} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: 8, padding: "9px 16px", color: T.onAccent, fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>
             {publicando ? "Publicando..." : "Publicar"}
           </button>
         </div>
@@ -2451,7 +2675,7 @@ function ConversasView({ T, token, onAbrirConversa, onNovaConversa }) {
         <button
           type="button"
           onClick={() => onAbrirConversa && onAbrirConversa(conversaAberta)}
-          style={{ background: "#B8935A", border: "none", borderRadius: 8, padding: "11px 18px", color: "#12151A", fontWeight: 600, fontSize: 13, cursor: "pointer", width: "100%" }}
+          style={{ background: T.accent, border: "none", borderRadius: 8, padding: "11px 18px", color: T.onAccent, fontWeight: 600, fontSize: 13, cursor: "pointer", width: "100%" }}
         >
           Continuar essa conversa
         </button>
@@ -2464,7 +2688,7 @@ function ConversasView({ T, token, onAbrirConversa, onNovaConversa }) {
       <button
         type="button"
         onClick={() => onNovaConversa && onNovaConversa()}
-        style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px", color: "#B8935A", fontSize: 12.5, cursor: "pointer", width: "100%", marginBottom: 12 }}
+        style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px", color: T.accent, fontSize: 12.5, cursor: "pointer", width: "100%", marginBottom: 12 }}
       >
         + Nova conversa
       </button>
@@ -2477,7 +2701,7 @@ function ConversasView({ T, token, onAbrirConversa, onNovaConversa }) {
         style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "9px 12px", color: T.text, fontSize: 12.5, marginBottom: 14, outline: "none" }}
       />
       {carregando && <div style={{ color: T.muted, fontSize: 12.5, textAlign: "center", padding: "16px 0" }}>Carregando…</div>}
-      {erro && <div style={{ color: "#C1443C", fontSize: 12.5 }}>{erro}</div>}
+      {erro && <div style={{ color: T.error, fontSize: 12.5 }}>{erro}</div>}
       {!carregando && !erro && conversas.length === 0 && (
         <div style={{ color: T.muted, fontSize: 12.5, textAlign: "center", padding: "16px 0" }}>
           {busca ? "Nenhuma conversa encontrada." : "Nenhuma conversa salva ainda."}
@@ -2567,12 +2791,12 @@ function MinhaTarefaView({ T, token }) {
       )}
       {status !== "idle" && (
         <div style={{ marginBottom: 14, fontSize: 13.5, color: T.text }}>
-          {nomeTarefa} — <span style={{ fontWeight: 600, color: status === "iniciada" ? "#3E6B63" : status === "pausada" ? "#B8935A" : "#7A8394" }}>{status}</span>
+          {nomeTarefa} — <span style={{ fontWeight: 600, color: status === "iniciada" ? T.successDot : status === "pausada" ? T.accent : "#7A8394" }}>{status}</span>
         </div>
       )}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button type="button" onClick={iniciar} disabled={status !== "idle" || carregando}
-          style={{ background: status !== "idle" || carregando ? T.panelAlt : "#B8935A", border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px 16px", color: status !== "idle" || carregando ? T.muted : "#12151A", fontWeight: 600, fontSize: 12.5, cursor: status !== "idle" || carregando ? "not-allowed" : "pointer" }}>
+          style={{ background: status !== "idle" || carregando ? T.panelAlt : T.accent, border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px 16px", color: status !== "idle" || carregando ? T.muted : T.onAccent, fontWeight: 600, fontSize: 12.5, cursor: status !== "idle" || carregando ? "not-allowed" : "pointer" }}>
           Iniciar
         </button>
         <button type="button" onClick={pausar} disabled={status !== "iniciada" || carregando}
@@ -2584,12 +2808,12 @@ function MinhaTarefaView({ T, token }) {
           Concluir
         </button>
         {status === "concluida" && (
-          <button type="button" onClick={novaTarefa} className="polaris-mono" style={{ background: "none", border: "none", color: "#B8935A", fontSize: 12.5, cursor: "pointer" }}>
+          <button type="button" onClick={novaTarefa} className="polaris-mono" style={{ background: "none", border: "none", color: T.accent, fontSize: 12.5, cursor: "pointer" }}>
             Nova tarefa
           </button>
         )}
       </div>
-      {erro && <div style={{ color: "#C1443C", fontSize: 12.5, marginTop: 10 }}>{erro}</div>}
+      {erro && <div style={{ color: T.error, fontSize: 12.5, marginTop: 10 }}>{erro}</div>}
     </div>
   );
 }
@@ -2617,7 +2841,7 @@ function TarefasAdminView({ T, token }) {
   }, [token]);
 
   if (carregando) return <div style={{ color: T.muted, fontSize: 12.5, textAlign: "center", padding: "16px 0" }}>Carregando…</div>;
-  if (erro) return <div style={{ color: "#C1443C", fontSize: 12.5 }}>{erro}</div>;
+  if (erro) return <div style={{ color: T.error, fontSize: 12.5 }}>{erro}</div>;
   if (tarefas.length === 0) return <div style={{ color: T.muted, fontSize: 12.5, textAlign: "center", padding: "16px 0" }}>Nenhuma tarefa registrada.</div>;
 
   return (
@@ -2650,8 +2874,8 @@ function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado) {
   ].filter((g) => (!g.apenasAdmin || souAdmin) && (!g.precisaGuia || (guiasDisponiveis || []).length > 0) && (!g.precisaJogos || (jogosLiberado && jogosLiberado.url)));
 }
 
-function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, grupoInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onNovaConversa, onFalar, tourAutomatico }) {
-  const T = THEMES[theme];
+function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, grupoInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onNovaConversa, onFalar, tourAutomatico }) {
+  const T = montarPaleta(tema, modo);
   const [vista, setVista] = useState(vistaInicial || "recursos"); // "recursos" | "historico" | "custos" | "notificacoes"
   // A gaveta lateral (hambúrguer) pode abrir o painel já dentro de um grupo
   // específico (ex.: tocou em "Sistema" na gaveta) — grupoInicial carrega
@@ -2701,10 +2925,10 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
   };
 
   const CORES_PRIORIDADE = [
-    { chave: "ouro", cor: "#B8935A" },
-    { chave: "vermelho", cor: "#C1443C" },
-    { chave: "verde", cor: "#3E6B63" },
-    { chave: "violeta", cor: "#8354E8" },
+    { chave: "ouro", cor: T.accent },
+    { chave: "vermelho", cor: T.error },
+    { chave: "verde", cor: T.successDot },
+    { chave: "violeta", cor: T.premium },
   ];
 
   const abrirHistorico = async () => {
@@ -3221,6 +3445,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
     { grupo: "conversar", Icon: IconPerfilSecreto, nome: "Polaris Shield", detalhe: "Limpeza de cache e arquivos temporários — só no app Android nativo instalado", acao: () => { if (window.AndroidNative && window.AndroidNative.abrirLimpeza) { window.AndroidNative.abrirLimpeza(); } else { alert("Esse recurso só funciona no app Android nativo instalado, não no navegador."); } }, acaoLabel: "Abrir" },
     { grupo: "conversar", Icon: IconFinanceiro, nome: "Meu desempenho", detalhe: "Registra sua evolução em qualquer projeto (mapa, canal, conteúdo) — com data automática", acao: abrirRanking, acaoLabel: "Ver/Adicionar" },
     { grupo: "conversar", Icon: IconFinanceiro, nome: "Meu plano", detalhe: "Seu plano atual, uso do limite diário, e como pedir upgrade", acao: abrirMeuPlano, acaoLabel: "Ver plano" },
+    { grupo: "conversar", Icon: IconFinanceiro, nome: "Aparência", detalhe: "Escolhe seu tema (7 opções) e claro/escuro — só muda a sua tela, ninguém mais vê", acao: () => setVista("aparencia"), acaoLabel: "Escolher tema" },
     { grupo: "conversar", Icon: IconPerfilSecreto, nome: "Segurança", detalhe: "Como seu acesso e suas conversas são protegidos", acao: () => setVista("seguranca"), acaoLabel: "Ver segurança" },
     { grupo: "conversar", Icon: IconMultiusuario, nome: "Suporte", detalhe: "Precisa de ajuda? Fale direto com o time StarsPolaris", acao: () => setVista("suporte"), acaoLabel: "Ver suporte" },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Financeiro", detalhe: "Custos atuais e o que falta pra concluir o roadmap do projeto", acao: () => setVista("financeiro"), acaoLabel: "Ver financeiro", apenasAdmin: true },
@@ -3269,7 +3494,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
 
   // --- Selo "NOVO" — marca o que foi lançado nessa leva de melhorias,
   // some sozinho depois que a pessoa clica no item pela primeira vez. ---
-  const ITENS_NOVOS = ["Meu Perfil", "Meus contatos", "Blog", "Painel", "Leads capturados", "Mensagem pra todos", "Caixa de feedback", "Notificações", "Uso & créditos", "Agente sênior", "Modelo de IA", "Falar com o admin", "Polaris Shield", "Conversas", "Minha tarefa", "Painel de tarefas", "Dashboard Executivo", "Publicar nas redes sociais", "Vendas por plataforma", "Conectores de risco (Governed Executor)"];
+  const ITENS_NOVOS = ["Meu Perfil", "Meus contatos", "Blog", "Painel", "Leads capturados", "Mensagem pra todos", "Caixa de feedback", "Notificações", "Uso & créditos", "Agente sênior", "Modelo de IA", "Falar com o admin", "Polaris Shield", "Conversas", "Minha tarefa", "Painel de tarefas", "Dashboard Executivo", "Publicar nas redes sociais", "Vendas por plataforma", "Conectores de risco (Governed Executor)", "Aparência"];
   const [itensVistos, setItensVistos] = useState(() => {
     try { return new Set(JSON.parse(localStorage.getItem("polaris_itens_vistos") || "[]")); } catch (e) { return new Set(); }
   });
@@ -3339,7 +3564,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
         onClick={(e) => e.stopPropagation()}
         style={{
           width: "100%", maxWidth: 480, maxHeight: "80vh", overflowY: "auto",
-          background: theme === "dark" ? "rgba(22,27,36,0.82)" : T.panel,
+          background: modo === "lua" ? "rgba(22,27,36,0.82)" : T.panel,
           backdropFilter: "blur(18px) saturate(150%)", WebkitBackdropFilter: "blur(18px) saturate(150%)",
           borderTop: `1px solid ${T.border}`, borderLeft: `1px solid ${T.border}`, borderRight: `1px solid ${T.border}`,
           borderRadius: "16px 16px 0 0", padding: "18px 18px 28px", animation: "fadeUp 0.25s ease",
@@ -3349,16 +3574,16 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <div className="polaris-mono" style={{ fontSize: 11, letterSpacing: "0.2em", color: T.muted, textTransform: "uppercase" }}>
-            {vista === "conversas" ? "Conversas" : vista === "minhatarefa" ? "Minha tarefa" : vista === "tarefasadmin" ? "Painel de tarefas" : vista === "historico" ? "Histórico de conversas" : vista === "custos" ? "Gastos de hoje" : vista === "localizacao" ? "Localização" : vista === "mencoes" ? "Menções ao seu nome" : vista === "midias" ? "Fotos e vídeos" : vista === "voz" ? "Escolher voz" : vista === "financeiro" ? "Financeiro" : vista === "dashboardExecutivo" ? "Dashboard Executivo" : vista === "publicarRedes" ? "Publicar nas redes sociais" : vista === "vendasPlataforma" ? "Vendas por plataforma" : vista === "conectoresRisco" ? "Conectores de risco (Governed Executor)" : vista === "precadastros" ? "Pré-cadastros" : vista === "conectoresTodos" ? "Conectores das pessoas" : vista === "sobremim" ? "Sobre mim" : vista === "versiculo" ? "Versículo do dia" : vista === "sugerirlivro" ? "Sugerir livro" : vista === "pedidoslivros" ? "Pedidos de livros" : vista === "meusarquivos" ? "Meus arquivos" : vista === "ranking" ? "Meu desempenho" : vista === "meuplano" ? "Meu plano" : vista === "seguranca" ? "Segurança" : vista === "suporte" ? "Suporte" : vista === "biometria" ? "Biometria" : vista === "notificacoes" ? "Notificações" : vista === "mensagemtodos" ? "Mensagem pra todos" : vista === "enviarfeedback" ? "Falar com o admin" : vista === "caixafeedback" ? "Caixa de feedback" : vista === "blogadmin" ? "Blog" : vista === "painelhome" ? "Painel" : vista === "leadsview" ? "Leads capturados" : vista === "meuperfil" ? "Meu Perfil" : vista === "meuscontatos" ? "Meus Contatos" : vista === "acessodireto" ? "Criar acesso direto" : (vista === "recursos" && grupoAtivo) ? (GRUPOS.find((g) => g.key === grupoAtivo)?.nome || "Menu") : "Menu"}
+            {vista === "conversas" ? "Conversas" : vista === "minhatarefa" ? "Minha tarefa" : vista === "tarefasadmin" ? "Painel de tarefas" : vista === "historico" ? "Histórico de conversas" : vista === "custos" ? "Gastos de hoje" : vista === "localizacao" ? "Localização" : vista === "mencoes" ? "Menções ao seu nome" : vista === "midias" ? "Fotos e vídeos" : vista === "voz" ? "Escolher voz" : vista === "financeiro" ? "Financeiro" : vista === "dashboardExecutivo" ? "Dashboard Executivo" : vista === "publicarRedes" ? "Publicar nas redes sociais" : vista === "vendasPlataforma" ? "Vendas por plataforma" : vista === "conectoresRisco" ? "Conectores de risco (Governed Executor)" : vista === "aparencia" ? "Aparência" : vista === "precadastros" ? "Pré-cadastros" : vista === "conectoresTodos" ? "Conectores das pessoas" : vista === "sobremim" ? "Sobre mim" : vista === "versiculo" ? "Versículo do dia" : vista === "sugerirlivro" ? "Sugerir livro" : vista === "pedidoslivros" ? "Pedidos de livros" : vista === "meusarquivos" ? "Meus arquivos" : vista === "ranking" ? "Meu desempenho" : vista === "meuplano" ? "Meu plano" : vista === "seguranca" ? "Segurança" : vista === "suporte" ? "Suporte" : vista === "biometria" ? "Biometria" : vista === "notificacoes" ? "Notificações" : vista === "mensagemtodos" ? "Mensagem pra todos" : vista === "enviarfeedback" ? "Falar com o admin" : vista === "caixafeedback" ? "Caixa de feedback" : vista === "blogadmin" ? "Blog" : vista === "painelhome" ? "Painel" : vista === "leadsview" ? "Leads capturados" : vista === "meuperfil" ? "Meu Perfil" : vista === "meuscontatos" ? "Meus Contatos" : vista === "acessodireto" ? "Criar acesso direto" : (vista === "recursos" && grupoAtivo) ? (GRUPOS.find((g) => g.key === grupoAtivo)?.nome || "Menu") : "Menu"}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             {vista !== "recursos" && (
-              <button onClick={() => setVista("recursos")} className="polaris-mono" style={{ background: "none", border: "none", color: "#B8935A", fontSize: 11, cursor: "pointer", letterSpacing: "0.05em" }}>
+              <button onClick={() => setVista("recursos")} className="polaris-mono" style={{ background: "none", border: "none", color: T.accent, fontSize: 11, cursor: "pointer", letterSpacing: "0.05em" }}>
                 VOLTAR
               </button>
             )}
             {vista === "recursos" && !grupoAtivo && onSair && (
-              <button onClick={() => { if (confirm("Sair dessa conta? Você pode entrar de novo com o mesmo ou outro token.")) onSair(); }} className="polaris-mono" style={{ background: "none", border: "none", color: "#E38B84", fontSize: 11, cursor: "pointer", letterSpacing: "0.05em" }}>
+              <button onClick={() => { if (confirm("Sair dessa conta? Você pode entrar de novo com o mesmo ou outro token.")) onSair(); }} className="polaris-mono" style={{ background: "none", border: "none", color: T.errorSoft, fontSize: 11, cursor: "pointer", letterSpacing: "0.05em" }}>
                 SAIR
               </button>
             )}
@@ -3373,14 +3598,14 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
             onClick={() => { setTourAberto(true); setTourPasso(0); }}
             style={{
               width: "100%", display: "flex", alignItems: "center", gap: 14, padding: "14px 16px", marginBottom: 16,
-              background: "rgba(184,147,90,0.08)", border: "1px solid #B8935A", borderRadius: 14, cursor: "pointer", textAlign: "left",
+              background: "rgba(184,147,90,0.08)", border: `1px solid ${T.accent}`, borderRadius: 14, cursor: "pointer", textAlign: "left",
             }}
           >
             <div style={{ width: 46, height: 46, borderRadius: 999, background: T.panelAlt, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0, boxShadow: "0 0 16px rgba(184,147,90,0.25)" }}>
               <img src="/urso-mascote.png" alt="Polaris" style={{ width: 40, height: 40, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; e.target.parentElement.textContent = "🐻"; }} />
             </div>
             <div style={{ flex: 1 }}>
-              <div style={{ fontSize: 14, fontWeight: 700, color: "#D9BC8C" }}>Oi, eu sou o Polaris 👋</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: T.warn }}>Oi, eu sou o Polaris 👋</div>
               <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginTop: 2 }}>Toca aqui e eu te explico cada parte do menu</div>
             </div>
           </button>
@@ -3400,7 +3625,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: 14, fontWeight: 600, color: T.text, display: "flex", alignItems: "center", gap: 7 }}>
                 {g.nome}
-                {grupoTemNovo(g.key) && <span style={{ width: 7, height: 7, borderRadius: 999, background: "#8354E8", display: "inline-block" }} />}
+                {grupoTemNovo(g.key) && <span style={{ width: 7, height: 7, borderRadius: 999, background: T.premium, display: "inline-block" }} />}
               </div>
               <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginTop: 2 }}>{g.desc}</div>
             </div>
@@ -3410,7 +3635,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
 
         {vista === "recursos" && grupoAtivo && (
           <div>
-            <button onClick={() => setGrupoAtivo(null)} className="polaris-mono" style={{ background: "none", border: "none", color: "#B8935A", fontSize: 11, cursor: "pointer", letterSpacing: "0.05em", marginBottom: 12, padding: 0 }}>
+            <button onClick={() => setGrupoAtivo(null)} className="polaris-mono" style={{ background: "none", border: "none", color: T.accent, fontSize: 11, cursor: "pointer", letterSpacing: "0.05em", marginBottom: 12, padding: 0 }}>
               ‹ GRUPOS
             </button>
             {itens.filter((it) => it.grupo === grupoAtivo).map((it, i, arr) => (
@@ -3420,12 +3645,12 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                   <div style={{ fontSize: 14, fontWeight: 600, color: T.text, display: "flex", alignItems: "center", gap: 7 }}>
                     {it.nome}
                     {ITENS_NOVOS.includes(it.nome) && !itensVistos.has(it.nome) && (
-                      <span className="polaris-mono" style={{ fontSize: 8.5, fontWeight: 700, background: "#8354E8", color: "#fff", padding: "2px 6px", borderRadius: 999, letterSpacing: "0.04em" }}>NOVO</span>
+                      <span className="polaris-mono" style={{ fontSize: 8.5, fontWeight: 700, background: T.premium, color: "#fff", padding: "2px 6px", borderRadius: 999, letterSpacing: "0.04em" }}>NOVO</span>
                     )}
                   </div>
                   <div className="polaris-mono" style={{ fontSize: 11.5, color: T.muted, marginTop: 2, lineHeight: 1.5 }}>{it.detalhe}</div>
                   {it.acao && (
-                    <button onClick={() => { marcarItemVisto(it.nome); it.acao(); }} className="polaris-mono" style={{ marginTop: 8, background: T.borderSoft, border: `1px solid ${T.border}`, borderRadius: 6, padding: "6px 10px", color: "#B8935A", fontSize: 11, cursor: "pointer" }}>
+                    <button onClick={() => { marcarItemVisto(it.nome); it.acao(); }} className="polaris-mono" style={{ marginTop: 8, background: T.borderSoft, border: `1px solid ${T.border}`, borderRadius: 6, padding: "6px 10px", color: T.accent, fontSize: 11, cursor: "pointer" }}>
                       {it.acaoLabel}
                     </button>
                   )}
@@ -3446,9 +3671,9 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                     className="polaris-mono"
                     style={{
                       fontSize: 11, padding: "5px 10px", borderRadius: 999, cursor: "pointer",
-                      border: usuarioSelecionado === u.slug ? "1px solid #B8935A" : `1px solid ${T.border}`,
+                      border: usuarioSelecionado === u.slug ? `1px solid ${T.accent}` : `1px solid ${T.border}`,
                       background: usuarioSelecionado === u.slug ? "rgba(184,147,90,0.15)" : "transparent",
-                      color: usuarioSelecionado === u.slug ? "#B8935A" : T.muted,
+                      color: usuarioSelecionado === u.slug ? T.accent : T.muted,
                     }}
                   >
                     {u.nome.split(" ")[0]}
@@ -3460,20 +3685,20 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
               <button
                 onClick={() => { const novo = !mostrarArquivadas; setMostrarArquivadas(novo); carregarHistorico(usuarioSelecionado, novo, undefined); }}
                 className="polaris-mono"
-                style={{ fontSize: 10.5, color: mostrarArquivadas ? "#B8935A" : T.faint, background: "none", border: "none", cursor: "pointer", padding: 0 }}
+                style={{ fontSize: 10.5, color: mostrarArquivadas ? T.accent : T.faint, background: "none", border: "none", cursor: "pointer", padding: 0 }}
               >
                 {mostrarArquivadas ? "✓ Mostrando arquivadas" : "Mostrar arquivadas"}
               </button>
               <button
                 onClick={() => { const novo = !mostrarExcluidas; setMostrarExcluidas(novo); carregarHistorico(usuarioSelecionado, undefined, novo); }}
                 className="polaris-mono"
-                style={{ fontSize: 10.5, color: mostrarExcluidas ? "#C1443C" : T.faint, background: "none", border: "none", cursor: "pointer", padding: 0 }}
+                style={{ fontSize: 10.5, color: mostrarExcluidas ? T.error : T.faint, background: "none", border: "none", cursor: "pointer", padding: 0 }}
               >
                 {mostrarExcluidas ? "✓ Mostrando excluídas" : "Mostrar excluídas"}
               </button>
             </div>
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>Carregando…</div>}
-            {erroHistorico && <div style={{ color: "#C1443C", fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
+            {erroHistorico && <div style={{ color: T.error, fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
             {historico && historico.length === 0 && !carregando && (
               <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>Nenhuma conversa salva ainda.</div>
             )}
@@ -3484,7 +3709,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                 opacity: (msg.arquivada || msg.excluida) ? 0.5 : 1,
               }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                  <div className="polaris-mono" style={{ fontSize: 9.5, color: msg.role === "user" ? "#B8935A" : "#3E6B63", letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 3 }}>
+                  <div className="polaris-mono" style={{ fontSize: 9.5, color: msg.role === "user" ? T.accent : T.successDot, letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 3 }}>
                     {msg.role === "user" ? "Você" : "Polaris"} {msg.ts ? `· ${new Date(msg.ts * 1000).toLocaleString("pt-BR")}` : ""} {msg.arquivada ? "· arquivada" : ""} {msg.excluida ? "· excluída" : ""}
                   </div>
                   {msg.ts && (
@@ -3517,15 +3742,15 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                     )}
                     <div style={{ display: "flex", gap: 10 }}>
                       {msg.excluida ? (
-                        <button onClick={() => acaoMensagemHistorico("restaurar_mensagem_historico", msg.ts)} style={{ background: "none", border: "none", color: "#B8935A", cursor: "pointer", padding: 0 }}>
+                        <button onClick={() => acaoMensagemHistorico("restaurar_mensagem_historico", msg.ts)} style={{ background: "none", border: "none", color: T.accent, cursor: "pointer", padding: 0 }}>
                           Restaurar
                         </button>
                       ) : (
                         <React.Fragment>
-                          <button onClick={() => acaoMensagemHistorico(msg.arquivada ? "desarquivar_mensagem_historico" : "arquivar_mensagem_historico", msg.ts)} style={{ background: "none", border: "none", color: "#8FB3AA", cursor: "pointer", padding: 0 }}>
+                          <button onClick={() => acaoMensagemHistorico(msg.arquivada ? "desarquivar_mensagem_historico" : "arquivar_mensagem_historico", msg.ts)} style={{ background: "none", border: "none", color: T.success, cursor: "pointer", padding: 0 }}>
                             {msg.arquivada ? "Desarquivar" : "Arquivar"}
                           </button>
-                          <button onClick={() => acaoMensagemHistorico("excluir_mensagem_historico", msg.ts)} style={{ background: "none", border: "none", color: "#E38B84", cursor: "pointer", padding: 0 }}>
+                          <button onClick={() => acaoMensagemHistorico("excluir_mensagem_historico", msg.ts)} style={{ background: "none", border: "none", color: T.errorSoft, cursor: "pointer", padding: 0 }}>
                             Excluir
                           </button>
                         </React.Fragment>
@@ -3541,13 +3766,13 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
         {vista === "custos" && (
           <div>
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>Carregando…</div>}
-            {erroHistorico && <div style={{ color: "#C1443C", fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
+            {erroHistorico && <div style={{ color: T.error, fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
             {gastos && (
               <React.Fragment>
                 {gastoTotal !== null && gastos.length > 1 && (
                   <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 0 14px", borderBottom: `1px solid ${T.border}`, marginBottom: 6 }}>
                     <span className="polaris-mono" style={{ fontSize: 12, color: T.muted, textTransform: "uppercase", letterSpacing: "0.08em" }}>Total do dia</span>
-                    <span style={{ fontSize: 15, fontWeight: 700, color: "#B8935A" }}>${gastoTotal.toFixed(3)}</span>
+                    <span style={{ fontSize: 15, fontWeight: 700, color: T.accent }}>${gastoTotal.toFixed(3)}</span>
                   </div>
                 )}
                 {gastos.map((g, i) => {
@@ -3557,13 +3782,13 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                     <div key={g.slug} style={{ padding: "10px 0", borderBottom: i < gastos.length - 1 ? `1px solid ${T.borderSoft}` : "none" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: pct !== null ? 5 : 0 }}>
                         <span style={{ fontSize: 14, color: T.text }}>{g.nome}</span>
-                        <span className="polaris-mono" style={{ fontSize: 13, color: pct !== null && pct >= 90 ? "#C1443C" : T.muted2 }}>
+                        <span className="polaris-mono" style={{ fontSize: 13, color: pct !== null && pct >= 90 ? T.error : T.muted2 }}>
                           ${g.valor.toFixed(3)}{g.limite ? ` / $${g.limite.toFixed(2)}` : ""}
                         </span>
                       </div>
                       {pct !== null && (
                         <div style={{ width: "100%", height: 4, background: T.borderSoft, borderRadius: 999, overflow: "hidden" }}>
-                          <div style={{ width: `${pct}%`, height: "100%", background: pct >= 90 ? "#C1443C" : "#B8935A", borderRadius: 999 }} />
+                          <div style={{ width: `${pct}%`, height: "100%", background: pct >= 90 ? T.error : T.accent, borderRadius: 999 }} />
                         </div>
                       )}
                       {(provedores.anthropic || provedores.openai) && (
@@ -3583,7 +3808,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
         {vista === "localizacao" && (
           <div>
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>Carregando…</div>}
-            {erroHistorico && <div style={{ color: "#C1443C", fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
+            {erroHistorico && <div style={{ color: T.error, fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
             {localizacoes && localizacoes.length === 0 && !carregando && (
               <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>
                 Nenhuma localização recebida ainda. Só funciona pra quem usa o app Android nativo com a permissão aceita.
@@ -3596,7 +3821,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
         {vista === "mencoes" && (
           <div>
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>Carregando…</div>}
-            {erroHistorico && <div style={{ color: "#C1443C", fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
+            {erroHistorico && <div style={{ color: T.error, fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
             {mencoes && mencoes.length === 0 && !carregando && (
               <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>
                 Nenhuma menção registrada ainda.
@@ -3604,7 +3829,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
             )}
             {mencoes && mencoes.map((m, i) => (
               <div key={i} style={{ padding: "10px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
-                <div className="polaris-mono" style={{ fontSize: 9.5, color: "#B8935A", letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 3 }}>
+                <div className="polaris-mono" style={{ fontSize: 9.5, color: T.accent, letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 3 }}>
                   {m.nome} · {new Date(m.ts * 1000).toLocaleString("pt-BR")}
                 </div>
                 <div style={{ fontSize: 13.5, color: T.text, lineHeight: 1.5 }}>"{m.trecho}"</div>
@@ -3622,9 +3847,9 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                   className="polaris-mono"
                   style={{
                     fontSize: 11, padding: "5px 10px", borderRadius: 999, cursor: "pointer",
-                    border: usuarioSelecionadoMidia === null ? "1px solid #B8935A" : `1px solid ${T.border}`,
+                    border: usuarioSelecionadoMidia === null ? `1px solid ${T.accent}` : `1px solid ${T.border}`,
                     background: usuarioSelecionadoMidia === null ? "rgba(184,147,90,0.15)" : "transparent",
-                    color: usuarioSelecionadoMidia === null ? "#B8935A" : T.muted,
+                    color: usuarioSelecionadoMidia === null ? T.accent : T.muted,
                   }}
                 >
                   Todos
@@ -3636,9 +3861,9 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                     className="polaris-mono"
                     style={{
                       fontSize: 11, padding: "5px 10px", borderRadius: 999, cursor: "pointer",
-                      border: usuarioSelecionadoMidia === u.slug ? "1px solid #B8935A" : `1px solid ${T.border}`,
+                      border: usuarioSelecionadoMidia === u.slug ? `1px solid ${T.accent}` : `1px solid ${T.border}`,
                       background: usuarioSelecionadoMidia === u.slug ? "rgba(184,147,90,0.15)" : "transparent",
-                      color: usuarioSelecionadoMidia === u.slug ? "#B8935A" : T.muted,
+                      color: usuarioSelecionadoMidia === u.slug ? T.accent : T.muted,
                     }}
                   >
                     {u.nome.split(" ")[0]}
@@ -3649,12 +3874,12 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
             <button
               onClick={() => { const novo = !mostrarExcluidasMidia; setMostrarExcluidasMidia(novo); carregarMidias(usuarioSelecionadoMidia, novo); }}
               className="polaris-mono"
-              style={{ fontSize: 10.5, color: mostrarExcluidasMidia ? "#C1443C" : T.faint, background: "none", border: "none", cursor: "pointer", padding: 0, marginBottom: 10, display: "block" }}
+              style={{ fontSize: 10.5, color: mostrarExcluidasMidia ? T.error : T.faint, background: "none", border: "none", cursor: "pointer", padding: 0, marginBottom: 10, display: "block" }}
             >
               {mostrarExcluidasMidia ? "✓ Mostrando excluídas (lixeira)" : "Mostrar lixeira"}
             </button>
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>Carregando…</div>}
-            {erroHistorico && <div style={{ color: "#C1443C", fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
+            {erroHistorico && <div style={{ color: T.error, fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
             {midias && midias.length === 0 && !carregando && (
               <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>
                 Nenhuma foto ou vídeo registrado ainda.
@@ -3662,7 +3887,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
             )}
             {midias && midias.map((m, i) => {
               const rotulo = { upload: "enviou uma foto", download: `baixou um(a) ${m.tipo}`, geracao: "gerou uma imagem", bloqueado_moderacao: "tentou gerar conteúdo bloqueado" }[m.acao] || m.acao;
-              const cor = m.acao === "bloqueado_moderacao" ? "#C1443C" : "#B8935A";
+              const cor = m.acao === "bloqueado_moderacao" ? T.error : T.accent;
               return (
                 <div key={i} style={{ padding: "10px 0", borderBottom: `1px solid ${T.borderSoft}`, opacity: m.excluida ? 0.5 : 1 }}>
                   <div className="polaris-mono" style={{ fontSize: 9.5, color: cor, letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 3 }}>
@@ -3674,7 +3899,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                       <button
                         onClick={() => acaoMidia(m.excluida ? "restaurar_midia" : "excluir_midia", m.arquivo)}
                         className="polaris-mono"
-                        style={{ fontSize: 10.5, background: "none", border: `1px solid ${m.excluida ? "#B8935A" : "#C1443C"}`, borderRadius: 6, padding: "4px 9px", color: m.excluida ? "#D9BC8C" : "#E38B84", cursor: "pointer", flexShrink: 0 }}
+                        style={{ fontSize: 10.5, background: "none", border: `1px solid ${m.excluida ? T.accent : T.error}`, borderRadius: 6, padding: "4px 9px", color: m.excluida ? T.warn : T.errorSoft, cursor: "pointer", flexShrink: 0 }}
                       >
                         {m.excluida ? "Restaurar" : "Excluir"}
                       </button>
@@ -3699,7 +3924,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
               </div>
             )}
             {vozRecomendada && (
-              <div className="polaris-mono" style={{ fontSize: 10.5, color: "#B8935A", marginBottom: 10, lineHeight: 1.6 }}>
+              <div className="polaris-mono" style={{ fontSize: 10.5, color: T.accent, marginBottom: 10, lineHeight: 1.6 }}>
                 ★ Recomendada — a mais próxima de um tom grave e calmo, de comandante, sem soar robótico. Já é a padrão de quem nunca escolheu voz manualmente; toca nela pra confirmar antes de aprovar.
               </div>
             )}
@@ -3716,10 +3941,10 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                 <span style={{ fontSize: 14, color: T.text }}>
                   {v.name}
                   {vozRecomendada && v.name === vozRecomendada.name && (
-                    <span className="polaris-mono" style={{ marginLeft: 8, fontSize: 9.5, color: "#B8935A" }}>★ RECOMENDADA</span>
+                    <span className="polaris-mono" style={{ marginLeft: 8, fontSize: 9.5, color: T.accent }}>★ RECOMENDADA</span>
                   )}
                 </span>
-                {vozSelecionada === v.name && <span style={{ color: "#B8935A", fontSize: 16 }}>✓</span>}
+                {vozSelecionada === v.name && <span style={{ color: T.accent, fontSize: 16 }}>✓</span>}
               </button>
             ))}
             <div className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, marginTop: 14, lineHeight: 1.5 }}>
@@ -3731,15 +3956,18 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
 
         {vista === "financeiro" && <PolarisDashboard T={T} token={token} souAdmin={souAdmin} />}
 
-        {vista === "dashboardExecutivo" && <DashboardExecutivoView T={T} token={token} />}
+        {/* Gelo Polar fixo, nunca o tema pessoal — dashboard executivo é
+            conteúdo compartilhado/exportável (mesma regra de guias e PDF). */}
+        {vista === "dashboardExecutivo" && <DashboardExecutivoView T={PALETA_GELO_POLAR_FIXA} token={token} />}
         {vista === "publicarRedes" && <PublicarRedesSociaisView T={T} token={token} />}
         {vista === "vendasPlataforma" && <VendasPlataformaView T={T} token={token} />}
         {vista === "conectoresRisco" && <ConectoresRiscoView T={T} token={token} />}
+        {vista === "aparencia" && <AparenciaView T={T} tema={tema} modo={modo} setTema={setTema} setModo={setModo} />}
 
         {vista === "precadastros" && (
           <div>
-            <div style={{ marginBottom: 20, padding: 14, borderRadius: 10, border: "1px solid #B8935A", background: "rgba(184,147,90,0.06)" }}>
-              <div className="polaris-mono" style={{ fontSize: 11, color: "#B8935A", marginBottom: 8, textTransform: "uppercase" }}>Gerar acesso direto (venda ao vivo)</div>
+            <div style={{ marginBottom: 20, padding: 14, borderRadius: 10, border: `1px solid ${T.accent}`, background: "rgba(184,147,90,0.06)" }}>
+              <div className="polaris-mono" style={{ fontSize: 11, color: T.accent, marginBottom: 8, textTransform: "uppercase" }}>Gerar acesso direto (venda ao vivo)</div>
               <input value={nomeAcessoDireto} onChange={(e) => setNomeAcessoDireto(e.target.value)} placeholder="Nome da pessoa" style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "9px 12px", color: T.text, fontSize: 13, marginBottom: 8, outline: "none" }} />
               <select value={planoAcessoDireto} onChange={(e) => setPlanoAcessoDireto(e.target.value)} style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "9px 12px", color: T.text, fontSize: 13, marginBottom: 8, outline: "none" }}>
                 <option value="free">Free</option>
@@ -3747,18 +3975,18 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                 <option value="plus">Plus</option>
                 <option value="premium">Premium Empresarial</option>
               </select>
-              <button onClick={gerarAcessoDireto} disabled={gerandoAcesso} className="polaris-mono" style={{ width: "100%", background: "#B8935A", border: "none", borderRadius: 8, padding: "10px", color: "#12151A", fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>
+              <button onClick={gerarAcessoDireto} disabled={gerandoAcesso} className="polaris-mono" style={{ width: "100%", background: T.accent, border: "none", borderRadius: 8, padding: "10px", color: T.onAccent, fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>
                 {gerandoAcesso ? "Gerando..." : "Gerar token agora"}
               </button>
               {tokenGeradoDireto && (
                 <div style={{ marginTop: 10, background: T.panelAlt, borderRadius: 8, padding: 10 }}>
                   <div className="polaris-mono" style={{ fontSize: 10, color: T.muted, marginBottom: 4 }}>Token de {tokenGeradoDireto.nome} — copia e manda:</div>
-                  <div className="polaris-mono" style={{ fontSize: 12, color: "#D9BC8C", wordBreak: "break-all" }}>{tokenGeradoDireto.token}</div>
+                  <div className="polaris-mono" style={{ fontSize: 12, color: T.warn, wordBreak: "break-all" }}>{tokenGeradoDireto.token}</div>
                 </div>
               )}
             </div>
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>Carregando…</div>}
-            {erroHistorico && <div style={{ color: "#C1443C", fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
+            {erroHistorico && <div style={{ color: T.error, fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
             {precadastros && precadastros.length === 0 && !carregando && (
               <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>
                 Nenhum pedido de acesso ainda.
@@ -3771,29 +3999,29 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                 <div className="polaris-mono" style={{ fontSize: 10, color: T.faint, marginTop: 2 }}>
                   {new Date(pc.ts * 1000).toLocaleString("pt-BR")} · status: {pc.status}
                 </div>
-                <div className="polaris-mono" style={{ fontSize: 11, color: "#B8935A", marginTop: 4, background: T.panelAlt, padding: "5px 8px", borderRadius: 6, display: "inline-block" }}>
+                <div className="polaris-mono" style={{ fontSize: 11, color: T.accent, marginTop: 4, background: T.panelAlt, padding: "5px 8px", borderRadius: 6, display: "inline-block" }}>
                   senha: {pc.token}
                 </div>
                 {pc.status === "pendente" && (
                   <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                    <button onClick={() => responderPrecadastro(pc.token, "aprovar_precadastro")} className="polaris-mono" style={{ background: "rgba(184,147,90,0.15)", border: "1px solid #B8935A", borderRadius: 6, padding: "6px 12px", color: "#D9BC8C", fontSize: 11, cursor: "pointer" }}>
+                    <button onClick={() => responderPrecadastro(pc.token, "aprovar_precadastro")} className="polaris-mono" style={{ background: "rgba(184,147,90,0.15)", border: `1px solid ${T.accent}`, borderRadius: 6, padding: "6px 12px", color: T.warn, fontSize: 11, cursor: "pointer" }}>
                       Aprovar
                     </button>
-                    <button onClick={() => responderPrecadastro(pc.token, "rejeitar_precadastro")} className="polaris-mono" style={{ background: "rgba(193,68,60,0.1)", border: "1px solid #C1443C", borderRadius: 6, padding: "6px 12px", color: "#E38B84", fontSize: 11, cursor: "pointer" }}>
+                    <button onClick={() => responderPrecadastro(pc.token, "rejeitar_precadastro")} className="polaris-mono" style={{ background: "rgba(193,68,60,0.1)", border: `1px solid ${T.error}`, borderRadius: 6, padding: "6px 12px", color: T.errorSoft, fontSize: 11, cursor: "pointer" }}>
                       Rejeitar
                     </button>
                   </div>
                 )}
                 {pc.status === "aprovado" && (
                   <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                    <button onClick={() => responderPrecadastro(pc.token, "revogar_precadastro")} className="polaris-mono" style={{ background: "rgba(193,68,60,0.1)", border: "1px solid #C1443C", borderRadius: 6, padding: "6px 12px", color: "#E38B84", fontSize: 11, cursor: "pointer" }}>
+                    <button onClick={() => responderPrecadastro(pc.token, "revogar_precadastro")} className="polaris-mono" style={{ background: "rgba(193,68,60,0.1)", border: `1px solid ${T.error}`, borderRadius: 6, padding: "6px 12px", color: T.errorSoft, fontSize: 11, cursor: "pointer" }}>
                       Excluir acesso
                     </button>
                   </div>
                 )}
                 {pc.status === "revogado" && (
                   <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                    <button onClick={() => responderPrecadastro(pc.token, "restaurar_precadastro")} className="polaris-mono" style={{ background: "rgba(184,147,90,0.15)", border: "1px solid #B8935A", borderRadius: 6, padding: "6px 12px", color: "#D9BC8C", fontSize: 11, cursor: "pointer" }}>
+                    <button onClick={() => responderPrecadastro(pc.token, "restaurar_precadastro")} className="polaris-mono" style={{ background: "rgba(184,147,90,0.15)", border: `1px solid ${T.accent}`, borderRadius: 6, padding: "6px 12px", color: T.warn, fontSize: 11, cursor: "pointer" }}>
                       Restaurar acesso
                     </button>
                   </div>
@@ -3806,7 +4034,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
         {vista === "conectoresTodos" && (
           <div>
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>Carregando…</div>}
-            {erroHistorico && <div style={{ color: "#C1443C", fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
+            {erroHistorico && <div style={{ color: T.error, fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
             {conectoresPessoas && conectoresPessoas.length === 0 && !carregando && (
               <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>
                 Nenhuma pessoa cadastrada ainda.
@@ -3822,7 +4050,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                     {p.plataformas.map((chave) => {
                       const info = CONECTORES_DISPONIVEIS.find((c) => c.chave === chave);
                       return (
-                        <span key={chave} className="polaris-mono" style={{ fontSize: 10.5, padding: "4px 9px", borderRadius: 999, border: "1px solid #B8935A", color: "#D9BC8C" }}>
+                        <span key={chave} className="polaris-mono" style={{ fontSize: 10.5, padding: "4px 9px", borderRadius: 999, border: `1px solid ${T.accent}`, color: T.warn }}>
                           {info ? info.nome : chave}
                         </span>
                       );
@@ -3850,7 +4078,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                   rows={7}
                   style={{ width: "100%", background: T.input, border: `1px solid ${T.border2}`, borderRadius: 10, padding: 12, color: T.text, fontSize: 13.5, outline: "none", resize: "vertical", boxSizing: "border-box", fontFamily: "inherit" }}
                 />
-                <button onClick={salvarSobreMim} disabled={salvandoSobreMim} className="polaris-mono" style={{ marginTop: 10, background: "#B8935A", border: "none", borderRadius: 8, padding: "11px 18px", color: "#12151A", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
+                <button onClick={salvarSobreMim} disabled={salvandoSobreMim} className="polaris-mono" style={{ marginTop: 10, background: T.accent, border: "none", borderRadius: 8, padding: "11px 18px", color: T.onAccent, fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
                   {salvandoSobreMim ? "Salvando…" : "Salvar"}
                 </button>
               </React.Fragment>
@@ -3861,11 +4089,11 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
         {vista === "versiculo" && (
           <div>
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>Buscando…</div>}
-            {erroHistorico && <div style={{ color: "#C1443C", fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
+            {erroHistorico && <div style={{ color: T.error, fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
             {versiculoHoje && (
               <div style={{ padding: "10px 4px" }}>
                 <div style={{ fontSize: 16, color: T.text, lineHeight: 1.6, fontStyle: "italic" }}>"{versiculoHoje.texto}"</div>
-                <div className="polaris-mono" style={{ fontSize: 11, color: "#B8935A", marginTop: 12, textTransform: "uppercase", letterSpacing: "0.08em" }}>
+                <div className="polaris-mono" style={{ fontSize: 11, color: T.accent, marginTop: 12, textTransform: "uppercase", letterSpacing: "0.08em" }}>
                   {versiculoHoje.livro} {versiculoHoje.capitulo}:{versiculoHoje.numero} · ACF
                 </div>
               </div>
@@ -3879,7 +4107,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
               Sugere um livro pro Polaris poder discutir/recomendar com você. Fica pendente até o admin aprovar.
             </div>
             {livroEnviado ? (
-              <div className="polaris-mono" style={{ fontSize: 13, color: "#8FB3AA", padding: "16px 0", textAlign: "center" }}>
+              <div className="polaris-mono" style={{ fontSize: 13, color: T.success, padding: "16px 0", textAlign: "center" }}>
                 Pedido enviado! Assim que for aprovado, o Polaris já pode conversar sobre esse livro com você.
               </div>
             ) : (
@@ -3897,7 +4125,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                   rows={3}
                   style={{ width: "100%", background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: 12, color: T.text, fontSize: 13.5, outline: "none", resize: "vertical", boxSizing: "border-box", fontFamily: "inherit", marginBottom: 12 }}
                 />
-                <button onClick={enviarSugestaoLivro} disabled={enviandoLivro || !tituloLivroSugerido.trim()} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: 8, padding: "11px 18px", color: "#12151A", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
+                <button onClick={enviarSugestaoLivro} disabled={enviandoLivro || !tituloLivroSugerido.trim()} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: 8, padding: "11px 18px", color: T.onAccent, fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
                   {enviandoLivro ? "Enviando…" : "Enviar sugestão"}
                 </button>
               </React.Fragment>
@@ -3920,8 +4148,8 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                 </div>
                 {l.status === "pendente" && (
                   <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                    <button onClick={() => responderLivro(l, true)} className="polaris-mono" style={{ background: "rgba(184,147,90,0.15)", border: "1px solid #B8935A", borderRadius: 6, padding: "6px 12px", color: "#D9BC8C", fontSize: 11, cursor: "pointer" }}>Aprovar</button>
-                    <button onClick={() => responderLivro(l, false)} className="polaris-mono" style={{ background: "rgba(193,68,60,0.1)", border: "1px solid #C1443C", borderRadius: 6, padding: "6px 12px", color: "#E38B84", fontSize: 11, cursor: "pointer" }}>Rejeitar</button>
+                    <button onClick={() => responderLivro(l, true)} className="polaris-mono" style={{ background: "rgba(184,147,90,0.15)", border: `1px solid ${T.accent}`, borderRadius: 6, padding: "6px 12px", color: T.warn, fontSize: 11, cursor: "pointer" }}>Aprovar</button>
+                    <button onClick={() => responderLivro(l, false)} className="polaris-mono" style={{ background: "rgba(193,68,60,0.1)", border: `1px solid ${T.error}`, borderRadius: 6, padding: "6px 12px", color: T.errorSoft, fontSize: 11, cursor: "pointer" }}>Rejeitar</button>
                   </div>
                 )}
               </div>
@@ -3939,12 +4167,12 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
               onClick={() => arquivoInputRef.current && arquivoInputRef.current.click()}
               disabled={enviandoArquivo}
               className="polaris-mono"
-              style={{ width: "100%", background: "#B8935A", border: "none", borderRadius: 8, padding: "12px", color: "#12151A", fontWeight: 600, fontSize: 13, cursor: "pointer", marginBottom: 16 }}
+              style={{ width: "100%", background: T.accent, border: "none", borderRadius: 8, padding: "12px", color: T.onAccent, fontWeight: 600, fontSize: 13, cursor: "pointer", marginBottom: 16 }}
             >
               {enviandoArquivo ? "Enviando…" : "+ Enviar arquivo"}
             </button>
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "10px 0", textAlign: "center" }}>Carregando…</div>}
-            {erroHistorico && <div style={{ color: "#C1443C", fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
+            {erroHistorico && <div style={{ color: T.error, fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
             {meusArquivos && meusArquivos.length === 0 && !carregando && (
               <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "10px 0", textAlign: "center" }}>Nenhum arquivo ainda.</div>
             )}
@@ -3956,7 +4184,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                 </div>
                 <div style={{ display: "flex", gap: 6, flexShrink: 0, marginLeft: 8 }}>
                   <button onClick={() => baixarArquivoPessoal(a.nome)} style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 6, padding: 6, cursor: "pointer" }}><IconBaixar color={T.textIcon} /></button>
-                  <button onClick={() => removerArquivoPessoal(a.nome)} style={{ background: "rgba(193,68,60,0.1)", border: "1px solid #C1443C", borderRadius: 6, padding: "6px 10px", color: "#E38B84", fontSize: 11, cursor: "pointer" }}>✕</button>
+                  <button onClick={() => removerArquivoPessoal(a.nome)} style={{ background: "rgba(193,68,60,0.1)", border: `1px solid ${T.error}`, borderRadius: 6, padding: "6px 10px", color: T.errorSoft, fontSize: 11, cursor: "pointer" }}>✕</button>
                 </div>
               </div>
             ))}
@@ -3974,7 +4202,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                 <input value={novaMetricaRanking} onChange={(e) => setNovaMetricaRanking(e.target.value)} placeholder="Métrica (ex: visualizações)" style={{ flex: 1, background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "10px 12px", color: T.text, fontSize: 13, outline: "none" }} />
                 <input value={novoValorRanking} onChange={(e) => setNovoValorRanking(e.target.value)} placeholder="Valor (ex: 100k/mês)" style={{ flex: 1, background: T.input, border: `1px solid ${T.border2}`, borderRadius: 8, padding: "10px 12px", color: T.text, fontSize: 13, outline: "none" }} />
               </div>
-              <button onClick={salvarNovoRanking} disabled={salvandoRanking} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: 8, padding: "10px", color: "#12151A", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
+              <button onClick={salvarNovoRanking} disabled={salvandoRanking} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: 8, padding: "10px", color: T.onAccent, fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
                 {salvandoRanking ? "Salvando…" : "+ Adicionar registro"}
               </button>
             </div>
@@ -3986,10 +4214,10 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
               <div key={r.ts} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 13.5, color: T.text, fontWeight: 600 }}>{r.titulo}</div>
-                  <div className="polaris-mono" style={{ fontSize: 11, color: "#B8935A", marginTop: 2 }}>{r.metrica}: {r.valor}</div>
+                  <div className="polaris-mono" style={{ fontSize: 11, color: T.accent, marginTop: 2 }}>{r.metrica}: {r.valor}</div>
                   <div className="polaris-mono" style={{ fontSize: 10, color: T.faint, marginTop: 2 }}>{new Date(r.data + "T12:00:00").toLocaleDateString("pt-BR")}</div>
                 </div>
-                <button onClick={() => removerRegistroRanking(r.ts)} style={{ background: "rgba(193,68,60,0.1)", border: "1px solid #C1443C", borderRadius: 6, padding: "6px 10px", color: "#E38B84", fontSize: 11, cursor: "pointer", flexShrink: 0 }}>✕</button>
+                <button onClick={() => removerRegistroRanking(r.ts)} style={{ background: "rgba(193,68,60,0.1)", border: `1px solid ${T.error}`, borderRadius: 6, padding: "6px 10px", color: T.errorSoft, fontSize: 11, cursor: "pointer", flexShrink: 0 }}>✕</button>
               </div>
             ))}
           </div>
@@ -3998,12 +4226,12 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
         {vista === "meuplano" && (
           <div>
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>Carregando…</div>}
-            {erroHistorico && <div style={{ color: "#C1443C", fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
+            {erroHistorico && <div style={{ color: T.error, fontSize: 13, padding: "12px 0" }}>{erroHistorico}</div>}
             {meuPlano && !carregando && (
               <div>
                 <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 14, padding: 18, marginBottom: 18 }}>
                   <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 4 }}>Plano atual</div>
-                  <div style={{ fontSize: 22, fontWeight: 700, color: "#D9BC8C", textTransform: "capitalize", marginBottom: 12 }}>
+                  <div style={{ fontSize: 22, fontWeight: 700, color: T.warn, textTransform: "capitalize", marginBottom: 12 }}>
                     {meuPlano.admin ? "Admin — sem limite" : meuPlano.plano}
                   </div>
                   {!meuPlano.admin && (
@@ -4015,7 +4243,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                       <div style={{ width: "100%", height: 8, background: T.border, borderRadius: 999, overflow: "hidden" }}>
                         <div style={{
                           width: `${meuPlano.percentual_usado ?? 0}%`, height: "100%",
-                          background: (meuPlano.percentual_usado ?? 0) >= 90 ? "#C1443C" : "#B8935A",
+                          background: (meuPlano.percentual_usado ?? 0) >= 90 ? T.error : T.accent,
                           transition: "width 0.3s ease",
                         }} />
                       </div>
@@ -4038,9 +4266,9 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                       {Object.entries(meuPlano.planos_disponiveis).map(([slugPlano, infoPlano]) => {
                         const ehPlanoAtual = slugPlano === meuPlano.plano;
                         return (
-                          <div key={slugPlano} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: T.panelAlt, border: `1px solid ${ehPlanoAtual ? "#B8935A" : T.border}`, borderRadius: 10, padding: "12px 14px" }}>
+                          <div key={slugPlano} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: T.panelAlt, border: `1px solid ${ehPlanoAtual ? T.accent : T.border}`, borderRadius: 10, padding: "12px 14px" }}>
                             <div>
-                              <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text, textTransform: "capitalize" }}>{slugPlano} {ehPlanoAtual && <span className="polaris-mono" style={{ fontSize: 9.5, color: "#B8935A" }}>· ATUAL</span>}</div>
+                              <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text, textTransform: "capitalize" }}>{slugPlano} {ehPlanoAtual && <span className="polaris-mono" style={{ fontSize: 9.5, color: T.accent }}>· ATUAL</span>}</div>
                               <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted, marginTop: 2 }}>${infoPlano.limite?.toFixed(2)}/dia · {infoPlano.imagem ? "imagem" : "sem imagem"} · {infoPlano.video ? "vídeo" : "sem vídeo"} · {infoPlano.conectores ? "conectores" : "sem conectores"}</div>
                             </div>
                             {!ehPlanoAtual && (
@@ -4048,7 +4276,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                                 onClick={() => solicitarMudancaPlano(slugPlano)}
                                 disabled={pedindoPlano === slugPlano}
                                 className="polaris-mono"
-                                style={{ flexShrink: 0, background: "none", border: "1px solid #B8935A", borderRadius: 8, padding: "7px 12px", color: "#D9BC8C", fontSize: 11.5, cursor: "pointer" }}
+                                style={{ flexShrink: 0, background: "none", border: `1px solid ${T.accent}`, borderRadius: 8, padding: "7px 12px", color: T.warn, fontSize: 11.5, cursor: "pointer" }}
                               >
                                 {pedindoPlano === slugPlano ? "Enviando…" : "Solicitar"}
                               </button>
@@ -4058,7 +4286,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                       })}
                     </div>
                     {pedidoPlanoMsg && (
-                      <div className="polaris-mono" style={{ marginTop: 12, fontSize: 12, color: pedidoPlanoMsg.startsWith("Pedido enviado") ? "#8FBF8F" : "#E38B84" }}>{pedidoPlanoMsg}</div>
+                      <div className="polaris-mono" style={{ marginTop: 12, fontSize: 12, color: pedidoPlanoMsg.startsWith("Pedido enviado") ? "#8FBF8F" : T.errorSoft }}>{pedidoPlanoMsg}</div>
                     )}
                   </div>
                 )}
@@ -4084,7 +4312,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
               <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12, padding: 14 }}>
                 <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text, marginBottom: 4 }}>👆 Sessão e biometria</div>
                 <div className="polaris-mono" style={{ fontSize: 11.5, color: T.muted, lineHeight: 1.6, marginBottom: 10 }}>{biometriaAtiva ? "Biometria ativa nesse aparelho — a tela trava com digital/rosto em vez de deslogar." : "Sem biometria, a sessão desloga sozinha depois de 15 minutos parado."}</div>
-                <button onClick={() => setVista("biometria")} className="polaris-mono" style={{ background: "none", border: "1px solid #B8935A", borderRadius: 8, padding: "8px 14px", color: "#D9BC8C", fontSize: 11.5, cursor: "pointer" }}>
+                <button onClick={() => setVista("biometria")} className="polaris-mono" style={{ background: "none", border: `1px solid ${T.accent}`, borderRadius: 8, padding: "8px 14px", color: T.warn, fontSize: 11.5, cursor: "pointer" }}>
                   {biometriaAtiva ? "Gerenciar biometria" : "Ativar biometria"}
                 </button>
               </div>
@@ -4100,7 +4328,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
             <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12, padding: 16, marginBottom: 12, textAlign: "center" }}>
               <div style={{ fontSize: 14.5, fontWeight: 600, color: T.text, marginBottom: 6 }}>Precisa de ajuda?</div>
               <div className="polaris-mono" style={{ fontSize: 11.5, color: T.muted, lineHeight: 1.6, marginBottom: 14 }}>Manda sua dúvida direto pro time StarsPolaris — cai numa caixa separada da conversa, o admin responde assim que ver.</div>
-              <button onClick={() => setVista("enviarfeedback")} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: 8, padding: "11px 18px", color: "#12151A", fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>
+              <button onClick={() => setVista("enviarfeedback")} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: 8, padding: "11px 18px", color: T.onAccent, fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>
                 Falar com o admin
               </button>
             </div>
@@ -4115,14 +4343,14 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                 : "Ative pra usar digital/rosto do próprio celular como trava. Sua sessão passa de 15 pra 60 minutos, e em vez de deslogar, a tela só trava até você desbloquear com biometria — nenhum dado biométrico sai do seu aparelho, o Polaris nunca vê sua digital."}
             </div>
             {!biometriaAtiva && (
-              <button onClick={onAtivarBiometria} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: 8, padding: "12px 18px", color: "#12151A", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
+              <button onClick={onAtivarBiometria} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: 8, padding: "12px 18px", color: T.onAccent, fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
                 Ativar biometria nesse aparelho
               </button>
             )}
             {biometriaAtiva && (
-              <div className="polaris-mono" style={{ fontSize: 12, color: "#8FB3AA" }}>✓ Configurada</div>
+              <div className="polaris-mono" style={{ fontSize: 12, color: T.success }}>✓ Configurada</div>
             )}
-            {erroBiometria && <div style={{ color: "#E38B84", fontSize: 12.5, marginTop: 10 }}>{erroBiometria}</div>}
+            {erroBiometria && <div style={{ color: T.errorSoft, fontSize: 12.5, marginTop: 10 }}>{erroBiometria}</div>}
           </div>
         )}
 
@@ -4178,9 +4406,9 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
 
       {tourAberto && GUIA_TOUR[tourPasso] && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(11,14,20,0.8)", zIndex: 70, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }} onClick={fecharTour}>
-          <div onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxWidth: 360, background: T.panel, border: "1px solid #B8935A", borderRadius: 18, padding: 22, boxShadow: "0 0 40px rgba(184,147,90,0.2)" }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxWidth: 360, background: T.panel, border: `1px solid ${T.accent}`, borderRadius: 18, padding: 22, boxShadow: "0 0 40px rgba(184,147,90,0.2)" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-              <div style={{ fontSize: 15, fontWeight: 700, color: "#D9BC8C" }}>{GUIA_TOUR[tourPasso].grupo}</div>
+              <div style={{ fontSize: 15, fontWeight: 700, color: T.warn }}>{GUIA_TOUR[tourPasso].grupo}</div>
               {onFalar && (
                 <button
                   onClick={() => { try { onFalar(`${GUIA_TOUR[tourPasso].ursao} ... ${GUIA_TOUR[tourPasso].ursinho}`); } catch (e) {} }}
@@ -4202,7 +4430,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                   <img src="/urso-mascote.png" alt="Ursão" style={{ width: 34, height: 34, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; e.target.parentElement.textContent = "🐻"; }} />
                 </div>
                 <div style={{ flex: 1, background: T.panelAlt, border: `1px solid ${T.borderSoft}`, borderRadius: "4px 14px 14px 14px", padding: "9px 12px" }}>
-                  <div className="polaris-mono" style={{ fontSize: 9.5, color: "#B8935A", letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 3 }}>Ursão</div>
+                  <div className="polaris-mono" style={{ fontSize: 9.5, color: T.accent, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 3 }}>Ursão</div>
                   <div style={{ fontSize: 13, color: T.text, lineHeight: 1.5 }}>{GUIA_TOUR[tourPasso].ursao}</div>
                 </div>
               </div>
@@ -4211,7 +4439,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                   <img src="/mascote/urso-mini-filhote1.png" alt="Ursinho" style={{ width: 26, height: 26, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; e.target.parentElement.textContent = "🐻"; }} />
                 </div>
                 <div style={{ flex: 1, background: "rgba(184,147,90,0.1)", border: "1px solid rgba(184,147,90,0.3)", borderRadius: "14px 4px 14px 14px", padding: "9px 12px" }}>
-                  <div className="polaris-mono" style={{ fontSize: 9.5, color: "#B8935A", letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 3, textAlign: "right" }}>Ursinho</div>
+                  <div className="polaris-mono" style={{ fontSize: 9.5, color: T.accent, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 3, textAlign: "right" }}>Ursinho</div>
                   <div style={{ fontSize: 13, color: T.text, lineHeight: 1.5, textAlign: "right" }}>{GUIA_TOUR[tourPasso].ursinho}</div>
                 </div>
               </div>
@@ -4220,7 +4448,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
               <div style={{ display: "flex", gap: 5, marginBottom: 18 }}>
                 {GUIA_TOUR.map((_, idx) => (
-                  <span key={idx} style={{ width: 6, height: 6, borderRadius: 999, background: idx === tourPasso ? "#B8935A" : T.border }} />
+                  <span key={idx} style={{ width: 6, height: 6, borderRadius: 999, background: idx === tourPasso ? T.accent : T.border }} />
                 ))}
               </div>
               <div style={{ display: "flex", gap: 8, width: "100%" }}>
@@ -4230,11 +4458,11 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
                   </button>
                 )}
                 {tourPasso < GUIA_TOUR.length - 1 ? (
-                  <button onClick={() => setTourPasso((p) => p + 1)} className="polaris-mono" style={{ flex: 1, background: "#B8935A", border: "none", borderRadius: 8, padding: "10px", color: "#12151A", fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>
+                  <button onClick={() => setTourPasso((p) => p + 1)} className="polaris-mono" style={{ flex: 1, background: T.accent, border: "none", borderRadius: 8, padding: "10px", color: T.onAccent, fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>
                     Próximo ›
                   </button>
                 ) : (
-                  <button onClick={fecharTour} className="polaris-mono" style={{ flex: 1, background: "#B8935A", border: "none", borderRadius: 8, padding: "10px", color: "#12151A", fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>
+                  <button onClick={fecharTour} className="polaris-mono" style={{ flex: 1, background: T.accent, border: "none", borderRadius: 8, padding: "10px", color: T.onAccent, fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>
                     Entendi ✓
                   </button>
                 )}
@@ -4313,7 +4541,7 @@ function renderizarConteudo(texto, T, token) {
     }
     return (
       <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-        <a href={hrefUrl} target="_blank" rel="noopener noreferrer" style={{ color: "#B8935A", textDecoration: "underline", wordBreak: "break-all" }}>{url}</a>
+        <a href={hrefUrl} target="_blank" rel="noopener noreferrer" style={{ color: T.accent, textDecoration: "underline", wordBreak: "break-all" }}>{url}</a>
         <a href={hrefUrl} download target="_blank" rel="noopener noreferrer" title="Baixar" onClick={() => token && polaris_registrar_download_frontend("foto", token)} style={{ display: "inline-flex", flexShrink: 0 }}>
           <IconBaixar color={T.muted} />
         </a>
@@ -4583,12 +4811,32 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   // Mesma fonte de verdade usada dentro de PainelStatus — a gaveta lateral
   // (hambúrguer) só espelha essa lista, nunca reorganiza ou renomeia nada.
   const gruposMenu = polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado);
-  const [theme, setTheme] = useState(() => localStorage.getItem(THEME_STORAGE_KEY) || "dark");
-  const T = THEMES[theme];
-  const toggleTheme = () => {
-    const novo = theme === "dark" ? "light" : "dark";
-    setTheme(novo);
-    localStorage.setItem(THEME_STORAGE_KEY, novo);
+  // Migração: quem já tinha "dark"/"light" salvo do sistema antigo (sem
+  // conta de temas nomeados) cai em Claro/lua ou Claro/sol — mesma cara de
+  // antes, sem trocar a cara do app pra ninguém sem avisar. Gente nova
+  // começa em Gelo Polar/lua (padrão obrigatório do produto).
+  const [tema, setTemaState] = useState(() => {
+    const salvo = localStorage.getItem(temaKey(token));
+    if (salvo && TEMAS_NOMEADOS[salvo]) return salvo;
+    if (localStorage.getItem(THEME_STORAGE_KEY)) return "claro";
+    return TEMA_PADRAO;
+  });
+  const [modo, setModoState] = useState(() => {
+    const salvo = localStorage.getItem(modoKey(token));
+    if (salvo === "sol" || salvo === "lua") return salvo;
+    const antigo = localStorage.getItem(THEME_STORAGE_KEY);
+    if (antigo === "light") return "sol";
+    if (antigo === "dark") return "lua";
+    return MODO_PADRAO;
+  });
+  const T = montarPaleta(tema, modo);
+  const setTema = (novoTema) => {
+    setTemaState(novoTema);
+    localStorage.setItem(temaKey(token), novoTema);
+  };
+  const setModo = (novoModo) => {
+    setModoState(novoModo);
+    localStorage.setItem(modoKey(token), novoModo);
   };
   const recognitionRef = useRef(null);
   const scrollRef = useRef(null);
@@ -4908,7 +5156,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             </div>
             <div style={{ fontSize: 26, fontWeight: 700, letterSpacing: "0.06em" }}>POLARIS</div>
             {meuNome && (
-              <div className="polaris-mono" style={{ fontSize: 10.5, color: "#B8935A", marginTop: 3, letterSpacing: "0.03em" }}>
+              <div className="polaris-mono" style={{ fontSize: 10.5, color: T.accent, marginTop: 3, letterSpacing: "0.03em" }}>
                 {meuNome}
               </div>
             )}
@@ -4916,11 +5164,11 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <button
-            onClick={toggleTheme}
-            title={theme === "dark" ? "Modo dia" : "Modo noite"}
+            onClick={() => setModo(modo === "lua" ? "sol" : "lua")}
+            title={modo === "lua" ? "Modo dia (sol)" : "Modo noite (lua)"}
             style={{ background: T.panel, border: `1px solid ${T.border}`, borderRadius: 8, width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
           >
-            {theme === "dark" ? <IconSol color={T.textIcon} /> : <IconLua color={T.textIcon} />}
+            {modo === "lua" ? <IconSol color={T.textIcon} /> : <IconLua color={T.textIcon} />}
           </button>
           <button
             onClick={() => { setVistaAoAbrirPainel("notificacoes"); setShowPainel(true); }}
@@ -4928,7 +5176,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           >
             🔔
             {naoLidas > 0 && (
-              <span className="polaris-mono" style={{ position: "absolute", top: -4, right: -4, background: "#C1443C", color: "#fff", fontSize: 9, fontWeight: 700, borderRadius: 999, minWidth: 15, height: 15, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 3px" }}>
+              <span className="polaris-mono" style={{ position: "absolute", top: -4, right: -4, background: T.error, color: "#fff", fontSize: 9, fontWeight: 700, borderRadius: 999, minWidth: 15, height: 15, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 3px" }}>
                 {naoLidas}
               </span>
             )}
@@ -4943,13 +5191,13 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           {costToday !== null && (
             <div className="polaris-mono" style={{ fontSize: 11, color: T.muted2, textAlign: "right", border: `1px solid ${T.border}`, borderRadius: 8, padding: "6px 10px" }}>
               Custo hoje<br />
-              <span style={{ color: "#B8935A", fontSize: 13, fontWeight: 600 }}>${costToday.toFixed(3)}</span>
+              <span style={{ color: T.accent, fontSize: 13, fontWeight: 600 }}>${costToday.toFixed(3)}</span>
             </div>
           )}
         </div>
       </div>
 
-      {showPainel && <PainelStatus onClose={() => { setShowPainel(false); setTourAutomatico(false); setGrupoAoAbrirPainel(null); }} costToday={costToday} token={token} theme={theme} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} grupoInicial={grupoAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} tourAutomatico={tourAutomatico} />}
+      {showPainel && <PainelStatus onClose={() => { setShowPainel(false); setTourAutomatico(false); setGrupoAoAbrirPainel(null); }} costToday={costToday} token={token} tema={tema} modo={modo} setTema={setTema} setModo={setModo} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} grupoInicial={grupoAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} tourAutomatico={tourAutomatico} />}
 
       {/* Menu hambúrguer — gaveta lateral, paleta Gelo Polar fixa (igual à
           tela de "Chamada com o Polaris"), independente do tema claro/escuro
@@ -5041,7 +5289,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
 
             {conectorEditando.url && (
               <a href={conectorEditando.url} target="_blank" rel="noopener noreferrer" className="polaris-mono"
-                 style={{ display: "block", fontSize: 11, color: "#B8935A", marginBottom: 14, textDecoration: "underline" }}>
+                 style={{ display: "block", fontSize: 11, color: T.accent, marginBottom: 14, textDecoration: "underline" }}>
                 Não tem conta ainda? Criar em {conectorEditando.nome} →
               </a>
             )}
@@ -5071,11 +5319,11 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             </div>
 
             <div style={{ display: "flex", gap: 8 }}>
-              <button onClick={salvarConectorPessoal} disabled={salvandoConector} style={{ flex: 1, background: "#B8935A", border: "none", borderRadius: 8, padding: "12px", color: "#12151A", fontWeight: 600, fontSize: 13.5, cursor: "pointer" }}>
+              <button onClick={salvarConectorPessoal} disabled={salvandoConector} style={{ flex: 1, background: T.accent, border: "none", borderRadius: 8, padding: "12px", color: T.onAccent, fontWeight: 600, fontSize: 13.5, cursor: "pointer" }}>
                 {salvandoConector ? "Salvando…" : "Salvar"}
               </button>
               {statusConectores?.[conectorEditando.chave] && (
-                <button onClick={removerConectorPessoal} style={{ background: "rgba(193,68,60,0.12)", border: "1px solid #C1443C", borderRadius: 8, padding: "12px 16px", color: "#E38B84", fontSize: 13.5, cursor: "pointer" }}>
+                <button onClick={removerConectorPessoal} style={{ background: "rgba(193,68,60,0.12)", border: `1px solid ${T.error}`, borderRadius: 8, padding: "12px 16px", color: T.errorSoft, fontSize: 13.5, cursor: "pointer" }}>
                   Remover
                 </button>
               )}
@@ -5091,7 +5339,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         className="polaris-mono"
         style={{
           display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, padding: "7px 15px", borderRadius: 999,
-          border: "1px solid #B8935A", background: "rgba(184,147,90,0.1)", color: "#D9BC8C", cursor: "pointer", marginTop: 4,
+          border: `1px solid ${T.accent}`, background: "rgba(184,147,90,0.1)", color: T.warn, cursor: "pointer", marginTop: 4,
         }}
       >
         📞 Chamada com o Polaris
@@ -5209,12 +5457,12 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       <div style={{ position: "relative", width: 176, height: 176, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 14, marginTop: 10 }}>
         {isSpeaking && (
           <React.Fragment>
-            <div style={{ position: "absolute", inset: 0, borderRadius: "50%", border: "1px solid #B8935A", animation: "ripple 1.6s ease-out infinite", pointerEvents: "none" }} />
-            <div style={{ position: "absolute", inset: 0, borderRadius: "50%", border: "1px solid #3E6B63", animation: "ripple 1.6s ease-out infinite 0.5s", pointerEvents: "none" }} />
+            <div style={{ position: "absolute", inset: 0, borderRadius: "50%", border: `1px solid ${T.accent}`, animation: "ripple 1.6s ease-out infinite", pointerEvents: "none" }} />
+            <div style={{ position: "absolute", inset: 0, borderRadius: "50%", border: `1px solid ${T.successDot}`, animation: "ripple 1.6s ease-out infinite 0.5s", pointerEvents: "none" }} />
           </React.Fragment>
         )}
-        <div style={{ position: "absolute", inset: 10, borderRadius: "50%", border: "2px solid #B8935A", borderTopColor: "transparent", borderBottomColor: "transparent", animation: `ringSlow ${isListening ? "3s" : "9s"} linear infinite`, opacity: 0.85, pointerEvents: "none" }} />
-        <div style={{ position: "absolute", inset: 22, borderRadius: "50%", border: "2px solid #3E6B63", borderLeftColor: "transparent", borderRightColor: "transparent", animation: `ringFast ${isListening ? "2s" : "7s"} linear infinite reverse`, opacity: 0.85, pointerEvents: "none" }} />
+        <div style={{ position: "absolute", inset: 10, borderRadius: "50%", border: `2px solid ${T.accent}`, borderTopColor: "transparent", borderBottomColor: "transparent", animation: `ringSlow ${isListening ? "3s" : "9s"} linear infinite`, opacity: 0.85, pointerEvents: "none" }} />
+        <div style={{ position: "absolute", inset: 22, borderRadius: "50%", border: `2px solid ${T.successDot}`, borderLeftColor: "transparent", borderRightColor: "transparent", animation: `ringFast ${isListening ? "2s" : "7s"} linear infinite reverse`, opacity: 0.85, pointerEvents: "none" }} />
         <button
           onClick={isListening ? stopListening : startListening}
           disabled={isThinking}
@@ -5249,7 +5497,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       </div>
 
       {errorMsg && (
-        <div style={{ fontSize: 13, color: T.text, background: "rgba(193,68,60,0.15)", border: "1px solid #C1443C", borderRadius: 10, padding: "10px 14px", marginBottom: 12, maxWidth: 420, textAlign: "center", lineHeight: 1.5 }}>
+        <div style={{ fontSize: 13, color: T.text, background: "rgba(193,68,60,0.15)", border: `1px solid ${T.error}`, borderRadius: 10, padding: "10px 14px", marginBottom: 12, maxWidth: 420, textAlign: "center", lineHeight: 1.5 }}>
           {errorMsg}
         </div>
       )}
@@ -5258,18 +5506,18 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         {supportsSpeech && (
           <button onClick={toggleContinuousMode} style={{
             display: "flex", alignItems: "center", gap: 5, fontSize: 11, padding: "4px 10px", borderRadius: 999,
-            border: continuousMode ? "1px solid #C1443C" : `1px solid ${T.border2}`,
+            border: continuousMode ? `1px solid ${T.error}` : `1px solid ${T.border2}`,
             background: continuousMode ? "rgba(193,68,60,0.15)" : "transparent",
-            color: continuousMode ? "#E38B84" : T.muted3, letterSpacing: "0.03em", cursor: "pointer",
+            color: continuousMode ? T.errorSoft : T.muted3, letterSpacing: "0.03em", cursor: "pointer",
           }}>
             📡 {continuousMode ? "Contínuo: ON" : "Modo contínuo"}
           </button>
         )}
         <button onClick={toggleRespostaAudio} style={{
           display: "flex", alignItems: "center", gap: 5, fontSize: 11, padding: "4px 10px", borderRadius: 999,
-          border: respostaAudio ? "1px solid #B8935A" : `1px solid ${T.border2}`,
+          border: respostaAudio ? `1px solid ${T.accent}` : `1px solid ${T.border2}`,
           background: respostaAudio ? "rgba(184,147,90,0.15)" : "transparent",
-          color: respostaAudio ? "#D9BC8C" : T.muted3, letterSpacing: "0.03em", cursor: "pointer",
+          color: respostaAudio ? T.warn : T.muted3, letterSpacing: "0.03em", cursor: "pointer",
         }}>
           {respostaAudio ? "🔊 Áudio: ON" : "🔇 Só texto"}
         </button>
@@ -5334,7 +5582,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                 className="polaris-mono"
                 style={{
                   fontSize: 12, padding: "7px 12px", borderRadius: 999, cursor: "pointer",
-                  border: `1px solid #B8935A`, background: "rgba(184,147,90,0.12)", color: "#D9BC8C",
+                  border: `1px solid ${T.accent}`, background: "rgba(184,147,90,0.12)", color: T.warn,
                 }}
               >
                 {s}
@@ -5389,7 +5637,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                 onClick={() => { setShowAgentesMenu(true); }}
                 style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, background: "none", border: "none", padding: "9px 8px", borderRadius: 6, cursor: "pointer", color: T.text, fontSize: 12.5, textAlign: "left" }}
               >
-                <IconFinanceiro color={T.textIcon} /> Agente sênior {agenteAtivo && <span style={{ marginLeft: "auto", color: "#B8935A", fontSize: 10.5 }}>{AGENTES_SENIOR_UI.find(a => a.chave === agenteAtivo)?.nome}</span>}
+                <IconFinanceiro color={T.textIcon} /> Agente sênior {agenteAtivo && <span style={{ marginLeft: "auto", color: T.accent, fontSize: 10.5 }}>{AGENTES_SENIOR_UI.find(a => a.chave === agenteAtivo)?.nome}</span>}
                 {!agenteAtivo && <span style={{ marginLeft: "auto", color: T.faint }}>›</span>}
               </button>
               {podeEscolherModelo && (
@@ -5397,7 +5645,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                   onClick={() => setShowModelosMenu(true)}
                   style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, background: "none", border: "none", padding: "9px 8px", borderRadius: 6, cursor: "pointer", color: T.text, fontSize: 12.5, textAlign: "left" }}
                 >
-                  <IconConector color={T.textIcon} /> Modelo de IA <span style={{ marginLeft: "auto", color: "#B8935A", fontSize: 10.5, textTransform: "uppercase" }}>{modeloIaAtivo}</span>
+                  <IconConector color={T.textIcon} /> Modelo de IA <span style={{ marginLeft: "auto", color: T.accent, fontSize: 10.5, textTransform: "uppercase" }}>{modeloIaAtivo}</span>
                 </button>
               )}
             </div>
@@ -5409,7 +5657,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
               background: T.panel, border: `1px solid ${T.border}`, borderRadius: 10, padding: 6,
               minWidth: 180, boxShadow: "0 6px 20px rgba(0,0,0,0.35)",
             }}>
-              <button onClick={() => setShowModelosMenu(false)} style={{ width: "100%", display: "flex", alignItems: "center", gap: 6, background: "none", border: "none", padding: "6px 8px", cursor: "pointer", color: "#B8935A", fontSize: 10.5, textAlign: "left", marginBottom: 4 }}>
+              <button onClick={() => setShowModelosMenu(false)} style={{ width: "100%", display: "flex", alignItems: "center", gap: 6, background: "none", border: "none", padding: "6px 8px", cursor: "pointer", color: T.accent, fontSize: 10.5, textAlign: "left", marginBottom: 4 }}>
                 ‹ VOLTAR
               </button>
               {[["claude", "Claude (padrão)"], ["gpt", "GPT"], ["gemini", "Gemini"]].map(([chave, nome]) => (
@@ -5432,7 +5680,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             }}>
               <button
                 onClick={() => setShowAgentesMenu(false)}
-                style={{ width: "100%", display: "flex", alignItems: "center", gap: 6, background: "none", border: "none", padding: "6px 8px", cursor: "pointer", color: "#B8935A", fontSize: 10.5, textAlign: "left", marginBottom: 4 }}
+                style={{ width: "100%", display: "flex", alignItems: "center", gap: 6, background: "none", border: "none", padding: "6px 8px", cursor: "pointer", color: T.accent, fontSize: 10.5, textAlign: "left", marginBottom: 4 }}
               >
                 ‹ VOLTAR
               </button>
@@ -5462,7 +5710,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             }}>
               <button
                 onClick={() => setShowConectoresMenu(false)}
-                style={{ width: "100%", display: "flex", alignItems: "center", gap: 6, background: "none", border: "none", padding: "6px 8px", cursor: "pointer", color: "#B8935A", fontSize: 10.5, textAlign: "left", marginBottom: 4 }}
+                style={{ width: "100%", display: "flex", alignItems: "center", gap: 6, background: "none", border: "none", padding: "6px 8px", cursor: "pointer", color: T.accent, fontSize: 10.5, textAlign: "left", marginBottom: 4 }}
               >
                 ‹ VOLTAR
               </button>
@@ -5473,7 +5721,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                   style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "9px 8px", borderRadius: 6, color: T.text, fontSize: 12.5, background: "none", border: "none", cursor: "pointer", textAlign: "left" }}
                 >
                   <span>{c.nome}</span>
-                  <span style={{ fontSize: 9.5, color: statusConectores?.[c.chave] ? "#8FB3AA" : T.faint }}>
+                  <span style={{ fontSize: 9.5, color: statusConectores?.[c.chave] ? T.success : T.faint }}>
                     {statusConectores === null ? "…" : statusConectores[c.chave] ? "Conectado" : "Não conectado"}
                   </span>
                 </button>
@@ -5494,7 +5742,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           display: "flex", alignItems: "center", justifyContent: "center", cursor: textInput.trim() ? "pointer" : "default", opacity: textInput.trim() ? 1 : 0.4,
         }}>🔊</button>
         <button type="button" onClick={submitText} style={{
-          background: "#B8935A", border: "none", borderRadius: 10, padding: "0 14px",
+          background: T.accent, border: "none", borderRadius: 10, padding: "0 14px",
           display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontSize: 16,
         }}>➤</button>
       </div>
@@ -5504,7 +5752,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           {sugestoesPalavra.map((p) => (
             <button key={p} onClick={() => inserirPalavraSugerida(p)} className="polaris-mono" style={{
               fontSize: 11.5, padding: "6px 12px", borderRadius: 999, cursor: "pointer",
-              border: "1px solid #B8935A", background: "rgba(184,147,90,0.12)", color: "#D9BC8C",
+              border: `1px solid ${T.accent}`, background: "rgba(184,147,90,0.12)", color: T.warn,
             }}>{p}</button>
           ))}
         </div>
