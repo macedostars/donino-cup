@@ -120,6 +120,13 @@ define('PRECADASTROS_FILE', __DIR__ . '/../../polaris-secrets/pre-cadastros.json
 define('CONECTORES_PESSOAIS_FILE', __DIR__ . '/../../polaris-secrets/conectores-pessoais.enc');
 define('TENTATIVAS_LOGIN_FILE', __DIR__ . '/../../polaris-secrets/tentativas-login.json');
 define('NOTIFICACOES_FILE', __DIR__ . '/../../polaris-secrets/notificacoes.json');
+// Achado testando o item 3 (mecanismo de nível por ação): definido bem
+// mais abaixo no arquivo (perto de onde as ações de livros vivem), mas
+// polaris_ler_livros() já era chamada por 'ver_metricas' (mais acima,
+// termina em exit antes de chegar lá) — Undefined constant, sempre,
+// desde que esse resumo de pendências entrou em 'ver_metricas'. Corrigido
+// só movendo a constante pra cima; a função continua onde estava.
+define('LIVROS_FILE', __DIR__ . '/../../polaris-secrets/pedidos-livros.json');
 
 // --- ADMINS EXTRAS: admins criados depois do lançamento, pelo Master
 // Admin, sem precisar editar config.php na mão a cada novo token. Cada
@@ -428,6 +435,80 @@ if ($currentUserIsMasterAdmin && $acaoSolicitada === 'master_modo_definir') {
     polaris_modo_definir($novoModo, $currentUserSlug);
     polaris_registrar_auditoria($currentUserSlug, 'modo_alterado', "novo modo: {$novoModo}");
     echo json_encode(['ok' => true, 'modo' => $novoModo]);
+    exit;
+}
+
+// ============================================================
+// NÍVEL MÍNIMO POR AÇÃO — mecanismo pra reclassificar rápido quem pode
+// chamar cada ação, sem precisar caçar o "if (!$currentUserIsAdmin)"
+// específico espalhado dentro do bloco de cada ação.
+//
+// Como usar: pra promover uma ação de "qualquer admin" pra "só Master",
+// troca o valor dela aqui de 'admin' pra 'master' — só isso, uma linha.
+// Esse gate roda ANTES do bloco da própria ação, então barra na hora,
+// mesmo que o "if" antigo lá dentro ainda diga só 'admin' (defesa em
+// profundidade: o registro aqui sempre manda, nunca fica mais permissivo
+// que o "if" original, só pode ficar mais restritivo).
+//
+// Todas as entradas abaixo estão em 'admin' porque é exatamente o que já
+// é hoje — este registro documenta o estado real, não muda nada sozinho.
+// As 5 ações já exclusivas do Master (master_criar_admin,
+// master_renovar_admin, master_listar_admins, master_revogar_admin,
+// tarefas_painel) e as de kill switch/modo (tratadas acima, antes deste
+// bloco, com lógica própria) não precisam entrar aqui de novo.
+//
+// Fora do escopo deste registro (não são "ação" isolada, são checagens
+// dentro do fluxo geral de chat, ligadas ao PLANOS_DEFINICAO — ver
+// 'imagem'/'video'/'conectores' no topo do arquivo): limite diário de
+// gasto, geração de imagem, geração de vídeo, menção ao nome do fundador.
+// TAMBÉM fora, de propósito: 'custos' e 'ver_perfis' — não são um gate
+// binário (admin vê tudo/não-admin nada), são um FILTRO (todo mundo pode
+// chamar, cada um só vê o seu; admin vê de todo mundo). Colocar essas
+// duas aqui bloquearia a pessoa comum de ver o próprio gasto/perfil —
+// verificado manualmente linha por linha antes de fechar este registro,
+// não presumido.
+$ACOES_NIVEL_MINIMO = [
+    'ver_localizacoes' => 'admin',
+    'ver_precadastros' => 'admin',
+    'gerar_convite' => 'admin',
+    'admin_criar_acesso_direto' => 'admin',
+    'aprovar_precadastro' => 'admin',
+    'rejeitar_precadastro' => 'admin',
+    'revogar_precadastro' => 'admin',
+    'restaurar_precadastro' => 'admin',
+    'ver_conectores_todos' => 'admin',
+    'ver_metricas' => 'admin',
+    'ver_vendas_hotmart' => 'admin',
+    'postar_rede_social' => 'admin',
+    'ver_vendas_plataforma' => 'admin',
+    'salvar_dashboard_dados' => 'admin',
+    'dashboard_executivo' => 'admin',
+    'ver_leads' => 'admin',
+    'ver_quem_esta_online' => 'admin',
+    'publicar_post_blog' => 'admin',
+    'editar_post_blog' => 'admin',
+    'excluir_post_blog' => 'admin',
+    'listar_posts_blog_admin' => 'admin',
+    'ver_feedback_admin' => 'admin',
+    'marcar_feedback_lido' => 'admin',
+    'enviar_mensagem_todos' => 'admin',
+    'criar_notificacao' => 'admin',
+    'ver_status_uso' => 'admin',
+    'adicionar_credito_extra' => 'admin',
+    'ver_auditoria' => 'admin',
+    'executar_conector_risco' => 'admin',
+    'ver_pedidos_livros' => 'admin',
+    'responder_livro' => 'admin',
+    'ver_mencoes' => 'admin',
+    'ver_midias' => 'admin',
+];
+$nivelExigidoAcao = $ACOES_NIVEL_MINIMO[$acaoSolicitada] ?? null;
+if ($nivelExigidoAcao === 'admin' && !$currentUserIsAdmin) {
+    echo json_encode(['ok' => false, 'erro' => 'Só o admin pode fazer isso.']);
+    exit;
+}
+if ($nivelExigidoAcao === 'master' && !$currentUserIsMasterAdmin) {
+    echo json_encode(['ok' => false, 'erro' => 'Restrito ao Master Admin.']);
     exit;
 }
 
@@ -2719,7 +2800,8 @@ if (($body['acao'] ?? '') === 'versiculo_do_dia') {
 // Aprovado = o Polaris pode discutir/recomendar/referenciar esse livro
 // livremente nas conversas (usando o que já sabe sobre ele) — isso NÃO
 // é upload de texto protegido por direito autoral, só libera o tema.
-define('LIVROS_FILE', __DIR__ . '/../../polaris-secrets/pedidos-livros.json');
+// (LIVROS_FILE definida lá no topo do arquivo, perto de NOTIFICACOES_FILE —
+// precisa existir antes de 'ver_metricas', que chama polaris_ler_livros())
 
 function polaris_ler_livros() {
     if (!file_exists(LIVROS_FILE)) return [];
