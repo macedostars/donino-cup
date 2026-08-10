@@ -4618,8 +4618,16 @@ if ($curlError) {
 
 if ($httpCode !== 200) {
     polaris_log_error('Erro API Anthropic (HTTP ' . $httpCode . '): ' . substr($response, 0, 500));
-    http_response_code($httpCode);
-    echo json_encode(['error' => 'Erro da API da Anthropic', 'details' => json_decode($response)]);
+    // Sempre 502 pro frontend, NUNCA o código bruto da Anthropic — se
+    // ANTHROPIC_API_KEY estivesse inválida, a Anthropic devolve 401, e
+    // repassar esse 401 como o status da nossa própria resposta faria o
+    // frontend confundir com "seu token do Polaris expirou" (ele trata
+    // QUALQUER 401 assim) e deslogar a pessoa em silêncio, sem nunca
+    // mostrar erro nenhum sobre a IA. O código real da Anthropic
+    // continua disponível dentro do JSON (anthropic_status), só não é
+    // mais o HTTP status da resposta em si.
+    http_response_code(502);
+    echo json_encode(['error' => 'Erro da API da Anthropic', 'anthropic_status' => $httpCode, 'details' => json_decode($response)]);
     exit;
 }
 

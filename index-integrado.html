@@ -4942,7 +4942,19 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       } catch (parseErr) {
         throw new Error("RESPOSTA_INESPERADA:" + response.status);
       }
-      if (!response.ok) throw new Error(data.error || "Erro no servidor");
+      if (!response.ok) {
+        // polaris.php manda um rótulo genérico em "error" (ex.: "Erro da
+        // API da Anthropic") MAIS o corpo completo da resposta da Anthropic
+        // em "details" — antes, só o rótulo genérico chegava até a tela ou
+        // o console, e "details" (que já tinha o motivo real: chave
+        // inválida, modelo não encontrado, limite de uso, etc.) ficava sem
+        // uso nenhum, mesmo já estando na resposta em mãos.
+        const motivoReal = data?.details?.error?.message || data?.details?.error?.type || null;
+        const statusOrigem = data?.anthropic_status ? ` (HTTP ${data.anthropic_status} da Anthropic)` : "";
+        const erroDetalhado = new Error(motivoReal ? `${data.error || "Erro no servidor"}${statusOrigem}: ${motivoReal}` : (data.error || "Erro no servidor"));
+        erroDetalhado.detalheCompleto = data?.details || null;
+        throw erroDetalhado;
+      }
       const replyText = data.reply || "Não consegui processar isso agora.";
       if (typeof data.cost_today_usd === "number") setCostToday(data.cost_today_usd);
       if (data.conversa_id) {
@@ -4964,6 +4976,10 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       clearTimeout(timeoutId);
       // eslint-disable-next-line no-console
       console.error("Polaris: falha ao processar mensagem (status HTTP " + respostaHttpStatus + "):", err);
+      if (err.detalheCompleto) {
+        // eslint-disable-next-line no-console
+        console.error("Polaris: corpo completo do erro devolvido pela API:", err.detalheCompleto);
+      }
       setStatus("idle");
       // Mensagem diferente por causa — antes, qualquer motivo (timeout, sem
       // rede, erro real do servidor, resposta malformada) virava sempre o
