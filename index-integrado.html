@@ -166,6 +166,16 @@ const POLARIS_API_URL = "https://starspolaris.com/api/polaris.php";
 const WAKE_WORD = "polaris";
 const TOKEN_STORAGE_KEY = "polaris_access_token";
 const BIOMETRIA_ID_KEY = "polaris_biometria_id";
+// BUG CORRIGIDO: conversaIdAtual só existia em estado React, nunca
+// persistido — qualquer coisa que remontasse o componente Polaris
+// (logout por inatividade, trava por biometria, SAIR, ou só fechar e
+// reabrir o app) apagava a conversa em andamento da tela, mesmo com o
+// histórico inteiro salvo e intacto no servidor. Chave por token pra
+// não misturar a conversa ativa de uma conta com a de outra no mesmo
+// aparelho (várias contas salvas no mesmo dispositivo).
+function conversaAtivaKey(token) {
+  return "polaris_conversa_ativa_" + token;
+}
 function saudacaoPorHorario() {
   const h = new Date().getHours();
   if (h < 5) return "Boa madrugada";
@@ -4395,7 +4405,10 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       if (!response.ok) throw new Error(data.error || "Erro no servidor");
       const replyText = data.reply || "Não consegui processar isso agora.";
       if (typeof data.cost_today_usd === "number") setCostToday(data.cost_today_usd);
-      if (data.conversa_id) setConversaIdAtual(data.conversa_id);
+      if (data.conversa_id) {
+        setConversaIdAtual(data.conversa_id);
+        try { localStorage.setItem(conversaAtivaKey(token), data.conversa_id); } catch (e) {}
+      }
       const sugestoes = Array.isArray(data.sugestoes) ? data.sugestoes : [];
       setMessages((prev) => [...prev, { role: "assistant", content: replyText, _sugestoes: sugestoes }]);
       if (data.video_pendente) {
@@ -4423,17 +4436,52 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     const mensagensCarregadas = (conversa.mensagens || []).map((m) => ({ role: m.role, content: m.content }));
     setMessages(mensagensCarregadas);
     setConversaIdAtual(conversa.id);
+    try { localStorage.setItem(conversaAtivaKey(token), conversa.id); } catch (e) {}
     setShowPainel(false);
-  }, []);
+  }, [token]);
 
   // "+ Nova conversa": limpa a tela e o conversa_id — a próxima mensagem
   // enviada cria uma conversa nova no histórico (o backend já faz isso
-  // sozinho quando conversa_id não vem no corpo).
+  // sozinho quando conversa_id não vem no corpo). Também limpa a conversa
+  // ativa persistida — senão o próximo reload "resgatava" a conversa
+  // antiga que a pessoa deixou de propósito.
   const novaConversa = useCallback(() => {
     setMessages([]);
     setConversaIdAtual(null);
+    try { localStorage.removeItem(conversaAtivaKey(token)); } catch (e) {}
     setShowPainel(false);
-  }, []);
+  }, [token]);
+
+  // Retoma automaticamente a conversa ativa ao montar (login novo, volta
+  // de logout por inatividade/biometria, ou só reabrir o app) — mesma
+  // ação 'ver_conversa' que "Continuar essa conversa" já usa, então
+  // substitui messages inteiro (nunca acrescenta), sem risco de duplicar.
+  useEffect(() => {
+    let cancelado = false;
+    let idSalvo;
+    try { idSalvo = localStorage.getItem(conversaAtivaKey(token)); } catch (e) { idSalvo = null; }
+    if (!idSalvo) return;
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "ver_conversa", id: idSalvo }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelado) return;
+        if (!data.ok || !data.conversa) {
+          // conversa não existe mais (ex.: apagada) — não trava a pessoa
+          // numa referência morta, só limpa e segue com tela em branco.
+          try { localStorage.removeItem(conversaAtivaKey(token)); } catch (e) {}
+          return;
+        }
+        setMessages((data.conversa.mensagens || []).map((m) => ({ role: m.role, content: m.content })));
+        setConversaIdAtual(data.conversa.id);
+      })
+      .catch(() => {});
+    return () => { cancelado = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
 
   useEffect(() => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
