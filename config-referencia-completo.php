@@ -82,6 +82,15 @@ define('GEMINI_CHAT_MODEL', 'gemini-2.0-flash'); // confirme se ainda é o atual
 // portkey.ai — nenhum outro código precisa mudar quando isso acontecer.
 define('PORTKEY_API_KEY', ''); // 'COLE_QUANDO_TIVER' quando a conta existir
 
+// --- Painel de Fases (fases.php) — movido do repositório Stars-Polaris,
+// onde estava por engano (é StarsPolaris, não câmeras/LGPD). Controla
+// ativação gradual de features por ambiente (staging/produção) via
+// fases-config.json na raiz do site. Sem essas duas constantes, GET
+// continua funcionando (lê o config), mas POST (alterar uma fase)
+// sempre nega — fail closed, não fail open. ---
+define('POLARIS_ENV', 'producao'); // ou 'staging', conforme o ambiente real
+define('ADMIN_TOKEN', 'COLE_UM_TOKEN_SO_SEU_AQUI'); // não é nenhum token de POLARIS_USERS — é exclusivo do fases.php, header X-Admin-Token
+
 // --- Bíblia (versículo do dia) ---
 define('BIBLE_API_TOKEN', 'COLE_QUANDO_TIVER'); // geralmente funciona sem, é fallback
 

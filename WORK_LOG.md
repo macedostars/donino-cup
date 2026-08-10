@@ -946,3 +946,37 @@ mensagens legadas — exige acesso ao MySQL de produção pra confirmar se
 há linhas em texto puro antes de rodar). Item 3.5 (Fase 2 do Portkey)
 não foi tocado de propósito — é decisão consciente já registrada de
 esperar dados reais antes de configurar fallback automático.
+
+## Reorganização entre repositórios (2026-08-10)
+
+Executado com autorização explícita, arquivos confirmados só locais/
+sob controle desta sessão, sem risco de colisão em produção:
+
+- **`api/fases.php` + `fases-config.json`** movidos de `Stars-Polaris`
+  pra este repositório (`fases.php`/`fases-config.json` na raiz,
+  seguindo a mesma convenção flat já usada por `polaris.php` etc.).
+  Pertenciam ao StarsPolaris de verdade (mesmo `polaris-secrets/config.php`,
+  mesmo `starspolaris.com`) — estavam só no repositório errado.
+  Ajustes feitos na mudança: `require_once` do config trocado pra
+  caminho relativo (igual `polaris.php`, em vez do absoluto fixo
+  `/home2/serg6465/...`); autenticação trocada de header `Authorization`
+  (lido via `getallheaders()`, frágil em hospedagem compartilhada) pra
+  header custom `X-Admin-Token` (mesmo motivo que já fez `polaris.php`
+  usar `X-Polaris-Token` em vez de `Authorization`). Documentadas as
+  constantes novas (`POLARIS_ENV`, `ADMIN_TOKEN`) em
+  `config-referencia-completo.php`.
+- **`PainelFases.jsx` + `PainelFases.css` + `SistemaMenu.jsx`** —
+  **apagados**, não movidos. Confirmado nesta sessão (auditoria anterior):
+  nenhum `package.json`/`vite.config` em nenhum dos dois repositórios
+  pra buildar esses arquivos — código morto sem caminho real de uso em
+  lugar nenhum.
+- **`frontend/`** (scaffold Vite/React órfão deste repositório, superado
+  no mesmo dia em que nasceu) — removido, com uma exceção: antes de
+  apagar, `frontend/public/termos/index.html` foi movido pra
+  `termos/index.html` na raiz, porque é a página real que `cadastro.php`
+  linka em `/termos` — não era código morto, só estava dentro da pasta
+  errada.
+
+Regressão completa (login, sigilo Master Admin, conversas, plano,
+chamada, segurança/suporte, voz, menu hambúrguer, dashboard executivo)
+rodada depois da movimentação — ver commit para o resultado.

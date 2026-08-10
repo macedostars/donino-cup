@@ -1,0 +1,59 @@
+{
+  "ambiente": "staging",
+  "fases": [
+    {
+      "id": "nucleo",
+      "nome": "Núcleo",
+      "descricao": "Voz, memória, visão, multiusuário",
+      "feature_flag": "FEATURE_NUCLEO",
+      "branch_origem": null,
+      "status_staging": true,
+      "status_producao": true
+    },
+    {
+      "id": "bling",
+      "nome": "Integração Bling",
+      "descricao": "Integração com o ERP Bling",
+      "feature_flag": "FEATURE_BLING",
+      "branch_origem": "feature/bling",
+      "status_staging": false,
+      "status_producao": false
+    },
+    {
+      "id": "proatividade",
+      "nome": "Proatividade",
+      "descricao": "Ações proativas do assistente",
+      "feature_flag": "FEATURE_PROATIVIDADE",
+      "branch_origem": "feature/proatividade",
+      "status_staging": false,
+      "status_producao": false
+    },
+    {
+      "id": "automacao",
+      "nome": "Automação",
+      "descricao": "Fluxos automatizados",
+      "feature_flag": "FEATURE_AUTOMACAO",
+      "branch_origem": "feature/automacao",
+      "status_staging": false,
+      "status_producao": false
+    },
+    {
+      "id": "moat",
+      "nome": "Moat",
+      "descricao": "Diferenciais competitivos",
+      "feature_flag": "FEATURE_MOAT",
+      "branch_origem": "feature/moat",
+      "status_staging": false,
+      "status_producao": false
+    },
+    {
+      "id": "licenciamento",
+      "nome": "Licenciamento",
+      "descricao": "Modelo de licenciamento/planos",
+      "feature_flag": "FEATURE_LICENCIAMENTO",
+      "branch_origem": "feature/licenciamento",
+      "status_staging": false,
+      "status_producao": false
+    }
+  ]
+}
