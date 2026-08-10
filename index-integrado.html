@@ -642,6 +642,9 @@ const IconEngrenagem = ({ color = "#EDEAE3" }) => (
 const IconFechar = ({ color = "#EDEAE3" }) => (
   <svg width="18" height="18" viewBox="0 0 24 24"><line x1="5" y1="5" x2="19" y2="19" stroke={color} strokeWidth="2.5" strokeLinecap="round"/><line x1="19" y1="5" x2="5" y2="19" stroke={color} strokeWidth="2.5" strokeLinecap="round"/></svg>
 );
+const IconHamburguer = ({ color = "#EDEAE3" }) => (
+  <svg width="20" height="20" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6" stroke={color} strokeWidth="2.4" strokeLinecap="round"/><line x1="3" y1="12" x2="21" y2="12" stroke={color} strokeWidth="2.4" strokeLinecap="round"/><line x1="3" y1="18" x2="21" y2="18" stroke={color} strokeWidth="2.4" strokeLinecap="round"/></svg>
+);
 
 // --- Painel de status (recursos ativos do sistema) ---
 // --- Estilo escuro do mapa, combinando com o tema do app ---
@@ -2257,10 +2260,32 @@ function TarefasAdminView({ T, token }) {
   );
 }
 
-function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onNovaConversa, onFalar, tourAutomatico }) {
+// Grupos do menu — função de nível superior (não presa a nenhum componente)
+// pra ser a MESMA fonte de verdade tanto no painel de recursos quanto na
+// gaveta lateral (hambúrguer). Evita duplicar a lista/filtro em dois
+// lugares que poderiam ficar dessincronizados.
+function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado) {
+  return [
+    { key: "painel", nome: "Painel", desc: "Visão geral do dia — quem está online agora", Icon: IconEngrenagem, apenasAdmin: false },
+    { key: "conversar", nome: "Conversar", desc: "Voz, memória e capacidades do chat", Icon: IconVoz, apenasAdmin: false },
+    { key: "negocio", nome: "Negócio", desc: "Financeiro e dados operacionais", Icon: IconFinanceiro, apenasAdmin: true },
+    { key: "pessoas", nome: "Pessoas", desc: "Usuários, permissões e perfis secretos", Icon: IconMultiusuario, apenasAdmin: true },
+    { key: "sistema", nome: "Sistema", desc: "Histórico, localização, menções, mídia", Icon: IconLocalizacao, apenasAdmin: true },
+    // Só aparece pra quem tem pelo menos um guia liberado — sem guia
+    // disponível, o grupo inteiro nem é listado.
+    { key: "guias", nome: "Guias", desc: "Passo a passo das suas tarefas", Icon: IconMemoria, apenasAdmin: false, precisaGuia: true },
+    // Idem pra Jogos — só aparece pra quem tem a área 'jogos' liberada.
+    { key: "jogos", nome: "Jogos", desc: "Mundo Simulado e Mundo Real (GPS)", Icon: IconVisao, apenasAdmin: false, precisaJogos: true },
+  ].filter((g) => (!g.apenasAdmin || souAdmin) && (!g.precisaGuia || (guiasDisponiveis || []).length > 0) && (!g.precisaJogos || (jogosLiberado && jogosLiberado.url)));
+}
+
+function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, grupoInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onNovaConversa, onFalar, tourAutomatico }) {
   const T = THEMES[theme];
   const [vista, setVista] = useState(vistaInicial || "recursos"); // "recursos" | "historico" | "custos" | "notificacoes"
-  const [grupoAtivo, setGrupoAtivo] = useState(null);
+  // A gaveta lateral (hambúrguer) pode abrir o painel já dentro de um grupo
+  // específico (ex.: tocou em "Sistema" na gaveta) — grupoInicial carrega
+  // essa pré-seleção. Continua null no fluxo antigo (abre na lista de grupos).
+  const [grupoAtivo, setGrupoAtivo] = useState(grupoInicial || null);
   const [historico, setHistorico] = useState(null);
   const [carregando, setCarregando] = useState(false);
   const [erroHistorico, setErroHistorico] = useState("");
@@ -2925,18 +2950,7 @@ function PainelStatus({ onClose, costToday, token, theme, souAdmin, souMasterAdm
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tourAberto, tourPasso]);
 
-  const GRUPOS = [
-    { key: "painel", nome: "Painel", desc: "Visão geral do dia — quem está online agora", Icon: IconEngrenagem, apenasAdmin: false },
-    { key: "conversar", nome: "Conversar", desc: "Voz, memória e capacidades do chat", Icon: IconVoz, apenasAdmin: false },
-    { key: "negocio", nome: "Negócio", desc: "Financeiro e dados operacionais", Icon: IconFinanceiro, apenasAdmin: true },
-    { key: "pessoas", nome: "Pessoas", desc: "Usuários, permissões e perfis secretos", Icon: IconMultiusuario, apenasAdmin: true },
-    { key: "sistema", nome: "Sistema", desc: "Histórico, localização, menções, mídia", Icon: IconLocalizacao, apenasAdmin: true },
-    // Só aparece pra quem tem pelo menos um guia liberado — sem guia
-    // disponível, o grupo inteiro nem é listado.
-    { key: "guias", nome: "Guias", desc: "Passo a passo das suas tarefas", Icon: IconMemoria, apenasAdmin: false, precisaGuia: true },
-    // Idem pra Jogos — só aparece pra quem tem a área 'jogos' liberada.
-    { key: "jogos", nome: "Jogos", desc: "Mundo Simulado e Mundo Real (GPS)", Icon: IconVisao, apenasAdmin: false, precisaJogos: true },
-  ].filter((g) => (!g.apenasAdmin || souAdmin) && (!g.precisaGuia || (guiasDisponiveis || []).length > 0) && (!g.precisaJogos || (jogosLiberado && jogosLiberado.url)));
+  const GRUPOS = polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado);
 
 
 
@@ -4057,6 +4071,28 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   };
   const [costToday, setCostToday] = useState(null);
   const [vistaAoAbrirPainel, setVistaAoAbrirPainel] = useState("recursos");
+  // Grupo pré-selecionado ao abrir o painel pela gaveta lateral (hambúrguer)
+  // — null significa "abre na lista de grupos", igual ao fluxo antigo.
+  const [grupoAoAbrirPainel, setGrupoAoAbrirPainel] = useState(null);
+  const [menuAberto, setMenuAberto] = useState(false);
+  const abrirGrupoNoPainel = (chaveGrupo) => {
+    if (chaveGrupo === "painel") {
+      setVistaAoAbrirPainel("painelhome");
+      setGrupoAoAbrirPainel(null);
+    } else {
+      setVistaAoAbrirPainel("recursos");
+      setGrupoAoAbrirPainel(chaveGrupo);
+    }
+    setShowPainel(true);
+    setMenuAberto(false);
+  };
+  const abrirTourNaGaveta = () => {
+    setTourAutomatico(true);
+    setVistaAoAbrirPainel("recursos");
+    setGrupoAoAbrirPainel(null);
+    setShowPainel(true);
+    setMenuAberto(false);
+  };
   const [notificacoes, setNotificacoes] = useState(null);
   const [naoLidas, setNaoLidas] = useState(0);
 
@@ -4164,6 +4200,9 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       .then((data) => setJogosLiberado(data && data.liberado ? { url: data.url } : null))
       .catch(() => setJogosLiberado(null));
   }, [token]);
+  // Mesma fonte de verdade usada dentro de PainelStatus — a gaveta lateral
+  // (hambúrguer) só espelha essa lista, nunca reorganiza ou renomeia nada.
+  const gruposMenu = polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado);
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_STORAGE_KEY) || "dark");
   const T = THEMES[theme];
   const toggleTheme = () => {
@@ -4423,6 +4462,18 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       <div style={{ width: "100%", maxWidth: 480, display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
           <button
+            onClick={() => setMenuAberto(true)}
+            title="Menu"
+            aria-label="Abrir menu"
+            style={{
+              width: 40, height: 40, borderRadius: 8, background: T.panel,
+              border: `1px solid ${T.border}`, cursor: "pointer", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
+              marginTop: 2,
+            }}
+          >
+            <IconHamburguer color={T.textIcon} />
+          </button>
+          <button
             onClick={() => { setVistaAoAbrirPainel("meuperfil"); setShowPainel(true); }}
             title="Meu perfil"
             style={{
@@ -4465,7 +4516,8 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             )}
           </button>
           <button
-            onClick={() => { setVistaAoAbrirPainel("recursos"); setShowPainel(true); }}
+            onClick={() => setMenuAberto(true)}
+            title="Menu"
             style={{ background: T.panel, border: `1px solid ${T.border}`, borderRadius: 8, width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
           >
             <IconEngrenagem color={T.textIcon} />
@@ -4479,7 +4531,84 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         </div>
       </div>
 
-      {showPainel && <PainelStatus onClose={() => { setShowPainel(false); setTourAutomatico(false); }} costToday={costToday} token={token} theme={theme} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} tourAutomatico={tourAutomatico} />}
+      {showPainel && <PainelStatus onClose={() => { setShowPainel(false); setTourAutomatico(false); setGrupoAoAbrirPainel(null); }} costToday={costToday} token={token} theme={theme} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} grupoInicial={grupoAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} tourAutomatico={tourAutomatico} />}
+
+      {/* Menu hambúrguer — gaveta lateral, paleta Gelo Polar fixa (igual à
+          tela de "Chamada com o Polaris"), independente do tema claro/escuro
+          do resto do app. Overlay + gaveta sempre montados (nunca só com
+          "menuAberto &&") pra transição de slide funcionar de verdade. */}
+      <div
+        onClick={() => setMenuAberto(false)}
+        aria-hidden={!menuAberto}
+        style={{
+          position: "fixed", inset: 0, zIndex: 200,
+          background: "rgba(6,10,16,0.68)",
+          opacity: menuAberto ? 1 : 0, pointerEvents: menuAberto ? "auto" : "none",
+          visibility: menuAberto ? "visible" : "hidden",
+          transition: "opacity 0.25s ease, visibility 0.25s ease",
+        }}
+      />
+      <div
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-label="Menu"
+        aria-hidden={!menuAberto}
+        style={{
+          position: "fixed", top: 0, left: 0, bottom: 0, zIndex: 201,
+          width: "min(300px, 84vw)", background: "#0a0f18",
+          borderRight: "1px solid rgba(79,195,247,0.18)",
+          boxShadow: "8px 0 40px rgba(0,0,0,0.45)",
+          transform: menuAberto ? "translateX(0)" : "translateX(-100%)",
+          visibility: menuAberto ? "visible" : "hidden",
+          transition: "transform 0.28s cubic-bezier(.4,0,.2,1), visibility 0.28s cubic-bezier(.4,0,.2,1)",
+          padding: "18px 16px 24px", overflowY: "auto", display: "flex", flexDirection: "column",
+        }}
+        className="polaris-scroll"
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+          <div className="polaris-mono" style={{ fontSize: 11, letterSpacing: "0.22em", color: "#4fc3f7", textTransform: "uppercase" }}>Menu</div>
+          <button onClick={() => setMenuAberto(false)} title="Fechar" aria-label="Fechar menu" style={{ background: "none", border: "none", cursor: "pointer", padding: 4 }}>
+            <IconFechar color="#eaf4fb" />
+          </button>
+        </div>
+
+        <button
+          onClick={abrirTourNaGaveta}
+          style={{
+            width: "100%", display: "flex", alignItems: "center", gap: 14, padding: "14px 14px", marginBottom: 14,
+            background: "rgba(79,195,247,0.08)", border: "1px solid #4fc3f7", borderRadius: 14, cursor: "pointer", textAlign: "left",
+          }}
+        >
+          <div style={{ width: 44, height: 44, borderRadius: 999, background: "#101826", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0, boxShadow: "0 0 16px rgba(79,195,247,0.25)" }}>
+            <img src="/urso-mascote.png" alt="Polaris — abrir tour guiado" style={{ width: 38, height: 38, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; e.target.parentElement.textContent = "🐻"; }} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 13.5, fontWeight: 700, color: "#eaf4fb" }}>Oi, eu sou o Polaris 👋</div>
+            <div className="polaris-mono" style={{ fontSize: 10.5, color: "#8ea3ba", marginTop: 2 }}>Toca aqui e eu te explico cada parte do menu</div>
+          </div>
+        </button>
+
+        <div style={{ display: "flex", flexDirection: "column" }}>
+          {gruposMenu.map((g, i) => (
+            <button
+              key={g.key}
+              onClick={() => abrirGrupoNoPainel(g.key)}
+              style={{
+                width: "100%", display: "flex", alignItems: "center", gap: 14, padding: "13px 4px",
+                borderBottom: i < gruposMenu.length - 1 ? "1px solid rgba(148,189,219,0.10)" : "none",
+                background: "none", border: "none", cursor: "pointer", textAlign: "left",
+              }}
+            >
+              <g.Icon color="#eaf4fb" />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 14, fontWeight: 600, color: "#eaf4fb" }}>{g.nome}</div>
+                <div className="polaris-mono" style={{ fontSize: 11, color: "#8ea3ba", marginTop: 2 }}>{g.desc}</div>
+              </div>
+              <span style={{ color: "#536a83", fontSize: 16 }}>›</span>
+            </button>
+          ))}
+        </div>
+      </div>
 
       {conectorEditando && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(11,14,20,0.72)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 60 }} onClick={() => setConectorEditando(null)}>
