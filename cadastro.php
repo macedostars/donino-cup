@@ -1,10 +1,15 @@
 <?php
 // ============================================================
-// CADASTRO.PHP — Pré-cadastro público (sem token, qualquer um acessa)
+// CADASTRO.PHP — Cadastro público (sem token, qualquer um acessa)
 // ============================================================
-// Só GRAVA o pedido como "pendente" — não libera acesso nenhum.
-// O admin aprova depois pelo painel do Polaris. Token só funciona
-// de verdade após a aprovação.
+// Grava o pedido já como "aprovado" — o acesso fica ativo assim que a
+// pessoa aceita o Termo, sem precisar de aprovação manual do admin.
+// Entra automaticamente no plano Free (limite diário baixo, sem
+// imagem/vídeo/conectores — ver $PLANOS_DEFINICAO em polaris.php) e
+// nunca como admin. O admin continua sendo avisado por e-mail de cada
+// cadastro novo, só que agora como informação, não como aprovação
+// pendente. A ação 'aprovar_precadastro' continua existindo pra
+// qualquer entrada que ainda esteja 'pendente' por outro motivo.
 // ============================================================
 
 require_once __DIR__ . '/../polaris-secrets/config.php';
@@ -132,7 +137,7 @@ function polaris_smtp_enviar_generico($assunto, $corpoTexto, $emailDestino) {
 }
 
 function polaris_enviar_token_email($nomePessoa, $emailDestino, $token) {
-    $corpo = "Oi, {$nomePessoa}!\n\nRecebemos seu pré-cadastro no Polaris. Guarda essa senha com carinho — é ela que vai te dar acesso assim que for aprovado (em até 1 dia útil):\n\n{$token}\n\nQualquer dúvida, é só chamar.";
+    $corpo = "Oi, {$nomePessoa}!\n\nSeu acesso ao Polaris já está liberado. Guarda essa senha com carinho — é ela que você usa pra entrar:\n\n{$token}\n\nQualquer dúvida, é só chamar.";
     return polaris_smtp_enviar_generico('Seu acesso ao Polaris', $corpo, $emailDestino);
 }
 
@@ -142,8 +147,8 @@ function polaris_enviar_token_email($nomePessoa, $emailDestino, $token) {
 function polaris_notificar_admin_novo_pedido($nomePessoa, $emailPessoa) {
     $destinoAviso = (defined('BACKUP_EMAIL_DESTINO') && strpos(BACKUP_EMAIL_DESTINO, 'COLE_') !== 0) ? BACKUP_EMAIL_DESTINO : null;
     if (!$destinoAviso) return false;
-    $corpo = "Chegou um novo pedido de acesso ao Polaris:\n\nNome: {$nomePessoa}\nE-mail: {$emailPessoa}\n\nEntra no painel (Pessoas > Pré-cadastros) pra aprovar ou rejeitar.";
-    return polaris_smtp_enviar_generico('Novo pedido de acesso — Polaris', $corpo, $destinoAviso);
+    $corpo = "Novo cadastro no Polaris (acesso já liberado automaticamente, plano Free):\n\nNome: {$nomePessoa}\nE-mail: {$emailPessoa}\n\nSe quiser revisar, revogar ou mudar o plano, entra no painel (Pessoas).";
+    return polaris_smtp_enviar_generico('Novo cadastro — Polaris', $corpo, $destinoAviso);
 }
 
 // --- POST: processa o cadastro ---
@@ -183,10 +188,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $todos = polaris_ler_precadastros_pub();
 
-    // Já existe pedido pendente/aprovado com esse e-mail? Não duplica.
+    // Já existe cadastro com esse e-mail? Não duplica.
     foreach ($todos as $existente) {
         if (strcasecmp($existente['email'], $email) === 0) {
-            echo json_encode(['ok' => true, 'status' => $existente['status'], 'mensagem' => 'Você já tinha feito esse pré-cadastro. Usa a senha que você mesmo escolheu na hora pra entrar, assim que for aprovado.']);
+            echo json_encode(['ok' => true, 'status' => $existente['status'], 'mensagem' => 'Você já tinha feito esse cadastro. Usa o usuário e a senha que você mesmo escolheu pra entrar.']);
             exit;
         }
     }
@@ -210,12 +215,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'email' => $email,
         'slug' => $slug,
         'token' => $token,
-        'status' => 'pendente',
+        // Acesso liberado direto, sem passar por aprovação manual —
+        // quem entra por aqui sempre cai no plano Free (ver
+        // polaris_todos_usuarios() e a resolução de $currentUser em
+        // polaris.php, ambos usam 'plano' => $pc['plano'] ?? 'free'),
+        // nunca como admin, e segue com o limite diário/proteções
+        // normais de qualquer usuário comum.
+        'status' => 'aprovado',
+        'plano' => 'free',
         'ts' => time(),
-        // Mesma versão usada na Parte 3 (checkbox de aceite de termo) —
-        // esses dois campos sobrevivem intocados quando o admin aprovar
-        // esse pré-cadastro (aprovar_precadastro só muta 'status', o
-        // resto do registro passa direto pro registro definitivo).
+        // Mesma versão usada na Parte 3 (checkbox de aceite de termo).
         'termo_aceito_em' => time(),
         'termo_versao' => TERMO_VERSAO,
     ];
@@ -226,8 +235,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     echo json_encode([
         'ok' => true,
-        'status' => 'pendente',
-        'mensagem' => 'Cadastro recebido! Use o nome de usuário e a senha que você escolheu pra entrar, assim que for aprovado (em até 1 dia útil).' . ($emailFoiEnviado ? ' Também mandamos uma confirmação por e-mail.' : ''),
+        'status' => 'aprovado',
+        'mensagem' => 'Cadastro concluído! Seu acesso já está liberado — use o nome de usuário e a senha que você escolheu pra entrar agora.' . ($emailFoiEnviado ? ' Também mandamos uma confirmação por e-mail.' : ''),
     ]);
     exit;
 }
@@ -239,7 +248,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Pré-cadastro — Polaris</title>
+<title>Cadastro — Polaris</title>
 <style>
   body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
     background:#0B0E14; color:#EDEAE3; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; padding:24px; }
@@ -263,12 +272,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </head>
 <body>
 <div class="card">
-  <div class="sub">Pré-cadastro</div>
+  <div class="sub">Cadastro</div>
   <h1>POLARIS</h1>
   <p style="color:#8A8F98; font-size:13px; margin-bottom:16px;">
-    Preenche seus dados abaixo. Seu acesso fica pendente até ser aprovado.
+    Preenche seus dados abaixo. Seu acesso é liberado na hora, no plano Free.
   </p>
-  <div class="prazo">⏱ Prazo de aprovação: até 1 dia útil</div>
   <input id="nome" placeholder="Seu nome completo" />
   <input id="email" type="email" placeholder="Seu e-mail" />
   <input id="senha" type="password" placeholder="Crie uma senha de acesso (mín. 6 caracteres)" />
@@ -281,7 +289,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       <a href="/termos" target="_blank" rel="noopener noreferrer">Ler o Termo de Uso, Coleta de Dados e Aceite de Permissões</a>.
     </span>
   </label>
-  <button type="button" onclick="enviar()">Fazer pré-cadastro</button>
+  <button type="button" onclick="enviar()">Fazer cadastro</button>
   <div id="resultado"></div>
 </div>
 <script>
@@ -302,14 +310,14 @@ async function enviar() {
   if (nome.length < 2) {
     div.className = 'erro';
     div.textContent = 'Digita seu nome completo.';
-    botao.textContent = 'Fazer pré-cadastro';
+    botao.textContent = 'Fazer cadastro';
     botao.disabled = false;
     return;
   }
   if (senha.length < 6) {
     div.className = 'erro';
     div.textContent = 'A senha precisa ter pelo menos 6 caracteres.';
-    botao.textContent = 'Fazer pré-cadastro';
+    botao.textContent = 'Fazer cadastro';
     botao.disabled = false;
     return;
   }
@@ -318,7 +326,7 @@ async function enviar() {
   if (!termoAceito) {
     div.className = 'erro';
     div.textContent = 'Você precisa aceitar o Termo de Uso, Coleta de Dados e Aceite de Permissões pra concluir o cadastro.';
-    botao.textContent = 'Fazer pré-cadastro';
+    botao.textContent = 'Fazer cadastro';
     botao.disabled = false;
     return;
   }
@@ -332,7 +340,7 @@ async function enviar() {
     if (!data.ok) {
       div.className = 'erro';
       div.textContent = data.erro || 'Erro ao cadastrar.';
-      botao.textContent = 'Fazer pré-cadastro';
+      botao.textContent = 'Fazer cadastro';
       botao.disabled = false;
       return;
     }
@@ -342,7 +350,7 @@ async function enviar() {
   } catch (e) {
     div.className = 'erro';
     div.textContent = 'Falha ao enviar: ' + e.message;
-    botao.textContent = 'Fazer pré-cadastro';
+    botao.textContent = 'Fazer cadastro';
     botao.disabled = false;
   }
 }

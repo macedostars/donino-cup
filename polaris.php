@@ -269,8 +269,16 @@ function polaris_todos_usuarios() {
                 'nome' => $pc['nome'],
                 'admin' => false,
                 'plano' => $pc['plano'] ?? 'free', // quem entra pelo cadastro público começa no Free
-                'limite' => $pc['limite'] ?? LIMITE_DIARIO_NAO_ADMIN,
             ];
+            // Só fixa 'limite' se a pessoa tiver um valor MANUAL específico
+            // no registro — sem isso, deixa em aberto pra
+            // polaris_aplicar_plano() (chamada mais abaixo) preencher com o
+            // limite REAL do plano dela. Antes isso sempre virava
+            // LIMITE_DIARIO_NAO_ADMIN (0.50, o valor do Pro) mesmo pra quem
+            // estava marcado como Free (0.10) — porque aplicar_plano só
+            // preenche campo que ainda não existe, então o valor errado
+            // "vencia" e nunca era corrigido. Bug real, não só deste commit.
+            if (isset($pc['limite'])) { $novosAprovados[$pc['token']]['limite'] = $pc['limite']; }
         }
     }
     uasort($novosAprovados, fn($a, $b) => strcasecmp($a['nome'], $b['nome']));
@@ -406,9 +414,16 @@ if ($currentUser === null) {
                 'slug' => $pc['slug'],
                 'nome' => $pc['nome'],
                 'admin' => false,
-                'limite' => $pc['limite'] ?? LIMITE_DIARIO_NAO_ADMIN,
+                'plano' => $pc['plano'] ?? 'free', // mesma correção de polaris_todos_usuarios(): sem
+                                                    // isso, esse caminho (a PRÓPRIA sessão da pessoa)
+                                                    // caía no fallback 'pro' de polaris_aplicar_plano(),
+                                                    // dando Pro de verdade pra quem devia ser Free.
                 'areas' => $pc['areas'] ?? [], // permissão de área pra guias passo a passo, se atribuída
             ];
+            // Idem: só fixa 'limite' se houver valor manual — senão deixa
+            // polaris_aplicar_plano() (logo abaixo) preencher com o limite
+            // real do plano.
+            if (isset($pc['limite'])) { $currentUser['limite'] = $pc['limite']; }
             break;
         }
     }
