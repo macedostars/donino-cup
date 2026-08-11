@@ -2862,11 +2862,26 @@ if (($body['acao'] ?? '') === 'salvar_meu_perfil') {
 
 if (($body['acao'] ?? '') === 'ver_perfis') {
     $todosPerfis = polaris_ler_perfis_publicos();
+    // 'apenas_meu': os dois lugares que chamam essa ação no frontend
+    // (MeuPerfilView e o carregamento do avatar no cabeçalho) só usam
+    // SEMPRE o primeiro item da lista como "o meu perfil" — pra um admin/
+    // master, isso devolvia TODO MUNDO e pegava data.perfis[0], que é
+    // quem estiver primeiro em POLARIS_USERS, não necessariamente quem
+    // está logado. Bug real, achado medindo a lentidão do login: qualquer
+    // admin/master que não seja o primeiro sócio via o avatar/bio de
+    // OUTRA pessoa como se fosse o próprio. Com esse parâmetro, sempre
+    // devolve só o próprio, pra qualquer papel — a listagem completa
+    // (só admin) continua disponível pra quem chamar sem o parâmetro.
+    $apenasMeuPerfil = !empty($body['apenas_meu']);
     $resultadoPerfis = [];
     foreach (polaris_todos_usuarios() as $infoUsuarioPerfil) {
         $slugP = $infoUsuarioPerfil['slug'];
-        // Só devolve o próprio, a não ser que seja admin pedindo todos
-        if (!$currentUserIsAdmin && $slugP !== $currentUserSlug) continue;
+        if ($apenasMeuPerfil) {
+            if ($slugP !== $currentUserSlug) continue;
+        } elseif (!$currentUserIsAdmin && $slugP !== $currentUserSlug) {
+            // Só devolve o próprio, a não ser que seja admin pedindo todos
+            continue;
+        }
         $p = $todosPerfis[$slugP] ?? [];
         $resultadoPerfis[] = [
             'slug' => $slugP,
@@ -2874,6 +2889,7 @@ if (($body['acao'] ?? '') === 'ver_perfis') {
             'bio' => $p['bio'] ?? '',
             'avatar_url' => !empty($p['avatar']) ? 'https://' . $_SERVER['HTTP_HOST'] . '/avatares/' . $p['avatar'] : null,
         ];
+        if ($apenasMeuPerfil) break; // já achou o próprio, não precisa continuar o loop
     }
     echo json_encode(['perfis' => $resultadoPerfis]);
     exit;

@@ -2130,7 +2130,7 @@ function MeuPerfilView({ T, token, onAtualizado, irParaContatos }) {
     fetch(POLARIS_API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-      body: JSON.stringify({ acao: "ver_perfis" }),
+      body: JSON.stringify({ acao: "ver_perfis", apenas_meu: true }),
     })
       .then((r) => r.json())
       .then((data) => {
@@ -4636,7 +4636,7 @@ function renderizarConteudo(texto, T, token) {
   });
 }
 
-function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometriaAtiva, erroBiometria }) {
+function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometriaAtiva, erroBiometria, onNomeCarregado }) {
   const [status, setStatus] = useState("idle");
   // Interface de "chamada" em tela cheia com o Polaris — mesmo `status`
   // (idle/listening/thinking/speaking) que já move o orb do chat normal,
@@ -4846,7 +4846,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     fetch(POLARIS_API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-      body: JSON.stringify({ acao: "ver_perfis" }),
+      body: JSON.stringify({ acao: "ver_perfis", apenas_meu: true }),
     })
       .then((r) => r.json())
       .then((data) => {
@@ -4862,7 +4862,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       body: JSON.stringify({ acao: "usuarios" }),
     })
       .then((r) => r.json())
-      .then((data) => { setSouAdmin(!!data.admin); setSouMasterAdmin(!!data.master); setMeuNome(data.meu_nome || ""); setPodeEscolherModelo(!!data.pode_escolher_modelo); })
+      .then((data) => { setSouAdmin(!!data.admin); setSouMasterAdmin(!!data.master); setMeuNome(data.meu_nome || ""); setPodeEscolherModelo(!!data.pode_escolher_modelo); if (onNomeCarregado) onNomeCarregado(data.meu_nome); })
       .catch(() => {});
     buscarMeuPerfil();
   }, [token]);
@@ -5921,18 +5921,12 @@ function App() {
     setContasSalvas(limitada);
   };
 
-  // Assim que loga (com token novo), busca o nome real e atualiza a conta salva
-  useEffect(() => {
-    if (!token) return;
-    fetch(POLARIS_API_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-      body: JSON.stringify({ acao: "usuarios" }),
-    })
-      .then((r) => r.json())
-      .then((data) => { if (data.meu_nome) salvarContaLocal(token, data.meu_nome); })
-      .catch(() => {});
-  }, [token]);
+  // O nome real (pra atualizar a conta salva) vem de dentro do componente
+  // Polaris, que já chama 'usuarios' pra outras coisas (souAdmin, master,
+  // etc) — antes isso disparava uma SEGUNDA chamada idêntica só pra isso,
+  // logo no login. Achado medindo a lentidão do login: um dos 6 pedidos
+  // que disparavam de uma vez era puro desperdício. Ver onNomeCarregado
+  // passado pro <Polaris> abaixo.
 
   const handleAuthFailure = () => {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
@@ -6042,7 +6036,7 @@ function App() {
     );
   }
 
-  return <Polaris token={token} onAuthFailure={handleAuthFailure} onActivity={resetIdleTimer} onAtivarBiometria={ativarBiometria} biometriaAtiva={temBiometria} erroBiometria={erroBiometria} />;
+  return <Polaris token={token} onAuthFailure={handleAuthFailure} onActivity={resetIdleTimer} onAtivarBiometria={ativarBiometria} biometriaAtiva={temBiometria} erroBiometria={erroBiometria} onNomeCarregado={(nome) => nome && salvarContaLocal(token, nome)} />;
 }
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
