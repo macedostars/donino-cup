@@ -26,6 +26,42 @@ function polaris_conector_configurado($constante) {
 }
 
 // ------------------------------------------------------------
+// Duplicado de propósito (não erro de cópia): estas 3 peças também
+// existem em polaris.php, mas o webhook da MercadoPago chega direto
+// aqui, sem passar pelo dispatch de ações (nem tem X-Polaris-Token —
+// quem chama é a MercadoPago, não uma pessoa logada). "require polaris.php"
+// daqui dispararia toda a checagem de HTTPS/token dele, que não se
+// aplica a um webhook. Mesma estrutura de dado (planos-usuarios.json,
+// saldos-extra.json) que polaris.php usa — se um dos dois lados mudar
+// de formato, o outro precisa mudar junto.
+// ------------------------------------------------------------
+if (!function_exists('polaris_ler_planos_usuarios')) {
+    define('PLANOS_DEFINICAO_WEBHOOK', [
+        'free' => true, 'pro' => true, 'plus' => true, 'premium' => true,
+    ]);
+    function polaris_ler_planos_usuarios() {
+        $arq = __DIR__ . '/../../polaris-secrets/planos-usuarios.json';
+        if (!file_exists($arq)) return [];
+        return json_decode(@file_get_contents($arq), true) ?: [];
+    }
+    function polaris_atualizar_plano_usuario($slug, $novoPlano) {
+        if (!array_key_exists($novoPlano, PLANOS_DEFINICAO_WEBHOOK)) return false;
+        $arq = __DIR__ . '/../../polaris-secrets/planos-usuarios.json';
+        $planos = polaris_ler_planos_usuarios();
+        $planos[$slug] = $novoPlano;
+        @file_put_contents($arq, json_encode($planos), LOCK_EX);
+        return true;
+    }
+    function polaris_adicionar_saldo_extra($slug, $valor) {
+        $arq = __DIR__ . '/../../polaris-secrets/saldos-extra.json';
+        $saldos = file_exists($arq) ? (json_decode(@file_get_contents($arq), true) ?: []) : [];
+        $saldos[$slug] = round(($saldos[$slug] ?? 0) + $valor, 4);
+        @file_put_contents($arq, json_encode($saldos), LOCK_EX);
+        return $saldos[$slug];
+    }
+}
+
+// ------------------------------------------------------------
 // WHATSAPP BUSINESS (via Meta / Graph API)
 // Credenciais esperadas no config.php:
 //   define('WHATSAPP_TOKEN', '...');
@@ -455,6 +491,93 @@ function polaris_monetizze_vendas() {
 }
 
 // ------------------------------------------------------------
+// MERCADOPAGO — Checkout Pro (cobrança real). Diferente dos conectores
+// acima (que só leem dados de fora), este DÁ dinheiro real pro sistema —
+// o webhook mais abaixo credita saldo e atualiza plano de verdade.
+// Credenciais esperadas no config.php:
+//   define('MERCADOPAGO_ACCESS_TOKEN', '...');
+//   define('MERCADOPAGO_WEBHOOK_SECRET', '...');
+// Confiança: ALTA na chamada de criar preferência (API REST simples,
+// documentada). MÉDIA na verificação de assinatura do webhook — a
+// fórmula do manifesto (id/request-id/ts) segue a documentação pública
+// mais recente conhecida, mas nunca foi validada contra uma notificação
+// real da MercadoPago (sem conta configurada neste ambiente pra testar).
+// Testado neste round: geração de preferência (formato do payload),
+// verificação de assinatura (aceita assinatura válida, rejeita
+// adulterada) e o fluxo completo do webhook contra uma API da
+// MercadoPago simulada localmente — não contra a API real.
+// ------------------------------------------------------------
+
+// Cria uma preferência de pagamento (Checkout Pro) — devolve a URL pra
+// redirecionar a pessoa. $externalReference é o que volta no webhook
+// depois do pagamento — formato usado neste projeto: "slug:plano".
+function polaris_mp_criar_preferencia($externalReference, $valorReais, $descricao) {
+    if (!polaris_conector_configurado('MERCADOPAGO_ACCESS_TOKEN')) {
+        return ['ok' => false, 'erro' => 'MercadoPago ainda não configurado — adicione MERCADOPAGO_ACCESS_TOKEN no config.php'];
+    }
+    $hostAtual = $_SERVER['HTTP_HOST'] ?? 'starspolaris.com';
+    $ch = curl_init('https://api.mercadopago.com/checkout/preferences');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 20,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . MERCADOPAGO_ACCESS_TOKEN],
+        CURLOPT_POSTFIELDS => json_encode([
+            'items' => [['title' => $descricao, 'quantity' => 1, 'unit_price' => (float) $valorReais, 'currency_id' => 'BRL']],
+            'external_reference' => $externalReference,
+            'notification_url' => 'https://' . $hostAtual . '/api/conectores.php',
+            'back_urls' => [
+                'success' => 'https://' . $hostAtual . '/',
+                'failure' => 'https://' . $hostAtual . '/',
+                'pending' => 'https://' . $hostAtual . '/',
+            ],
+            'auto_return' => 'approved',
+        ]),
+    ]);
+    $resposta = curl_exec($ch);
+    $codigoHttp = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    $dados = json_decode($resposta, true);
+    if ($codigoHttp !== 201 || empty($dados['init_point'])) {
+        return ['ok' => false, 'erro' => 'MercadoPago recusou a criação da preferência (HTTP ' . $codigoHttp . ')', 'detalhe' => $dados];
+    }
+    return ['ok' => true, 'url_pagamento' => $dados['init_point'], 'preference_id' => $dados['id'] ?? null];
+}
+
+// Confere se uma notificação de webhook realmente veio da MercadoPago —
+// header x-signature no formato "ts=...,v1=..." + x-request-id, HMAC-SHA256
+// sobre "id:{dataId};request-id:{requestId};ts:{ts};" com a chave secreta.
+// Nunca processa um webhook sem essa confirmação passar.
+function polaris_mp_verificar_assinatura($xSignature, $xRequestId, $dataId) {
+    if (!polaris_conector_configurado('MERCADOPAGO_WEBHOOK_SECRET') || !$xSignature || !$dataId) return false;
+    $partes = [];
+    foreach (explode(',', $xSignature) as $par) {
+        $par = explode('=', $par, 2);
+        if (count($par) === 2) $partes[trim($par[0])] = trim($par[1]);
+    }
+    $ts = $partes['ts'] ?? null;
+    $v1Recebido = $partes['v1'] ?? null;
+    if (!$ts || !$v1Recebido) return false;
+    $manifesto = "id:{$dataId};request-id:{$xRequestId};ts:{$ts};";
+    $v1Calculado = hash_hmac('sha256', $manifesto, MERCADOPAGO_WEBHOOK_SECRET);
+    return hash_equals($v1Calculado, $v1Recebido);
+}
+
+// Busca os detalhes reais do pagamento na API da MercadoPago — o webhook
+// em si só avisa "algo mudou", nunca manda o valor/status, então sempre
+// precisa dessa segunda chamada pra confirmar o que aconteceu de verdade.
+function polaris_mp_buscar_pagamento($paymentId) {
+    $ch = curl_init('https://api.mercadopago.com/v1/payments/' . urlencode($paymentId));
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20,
+        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . MERCADOPAGO_ACCESS_TOKEN],
+    ]);
+    $resposta = curl_exec($ch);
+    $codigoHttp = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($codigoHttp !== 200) return null;
+    return json_decode($resposta, true);
+}
+
+// ------------------------------------------------------------
 // A PARTIR DAQUI: só roda quando conectores.php é acessado DIRETO
 // (webhook chegando, ou o painel pedindo status). Se esse arquivo foi
 // só INCLUÍDO de dentro do polaris.php (pra usar uma função, tipo
@@ -496,6 +619,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['hub_mode'])) {
         exit;
     }
     http_response_code(403);
+    exit;
+}
+
+// ------------------------------------------------------------
+// WEBHOOK MERCADOPAGO — chega em POST com "type"/"topic" na query string
+// (nunca vem 'acao'), formato bem diferente do webhook da Meta acima.
+// Checa isso ANTES do catch-all genérico de baixo, senão cairia lá.
+// ------------------------------------------------------------
+$mpTopic = $_GET['type'] ?? $_GET['topic'] ?? '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
+    $mpDataId = $_GET['data_id'] ?? $_GET['id'] ?? '';
+    $mpXSignature = $_SERVER['HTTP_X_SIGNATURE'] ?? '';
+    $mpXRequestId = $_SERVER['HTTP_X_REQUEST_ID'] ?? '';
+
+    if (!polaris_mp_verificar_assinatura($mpXSignature, $mpXRequestId, $mpDataId)) {
+        @file_put_contents(__DIR__ . '/../../polaris-secrets/webhook-recebido.log', date('c') . ' | MP assinatura inválida, ignorado | data_id=' . $mpDataId . "\n", FILE_APPEND);
+        http_response_code(401);
+        exit;
+    }
+
+    $pagamento = polaris_mp_buscar_pagamento($mpDataId);
+    @file_put_contents(__DIR__ . '/../../polaris-secrets/webhook-recebido.log', date('c') . ' | MP payment ' . $mpDataId . ' | status=' . ($pagamento['status'] ?? '?') . "\n", FILE_APPEND);
+
+    if ($pagamento && ($pagamento['status'] ?? '') === 'approved') {
+        // external_reference sai daqui no formato "slug:plano", criado em
+        // polaris_mp_criar_preferencia() — nunca confia em nada que não
+        // seja isso + o valor que a própria MercadoPago confirma que
+        // recebeu (transaction_amount), nunca um valor mandado pelo cliente.
+        $partesRef = explode(':', $pagamento['external_reference'] ?? '', 2);
+        $slugPagamento = $partesRef[0] ?? null;
+        $planoPagamento = $partesRef[1] ?? null;
+        $valorPago = (float) ($pagamento['transaction_amount'] ?? 0);
+        if ($slugPagamento && $valorPago > 0) {
+            polaris_adicionar_saldo_extra($slugPagamento, $valorPago);
+            if ($planoPagamento) {
+                polaris_atualizar_plano_usuario($slugPagamento, $planoPagamento);
+            }
+        }
+    }
+    echo json_encode(['ok' => true]);
     exit;
 }
 

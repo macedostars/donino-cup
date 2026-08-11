@@ -135,3 +135,11 @@ define('EDUZZ_API_KEY', 'COLE_QUANDO_TIVER');
 define('KIWIFY_CLIENT_ID', 'COLE_QUANDO_TIVER');
 define('KIWIFY_CLIENT_SECRET', 'COLE_QUANDO_TIVER');
 define('MONETIZZE_TOKEN', 'COLE_QUANDO_TIVER');
+
+// --- MercadoPago (cobrança real — Checkout Pro) ---
+// MERCADOPAGO_ACCESS_TOKEN: painel MercadoPago > Suas integrações > credenciais
+// de produção (Access Token, não a Public Key). MERCADOPAGO_WEBHOOK_SECRET:
+// mesmo painel > Webhooks > "Chave secreta" — usada só pra confirmar que a
+// notificação que chegou é da MercadoPago de verdade, nunca sai daqui.
+define('MERCADOPAGO_ACCESS_TOKEN', 'COLE_QUANDO_TIVER');
+define('MERCADOPAGO_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');

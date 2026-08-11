@@ -1979,6 +1979,8 @@ function EnviarFeedbackView({ T, token }) {
 
 function CaixaFeedbackView({ T, token }) {
   const [feedback, setFeedback] = useState(null);
+  const [aprovando, setAprovando] = useState(null);
+  const [aprovado, setAprovado] = useState({});
 
   const carregar = () => {
     fetch(POLARIS_API_URL, {
@@ -2001,14 +2003,36 @@ function CaixaFeedbackView({ T, token }) {
     }).then(carregar).catch(() => {});
   };
 
+  const aprovarPlano = async (f, e) => {
+    e.stopPropagation();
+    setAprovando(f.id);
+    try {
+      const resp = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify({ acao: "aprovar_mudanca_plano", usuario: f.de_slug, plano: f.plano_desejado, feedback_id: f.id }),
+      });
+      const data = await resp.json();
+      if (data.ok) {
+        setAprovado((prev) => ({ ...prev, [f.id]: true }));
+        carregar();
+      } else {
+        setAprovado((prev) => ({ ...prev, [f.id]: data.erro || "Falha ao aprovar." }));
+      }
+    } catch (err) {
+      setAprovado((prev) => ({ ...prev, [f.id]: "Falha ao falar com o servidor." }));
+    }
+    setAprovando(null);
+  };
+
   return (
     <div>
       {feedback && feedback.length === 0 && (
         <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>Nenhuma mensagem ainda.</div>
       )}
       {feedback && feedback.map((f) => (
-        <div key={f.id} onClick={() => !f.lida && marcarLido(f.id)} style={{
-          padding: "12px 10px", marginBottom: 8, borderRadius: 8, cursor: f.lida ? "default" : "pointer",
+        <div key={f.id} onClick={() => !f.lida && f.tipo !== "pedido_plano" && marcarLido(f.id)} style={{
+          padding: "12px 10px", marginBottom: 8, borderRadius: 8, cursor: (f.lida || f.tipo === "pedido_plano") ? "default" : "pointer",
           border: `1px solid ${f.lida ? T.borderSoft : T.accent}`,
           background: f.lida ? "transparent" : "rgba(184,147,90,0.06)",
         }}>
@@ -2022,9 +2046,23 @@ function CaixaFeedbackView({ T, token }) {
             <span className="polaris-mono" style={{ fontSize: 9.5, color: T.faint, flexShrink: 0 }}>{new Date(f.ts * 1000).toLocaleString("pt-BR")}</span>
           </div>
           <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.6 }}>{f.mensagem}</div>
-          {f.tipo === "pedido_plano" && (
-            <div className="polaris-mono" style={{ fontSize: 10.5, color: T.accent, marginTop: 4 }}>
-              Ajusta o campo 'plano' de {f.de_slug} pra '{f.plano_desejado}' no config.php quando aprovar.
+          {f.tipo === "pedido_plano" && (!f.lida || aprovado[f.id] === true) && (
+            <div style={{ marginTop: 8 }}>
+              {aprovado[f.id] === true ? (
+                <span className="polaris-mono" style={{ fontSize: 11, color: T.success }}>Plano atualizado ✓</span>
+              ) : (
+                <>
+                  <button onClick={(e) => aprovarPlano(f, e)} disabled={aprovando === f.id} className="polaris-mono" style={{
+                    background: T.accent, border: "none", borderRadius: 6, padding: "6px 12px", color: T.onAccent,
+                    fontSize: 11, fontWeight: 700, cursor: "pointer",
+                  }}>
+                    {aprovando === f.id ? "Aprovando…" : `Aprovar → ${f.plano_desejado}`}
+                  </button>
+                  {typeof aprovado[f.id] === "string" && (
+                    <div className="polaris-mono" style={{ fontSize: 10.5, color: T.error, marginTop: 4 }}>{aprovado[f.id]}</div>
+                  )}
+                </>
+              )}
             </div>
           )}
         </div>

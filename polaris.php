@@ -216,6 +216,33 @@ function polaris_aplicar_plano($infoUsuario, $planosDef) {
     return $infoUsuario;
 }
 
+// ============================================================
+// TROCA DE PLANO DE QUEM JÁ EXISTE — antes só dava pra fixar 'plano' na
+// criação da conta (config.php, pré-cadastro, admin extra); não havia
+// como MUDAR o plano de alguém depois sem editar arquivo na mão. Esse
+// arquivo separado guarda só as trocas feitas depois da criação —
+// funciona pra qualquer pessoa, não importa se ela nasceu sócia
+// (POLARIS_USERS), veio de pré-cadastro aprovado, ou é admin extra.
+// ============================================================
+define('PLANOS_USUARIOS_FILE', __DIR__ . '/../../polaris-secrets/planos-usuarios.json');
+function polaris_ler_planos_usuarios() {
+    if (!file_exists(PLANOS_USUARIOS_FILE)) return [];
+    return json_decode(@file_get_contents(PLANOS_USUARIOS_FILE), true) ?: [];
+}
+function polaris_salvar_planos_usuarios($dados) {
+    @file_put_contents(PLANOS_USUARIOS_FILE, json_encode($dados), LOCK_EX);
+}
+// Devolve true/false — false só quando o plano pedido não existe em
+// $PLANOS_DEFINICAO (nunca grava um plano inválido).
+function polaris_atualizar_plano_usuario($slug, $novoPlano) {
+    global $PLANOS_DEFINICAO;
+    if (!isset($PLANOS_DEFINICAO[$novoPlano])) return false;
+    $planos = polaris_ler_planos_usuarios();
+    $planos[$slug] = $novoPlano;
+    polaris_salvar_planos_usuarios($planos);
+    return true;
+}
+
 // Junta os usuários fixos (config.php) com os aprovados via pré-cadastro —
 // usar essa função em vez de POLARIS_USERS direto sempre que for listar
 // "todo mundo" (histórico, custos, localização, menções, etc).
@@ -264,6 +291,24 @@ function polaris_todos_usuarios() {
                 'criado_por' => $ae['criado_por'] ?? null,
                 'criado_em' => $ae['criado_em'] ?? null,
             ];
+        }
+    }
+
+    // Aplica trocas de plano feitas DEPOIS da criação da conta (ver
+    // polaris_atualizar_plano_usuario) — vence sobre o 'plano' que a
+    // pessoa já tinha, não importa de qual das 3 fontes acima ela veio.
+    // Também limpa 'limite'/'imagem'/'video'/'conectores' se já
+    // estivessem fixados (senão polaris_aplicar_plano abaixo ia manter os
+    // valores do plano ANTIGO, já que só preenche campo que ainda não
+    // existe — testado, sem isso o "upgrade" não mudava nada na prática).
+    $planosAlterados = polaris_ler_planos_usuarios();
+    if ($planosAlterados) {
+        foreach ($lista as $tok => $info) {
+            $slugInfo = $info['slug'] ?? null;
+            if ($slugInfo && isset($planosAlterados[$slugInfo]) && $planosAlterados[$slugInfo] !== ($info['plano'] ?? null)) {
+                $lista[$tok]['plano'] = $planosAlterados[$slugInfo];
+                unset($lista[$tok]['limite'], $lista[$tok]['imagem'], $lista[$tok]['video'], $lista[$tok]['conectores']);
+            }
         }
     }
 
@@ -373,6 +418,19 @@ if ($currentUser === null) {
     http_response_code(401);
     echo json_encode(['error' => 'Acesso não autorizado. Token inválido ou ausente.']);
     exit;
+}
+// Troca de plano feita depois da criação da conta (ver
+// polaris_atualizar_plano_usuario) — precisa aplicar AQUI também, não só
+// dentro de polaris_todos_usuarios(): essa variável é resolvida por um
+// caminho próprio (token -> POLARIS_USERS/admin extra/pré-cadastro),
+// nunca passa pela outra função. Sem isso, a PRÓPRIA pessoa que acabou
+// de pagar continuaria limitada ao plano antigo até alguém (admin)
+// listar "todo mundo" por outro caminho — testado, esse era exatamente
+// o bug antes deste fix.
+$planosAlteradosAtual = polaris_ler_planos_usuarios();
+if (isset($planosAlteradosAtual[$currentUser['slug']]) && $planosAlteradosAtual[$currentUser['slug']] !== ($currentUser['plano'] ?? null)) {
+    $currentUser['plano'] = $planosAlteradosAtual[$currentUser['slug']];
+    unset($currentUser['limite'], $currentUser['imagem'], $currentUser['video'], $currentUser['conectores']);
 }
 $currentUser = polaris_aplicar_plano($currentUser, $PLANOS_DEFINICAO);
 $currentUserSlug = $currentUser['slug'];
@@ -500,6 +558,8 @@ $ACOES_NIVEL_MINIMO = [
     'ver_pedidos_livros' => 'admin',
     'responder_livro' => 'admin',
     'ver_mencoes' => 'admin',
+    'aprovar_mudanca_plano' => 'admin',
+    'mp_criar_link_pagamento' => 'admin',
     'ver_midias' => 'admin',
 ];
 $nivelExigidoAcao = $ACOES_NIVEL_MINIMO[$acaoSolicitada] ?? null;
@@ -1536,6 +1596,35 @@ if (($body['acao'] ?? '') === 'ver_vendas_plataforma') {
         default:
             echo json_encode(['ok' => false, 'erro' => 'Plataforma não reconhecida: ' . $plataforma]);
     }
+    exit;
+}
+
+// --- Gera um link de pagamento real (MercadoPago Checkout Pro) pra uma
+// pessoa e um plano — admin manda o valor em reais (sem preço fixo no
+// código ainda, decisão de precificação é separada disso). O webhook em
+// conectores.php credita o saldo e atualiza o plano automaticamente
+// quando o pagamento for confirmado como aprovado. ---
+if (($body['acao'] ?? '') === 'mp_criar_link_pagamento') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin gera link de pagamento.']);
+        exit;
+    }
+    $slugPagamentoLink = trim($body['usuario'] ?? '');
+    $planoPagamentoLink = trim($body['plano'] ?? '');
+    $valorPagamentoLink = (float) ($body['valor'] ?? 0);
+    if (!$slugPagamentoLink || !isset($PLANOS_DEFINICAO[$planoPagamentoLink]) || $valorPagamentoLink <= 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Informe a pessoa, um plano válido e um valor maior que zero.']);
+        exit;
+    }
+    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+    require_once __DIR__ . '/conectores.php';
+    $resultadoLink = polaris_mp_criar_preferencia(
+        $slugPagamentoLink . ':' . $planoPagamentoLink,
+        $valorPagamentoLink,
+        'StarsPolaris — plano ' . $planoPagamentoLink
+    );
+    polaris_registrar_auditoria($currentUserSlug, 'mp_criar_link_pagamento', "{$slugPagamentoLink} -> {$planoPagamentoLink} (R\${$valorPagamentoLink})");
+    echo json_encode($resultadoLink);
     exit;
 }
 
@@ -3230,10 +3319,9 @@ if (($body['acao'] ?? '') === 'meu_plano') {
 
 // --- Pedido de troca de plano: NÃO cobra nada nem muda o plano na hora —
 // só registra o pedido na mesma Caixa de feedback que o admin já usa
-// (FEEDBACK_ADMIN_FILE), pra ele decidir e ajustar o campo 'plano' da
-// pessoa manualmente (mesmo processo de sempre). Sem integração de
-// pagamento neste projeto ainda, então "mudar de plano" aqui é um pedido,
-// não uma troca automática. ---
+// (FEEDBACK_ADMIN_FILE). Antes disso precisava de edição manual do
+// config.php pra aprovar; agora a ação 'aprovar_mudanca_plano' logo
+// abaixo faz a troca de verdade, acionável por um botão. ---
 if (($body['acao'] ?? '') === 'solicitar_mudanca_plano') {
     $planoDesejadoPedido = trim($body['plano_desejado'] ?? '');
     if (!isset($PLANOS_DEFINICAO[$planoDesejadoPedido])) {
@@ -3261,6 +3349,35 @@ if (($body['acao'] ?? '') === 'solicitar_mudanca_plano') {
     @file_put_contents(FEEDBACK_ADMIN_FILE, json_encode($todosFeedbackPedidoPlano), LOCK_EX);
     polaris_registrar_auditoria($currentUserSlug, 'solicitar_mudanca_plano', "{$planoAtualPedido} -> {$planoDesejadoPedido}");
     echo json_encode(['ok' => true]);
+    exit;
+}
+
+// --- Aprova uma troca de plano de verdade — fecha o gap que antes exigia
+// editar config.php na mão. Admin manda o slug da pessoa + o plano novo;
+// se veio de um pedido específico (Caixa de feedback), 'feedback_id'
+// marca aquele pedido como lido junto, sem precisar de 2 cliques. ---
+if (($body['acao'] ?? '') === 'aprovar_mudanca_plano') {
+    $slugAlvoPlano = trim($body['usuario'] ?? '');
+    $planoNovoAprovado = trim($body['plano'] ?? '');
+    if (!$slugAlvoPlano || !isset($PLANOS_DEFINICAO[$planoNovoAprovado])) {
+        echo json_encode(['ok' => false, 'erro' => 'Informe a pessoa e um plano válido.']);
+        exit;
+    }
+    if (!polaris_atualizar_plano_usuario($slugAlvoPlano, $planoNovoAprovado)) {
+        echo json_encode(['ok' => false, 'erro' => 'Plano inválido.']);
+        exit;
+    }
+    $feedbackIdAprovado = trim($body['feedback_id'] ?? '');
+    if ($feedbackIdAprovado) {
+        $todosFeedbackAprov = file_exists(FEEDBACK_ADMIN_FILE) ? (json_decode(@file_get_contents(FEEDBACK_ADMIN_FILE), true) ?: []) : [];
+        foreach ($todosFeedbackAprov as &$fAprov) {
+            if ($fAprov['id'] === $feedbackIdAprovado) { $fAprov['lida'] = true; break; }
+        }
+        unset($fAprov);
+        @file_put_contents(FEEDBACK_ADMIN_FILE, json_encode($todosFeedbackAprov), LOCK_EX);
+    }
+    polaris_registrar_auditoria($currentUserSlug, 'aprovar_mudanca_plano', "{$slugAlvoPlano} -> {$planoNovoAprovado}");
+    echo json_encode(['ok' => true, 'plano' => $planoNovoAprovado]);
     exit;
 }
 
