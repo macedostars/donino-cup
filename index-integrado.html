@@ -1571,8 +1571,56 @@ function DashboardExecutivoView({ T, token }) {
     </div>
   );
 
+  const fundoInfra = dados?.fundo_infra;
+
   return (
     <div>
+      {fundoInfra && (
+        <div style={{
+          background: T.panelAlt, borderRadius: 12, padding: "16px 18px", marginBottom: 18,
+          border: `1px solid ${fundoInfra.alerta ? T.error : T.border}`, position: "relative", overflow: "hidden",
+        }}>
+          <div style={{ position: "absolute", top: 0, left: 0, width: "100%", height: 3, background: fundoInfra.alerta ? T.error : T.successDot }} />
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, marginBottom: 10 }}>
+            <div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: T.text }}>Fundo de Infra</div>
+              <div className="polaris-mono" style={{ fontSize: 10, color: T.faint, marginTop: 2 }}>
+                {fundoInfra.percentual_reservado}% de todo pagamento aprovado, reservado automaticamente
+              </div>
+            </div>
+            <span className="polaris-mono" style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 999, background: "rgba(184,147,90,0.16)", color: T.accent, whiteSpace: "nowrap", flexShrink: 0 }}>
+              Master
+            </span>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginBottom: 8, flexWrap: "wrap" }}>
+            <span style={{ fontSize: 22, fontWeight: 700, color: T.text }}>{fmtBRL(fundoInfra.disponivel_brl)}</span>
+            <span style={{ fontSize: 13, color: T.muted }}>disponível de {fmtBRL(fundoInfra.necessario_brl)} necessário</span>
+          </div>
+
+          <div style={{ height: 6, borderRadius: 999, background: T.border2, overflow: "hidden", marginBottom: 10 }}>
+            <div style={{
+              width: `${Math.min(100, fundoInfra.percentual_cobertura ?? 0)}%`, height: "100%", borderRadius: 999,
+              background: fundoInfra.alerta ? T.error : "linear-gradient(90deg,#B8935A,#8354E8)",
+            }} />
+          </div>
+
+          {fundoInfra.alerta && (
+            <div className="polaris-mono" style={{ fontSize: 11, color: T.error, marginBottom: 8 }}>
+              ⚠ Disponível abaixo do necessário — a margem ainda não está cobrindo o custo real dos assinantes pagos.
+            </div>
+          )}
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {["pro", "plus", "premium"].map((tier) => (
+              <span key={tier} className="polaris-mono" style={{ fontSize: 10.5, padding: "3px 9px", borderRadius: 999, border: `1px solid ${T.border2}`, color: T.muted3, textTransform: "capitalize" }}>
+                {tier}: {fundoInfra.assinantes_por_tier?.[tier] ?? 0}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12, padding: "12px 14px", marginBottom: 18 }}>
         <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.6 }}>
           Nenhuma fonte externa está plugada ainda (Bling, WooCommerce, Make.com) — nem credencial, nem a lógica de busca de cada uma. Por isso todo card abaixo mostra "Aguardando conexão", nunca um número. Assim que cada fonte for conectada de verdade, os cards passam a mostrar dado real automaticamente, sem trocar a tela.

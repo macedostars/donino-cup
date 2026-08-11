@@ -75,6 +75,30 @@ if (!function_exists('polaris_ler_planos_usuarios')) {
     }
 }
 
+// Fundo de Infra: reserva automática de FUNDO_INFRA_PERCENTUAL de todo
+// pagamento aprovado (mesma trava de idempotência do resto do webhook —
+// só é chamada quando polaris_mp_ja_processado_ou_marca() já confirmou
+// 'novo', nunca em reenvio). polaris.php só LÊ esse arquivo (KPI Fundo
+// de Infra, dashboard_executivo); quem escreve é sempre este webhook.
+if (!defined('FUNDO_INFRA_PERCENTUAL')) { define('FUNDO_INFRA_PERCENTUAL', 0.30); }
+function polaris_fundo_infra_reservar($valorReservado) {
+    $arq = __DIR__ . '/../../polaris-secrets/fundo-infra.json';
+    $fp = @fopen($arq, 'c+');
+    if (!$fp) return null;
+    if (!flock($fp, LOCK_EX)) { fclose($fp); return null; }
+    $conteudo = stream_get_contents($fp);
+    $dados = $conteudo ? (json_decode($conteudo, true) ?: []) : [];
+    if (!is_array($dados)) $dados = [];
+    $dados['disponivel'] = round(($dados['disponivel'] ?? 0) + $valorReservado, 2);
+    ftruncate($fp, 0);
+    rewind($fp);
+    fwrite($fp, json_encode($dados));
+    fflush($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    return $dados['disponivel'];
+}
+
 // ------------------------------------------------------------
 // IDEMPOTÊNCIA do webhook da MercadoPago: ela pode reenviar a mesma
 // notificação (rede instável, timeout na resposta, etc) — sem isso, um
@@ -783,10 +807,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
         if ($planoPagamento) {
             polaris_atualizar_plano_usuario($slugPagamento, $planoPagamento);
         }
+        $valorReservadoFundoInfra = round($valorPago * FUNDO_INFRA_PERCENTUAL, 2);
+        $totalFundoInfraAtual = polaris_fundo_infra_reservar($valorReservadoFundoInfra);
         polaris_registrar_auditoria(
             'webhook-mercadopago',
             'pagamento_automatico',
-            "Pagamento MercadoPago {$paymentIdReal} aprovado: R\$ " . number_format($valorPago, 2, ',', '.') . " creditado pra '{$slugPagamento}'" . ($planoPagamento ? ", plano atualizado pra '{$planoPagamento}'" : '') . '.',
+            "Pagamento MercadoPago {$paymentIdReal} aprovado: R\$ " . number_format($valorPago, 2, ',', '.') . " creditado pra '{$slugPagamento}'" . ($planoPagamento ? ", plano atualizado pra '{$planoPagamento}'" : '') . ". R\$ " . number_format($valorReservadoFundoInfra, 2, ',', '.') . ' reservado pro Fundo de Infra (total agora R$ ' . number_format($totalFundoInfraAtual ?? 0, 2, ',', '.') . ').',
             'webhook'
         );
     }

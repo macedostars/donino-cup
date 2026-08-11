@@ -218,6 +218,53 @@ $PLANOS_PRECOS_BRL = [
     'plus'    => 84.90,
     'premium' => 139.90,
 ];
+// Custo TÍPICO modelado por tier, já em BRL (mesma estimativa do
+// relatório de precificação — texto+imagem/vídeo esperado, não
+// telemetria real — câmbio R$5,10/US$1 usado em 11/08/2026, revisar
+// se a cotação mudar muito). Base do "R$ Y necessário" do KPI Fundo de
+// Infra, abaixo.
+$PLANOS_CUSTO_TIPICO_BRL = [
+    'pro'     => 12.75,  // US$2,50
+    'plus'    => 28.05,  // US$5,50
+    'premium' => 45.90,  // US$9,00
+];
+if (!defined('FUNDO_INFRA_PERCENTUAL')) { define('FUNDO_INFRA_PERCENTUAL', 0.30); }
+
+// ============================================================
+// FUNDO DE INFRA — "R$ X disponível de R$ Y necessário", KPI
+// financeiro Master-only no Dashboard Executivo (dashboard_executivo).
+// ============================================================
+// "Necessário" (Y): soma do custo típico de cada tier × número de
+// assinantes REAIS naquele tier — contados por quem está em
+// planos-usuarios.json (só entra ali via troca de plano de verdade:
+// aprovar_mudanca_plano ou pagamento confirmado pelo webhook da
+// MercadoPago), não por quem já nasceu com 'plano' fixado em
+// POLARIS_USERS/pré-cadastro (sócio/família não é "assinante"). Por
+// isso começa em R$0 sem produção real e só cresce com gente que
+// upou de plano de verdade.
+function polaris_fundo_infra_necessario() {
+    global $PLANOS_CUSTO_TIPICO_BRL;
+    $contagem = ['pro' => 0, 'plus' => 0, 'premium' => 0];
+    foreach (polaris_ler_planos_usuarios() as $slugPlanoReal => $planoReal) {
+        if (isset($contagem[$planoReal])) $contagem[$planoReal]++;
+    }
+    $total = 0.0;
+    foreach ($contagem as $planoCont => $qtd) {
+        $total += $qtd * ($PLANOS_CUSTO_TIPICO_BRL[$planoCont] ?? 0);
+    }
+    return ['total_brl' => round($total, 2), 'assinantes_por_tier' => $contagem];
+}
+// "Disponível" (X): reservado automaticamente pelo webhook da
+// MercadoPago (FUNDO_INFRA_PERCENTUAL de todo pagamento aprovado, com
+// a mesma idempotência/auditoria do resto do webhook — ver
+// conectores.php). Aqui só LÊ o total já acumulado.
+define('FUNDO_INFRA_FILE', __DIR__ . '/../../polaris-secrets/fundo-infra.json');
+function polaris_fundo_infra_disponivel() {
+    if (!file_exists(FUNDO_INFRA_FILE)) return 0.0;
+    $dados = json_decode(@file_get_contents(FUNDO_INFRA_FILE), true) ?: [];
+    return round($dados['disponivel'] ?? 0, 2);
+}
+
 function polaris_aplicar_plano($infoUsuario, $planosDef) {
     if (!empty($infoUsuario['admin'])) return $infoUsuario; // admin nunca é limitado por plano
     $plano = $infoUsuario['plano'] ?? 'pro'; // quem não tem plano definido cai no Pro (mantém comportamento atual)
@@ -1767,7 +1814,7 @@ if (($body['acao'] ?? '') === 'dashboard_executivo') {
         echo json_encode(['ok' => false, 'erro' => 'Só o admin vê o dashboard executivo.']);
         exit;
     }
-    echo json_encode([
+    $respostaDashboardExec = [
         'ok' => true,
         'kpis' => polaris_dashboard_executivo_kpis(),
         'fontes_status' => [
@@ -1778,7 +1825,26 @@ if (($body['acao'] ?? '') === 'dashboard_executivo') {
             ['fonte' => 'WooCommerce', 'conectado' => false],
             ['fonte' => 'Make.com', 'conectado' => false],
         ],
-    ]);
+    ];
+    // Fundo de Infra: Master-only de propósito (dado financeiro sensível,
+    // diferente dos outros KPIs que são só stub "aguardando conexão") —
+    // omite a chave inteira pra admin comum, não manda escondido no JSON
+    // pra só esconder na tela (fail closed, igual o resto do sistema).
+    if ($currentUserIsMasterAdmin) {
+        $fundoInfraNecessario = polaris_fundo_infra_necessario();
+        $fundoInfraDisponivel = polaris_fundo_infra_disponivel();
+        $respostaDashboardExec['fundo_infra'] = [
+            'disponivel_brl' => $fundoInfraDisponivel,
+            'necessario_brl' => $fundoInfraNecessario['total_brl'],
+            'assinantes_por_tier' => $fundoInfraNecessario['assinantes_por_tier'],
+            'percentual_cobertura' => $fundoInfraNecessario['total_brl'] > 0
+                ? round(($fundoInfraDisponivel / $fundoInfraNecessario['total_brl']) * 100)
+                : null, // sem assinante pago ainda, "cobertura" não é uma fração válida (0/0)
+            'alerta' => $fundoInfraNecessario['total_brl'] > 0 && $fundoInfraDisponivel < $fundoInfraNecessario['total_brl'],
+            'percentual_reservado' => FUNDO_INFRA_PERCENTUAL * 100,
+        ];
+    }
+    echo json_encode($respostaDashboardExec);
     exit;
 }
 
