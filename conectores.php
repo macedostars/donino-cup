@@ -59,6 +59,77 @@ if (!function_exists('polaris_ler_planos_usuarios')) {
         @file_put_contents($arq, json_encode($saldos), LOCK_EX);
         return $saldos[$slug];
     }
+    // Mesma trilha de ver_auditoria (polaris.php) — duplicada aqui pelo
+    // mesmo motivo das 3 funções acima. 'quemSlug' aqui nunca é uma
+    // pessoa logada, é sempre 'webhook-mercadopago'.
+    function polaris_registrar_auditoria($quemSlug, $acao, $detalhe = '', $nivelConfirmacao = 'token') {
+        $arq = __DIR__ . '/../../polaris-secrets/auditoria.json';
+        $log = file_exists($arq) ? (json_decode(@file_get_contents($arq), true) ?: []) : [];
+        $log[] = [
+            'quem' => $quemSlug, 'acao' => $acao, 'detalhe' => $detalhe,
+            'nivel_confirmacao' => $nivelConfirmacao, 'ts' => time(),
+            'ip' => $_SERVER['REMOTE_ADDR'] ?? 'desconhecido',
+        ];
+        $log = array_slice($log, -1000);
+        @file_put_contents($arq, json_encode($log), LOCK_EX);
+    }
+}
+
+// ------------------------------------------------------------
+// IDEMPOTÊNCIA do webhook da MercadoPago: ela pode reenviar a mesma
+// notificação (rede instável, timeout na resposta, etc) — sem isso, um
+// reenvio credita o saldo/troca o plano DE NOVO pro mesmo pagamento.
+// Usa o ID real do pagamento (confirmado via polaris_mp_buscar_pagamento,
+// nunca o data_id cru da query string) como chave única, com lock de
+// arquivo (flock) pra ficar seguro mesmo se dois reenvios chegarem quase
+// juntos. Devolve: 'novo' (primeira vez, pode creditar), 'duplicado' (já
+// processado, não credita de novo) ou 'erro' (não deu pra confirmar com
+// segurança — trata como falha segura, NÃO credita).
+// ------------------------------------------------------------
+function polaris_mp_ja_processado_ou_marca($paymentId) {
+    $arq = __DIR__ . '/../../polaris-secrets/mp-pagamentos-processados.json';
+    $fp = @fopen($arq, 'c+');
+    if (!$fp) return 'erro';
+    if (!flock($fp, LOCK_EX)) { fclose($fp); return 'erro'; }
+    $conteudo = stream_get_contents($fp);
+    $processados = $conteudo ? (json_decode($conteudo, true) ?: []) : [];
+    if (!is_array($processados)) $processados = [];
+
+    if (isset($processados[$paymentId])) {
+        flock($fp, LOCK_UN);
+        fclose($fp);
+        return 'duplicado';
+    }
+
+    $processados[$paymentId] = time();
+    if (count($processados) > 5000) {
+        asort($processados); // mais antigos primeiro
+        $processados = array_slice($processados, -5000, null, true);
+    }
+    ftruncate($fp, 0);
+    rewind($fp);
+    fwrite($fp, json_encode($processados));
+    fflush($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    return 'novo';
+}
+
+// Avisa o admin no mural de notificações (mesmo arquivo/formato que
+// polaris.php usa) quando um pagamento aprovado vem com valor fora do
+// esperado — trava automática, exige revisão manual antes de creditar.
+function polaris_mp_notificar_admin_revisao($slug, $valor, $paymentId) {
+    $arq = __DIR__ . '/../../polaris-secrets/notificacoes.json';
+    $todas = file_exists($arq) ? (json_decode(@file_get_contents($arq), true) ?: []) : [];
+    $todas[] = [
+        'id' => uniqid(),
+        'titulo' => 'Pagamento MercadoPago retido pra revisão manual',
+        'mensagem' => "Pagamento {$paymentId} de R\$ " . number_format($valor, 2, ',', '.') . " pra '{$slug}' passou do limite automático (MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO) e NÃO foi creditado sozinho. Confira em polaris-secrets/pagamentos-pendentes-revisao.json e credite manualmente (adicionar_credito_extra) se for legítimo.",
+        'tipo' => 'urgente',
+        'ts' => time(),
+        'lida_por' => [],
+    ];
+    @file_put_contents($arq, json_encode($todas), LOCK_EX);
 }
 
 // ------------------------------------------------------------
@@ -633,8 +704,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
     $mpXSignature = $_SERVER['HTTP_X_SIGNATURE'] ?? '';
     $mpXRequestId = $_SERVER['HTTP_X_REQUEST_ID'] ?? '';
 
+    // Falha segura #1: assinatura ausente/inválida — nunca credita,
+    // sempre registra a tentativa na auditoria (não só no log de
+    // arquivo, que ninguém olha no dia a dia).
     if (!polaris_mp_verificar_assinatura($mpXSignature, $mpXRequestId, $mpDataId)) {
         @file_put_contents(__DIR__ . '/../../polaris-secrets/webhook-recebido.log', date('c') . ' | MP assinatura inválida, ignorado | data_id=' . $mpDataId . "\n", FILE_APPEND);
+        polaris_registrar_auditoria('webhook-mercadopago', 'mp_assinatura_invalida', "Notificação de pagamento com assinatura ausente ou inválida, data_id={$mpDataId} — NÃO creditado.", 'webhook');
         http_response_code(401);
         exit;
     }
@@ -642,7 +717,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
     $pagamento = polaris_mp_buscar_pagamento($mpDataId);
     @file_put_contents(__DIR__ . '/../../polaris-secrets/webhook-recebido.log', date('c') . ' | MP payment ' . $mpDataId . ' | status=' . ($pagamento['status'] ?? '?') . "\n", FILE_APPEND);
 
-    if ($pagamento && ($pagamento['status'] ?? '') === 'approved') {
+    // Falha segura #2: assinatura bateu, mas a API da MercadoPago não
+    // devolveu um pagamento de verdade pra esse ID — nunca credita.
+    // Responde 200 mesmo assim (não é erro nosso, é um ID que nunca vai
+    // resolver — devolver erro só faria a MercadoPago insistir à toa).
+    if (!$pagamento || empty($pagamento['id'])) {
+        polaris_registrar_auditoria('webhook-mercadopago', 'mp_pagamento_nao_encontrado', "data_id={$mpDataId} — API da MercadoPago não devolveu o pagamento. NÃO creditado.", 'webhook');
+        echo json_encode(['ok' => true]);
+        exit;
+    }
+
+    if (($pagamento['status'] ?? '') === 'approved') {
+        $paymentIdReal = (string) $pagamento['id'];
         // external_reference sai daqui no formato "slug:plano", criado em
         // polaris_mp_criar_preferencia() — nunca confia em nada que não
         // seja isso + o valor que a própria MercadoPago confirma que
@@ -651,12 +737,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
         $slugPagamento = $partesRef[0] ?? null;
         $planoPagamento = $partesRef[1] ?? null;
         $valorPago = (float) ($pagamento['transaction_amount'] ?? 0);
-        if ($slugPagamento && $valorPago > 0) {
-            polaris_adicionar_saldo_extra($slugPagamento, $valorPago);
-            if ($planoPagamento) {
-                polaris_atualizar_plano_usuario($slugPagamento, $planoPagamento);
-            }
+
+        // Falha segura #3: aprovado mas sem slug/valor utilizável — nunca credita.
+        if (!$slugPagamento || $valorPago <= 0) {
+            polaris_registrar_auditoria('webhook-mercadopago', 'mp_pagamento_malformado', "Pagamento {$paymentIdReal} aprovado mas sem slug/valor válido no external_reference ('" . ($pagamento['external_reference'] ?? '') . "') — NÃO creditado.", 'webhook');
+            echo json_encode(['ok' => true]);
+            exit;
         }
+
+        // Limite de sanidade: valor muito fora do esperado trava e exige
+        // aprovação manual, em vez de creditar sozinho (proteção contra
+        // bug do lado de quem gerou o link de pagamento, ou fraude).
+        $limiteMaxAutomatico = (defined('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO') && MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO > 0)
+            ? (float) MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO : 500.0;
+        if ($valorPago > $limiteMaxAutomatico) {
+            $arqRevisao = __DIR__ . '/../../polaris-secrets/pagamentos-pendentes-revisao.json';
+            $pendentes = file_exists($arqRevisao) ? (json_decode(@file_get_contents($arqRevisao), true) ?: []) : [];
+            $pendentes[] = ['payment_id' => $paymentIdReal, 'slug' => $slugPagamento, 'plano' => $planoPagamento, 'valor' => $valorPago, 'ts' => time()];
+            @file_put_contents($arqRevisao, json_encode($pendentes), LOCK_EX);
+            polaris_registrar_auditoria('webhook-mercadopago', 'mp_pagamento_valor_suspeito', "Pagamento {$paymentIdReal} de R\$ " . number_format($valorPago, 2, ',', '.') . " pra '{$slugPagamento}' passou do limite automático (R\$ " . number_format($limiteMaxAutomatico, 2, ',', '.') . ") — NÃO creditado, aguardando aprovação manual.", 'webhook');
+            polaris_mp_notificar_admin_revisao($slugPagamento, $valorPago, $paymentIdReal);
+            echo json_encode(['ok' => true]);
+            exit;
+        }
+
+        // Idempotência: só credita se essa é a primeira vez que este ID
+        // de pagamento (confirmado pela própria MercadoPago) é visto.
+        $statusIdempotencia = polaris_mp_ja_processado_ou_marca($paymentIdReal);
+        if ($statusIdempotencia === 'duplicado') {
+            @file_put_contents(__DIR__ . '/../../polaris-secrets/webhook-recebido.log', date('c') . " | MP payment {$paymentIdReal} | reenvio, já processado antes — ignorado\n", FILE_APPEND);
+            echo json_encode(['ok' => true]);
+            exit;
+        }
+        if ($statusIdempotencia === 'erro') {
+            // Falha segura #4: não deu pra confirmar com segurança se já
+            // tinha sido processado — melhor não creditar do que arriscar
+            // duplicar, e registra pra ninguém perder o pagamento de vista.
+            polaris_registrar_auditoria('webhook-mercadopago', 'mp_idempotencia_falhou', "Pagamento {$paymentIdReal} — não foi possível travar/ler o arquivo de controle de idempotência. NÃO creditado por segurança; confira manualmente.", 'webhook');
+            echo json_encode(['ok' => true]);
+            exit;
+        }
+
+        // 'novo' — primeira vez confirmada, credita de verdade.
+        polaris_adicionar_saldo_extra($slugPagamento, $valorPago);
+        if ($planoPagamento) {
+            polaris_atualizar_plano_usuario($slugPagamento, $planoPagamento);
+        }
+        polaris_registrar_auditoria(
+            'webhook-mercadopago',
+            'pagamento_automatico',
+            "Pagamento MercadoPago {$paymentIdReal} aprovado: R\$ " . number_format($valorPago, 2, ',', '.') . " creditado pra '{$slugPagamento}'" . ($planoPagamento ? ", plano atualizado pra '{$planoPagamento}'" : '') . '.',
+            'webhook'
+        );
     }
     echo json_encode(['ok' => true]);
     exit;

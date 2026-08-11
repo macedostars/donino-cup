@@ -160,3 +160,10 @@ define('MONETIZZE_TOKEN', 'COLE_QUANDO_TIVER');
 // notificação que chegou é da MercadoPago de verdade, nunca sai daqui.
 define('MERCADOPAGO_ACCESS_TOKEN', 'COLE_QUANDO_TIVER');
 define('MERCADOPAGO_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
+// Limite de sanidade do webhook: pagamento aprovado com valor ACIMA disso
+// não credita sozinho — fica retido em pagamentos-pendentes-revisao.json
+// e vira notificação urgente pro admin, exigindo aprovação manual
+// (adicionar_credito_extra). Protege contra bug no link de pagamento
+// gerado ou fraude. Sem essa constante definida, o código usa 500.00 como
+// padrão — ajuste pro maior valor real que um plano/pacote seu pode custar.
+define('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO', 500.00);
