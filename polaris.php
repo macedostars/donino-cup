@@ -207,6 +207,17 @@ $PLANOS_DEFINICAO = [
     'plus'    => ['limite' => 2.00, 'imagem' => true,  'video' => true,  'conectores' => true],
     'premium' => ['limite' => 2.20, 'imagem' => true,  'video' => true,  'conectores' => true],
 ];
+// Preço de venda fechado (BRL/mês, 11/08/2026) — 3× o custo típico
+// modelado de cada tier. Free nunca é vendido, sem entrada aqui de
+// propósito. Fonte da verdade usada como padrão em
+// 'mp_criar_link_pagamento' quando 'valor' não vem explícito no pedido,
+// e devolvido em 'meu_plano' pra quem for decidir fazer upgrade já ver
+// o preço.
+$PLANOS_PRECOS_BRL = [
+    'pro'     => 39.90,
+    'plus'    => 84.90,
+    'premium' => 139.90,
+];
 function polaris_aplicar_plano($infoUsuario, $planosDef) {
     if (!empty($infoUsuario['admin'])) return $infoUsuario; // admin nunca é limitado por plano
     $plano = $infoUsuario['plano'] ?? 'pro'; // quem não tem plano definido cai no Pro (mantém comportamento atual)
@@ -1619,10 +1630,13 @@ if (($body['acao'] ?? '') === 'ver_vendas_plataforma') {
 }
 
 // --- Gera um link de pagamento real (MercadoPago Checkout Pro) pra uma
-// pessoa e um plano — admin manda o valor em reais (sem preço fixo no
-// código ainda, decisão de precificação é separada disso). O webhook em
-// conectores.php credita o saldo e atualiza o plano automaticamente
-// quando o pagamento for confirmado como aprovado. ---
+// pessoa e um plano. Sem 'valor' explícito no pedido, usa o preço
+// fechado em $PLANOS_PRECOS_BRL (R$39,90/84,90/139,90 — 3× o custo
+// típico de cada tier, decidido em 11/08/2026); mandar 'valor' ainda
+// funciona, pra promoção/preço avulso, mas o padrão agora é o preço
+// oficial, não digitar de cabeça toda vez. O webhook em conectores.php
+// credita o saldo e atualiza o plano automaticamente quando o pagamento
+// for confirmado como aprovado. ---
 if (($body['acao'] ?? '') === 'mp_criar_link_pagamento') {
     if (!$currentUserIsAdmin) {
         echo json_encode(['ok' => false, 'erro' => 'Só o admin gera link de pagamento.']);
@@ -1630,9 +1644,11 @@ if (($body['acao'] ?? '') === 'mp_criar_link_pagamento') {
     }
     $slugPagamentoLink = trim($body['usuario'] ?? '');
     $planoPagamentoLink = trim($body['plano'] ?? '');
-    $valorPagamentoLink = (float) ($body['valor'] ?? 0);
+    $valorPagamentoLink = isset($body['valor']) && (float) $body['valor'] > 0
+        ? (float) $body['valor']
+        : (float) ($PLANOS_PRECOS_BRL[$planoPagamentoLink] ?? 0);
     if (!$slugPagamentoLink || !isset($PLANOS_DEFINICAO[$planoPagamentoLink]) || $valorPagamentoLink <= 0) {
-        echo json_encode(['ok' => false, 'erro' => 'Informe a pessoa, um plano válido e um valor maior que zero.']);
+        echo json_encode(['ok' => false, 'erro' => 'Informe a pessoa, um plano válido e um valor maior que zero (ou um plano com preço já fechado).']);
         exit;
     }
     if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
@@ -3327,6 +3343,14 @@ if (($body['acao'] ?? '') === 'meu_plano') {
     $gastoHojeMeuPlano = round($hojeDataMeuPlano['por_usuario'][$currentUserSlug] ?? 0, 4);
     $limiteHojeMeuPlano = $currentUserIsAdmin ? null : ($currentUser['limite'] ?? LIMITE_DIARIO_NAO_ADMIN);
 
+    // Junta o preço (BRL/mês) em cada plano pago só na resposta — não
+    // mexe em $PLANOS_DEFINICAO em si, que segue usado pra permissão.
+    $planosComPrecoMeuPlano = $PLANOS_DEFINICAO;
+    foreach ($planosComPrecoMeuPlano as $nomePlanoResp => &$infoPlanoResp) {
+        $infoPlanoResp['preco_brl'] = $PLANOS_PRECOS_BRL[$nomePlanoResp] ?? null;
+    }
+    unset($infoPlanoResp);
+
     echo json_encode([
         'plano' => $currentUserIsAdmin ? 'admin' : ($currentUser['plano'] ?? 'pro'),
         'admin' => $currentUserIsAdmin,
@@ -3340,7 +3364,7 @@ if (($body['acao'] ?? '') === 'meu_plano') {
             'video' => $currentUserIsAdmin || !empty($currentUser['video']),
             'conectores' => $currentUserIsAdmin || !empty($currentUser['conectores']),
         ],
-        'planos_disponiveis' => $PLANOS_DEFINICAO,
+        'planos_disponiveis' => $planosComPrecoMeuPlano,
     ]);
     exit;
 }
