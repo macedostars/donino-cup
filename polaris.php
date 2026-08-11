@@ -3075,16 +3075,16 @@ function polaris_salvar_videos($dados) {
 // comportamento é idêntico a hoje (chamada direta ao provedor) — isso é
 // só a Fase 1 (observabilidade), sem fallback automático ainda. ---
 function polaris_llm_endpoint($urlOriginal, $provedor) {
-    if (!defined('PORTKEY_API_KEY') || PORTKEY_API_KEY === '') {
+    if (!defined('PORTKEY_API_KEY') || trim(PORTKEY_API_KEY) === '') {
         return $urlOriginal;
     }
     return 'https://api.portkey.ai' . parse_url($urlOriginal, PHP_URL_PATH);
 }
 function polaris_llm_headers($headersOriginais, $provedor) {
-    if (!defined('PORTKEY_API_KEY') || PORTKEY_API_KEY === '') {
+    if (!defined('PORTKEY_API_KEY') || trim(PORTKEY_API_KEY) === '') {
         return $headersOriginais;
     }
-    $headersOriginais[] = 'x-portkey-api-key: ' . PORTKEY_API_KEY;
+    $headersOriginais[] = 'x-portkey-api-key: ' . trim(PORTKEY_API_KEY);
     $headersOriginais[] = 'x-portkey-provider: ' . $provedor;
     return $headersOriginais;
 }
@@ -4513,7 +4513,7 @@ PROMPTDOC;
     curl_setopt_array($chDoc, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode(['model' => CLAUDE_MODEL_HAIKU, 'max_tokens' => 2000, 'messages' => [['role' => 'user', 'content' => $promptEstrutura]]]),
-        CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01'], 'anthropic'),
+        CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'x-api-key: ' . trim(ANTHROPIC_API_KEY), 'anthropic-version: 2023-06-01'], 'anthropic'),
         CURLOPT_TIMEOUT => 30,
     ]);
     $respDoc = curl_exec($chDoc);
@@ -4611,7 +4611,7 @@ PROMPTCONN;
     curl_setopt_array($chExtr, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode(['model' => CLAUDE_MODEL_HAIKU, 'max_tokens' => 500, 'messages' => [['role' => 'user', 'content' => $promptExtracao]]]),
-        CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01'], 'anthropic'),
+        CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'x-api-key: ' . trim(ANTHROPIC_API_KEY), 'anthropic-version: 2023-06-01'], 'anthropic'),
         CURLOPT_TIMEOUT => 20,
     ]);
     $respExtr = curl_exec($chExtr);
@@ -4797,7 +4797,11 @@ curl_setopt_array($ch, [
     CURLOPT_POSTFIELDS => $payload,
     CURLOPT_HTTPHEADER => polaris_llm_headers([
         'Content-Type: application/json',
-        'x-api-key: ' . ANTHROPIC_API_KEY,
+        // trim() neutraliza espaço/quebra de linha extra colado sem querer no
+        // config.php (não resolve aspa curva substituída pelo teclado do
+        // celular — isso corrompe o caractere em si, não sobra espaço pra
+        // remover).
+        'x-api-key: ' . trim(ANTHROPIC_API_KEY),
         'anthropic-version: 2023-06-01',
     ], 'anthropic'),
     CURLOPT_TIMEOUT => 60,
