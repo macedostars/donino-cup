@@ -3085,7 +3085,16 @@ function polaris_llm_headers($headersOriginais, $provedor) {
         return $headersOriginais;
     }
     $headersOriginais[] = 'x-portkey-api-key: ' . trim(PORTKEY_API_KEY);
-    $headersOriginais[] = 'x-portkey-provider: ' . $provedor;
+    // Desde que a conta Portkey ativou "block_inline_config", o provider
+    // não pode mais ser mandado pelo nome cru ('anthropic', 'openai',
+    // 'google') — a API rejeita com "inline_provider_blocked" e exige uma
+    // integração salva no painel, referenciada como '@slug'. Sem slug
+    // configurado pra esse provedor em PORTKEY_INTEGRATION_SLUGS, cai no
+    // nome cru de novo (mesmo comportamento de antes) — o que vai repetir
+    // o mesmo erro se block_inline_config continuar ativo pra esse provedor.
+    $slugs = defined('PORTKEY_INTEGRATION_SLUGS') ? PORTKEY_INTEGRATION_SLUGS : [];
+    $slug = trim($slugs[$provedor] ?? '');
+    $headersOriginais[] = 'x-portkey-provider: ' . ($slug !== '' ? '@' . ltrim($slug, '@') : $provedor);
     return $headersOriginais;
 }
 

@@ -82,6 +82,23 @@ define('GEMINI_CHAT_MODEL', 'gemini-2.0-flash'); // confirme se ainda é o atual
 // portkey.ai — nenhum outro código precisa mudar quando isso acontecer.
 define('PORTKEY_API_KEY', ''); // 'COLE_QUANDO_TIVER' quando a conta existir
 
+// --- Portkey — integrações salvas (obrigatório SE a conta tiver
+// "block_inline_config" ativado nas configurações do workspace, em
+// app.portkey.ai). Com isso ativado, a Portkey rejeita nome de provider
+// cru ('anthropic') com o erro "inline_provider_blocked" e exige uma
+// integração salva referenciada por slug. Pra cada provedor que você quer
+// que passe pela Portkey: app.portkey.ai → Integrations → criar uma
+// integração pro provedor (cole a chave real da Anthropic/OpenAI/Google
+// lá dentro) → copie o slug dela (aparece na URL/detalhe da integração) →
+// cole abaixo. Provedor sem slug aqui volta a mandar o nome cru — se
+// block_inline_config estiver ativo, esse provedor especificamente
+// continua quebrado até você criar a integração dele também.
+define('PORTKEY_INTEGRATION_SLUGS', [
+    'anthropic' => 'COLE_O_SLUG_DA_INTEGRACAO_ANTHROPIC_AQUI',
+    'openai' => '',
+    'google' => '',
+]);
+
 // --- Painel de Fases (fases.php) — movido do repositório Stars-Polaris,
 // onde estava por engano (é StarsPolaris, não câmeras/LGPD). Controla
 // ativação gradual de features por ambiente (staging/produção) via
