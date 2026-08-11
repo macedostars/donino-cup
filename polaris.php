@@ -197,11 +197,15 @@ function polaris_salvar_precadastros($dados) {
 // cadastro (como já fizemos com Daniela/Bruno), esse valor manual sempre
 // vence. Isso permite migrar aos poucos pra um sistema de assinatura sem
 // quebrar quem já está configurado hoje.
+// 'premium' limite reduzido de 5.00 pra 2.20 (era 16.7x o custo típico
+// modelado desse tier, ~US$9/mês — exposição de pior caso desproporcional;
+// 2.20 fica em ~7.3x, dentro da faixa de 5x-8x pedida, e continua acima do
+// limite do Plus pra manter a hierarquia dos tiers).
 $PLANOS_DEFINICAO = [
     'free'    => ['limite' => 0.10, 'imagem' => false, 'video' => false, 'conectores' => false],
     'pro'     => ['limite' => 0.50, 'imagem' => true,  'video' => false, 'conectores' => false],
     'plus'    => ['limite' => 2.00, 'imagem' => true,  'video' => true,  'conectores' => true],
-    'premium' => ['limite' => 5.00, 'imagem' => true,  'video' => true,  'conectores' => true],
+    'premium' => ['limite' => 2.20, 'imagem' => true,  'video' => true,  'conectores' => true],
 ];
 function polaris_aplicar_plano($infoUsuario, $planosDef) {
     if (!empty($infoUsuario['admin'])) return $infoUsuario; // admin nunca é limitado por plano
