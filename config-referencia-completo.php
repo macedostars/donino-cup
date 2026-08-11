@@ -1,20 +1,50 @@
 <?php
 // ============================================================
-// CONFIG.PHP DE REFERÊNCIA — TUDO que precisa existir
+// CONFIG.PHP DE REFERÊNCIA — TUDO que o código usa hoje, de verdade
 // ============================================================
 // NÃO SOBE ESSE ARQUIVO INTEIRO por cima do seu real — ele tem os
 // dados reais (usuários, chaves). Use isso só como CHECKLIST: abre
-// seu config.php de verdade no servidor e confirma que cada linha
-// abaixo existe lá, com o valor real no lugar de "COLE_...".
+// seu config.php de verdade no servidor lado a lado com este, e
+// confirma que cada linha abaixo existe lá, com o valor real no
+// lugar de "COLE_...".
+//
+// Atualizado em 11/08/2026 com uma varredura real no código (não de
+// memória) — tokenizer do PHP sobre polaris.php, conectores.php,
+// cadastro.php e fases.php, procurando toda define()/const real (sem
+// contar comentário/docblock) e todo uso de identificador tipo-
+// constante. Resultado: nenhuma constante usada no código ficou de
+// fora deste arquivo — a lista abaixo é completa. Os 5 achados de
+// constantes documentadas mas SEM nenhum uso real hoje estão
+// marcados [NÃO USADA HOJE] no lugar de cada uma, com o motivo.
+//
+// Cada constante está marcada:
+//   [OBRIGATÓRIA]           — sem isso, o sistema básico (login,
+//                              conversa, histórico) quebra ou nunca
+//                              funciona direito.
+//   [ESPECÍFICA: <recurso>] — só usada dentro daquele recurso
+//                              específico; sem ela, só aquele recurso
+//                              falha (com erro claro), o resto do
+//                              sistema continua normal.
+//   [NÃO USADA HOJE]        — está documentada e não quebra nada se
+//                              existir, mas nenhum código lê ela
+//                              atualmente. Ver a explicação em cada
+//                              caso.
 // ============================================================
 
-// --- IA principal (Anthropic/Claude) ---
+// --- IA principal (Anthropic/Claude) — [OBRIGATÓRIAS] ---
+// ANTHROPIC_API_KEY: console.anthropic.com → API Keys. ALLOWED_ORIGIN:
+// o domínio real do site (usado no header CORS de toda resposta).
+// CLAUDE_MODEL_HAIKU/SONNET: os IDs de modelo atuais — confirme
+// direto na documentação da Anthropic se algum dia trocar, nunca de
+// memória (já causou bug real de voz nesta base).
 define('ANTHROPIC_API_KEY', 'SUA_CHAVE_REAL_AQUI');
 define('ALLOWED_ORIGIN', 'https://starspolaris.com');
 define('CLAUDE_MODEL_HAIKU', 'claude-haiku-4-5-20251001');
 define('CLAUDE_MODEL_SONNET', 'claude-sonnet-5');
 
-// --- Usuários (exemplo — os seus têm os campos reais) ---
+// --- Usuários — [OBRIGATÓRIA] ---
+// Sem isso, ninguém consegue logar. Exemplo abaixo — os seus têm os
+// campos reais de cada sócio/pessoa.
 define('POLARIS_USERS', [
     'TOKEN_AQUI' => [
         'slug' => 'sergio', 'nome' => 'Sérgio Henrique', 'admin' => true,
@@ -28,123 +58,178 @@ define('POLARIS_USERS', [
     // de 'areas'.
 ]);
 
-// --- GUIAS PASSO A PASSO (starspolaris.com/guias/*.html) — catálogo de
-// quais guias existem e qual área cada um exige. A permissão de quem vê
-// cada item é o campo 'areas' de cada pessoa em POLARIS_USERS/pré-cadastro
-// acima — não existe sistema de permissão separado, é o mesmo. Chave do
-// array é o "slug" do guia: mesmo nome do arquivo em /guias/, sem
-// ".html" — é o que a própria página do guia manda pro backend pra se
-// identificar (ver /guias/paleta-1-gelo-polar.html, o template base).
+// --- Guias passo a passo (starspolaris.com/guias/*.html) — [ESPECÍFICA:
+// só quem tem a área liberada vê o item no menu] ---
+// Catálogo de quais guias existem e qual área cada um exige. A
+// permissão de quem vê cada item é o campo 'areas' de cada pessoa em
+// POLARIS_USERS/pré-cadastro acima — não existe sistema de permissão
+// separado, é o mesmo. Chave do array é o "slug" do guia: mesmo nome
+// do arquivo em /guias/, sem ".html" — é o que a própria página do
+// guia manda pro backend pra se identificar (ver
+// /guias/paleta-1-gelo-polar.html, o template base).
 define('POLARIS_GUIAS', [
     'bling-nota-fiscal' => ['titulo' => 'Emitir nota fiscal no Bling', 'area' => 'bling', 'url' => '/guias/bling-nota-fiscal.html'],
     'producao-corte'    => ['titulo' => 'Processo de corte na produção', 'area' => 'producao', 'url' => '/guias/producao-corte.html'],
     // adiciona uma linha nova aqui pra cada guia novo publicado em /guias/
 ]);
 
-// --- ÁREA DE JOGOS — endereço do serviço Node separado (jogo multiplayer
-// unificado: Mundo Simulado + Mundo Real/GPS), depois do deploy (Railway/
-// Render/etc). Quem tem a área 'jogos' (ver POLARIS_USERS acima) recebe
-// esta URL no menu; o próprio serviço confirma token+permissão de novo,
-// direto com este polaris.php, antes de deixar qualquer jogo abrir —
-// ver ação 'jogo_verificar_acesso'. ---
+// --- Área de Jogos — [ESPECÍFICA: só quem tem a área 'jogos' vê o item
+// no menu] ---
+// Endereço do serviço Node separado (jogo multiplayer unificado: Mundo
+// Simulado + Mundo Real/GPS), depois do deploy (Railway/Render/etc).
+// Quem tem a área 'jogos' (ver POLARIS_USERS acima) recebe esta URL no
+// menu; o próprio serviço confirma token+permissão de novo, direto com
+// este polaris.php, antes de deixar qualquer jogo abrir — ver ação
+// 'jogo_verificar_acesso'.
 define('POLARIS_JOGOS_URL', 'https://SEU-SERVICO-DE-JOGOS.up.railway.app/jogos/');
 
-// --- Segurança / memória ---
+// --- Segurança / memória — [OBRIGATÓRIAS] ---
+// POLARIS_ENCRYPTION_KEY: criptografa o histórico de conversa salvo em
+// disco — usada em praticamente toda mensagem trocada, gere uma vez e
+// nunca troque (trocar invalida todo histórico já criptografado).
+// LIMITE_DIARIO_NAO_ADMIN: teto padrão (USD/dia) pra quem não tem
+// 'limite' próprio no plano — vale pra qualquer pessoa não-admin que
+// mandar mensagem, então precisa existir mesmo que o valor real de
+// cada plano venha de $PLANOS_DEFINICAO (polaris.php).
 define('POLARIS_ENCRYPTION_KEY', 'SUA_CHAVE_DE_CRIPTOGRAFIA_AQUI');
-define('POLARIS_SENHA_CODIGO', 'sua senha falada do recurso código');
 define('LIMITE_DIARIO_NAO_ADMIN', 0.50);
 
-// --- Banco de dados MySQL (schema.sql) — histórico de conversas e
-// rastreamento de tarefa. Rode schema.sql uma vez no banco antes de subir
-// esta versão do polaris.php (via phpMyAdmin ou linha de comando). ---
+// --- Recurso "código" — [ESPECÍFICA: comando de voz "código"] ---
+// Senha falada que libera esse recurso específico — sem ela, só esse
+// comando de voz não funciona, resto do sistema normal.
+define('POLARIS_SENHA_CODIGO', 'sua senha falada do recurso código');
+
+// --- Banco de dados MySQL (schema.sql) — [OBRIGATÓRIAS pras Partes 1-3] ---
+// Histórico de conversas navegável, rastreamento de tarefa (Painel de
+// tarefas) e aceite de termo no cadastro dependem de conexão real com
+// esse banco. Rode schema.sql uma vez antes de subir esta versão do
+// polaris.php (via phpMyAdmin ou linha de comando).
 define('DB_HOST', 'localhost');
 define('DB_NAME', 'serg6465_Polaris');
 define('DB_USER', 'COLE_SEU_USUARIO_MYSQL_AQUI');
 define('DB_PASS', 'COLE_SUA_SENHA_MYSQL_AQUI');
 
-// --- Geração de imagem (OpenAI) ---
+// --- Geração de imagem (OpenAI) — [ESPECÍFICA: gerar imagem + moderação] ---
+// OPENAI_API_KEY tem DOIS usos: gera a imagem em si (plano Pro+), E
+// modera todo pedido de imagem/vídeo (bloqueia conteúdo sexual) ANTES
+// de gastar — sem essa chave, os dois quebram juntos, não só a
+// geração. console.anthropic.com não serve aqui — é
+// platform.openai.com → API Keys.
 define('OPENAI_API_KEY', 'COLE_SUA_CHAVE_OPENAI_AQUI');
 define('IMAGE_GEN_COST_USD', 0.04);
 
-// --- Geração de vídeo (Google Veo / Gemini) ---
+// --- Geração de vídeo (Google Veo / Gemini) — [ESPECÍFICA: gerar vídeo] ---
+// aistudio.google.com ou console.cloud.google.com, conforme como você
+// configurou o acesso à API do Gemini/Veo.
 define('GEMINI_API_KEY', 'COLE_SUA_CHAVE_GEMINI_AQUI');
 define('VIDEO_GEN_COST_USD', 3.20);       // Veo 3.1 Padrão
 define('VIDEO_GEN_COST_FAST_USD', 0.80);  // Veo 3.1 Fast (padrão do sistema)
 define('VIDEO_GEN_COST_LITE_USD', 0.40);  // Veo 3.1 Lite
 
-// --- Modelos alternativos de texto (Premium/admin escolhem) ---
+// --- Modelos alternativos de texto — [ESPECÍFICA: escolher IA, Premium/admin] ---
+// Só usadas se a pessoa (Premium ou admin) escolher GPT ou Gemini em
+// vez do Claude padrão numa conversa. Confirme se o nome do modelo
+// ainda é o atual antes de confiar de memória.
 define('OPENAI_CHAT_MODEL', 'gpt-4o');           // confirme se ainda é o atual
 define('GEMINI_CHAT_MODEL', 'gemini-2.0-flash'); // confirme se ainda é o atual
 
-// --- Portkey (opcional — observabilidade das chamadas de IA) ---
-// Sem essa constante definida (ou vazia), o comportamento é o de sempre:
-// chamada direta a cada provedor. Defina só quando tiver a conta criada em
-// portkey.ai — nenhum outro código precisa mudar quando isso acontecer.
+// --- Portkey — [OPCIONAL: observabilidade + resolve o bug da voz se
+// a conta tiver "block_inline_config" ativado] ---
+// Sem PORTKEY_API_KEY definida (ou vazia), o comportamento é o de
+// sempre: chamada direta a cada provedor. Defina só quando tiver a
+// conta criada em portkey.ai.
 define('PORTKEY_API_KEY', ''); // 'COLE_QUANDO_TIVER' quando a conta existir
 
-// --- Portkey — integrações salvas (obrigatório SE a conta tiver
-// "block_inline_config" ativado nas configurações do workspace, em
-// app.portkey.ai). Com isso ativado, a Portkey rejeita nome de provider
-// cru ('anthropic') com o erro "inline_provider_blocked" e exige uma
-// integração salva referenciada por slug. Pra cada provedor que você quer
-// que passe pela Portkey: app.portkey.ai → Integrations → criar uma
-// integração pro provedor (cole a chave real da Anthropic/OpenAI/Google
-// lá dentro) → copie o slug dela (aparece na URL/detalhe da integração) →
-// cole abaixo. Provedor sem slug aqui volta a mandar o nome cru — se
-// block_inline_config estiver ativo, esse provedor especificamente
-// continua quebrado até você criar a integração dele também.
+// PORTKEY_INTEGRATION_SLUGS: obrigatório preencher pra Anthropic SE a
+// conta Portkey tiver "block_inline_config" ativado (app.portkey.ai →
+// configurações do workspace) — sem isso, a Portkey rejeita o nome de
+// provider cru com "inline_provider_blocked" e a voz volta a falhar.
+// Pra cada provedor: app.portkey.ai → Integrations → criar integração
+// (cola a chave real da Anthropic/OpenAI/Google lá dentro) → copia o
+// slug dela → cola abaixo. Provedor sem slug aqui manda o nome cru —
+// se block_inline_config estiver ativo, esse provedor continua
+// quebrado até a integração dele existir também.
 define('PORTKEY_INTEGRATION_SLUGS', [
     'anthropic' => 'COLE_O_SLUG_DA_INTEGRACAO_ANTHROPIC_AQUI',
     'openai' => '',
     'google' => '',
 ]);
 
-// --- Painel de Fases (fases.php) — movido do repositório Stars-Polaris,
-// onde estava por engano (é StarsPolaris, não câmeras/LGPD). Controla
-// ativação gradual de features por ambiente (staging/produção) via
-// fases-config.json na raiz do site. Sem essas duas constantes, GET
-// continua funcionando (lê o config), mas POST (alterar uma fase)
-// sempre nega — fail closed, não fail open. ---
-define('POLARIS_ENV', 'producao'); // ou 'staging', conforme o ambiente real
-define('ADMIN_TOKEN', 'COLE_UM_TOKEN_SO_SEU_AQUI'); // não é nenhum token de POLARIS_USERS — é exclusivo do fases.php, header X-Admin-Token
+// --- Painel de Fases (fases.php) — [ESPECÍFICA: ativação gradual de
+// features por ambiente, via fases-config.json] ---
+// ADMIN_TOKEN: token PRÓPRIO desse painel, header X-Admin-Token — não
+// é nenhum token de POLARIS_USERS. Sem ele, GET continua funcionando
+// (só leitura), mas POST (alterar uma fase) sempre nega — fail
+// closed, não fail open.
+define('ADMIN_TOKEN', 'COLE_UM_TOKEN_SO_SEU_AQUI');
+// POLARIS_ENV [NÃO USADA HOJE]: documentada desde que fases.php foi
+// escrito, com a intenção de diferenciar staging/produção — mas
+// nenhum código lê essa constante atualmente. A distinção real de
+// ambiente já vive inteira dentro de cada item de fases-config.json
+// (campos 'status_staging'/'status_producao' por fase), não numa
+// flag global. Inofensiva se deixada aqui, mas hoje não muda nada.
+define('POLARIS_ENV', 'producao');
 
-// --- Governed Executor (ponte pros 4 conectores de risco de negócio: bling_erp,
-// mercado_pago, zapi_whatsapp, woocommerce) — SEM EFEITO enquanto o kernel de
-// governança (repositório separado) não existir neste servidor em
-// GE_CLI_PATH (ver polaris.php); a ação 'executar_conector_risco' já checa
-// isso e nega de forma clara nesse caso, mesmo com o token abaixo preenchido. ---
+// --- Governed Executor (ponte pros 4 conectores de risco de negócio:
+// bling_erp, mercado_pago, zapi_whatsapp, woocommerce) — [ESPECÍFICA] ---
+// SEM EFEITO enquanto o kernel de governança (repositório separado)
+// não existir neste servidor em GE_CLI_PATH (ver polaris.php); a ação
+// 'executar_conector_risco' já checa isso e nega de forma clara nesse
+// caso, mesmo com o token abaixo preenchido.
 define('GOVERNED_EXECUTOR_TOKEN', 'COLE_QUANDO_TIVER');
 
-// --- Bíblia (versículo do dia) ---
-define('BIBLE_API_TOKEN', 'COLE_QUANDO_TIVER'); // geralmente funciona sem, é fallback
+// --- Bíblia (versículo do dia) — [NÃO USADA HOJE] ---
+// BIBLE_API_TOKEN nunca é lida em nenhum lugar do código atual — a
+// ação 'versiculo_do_dia' usa a API pública "A Bíblia Digital"
+// (abibliadigital.com.br), sem autenticação, e funciona 100% sem essa
+// constante. Deixada documentada como reserva pra caso a API pública
+// exija chave no futuro (ou você troque de provedor) — hoje é inerte.
+define('BIBLE_API_TOKEN', 'COLE_QUANDO_TIVER');
 
-// --- Google Sheets (conta de serviço, configurar 1x) ---
-define('GOOGLE_SERVICE_ACCOUNT_JSON', 'COLE_QUANDO_TIVER'); // JSON inteiro da conta de serviço
+// --- Google Sheets — [ESPECÍFICA: conector pessoal de planilha] ---
+// JSON inteiro de uma conta de serviço do Google Cloud (não é login
+// OAuth por pessoa) — cada pessoa só compartilha a própria planilha
+// com o e-mail dessa conta de serviço. Configura uma vez pro sistema
+// inteiro.
+define('GOOGLE_SERVICE_ACCOUNT_JSON', 'COLE_QUANDO_TIVER');
 
-// --- Conectores de redes sociais (preencher só quando conectar cada um) ---
-define('WHATSAPP_TOKEN', 'COLE_QUANDO_TIVER');
+// --- Conectores de redes sociais — [ESPECÍFICA, uma por plataforma —
+// preencher só quando for ligar aquela rede] ---
+define('WHATSAPP_TOKEN', 'COLE_QUANDO_TIVER');       // developers.facebook.com (Meta) — WhatsApp Business
 define('WHATSAPP_PHONE_ID', 'COLE_QUANDO_TIVER');
-define('WHATSAPP_VERIFY_TOKEN', 'COLE_QUANDO_TIVER');
-define('INSTAGRAM_TOKEN', 'COLE_QUANDO_TIVER');
+define('WHATSAPP_VERIFY_TOKEN', 'COLE_QUANDO_TIVER'); // você mesmo escolhe — só pra Meta confirmar o webhook
+define('INSTAGRAM_TOKEN', 'COLE_QUANDO_TIVER');       // developers.facebook.com (Meta) — Instagram Graph API
 define('INSTAGRAM_BUSINESS_ID', 'COLE_QUANDO_TIVER');
+// TIKTOK_CLIENT_KEY/SECRET [NÃO USADAS HOJE]: developers.tiktok.com —
+// documentadas porque o fluxo OAuth completo normalmente pede as
+// duas, mas o código atual (polaris_conector_tiktok_postar_video) só
+// lê TIKTOK_ACCESS_TOKEN pra chamar a API — as duas abaixo não são
+// referenciadas em nenhum lugar hoje. Deixadas aqui como lembrete de
+// que o fluxo de obtenção do access token real (fora deste código)
+// provavelmente vai precisar delas, mesmo que o polaris.php não leia.
 define('TIKTOK_CLIENT_KEY', 'COLE_QUANDO_TIVER');
 define('TIKTOK_CLIENT_SECRET', 'COLE_QUANDO_TIVER');
-define('TIKTOK_ACCESS_TOKEN', 'COLE_QUANDO_TIVER');
+define('TIKTOK_ACCESS_TOKEN', 'COLE_QUANDO_TIVER');   // developers.tiktok.com — esta É lida de verdade
+// YOUTUBE_API_KEY [NÃO USADA HOJE]: mesma situação do TikTok acima —
+// polaris_conector_youtube_upload só lê YOUTUBE_OAUTH_TOKEN pra
+// autenticar o upload; a API Key não é referenciada no código.
 define('YOUTUBE_API_KEY', 'COLE_QUANDO_TIVER');
-define('YOUTUBE_OAUTH_TOKEN', 'COLE_QUANDO_TIVER');
-define('FACEBOOK_PAGE_TOKEN', 'COLE_QUANDO_TIVER');
+define('YOUTUBE_OAUTH_TOKEN', 'COLE_QUANDO_TIVER');   // console.cloud.google.com — esta É lida de verdade
+define('FACEBOOK_PAGE_TOKEN', 'COLE_QUANDO_TIVER');   // developers.facebook.com (Meta) — Facebook Page
 define('FACEBOOK_PAGE_ID', 'COLE_QUANDO_TIVER');
-define('LINKEDIN_ACCESS_TOKEN', 'COLE_QUANDO_TIVER');
+define('LINKEDIN_ACCESS_TOKEN', 'COLE_QUANDO_TIVER'); // developer.linkedin.com
 define('LINKEDIN_ORG_ID', 'COLE_QUANDO_TIVER');
-define('X_API_KEY', 'COLE_QUANDO_TIVER');
+define('X_API_KEY', 'COLE_QUANDO_TIVER');             // developer.x.com (antigo Twitter)
 define('X_API_SECRET', 'COLE_QUANDO_TIVER');
 define('X_ACCESS_TOKEN', 'COLE_QUANDO_TIVER');
 define('X_ACCESS_SECRET', 'COLE_QUANDO_TIVER');
 
-// --- Backup automático ---
+// --- Backup automático — [ESPECÍFICA: aviso de backup + aviso de
+// novo cadastro pro admin] ---
 define('BACKUP_EMAIL_DESTINO', 'COLE_SEU_EMAIL_AQUI');
 
-// --- Monetização / afiliados ---
+// --- Monetização / afiliados — [ESPECÍFICA: "Vendas por plataforma"] ---
+// Cada uma no painel de desenvolvedor/API da própria plataforma.
 define('HOTMART_CLIENT_ID', 'COLE_QUANDO_TIVER');
 define('HOTMART_CLIENT_SECRET', 'COLE_QUANDO_TIVER');
 define('HOTMART_BASIC_TOKEN', 'COLE_QUANDO_TIVER');
@@ -153,17 +238,40 @@ define('KIWIFY_CLIENT_ID', 'COLE_QUANDO_TIVER');
 define('KIWIFY_CLIENT_SECRET', 'COLE_QUANDO_TIVER');
 define('MONETIZZE_TOKEN', 'COLE_QUANDO_TIVER');
 
-// --- MercadoPago (cobrança real — Checkout Pro) ---
-// MERCADOPAGO_ACCESS_TOKEN: painel MercadoPago > Suas integrações > credenciais
-// de produção (Access Token, não a Public Key). MERCADOPAGO_WEBHOOK_SECRET:
-// mesmo painel > Webhooks > "Chave secreta" — usada só pra confirmar que a
-// notificação que chegou é da MercadoPago de verdade, nunca sai daqui.
+// --- MercadoPago (cobrança real — Checkout Pro) — [ESPECÍFICA, mas
+// central pro modelo de cobrança dos planos pagos] ---
+// MERCADOPAGO_ACCESS_TOKEN: painel MercadoPago → Suas integrações →
+// credenciais de PRODUÇÃO (Access Token, não a Public Key).
+// MERCADOPAGO_WEBHOOK_SECRET: mesmo painel → Webhooks → "Chave
+// secreta" — usada só pra confirmar que a notificação que chegou é da
+// MercadoPago de verdade, nunca sai daqui.
 define('MERCADOPAGO_ACCESS_TOKEN', 'COLE_QUANDO_TIVER');
 define('MERCADOPAGO_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
-// Limite de sanidade do webhook: pagamento aprovado com valor ACIMA disso
-// não credita sozinho — fica retido em pagamentos-pendentes-revisao.json
-// e vira notificação urgente pro admin, exigindo aprovação manual
-// (adicionar_credito_extra). Protege contra bug no link de pagamento
-// gerado ou fraude. Sem essa constante definida, o código usa 500.00 como
-// padrão — ajuste pro maior valor real que um plano/pacote seu pode custar.
+// Limite de sanidade do webhook: pagamento aprovado com valor ACIMA
+// disso não credita sozinho — fica retido em
+// pagamentos-pendentes-revisao.json e vira notificação urgente pro
+// admin, exigindo aprovação manual. Protege contra bug no link de
+// pagamento gerado ou fraude. Sem essa constante definida, o código já
+// usa 500.00 como padrão — só precisa adicionar se quiser outro valor.
 define('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO', 500.00);
+
+// ============================================================
+// NÃO SÃO CONSTANTES DE config.php — documentado aqui só pra você
+// achar fácil, mas NÃO precisa (e não deve) adicionar nada disso no
+// seu config.php real. Vivem direto no código (polaris.php/
+// conectores.php), versionadas junto com cada deploy, justamente pra
+// não precisar reconfigurar o servidor toda vez que o preço ou o
+// percentual mudar.
+// ============================================================
+// - $PLANOS_DEFINICAO (polaris.php, perto do topo): limite diário e
+//   recursos (imagem/vídeo/conectores) de cada tier — free/pro/plus/
+//   premium.
+// - $PLANOS_PRECOS_BRL (polaris.php): preço de venda fechado por tier
+//   (hoje R$39,90/84,90/139,90) — usado por 'meu_plano' e como padrão
+//   em 'mp_criar_link_pagamento'.
+// - $PLANOS_CUSTO_TIPICO_BRL (polaris.php): custo típico modelado por
+//   tier, em BRL — base do cálculo de "necessário" do KPI Fundo de
+//   Infra.
+// - FUNDO_INFRA_PERCENTUAL (polaris.php e conectores.php, guardado com
+//   defined() pra não colidir): fração de todo pagamento aprovado
+//   reservada automaticamente pro Fundo de Infra — hoje 30% (0.30).
