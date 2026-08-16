@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Planos — StarsPolaris</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Orbitron:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: #0B0E14; color: #EDEAE3;
+    font-family: 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    padding: 32px 16px 60px; display: flex; flex-direction: column; align-items: center;
+  }
+  .titulo-premium { font-family: 'Orbitron', 'Space Grotesk', sans-serif; letter-spacing: 0.06em; }
+  .topo { text-align: center; margin-bottom: 28px; max-width: 480px; }
+  .topo .sub { font-size: 11px; letter-spacing: 0.2em; color: #7A8394; text-transform: uppercase; margin-bottom: 6px; }
+  .topo h1 { font-size: 28px; letter-spacing: 0.04em; margin: 0 0 10px; }
+  .topo p { color: #8A8F98; font-size: 13.5px; line-height: 1.6; margin: 0; }
+
+  .planos { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 16px; }
+  .plano-card {
+    background: #161B24; border: 1px solid #2A3342; border-radius: 14px; padding: 20px;
+    position: relative;
+  }
+  .plano-card.destaque { border-color: #B8935A; box-shadow: 0 0 0 1px #B8935A inset; }
+  .plano-card .selo {
+    position: absolute; top: -10px; right: 16px; background: #B8935A; color: #12151A;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    padding: 3px 10px; border-radius: 999px;
+  }
+  .plano-card .nome { font-size: 18px; font-weight: 700; margin-bottom: 2px; }
+  .plano-card .preco { font-size: 26px; font-weight: 700; color: #B8935A; margin-bottom: 4px; }
+  .plano-card .preco span { font-size: 12px; color: #7A8394; font-weight: 400; }
+  .plano-card ul { list-style: none; margin: 12px 0 16px; padding: 0; font-size: 12.5px; color: #C7CCD4; }
+  .plano-card li { padding: 3px 0; }
+  .plano-card li.off { color: #5C6068; text-decoration: line-through; }
+  .plano-card button {
+    width: 100%; background: #B8935A; border: none; border-radius: 8px; padding: 12px;
+    color: #12151A; font-weight: 600; font-size: 14px; cursor: pointer;
+  }
+  .plano-card button:hover { filter: brightness(1.08); }
+
+  .ja-tem-conta { margin-top: 6px; text-align: center; font-size: 12.5px; color: #7A8394; }
+  .ja-tem-conta a { color: #B8935A; cursor: pointer; text-decoration: underline; }
+
+  /* --- Overlay de checkout (modo novo/existente) --- */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(6,10,16,0.82); display: none;
+    align-items: flex-end; justify-content: center; z-index: 50;
+  }
+  .overlay.aberto { display: flex; }
+  .folha {
+    width: 100%; max-width: 420px; background: #161B24; border-radius: 16px 16px 0 0;
+    padding: 22px 20px 28px; border: 1px solid #2A3342; border-bottom: none;
+    max-height: 88vh; overflow-y: auto;
+  }
+  .folha h2 { font-size: 17px; margin: 0 0 4px; }
+  .folha .plano-resumo { font-size: 12.5px; color: #7A8394; margin-bottom: 18px; }
+  .toggle-modo { display: flex; gap: 8px; margin-bottom: 16px; }
+  .toggle-modo button {
+    flex: 1; background: #12151A; border: 1px solid #2A3342; border-radius: 8px; padding: 9px;
+    color: #8A8F98; font-size: 12.5px; cursor: pointer;
+  }
+  .toggle-modo button.ativo { background: rgba(184,147,90,0.14); border-color: #B8935A; color: #EDEAE3; font-weight: 600; }
+  input {
+    width: 100%; background: #12151A; border: 1px solid #2A3342; border-radius: 8px;
+    padding: 12px 14px; color: #EDEAE3; font-size: 14px; margin-bottom: 10px; outline: none;
+  }
+  .termo-check { display: flex; align-items: flex-start; gap: 8px; font-size: 11.5px; color: #8A8F98; line-height: 1.5; margin-bottom: 16px; }
+  .termo-check input { width: auto; margin: 2px 0 0; flex-shrink: 0; }
+  .termo-check a { color: #B8935A; }
+  .folha button.confirmar {
+    width: 100%; background: #B8935A; border: none; border-radius: 8px; padding: 13px;
+    color: #12151A; font-weight: 600; font-size: 14px; cursor: pointer;
+  }
+  .folha button.confirmar:disabled { opacity: 0.6; cursor: default; }
+  .folha button.fechar {
+    width: 100%; background: none; border: none; color: #7A8394; font-size: 12.5px;
+    padding: 10px; cursor: pointer; margin-top: 4px;
+  }
+  #erroCheckout {
+    display: none; background: rgba(193,68,60,0.12); border: 1px solid #C1443C; color: #E38B84;
+    font-size: 12.5px; border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; line-height: 1.5;
+  }
+
+  /* --- Tela de retorno (polling pós-pagamento) --- */
+  .retorno { width: 100%; max-width: 380px; text-align: center; }
+  .retorno .icone { font-size: 44px; margin-bottom: 14px; }
+  .retorno h2 { font-size: 19px; margin: 0 0 10px; }
+  .retorno p { color: #8A8F98; font-size: 13.5px; line-height: 1.6; margin: 0 0 16px; }
+  .retorno .token-mostrado { font-family: monospace; word-break: break-all; background: #12151A; padding: 10px; border-radius: 8px; margin-top: 6px; display: block; color: #B8935A; }
+  .retorno a.entrar {
+    display: inline-block; background: #B8935A; border-radius: 8px; padding: 12px 22px;
+    color: #12151A; font-weight: 600; font-size: 14px; text-decoration: none; margin-top: 6px;
+  }
+  .spinner {
+    width: 28px; height: 28px; border: 3px solid #2A3342; border-top-color: #B8935A;
+    border-radius: 50%; margin: 0 auto 16px; animation: girar 0.8s linear infinite;
+  }
+  @keyframes girar { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<div class="topo">
+  <div class="sub">StarsPolaris</div>
+  <h1 class="titulo-premium">Planos</h1>
+  <p>Escolhe o plano certo pra você. Pagamento processado pelo MercadoPago — seu acesso é liberado assim que o pagamento é confirmado.</p>
+</div>
+
+<div class="planos" id="listaPlanos"></div>
+
+<div class="retorno" id="telaRetorno" style="display:none;"></div>
+
+<div class="overlay" id="overlayCheckout">
+  <div class="folha">
+    <h2 id="folhaTitulo">Comprar plano</h2>
+    <div class="plano-resumo" id="folhaResumo"></div>
+    <div id="erroCheckout"></div>
+
+    <div class="toggle-modo">
+      <button type="button" id="btnModoNovo" class="ativo" onclick="trocarModo('novo')">Sou novo por aqui</button>
+      <button type="button" id="btnModoExistente" onclick="trocarModo('existente')">Já tenho conta</button>
+    </div>
+
+    <div id="camposNovo">
+      <input id="campoNome" placeholder="Seu nome completo" />
+      <input id="campoEmail" type="email" placeholder="Seu e-mail" />
+      <input id="campoSenha" type="password" placeholder="Crie uma senha de acesso (mín. 6 caracteres)" />
+      <label class="termo-check">
+        <input type="checkbox" id="campoTermo" />
+        <span>
+          Li e aceito o Termo de Uso, Coleta de Dados e Aceite de Permissões do StarsPolaris.
+          <a href="/termos" target="_blank" rel="noopener noreferrer">Ler o Termo</a>.
+        </span>
+      </label>
+    </div>
+
+    <div id="camposExistente" style="display:none;">
+      <input id="campoToken" type="password" placeholder="Seu token de acesso" />
+    </div>
+
+    <button type="button" class="confirmar" id="btnConfirmar" onclick="iniciarCheckout()">Continuar pro pagamento</button>
+    <button type="button" class="fechar" onclick="fecharOverlay()">Cancelar</button>
+  </div>
+</div>
+
+<script>
+const API = '/api/checkout_self_service.php';
+let planoEscolhido = null;
+let planosCarregados = {};
+let modoAtual = 'novo';
+
+const NOME_RECURSO = { imagem: 'Geração de imagem', video: 'Geração de vídeo', conectores: 'Conectores (redes, vendas)' };
+
+async function carregarPlanos() {
+  const container = document.getElementById('listaPlanos');
+  try {
+    const resp = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'planos' }) });
+    const data = await resp.json();
+    if (!data.ok) throw new Error(data.erro || 'Falha ao carregar planos.');
+    planosCarregados = data.planos;
+    const ordem = ['pro', 'plus', 'premium'];
+    container.innerHTML = ordem.map((id) => {
+      const p = data.planos[id];
+      if (!p) return '';
+      const destaque = id === 'plus';
+      const recursos = Object.keys(NOME_RECURSO).map((r) => `<li class="${p[r] ? '' : 'off'}">${p[r] ? '✓' : '✕'} ${NOME_RECURSO[r]}</li>`).join('');
+      return `
+        <div class="plano-card ${destaque ? 'destaque' : ''}">
+          ${destaque ? '<div class="selo">Mais popular</div>' : ''}
+          <div class="nome">${p.nome}</div>
+          <div class="preco">R$ ${p.preco.toFixed(2).replace('.', ',')}<span> /mês</span></div>
+          <ul>${recursos}</ul>
+          <button type="button" onclick="abrirCheckout('${id}')">Comprar ${p.nome}</button>
+        </div>`;
+    }).join('');
+  } catch (e) {
+    container.innerHTML = '<p style="color:#E38B84; text-align:center;">Não foi possível carregar os planos agora. Recarregue a página em instantes.</p>';
+  }
+}
+
+function abrirCheckout(planoId) {
+  planoEscolhido = planoId;
+  const p = planosCarregados[planoId];
+  document.getElementById('folhaTitulo').textContent = 'Comprar ' + p.nome;
+  document.getElementById('folhaResumo').textContent = 'R$ ' + p.preco.toFixed(2).replace('.', ',') + '/mês — cobrança única pelo MercadoPago, plano ativa assim que o pagamento confirma.';
+  document.getElementById('erroCheckout').style.display = 'none';
+  document.getElementById('overlayCheckout').classList.add('aberto');
+}
+function fecharOverlay() {
+  document.getElementById('overlayCheckout').classList.remove('aberto');
+}
+function trocarModo(modo) {
+  modoAtual = modo;
+  document.getElementById('btnModoNovo').classList.toggle('ativo', modo === 'novo');
+  document.getElementById('btnModoExistente').classList.toggle('ativo', modo === 'existente');
+  document.getElementById('camposNovo').style.display = modo === 'novo' ? 'block' : 'none';
+  document.getElementById('camposExistente').style.display = modo === 'existente' ? 'block' : 'none';
+}
+
+function mostrarErroCheckout(msg) {
+  const div = document.getElementById('erroCheckout');
+  div.textContent = msg;
+  div.style.display = 'block';
+}
+
+async function iniciarCheckout() {
+  const btn = document.getElementById('btnConfirmar');
+  document.getElementById('erroCheckout').style.display = 'none';
+
+  let body = { acao: 'iniciar', plano: planoEscolhido, modo: modoAtual };
+  if (modoAtual === 'novo') {
+    const nome = document.getElementById('campoNome').value.trim();
+    const email = document.getElementById('campoEmail').value.trim();
+    const senha = document.getElementById('campoSenha').value;
+    const termo = document.getElementById('campoTermo').checked;
+    if (nome.length < 2) { mostrarErroCheckout('Digita seu nome completo.'); return; }
+    if (!email.includes('@')) { mostrarErroCheckout('Digita um e-mail válido.'); return; }
+    if (senha.length < 6) { mostrarErroCheckout('A senha precisa ter pelo menos 6 caracteres.'); return; }
+    if (!termo) { mostrarErroCheckout('Você precisa aceitar o Termo de Uso pra continuar.'); return; }
+    body.nome = nome; body.email = email; body.senha = senha; body.termo_aceito = termo;
+  } else {
+    const token = document.getElementById('campoToken').value.trim();
+    if (!token) { mostrarErroCheckout('Cola seu token de acesso.'); return; }
+    body.token = token;
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Preparando pagamento...';
+  try {
+    const resp = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const data = await resp.json();
+    if (!data.ok) {
+      mostrarErroCheckout(data.erro || 'Não foi possível iniciar o pagamento.');
+      btn.disabled = false;
+      btn.textContent = 'Continuar pro pagamento';
+      return;
+    }
+    window.location.href = data.checkout_url;
+  } catch (e) {
+    mostrarErroCheckout('Falha de conexão: ' + e.message);
+    btn.disabled = false;
+    btn.textContent = 'Continuar pro pagamento';
+  }
+}
+
+// --- Tela de retorno pós-MercadoPago (?retorno=1&slug=...&plano=... ou ?retorno=falha) ---
+function renderRetorno(html) {
+  document.getElementById('listaPlanos').style.display = 'none';
+  document.querySelector('.topo').style.display = 'none';
+  const tela = document.getElementById('telaRetorno');
+  tela.style.display = 'block';
+  tela.innerHTML = html;
+}
+
+async function pollStatus(slug, plano, tentativa) {
+  tentativa = tentativa || 0;
+  try {
+    const resp = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'status', slug, plano }) });
+    const data = await resp.json();
+    if (data.ok && data.situacao === 'confirmado') {
+      renderRetorno(`
+        <div class="icone">✓</div>
+        <h2>Pagamento confirmado!</h2>
+        <p>Seu plano já está ativo. Entra agora com seu usuário e a senha que você escolheu na hora da compra.</p>
+        <span class="token-mostrado">usuário: ${slug}</span>
+        <a class="entrar" href="/index-integrado.html">Entrar no Polaris</a>
+      `);
+      return;
+    }
+    if (data.ok && data.situacao === 'em_analise') {
+      renderRetorno(`
+        <div class="icone">⏳</div>
+        <h2>Pagamento em análise</h2>
+        <p>Seu pagamento passou do limite automático de segurança e foi encaminhado pra revisão manual da nossa equipe — isso acontece por segurança, não é um erro seu. Você recebe o acesso assim que for confirmado, sem precisar pagar de novo.</p>
+      `);
+      return;
+    }
+    if (tentativa >= 40) {
+      renderRetorno(`
+        <div class="icone">⏳</div>
+        <h2>Ainda confirmando...</h2>
+        <p>Seu pagamento está sendo processado — isso às vezes leva alguns minutos. Seu pagamento não se perde; atualiza esta página daqui a pouco ou volta mais tarde.</p>
+      `);
+      return;
+    }
+    setTimeout(() => pollStatus(slug, plano, tentativa + 1), 3000);
+  } catch (e) {
+    setTimeout(() => pollStatus(slug, plano, tentativa + 1), 3000);
+  }
+}
+
+function iniciarTelaRetorno() {
+  const params = new URLSearchParams(window.location.search);
+  const retorno = params.get('retorno');
+  if (!retorno) return false;
+  if (retorno === 'falha') {
+    renderRetorno(`
+      <div class="icone">✕</div>
+      <h2>Pagamento não concluído</h2>
+      <p>O pagamento foi cancelado ou recusado. Nada foi cobrado. Você pode tentar de novo quando quiser.</p>
+      <a class="entrar" href="/planos.html">Ver planos de novo</a>
+    `);
+    return true;
+  }
+  const slug = params.get('slug');
+  const plano = params.get('plano');
+  if (!slug || !plano) return false;
+  renderRetorno(`<div class="spinner"></div><h2>Confirmando seu pagamento...</h2><p>Isso só leva alguns segundos.</p>`);
+  pollStatus(slug, plano, 0);
+  return true;
+}
+
+if (!iniciarTelaRetorno()) {
+  carregarPlanos();
+}
+</script>
+</body>
+</html>

@@ -637,7 +637,12 @@ function polaris_monetizze_vendas() {
 // Cria uma preferência de pagamento (Checkout Pro) — devolve a URL pra
 // redirecionar a pessoa. $externalReference é o que volta no webhook
 // depois do pagamento — formato usado neste projeto: "slug:plano".
-function polaris_mp_criar_preferencia($externalReference, $valorReais, $descricao) {
+// $backUrls (opcional): sobrepõe os 3 destinos padrão (success/failure/
+// pending) — usado pelo checkout self-service (landing /planos e o
+// upgrade de dentro do chat) pra devolver a pessoa pra uma tela que
+// sabe confirmar o pagamento, em vez da "/" genérica. Sem isso, mantém
+// o comportamento de sempre (usado por mp_criar_link_pagamento, admin).
+function polaris_mp_criar_preferencia($externalReference, $valorReais, $descricao, $backUrls = null) {
     if (!polaris_conector_configurado('MERCADOPAGO_ACCESS_TOKEN')) {
         return ['ok' => false, 'erro' => 'MercadoPago ainda não configurado — adicione MERCADOPAGO_ACCESS_TOKEN no config.php'];
     }
@@ -650,7 +655,7 @@ function polaris_mp_criar_preferencia($externalReference, $valorReais, $descrica
             'items' => [['title' => $descricao, 'quantity' => 1, 'unit_price' => (float) $valorReais, 'currency_id' => 'BRL']],
             'external_reference' => $externalReference,
             'notification_url' => 'https://' . $hostAtual . '/api/conectores.php',
-            'back_urls' => [
+            'back_urls' => $backUrls ?: [
                 'success' => 'https://' . $hostAtual . '/',
                 'failure' => 'https://' . $hostAtual . '/',
                 'pending' => 'https://' . $hostAtual . '/',

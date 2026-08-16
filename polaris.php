@@ -302,12 +302,36 @@ function polaris_salvar_planos_usuarios($dados) {
 }
 // Devolve true/false — false só quando o plano pedido não existe em
 // $PLANOS_DEFINICAO (nunca grava um plano inválido).
+// Também libera o ACESSO (não só o plano) de quem se cadastrou comprando
+// direto pela landing /planos, sem conta prévia: checkout_self_service.php
+// grava esse cadastro com status 'pendente_pagamento' (POR ISSO ele não
+// consegue logar ainda — a resolução de token em cima só aceita status
+// 'aprovado') e só o webhook do MercadoPago, confirmando o pagamento de
+// verdade, chama esta função — nunca antes disso. Pra quem já tinha conta
+// (upgrade) o status já é 'aprovado' há muito tempo, então esse pedaço é
+// um no-op silencioso (não acha 'pendente_pagamento' pra ninguém e segue
+// o fluxo de sempre) — mesma função, os dois casos, sem duplicar lógica.
 function polaris_atualizar_plano_usuario($slug, $novoPlano) {
     global $PLANOS_DEFINICAO;
     if (!isset($PLANOS_DEFINICAO[$novoPlano])) return false;
     $planos = polaris_ler_planos_usuarios();
     $planos[$slug] = $novoPlano;
     polaris_salvar_planos_usuarios($planos);
+
+    $precadastrosParaAprovar = polaris_ler_precadastros();
+    $mudouAlgumPrecadastro = false;
+    foreach ($precadastrosParaAprovar as &$pcParaAprovar) {
+        if (($pcParaAprovar['slug'] ?? null) === $slug && ($pcParaAprovar['status'] ?? '') === 'pendente_pagamento') {
+            $pcParaAprovar['status'] = 'aprovado';
+            $pcParaAprovar['aprovado_em'] = time();
+            $mudouAlgumPrecadastro = true;
+        }
+    }
+    unset($pcParaAprovar);
+    if ($mudouAlgumPrecadastro) {
+        polaris_salvar_precadastros($precadastrosParaAprovar);
+    }
+
     return true;
 }
 
@@ -3895,7 +3919,7 @@ if (($body['acao'] ?? '') === 'usuarios') {
                 $filhos[] = ['slug' => $infoUsuario['slug'], 'nome' => $infoUsuario['nome'] ?? $infoUsuario['slug']];
             }
         }
-        echo json_encode(['usuarios' => $filhos, 'admin' => false, 'responsavel' => count($filhos) > 0, 'meu_nome' => $meuNome, 'pode_escolher_modelo' => $podeEscolherModeloResp]);
+        echo json_encode(['usuarios' => $filhos, 'admin' => false, 'responsavel' => count($filhos) > 0, 'meu_nome' => $meuNome, 'pode_escolher_modelo' => $podeEscolherModeloResp, 'plano' => $currentUser['plano'] ?? 'free']);
         exit;
     }
     $lista = [];
@@ -3909,7 +3933,51 @@ if (($body['acao'] ?? '') === 'usuarios') {
     // de verdade é master, então "Painel de tarefas" ficava invisível
     // até pra ele. undefined vira false no frontend igual antes, então
     // isso não muda nada pra quem não é master.
-    echo json_encode(['usuarios' => $lista, 'admin' => true, 'master' => $currentUserIsMasterAdmin, 'meu_nome' => $meuNome, 'pode_escolher_modelo' => $podeEscolherModeloResp]);
+    echo json_encode(['usuarios' => $lista, 'admin' => true, 'master' => $currentUserIsMasterAdmin, 'meu_nome' => $meuNome, 'pode_escolher_modelo' => $podeEscolherModeloResp, 'plano' => 'admin']);
+    exit;
+}
+
+// --- Checkout self-service (autenticado): pessoa JÁ logada no app pede
+// upgrade de dentro do próprio chat (card perto de "Custo hoje") ou da
+// tela "Meu plano" — sem passar pela landing pública /planos, já que ela
+// já tem token e sabemos exatamente quem é. Mesmíssima função de
+// preferência do MercadoPago que o admin usa em 'mp_criar_link_pagamento'
+// e que checkout_self_service.php (landing pública, sem login) também usa
+// — só muda quem informa o slug: aqui é sempre $currentUserSlug, nunca um
+// valor mandado pelo cliente. back_urls aponta pro próprio app (query
+// ?upgrade=... na volta), não pra "/" genérica.
+if (($body['acao'] ?? '') === 'checkout_self_service') {
+    if ($currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Contas admin já têm acesso completo — não há plano pra comprar.']);
+        exit;
+    }
+    $planoDesejadoCheckout = trim($body['plano'] ?? '');
+    if (!isset($PLANOS_PRECOS_BRL[$planoDesejadoCheckout])) {
+        echo json_encode(['ok' => false, 'erro' => 'Plano inválido.', 'planos_validos' => array_keys($PLANOS_PRECOS_BRL)]);
+        exit;
+    }
+    $ordemCheckoutSelf = ['free' => 0, 'pro' => 1, 'plus' => 2, 'premium' => 3];
+    $planoAtualCheckoutSelf = $currentUser['plano'] ?? 'free';
+    if (($ordemCheckoutSelf[$planoAtualCheckoutSelf] ?? 0) >= ($ordemCheckoutSelf[$planoDesejadoCheckout] ?? 0)) {
+        echo json_encode(['ok' => false, 'erro' => 'Você já está nesse plano ou superior.']);
+        exit;
+    }
+    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+    require_once __DIR__ . '/conectores.php';
+    $precoCheckoutSelf = $PLANOS_PRECOS_BRL[$planoDesejadoCheckout];
+    $hostCheckoutSelf = $_SERVER['HTTP_HOST'] ?? 'starspolaris.com';
+    $resultadoCheckoutSelf = polaris_mp_criar_preferencia(
+        $currentUserSlug . ':' . $planoDesejadoCheckout,
+        $precoCheckoutSelf,
+        'StarsPolaris — plano ' . $planoDesejadoCheckout,
+        [
+            'success' => 'https://' . $hostCheckoutSelf . '/?upgrade=retorno&plano=' . urlencode($planoDesejadoCheckout),
+            'failure' => 'https://' . $hostCheckoutSelf . '/?upgrade=falha',
+            'pending' => 'https://' . $hostCheckoutSelf . '/?upgrade=retorno&plano=' . urlencode($planoDesejadoCheckout),
+        ]
+    );
+    polaris_registrar_auditoria($currentUserSlug, 'checkout_self_service_iniciado', "{$planoAtualCheckoutSelf} -> {$planoDesejadoCheckout} (R\${$precoCheckoutSelf})");
+    echo json_encode($resultadoCheckoutSelf);
     exit;
 }
 

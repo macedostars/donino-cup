@@ -29,7 +29,7 @@
 <link rel="preconnect" href="https://unpkg.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Orbitron:wght@600;700;800&display=swap" rel="stylesheet">
 <style>
   * { box-sizing: border-box; }
   body {
@@ -90,6 +90,13 @@
     100% { transform: rotate(35deg) translateX(240px); opacity: 0; }
   }
   .polaris-mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+  /* Fonte de título premium/futurista (Tarefa 4) — só pra wordmark
+     "POLARIS" e cabeçalhos de tela (login, chat, menu, dashboard,
+     planos). Corpo de texto continua em Space Grotesk (já era a fonte
+     do body inteiro — geométrica moderna, cabe exatamente no pedido de
+     "sans-serif limpa pro corpo"), Orbitron é só pra título por ser
+     pesada/menos legível em texto corrido. */
+  .polaris-titulo-premium { font-family: 'Orbitron', 'Space Grotesk', sans-serif; letter-spacing: 0.06em; }
   @keyframes ringSlow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
   @keyframes flocoCaindo { 0% { transform: translateY(0); opacity: 0; } 10% { opacity: 1; } 100% { transform: translateY(110px); opacity: 0; } }
   @keyframes ursoCorrendo { 0% { left: -40px; } 100% { left: 105%; } }
@@ -208,6 +215,17 @@ const VOZES_ELEVENLABS_UI = {
 const NUCLEO_VIDEO_POR_GENERO = {
   masculino: "/mascote/nucleo-masculino.mp4",
   feminino: "/mascote/nucleo-feminino.mp4",
+};
+// Card de upgrade perto de "Custo hoje" (Tarefa 2) — próximo degrau e
+// preço de cada plano. Mesmos valores de $PLANOS_PRECOS_BRL em
+// polaris.php (fonte da verdade) — duplicado aqui pela mesma razão já
+// documentada em checkout_self_service.php/planos.html: esse card
+// precisa mostrar preço sem outra chamada de rede, e os 3 lugares
+// syncam manualmente se o preço mudar (preço fechado, muda raro).
+const PROXIMO_PLANO_UPGRADE = {
+  free: { id: "pro", nome: "Pro", preco: 39.90 },
+  pro: { id: "plus", nome: "Plus", preco: 84.90 },
+  plus: { id: "premium", nome: "Premium", preco: 139.90 },
 };
 const POLARIS_API_URL = "https://starspolaris.com/api/polaris.php";
 const WAKE_WORD = "polaris";
@@ -570,7 +588,7 @@ function LoginGate({ onUnlock, contasSalvas }) {
       <div className="polaris-mono" style={{ fontSize: 10.5, letterSpacing: "0.32em", color: "#6B7280", textTransform: "uppercase", marginBottom: 6 }}>
         Acesso restrito
       </div>
-      <div style={{ fontSize: 32, fontWeight: 700, letterSpacing: "0.08em", marginBottom: 4 }}>POLARIS</div>
+      <div className="polaris-titulo-premium" style={{ fontSize: 32, fontWeight: 700, marginBottom: 4 }}>POLARIS</div>
       <div className="polaris-mono" style={{ fontSize: 10, letterSpacing: "0.12em", color: "#4A5568", marginBottom: 28 }}>
         89°15'50.8"N · PONTO FIXO · NUNCA SE MOVE
       </div>
@@ -962,6 +980,28 @@ const IconFechar = ({ color = "#EDEAE3" }) => (
 );
 const IconHamburguer = ({ color = "#EDEAE3" }) => (
   <svg width="20" height="20" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6" stroke={color} strokeWidth="2.4" strokeLinecap="round"/><line x1="3" y1="12" x2="21" y2="12" stroke={color} strokeWidth="2.4" strokeLinecap="round"/><line x1="3" y1="18" x2="21" y2="18" stroke={color} strokeWidth="2.4" strokeLinecap="round"/></svg>
+);
+// --- Set adicional (Tarefa 4 — visual premium/futurista): mesma
+// linguagem visual dos ícones acima (linha fina ~2.2-2.4px, geométrico,
+// viewBox 24x24), trocando emoji que ainda apareciam soltos em botões
+// por SVG consistente com o resto do app. ---
+const IconSino = ({ color = "#EDEAE3" }) => (
+  <svg width="18" height="18" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6Z" fill="none" stroke={color} strokeWidth="2.1" strokeLinejoin="round" strokeLinecap="round"/><path d="M10 19a2 2 0 0 0 4 0" fill="none" stroke={color} strokeWidth="2.1" strokeLinecap="round"/></svg>
+);
+const IconTelefone = ({ color = "#EDEAE3" }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24"><path d="M5 4h3.2l1.2 4.2-2 1.6a13 13 0 0 0 6.8 6.8l1.6-2 4.2 1.2V19a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"/></svg>
+);
+const IconOndas = ({ color = "#EDEAE3" }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2" fill={color}/><path d="M8 12a4 4 0 0 1 8 0M5 12a7 7 0 0 1 14 0" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"/></svg>
+);
+const IconAudioOn = ({ color = "#EDEAE3" }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round"/><path d="M17 9a4 4 0 0 1 0 6M20 6a8 8 0 0 1 0 12" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"/></svg>
+);
+const IconAudioOff = ({ color = "#EDEAE3" }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round"/><line x1="17" y1="9" x2="22" y2="15" stroke={color} strokeWidth="2" strokeLinecap="round"/><line x1="22" y1="9" x2="17" y2="15" stroke={color} strokeWidth="2" strokeLinecap="round"/></svg>
+);
+const IconCadeado = ({ color = "#EDEAE3", size = 18 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"/><circle cx="12" cy="15.5" r="1.4" fill={color}/></svg>
 );
 
 // --- Painel de status (recursos ativos do sistema) ---
@@ -4892,9 +4932,9 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
                   onClick={() => { try { onFalar(`${GUIA_TOUR[tourPasso].ursao} ... ${GUIA_TOUR[tourPasso].ursinho}`); } catch (e) {} }}
                   title="Ouvir de novo"
                   className="polaris-mono"
-                  style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "4px 8px", color: T.muted, fontSize: 12, cursor: "pointer" }}
+                  style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "4px 8px", color: T.muted, fontSize: 12, cursor: "pointer", display: "inline-flex", alignItems: "center" }}
                 >
-                  🔊
+                  <IconAudioOn color={T.muted} />
                 </button>
               )}
             </div>
@@ -5270,6 +5310,35 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   const [podeEscolherModelo, setPodeEscolherModelo] = useState(false);
   const [modeloIaAtivo, setModeloIaAtivo] = useState("claude");
   const [showModelosMenu, setShowModelosMenu] = useState(false);
+  // Plano atual (Tarefa 2 — card de upgrade perto de "Custo hoje"): vem
+  // junto da mesma chamada 'usuarios' que já roda ao montar, sem chamada
+  // de rede extra. null até a primeira resposta chegar — o card só
+  // aparece depois de saber de verdade que não é premium/admin, nunca
+  // "assume" nada enquanto carrega.
+  const [souPlano, setSouPlano] = useState(null);
+  const [comprandoUpgrade, setComprandoUpgrade] = useState(false);
+  const [erroUpgrade, setErroUpgrade] = useState("");
+  const iniciarCheckoutUpgrade = async (planoDesejado) => {
+    setComprandoUpgrade(true);
+    setErroUpgrade("");
+    try {
+      const r = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify({ acao: "checkout_self_service", plano: planoDesejado }),
+      });
+      const data = await r.json();
+      if (!data.ok) {
+        setErroUpgrade(data.erro || "Não foi possível iniciar o pagamento.");
+        setComprandoUpgrade(false);
+        return;
+      }
+      window.location.href = data.checkout_url;
+    } catch (e) {
+      setErroUpgrade("Falha de conexão. Tenta de novo.");
+      setComprandoUpgrade(false);
+    }
+  };
   const buscarMeuPerfil = () => {
     fetch(POLARIS_API_URL, {
       method: "POST",
@@ -5283,17 +5352,42 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       })
       .catch(() => {});
   };
-  useEffect(() => {
+  const buscarUsuarios = () => {
     fetch(POLARIS_API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "usuarios" }),
     })
       .then((r) => r.json())
-      .then((data) => { setSouAdmin(!!data.admin); setSouMasterAdmin(!!data.master); setMeuNome(data.meu_nome || ""); setPodeEscolherModelo(!!data.pode_escolher_modelo); if (onNomeCarregado) onNomeCarregado(data.meu_nome); })
+      .then((data) => { setSouAdmin(!!data.admin); setSouMasterAdmin(!!data.master); setMeuNome(data.meu_nome || ""); setPodeEscolherModelo(!!data.pode_escolher_modelo); setSouPlano(data.plano || "free"); if (onNomeCarregado) onNomeCarregado(data.meu_nome); })
       .catch(() => {});
+  };
+  useEffect(() => {
+    buscarUsuarios();
     buscarMeuPerfil();
   }, [token]);
+  // Volta do checkout de upgrade (Tarefa 2) — index-integrado.html?upgrade=
+  // retorno|falha, mandado pelos back_urls da ação 'checkout_self_service'.
+  // O webhook do MercadoPago confirma o pagamento de forma assíncrona
+  // (pode levar alguns segundos) — por isso não afirma sucesso na hora,
+  // só avisa que está processando e re-busca o plano uma vez depois de um
+  // tempo curto, pra pegar webhooks rápidos sem virar um loop de polling
+  // dentro do chat (o polling de verdade já existe na tela de retorno de
+  // /planos.html, esse aqui é só um retorno de cortesia). Limpa a URL
+  // depois de ler, pra não repetir a mensagem se a pessoa recarregar.
+  const [mensagemRetornoUpgrade, setMensagemRetornoUpgrade] = useState("");
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const upgradeRetorno = params.get("upgrade");
+    if (!upgradeRetorno) return;
+    if (upgradeRetorno === "falha") {
+      setMensagemRetornoUpgrade("Pagamento não concluído — nada foi cobrado. Pode tentar de novo quando quiser.");
+    } else {
+      setMensagemRetornoUpgrade("Pagamento recebido — confirmando com o MercadoPago, seu plano atualiza em instantes.");
+      setTimeout(buscarUsuarios, 4000);
+    }
+    window.history.replaceState({}, "", window.location.pathname);
+  }, []);
   // Guias passo a passo liberados pra essa pessoa — já vem filtrado pelo
   // backend por área de permissão (acao "guias_disponiveis"), nunca pelo
   // frontend. Ver PainelStatus/GRUPOS para onde isso vira item de menu.
@@ -5355,6 +5449,19 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   const recognitionRef = useRef(null);
   const scrollRef = useRef(null);
   const fileInputRef = useRef(null);
+  // Campo de mensagem com auto-resize vertical (Tarefa 3) — cresce em
+  // altura conforme a pessoa digita mais linhas, até MAX_ALTURA_TEXTAREA,
+  // depois disso rola dentro do próprio campo (overflow-y no CSS). Zera
+  // pra "auto" antes de medir scrollHeight — senão o navegador nunca
+  // deixaria o campo ENCOLHER de novo depois de apagar texto, só cresceria.
+  const textareaMensagemRef = useRef(null);
+  const MAX_ALTURA_TEXTAREA = 120;
+  useEffect(() => {
+    const el = textareaMensagemRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = Math.min(el.scrollHeight, MAX_ALTURA_TEXTAREA) + "px";
+  }, [textInput]);
   const continuousModeRef = useRef(false);
 
   useEffect(() => { continuousModeRef.current = continuousMode; }, [continuousMode]);
@@ -5981,7 +6088,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             <div className="polaris-mono" style={{ fontSize: 10.5, letterSpacing: "0.28em", color: T.muted2, textTransform: "uppercase", marginBottom: 6 }}>
               Central de operações
             </div>
-            <div style={{ fontSize: 26, fontWeight: 700, letterSpacing: "0.06em" }}>POLARIS</div>
+            <div className="polaris-titulo-premium" style={{ fontSize: 26, fontWeight: 700 }}>POLARIS</div>
             {meuNome && (
               <div className="polaris-mono" style={{ fontSize: 10.5, color: T.accent, marginTop: 3, letterSpacing: "0.03em" }}>
                 {meuNome}
@@ -6001,7 +6108,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             onClick={() => { setVistaAoAbrirPainel("notificacoes"); setShowPainel(true); }}
             style={{ background: T.panel, border: `1px solid ${T.border}`, borderRadius: 8, width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", position: "relative" }}
           >
-            🔔
+            <IconSino color={T.textIcon} />
             {naoLidas > 0 && (
               <span className="polaris-mono" style={{ position: "absolute", top: -4, right: -4, background: T.error, color: "#fff", fontSize: 9, fontWeight: 700, borderRadius: 999, minWidth: 15, height: 15, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 3px" }}>
                 {naoLidas}
@@ -6023,6 +6130,56 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           )}
         </div>
       </div>
+
+      {/* Card de upgrade (Tarefa 2) — discreto, logo abaixo do cabeçalho
+          (perto do indicador "Custo hoje" ali em cima). Só aparece com
+          souPlano já carregado (nunca durante o "null" inicial) e só pra
+          quem não está no topo (Premium não vê upgrade pra si mesmo, admin
+          nunca vê — já tem tudo). Mesmo fluxo de checkout da Tarefa 1,
+          reaproveitado via a ação autenticada 'checkout_self_service'. */}
+      {souPlano && souPlano !== "admin" && PROXIMO_PLANO_UPGRADE[souPlano] && (
+        <div style={{
+          width: "100%", maxWidth: 480, display: "flex", alignItems: "center", justifyContent: "space-between",
+          gap: 10, background: T.panel, border: `1px solid ${T.border}`, borderRadius: 10, padding: "10px 14px", marginBottom: 10,
+        }}>
+          <div>
+            <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted2, textTransform: "uppercase", letterSpacing: "0.06em" }}>
+              Plano {souPlano === "free" ? "Free" : souPlano.charAt(0).toUpperCase() + souPlano.slice(1)}
+            </div>
+            <div style={{ fontSize: 12.5, color: T.text, marginTop: 2 }}>
+              Upgrade pra {PROXIMO_PLANO_UPGRADE[souPlano].nome} por R$ {PROXIMO_PLANO_UPGRADE[souPlano].preco.toFixed(2).replace(".", ",")}/mês
+            </div>
+          </div>
+          <button
+            data-testid="botao-upgrade-chat"
+            onClick={() => iniciarCheckoutUpgrade(PROXIMO_PLANO_UPGRADE[souPlano].id)}
+            disabled={comprandoUpgrade}
+            className="polaris-mono"
+            style={{
+              flexShrink: 0, background: T.accent, border: "none", borderRadius: 8, padding: "8px 14px",
+              color: T.onAccent, fontWeight: 600, fontSize: 12, cursor: comprandoUpgrade ? "default" : "pointer",
+              opacity: comprandoUpgrade ? 0.7 : 1,
+            }}
+          >
+            {comprandoUpgrade ? "Preparando..." : "Upgrade"}
+          </button>
+        </div>
+      )}
+      {erroUpgrade && (
+        <div className="polaris-mono" style={{ width: "100%", maxWidth: 480, fontSize: 11, color: T.error, background: "rgba(193,68,60,0.1)", border: `1px solid ${T.error}`, borderRadius: 8, padding: "8px 12px", marginBottom: 10 }}>
+          {erroUpgrade}
+        </div>
+      )}
+      {mensagemRetornoUpgrade && (
+        <div
+          data-testid="mensagem-retorno-upgrade"
+          onClick={() => setMensagemRetornoUpgrade("")}
+          className="polaris-mono"
+          style={{ width: "100%", maxWidth: 480, fontSize: 11, color: T.accent, background: "rgba(184,147,90,0.1)", border: `1px solid ${T.accent}`, borderRadius: 8, padding: "8px 12px", marginBottom: 10, cursor: "pointer" }}
+        >
+          {mensagemRetornoUpgrade} <span style={{ opacity: 0.6 }}>(toca pra fechar)</span>
+        </div>
+      )}
 
       {showPainel && <PainelStatus onClose={() => { setShowPainel(false); setTourAutomatico(false); setGrupoAoAbrirPainel(null); }} costToday={costToday} token={token} tema={tema} modo={modo} setTema={setTema} setModo={setModo} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} grupoInicial={grupoAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} tourAutomatico={tourAutomatico} nucleoGenero={nucleoGenero} escolherNucleoGenero={escolherNucleoGenero} />}
 
@@ -6169,7 +6326,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           border: `1px solid ${T.accent}`, background: "rgba(184,147,90,0.1)", color: T.warn, cursor: "pointer", marginTop: 4,
         }}
       >
-        📞 Chamada com o Polaris
+        <IconTelefone color={T.warn} /> Chamada com o Polaris
       </button>
 
       {chamadaAberta && (
@@ -6330,16 +6487,17 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                   background: continuousMode ? "rgba(193,68,60,0.15)" : "rgba(90,170,230,0.08)",
                   color: continuousMode ? "#F0A69E" : "#9DBBD1", cursor: "pointer",
                 }}>
-                  📡 {continuousMode ? "Contínuo: ON" : "Modo contínuo"}
+                  <IconOndas color={continuousMode ? "#F0A69E" : "#9DBBD1"} /> {continuousMode ? "Contínuo: ON" : "Modo contínuo"}
                 </button>
               )}
               <button onClick={toggleRespostaAudio} className="polaris-mono" style={{
+                display: "flex", alignItems: "center", gap: 5,
                 fontSize: 11, padding: "5px 11px", borderRadius: 999,
                 border: respostaAudio ? "1px solid #B8935A" : "1px solid rgba(90,170,230,0.3)",
                 background: respostaAudio ? "rgba(184,147,90,0.15)" : "rgba(90,170,230,0.08)",
                 color: respostaAudio ? "#D9BC8C" : "#9DBBD1", cursor: "pointer",
               }}>
-                {respostaAudio ? "🔊 Áudio: ON" : "🔇 Só texto"}
+                {respostaAudio ? <IconAudioOn color="#D9BC8C" /> : <IconAudioOff color="#9DBBD1" />} {respostaAudio ? "Áudio: ON" : "Só texto"}
               </button>
             </div>
             <form onSubmit={(e) => { e.preventDefault(); if (textInput.trim()) { desbloquearAudio(); handleUserMessage(textInput); setTextInput(""); } }} style={{ width: "100%", display: "flex", gap: 8, marginTop: 4 }}>
@@ -6414,7 +6572,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             background: continuousMode ? "rgba(193,68,60,0.15)" : "transparent",
             color: continuousMode ? T.errorSoft : T.muted3, letterSpacing: "0.03em", cursor: "pointer",
           }}>
-            📡 {continuousMode ? "Contínuo: ON" : "Modo contínuo"}
+            <IconOndas color={continuousMode ? T.errorSoft : T.muted3} /> {continuousMode ? "Contínuo: ON" : "Modo contínuo"}
           </button>
         )}
         <button onClick={toggleRespostaAudio} style={{
@@ -6423,7 +6581,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           background: respostaAudio ? "rgba(184,147,90,0.15)" : "transparent",
           color: respostaAudio ? T.warn : T.muted3, letterSpacing: "0.03em", cursor: "pointer",
         }}>
-          {respostaAudio ? "🔊 Áudio: ON" : "🔇 Só texto"}
+          {respostaAudio ? <IconAudioOn color={T.warn} /> : <IconAudioOff color={T.muted3} />} {respostaAudio ? "Áudio: ON" : "Só texto"}
         </button>
       </div>
 
@@ -6504,7 +6662,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         </div>
       )}
 
-      <div style={{ width: "100%", maxWidth: 480, display: "flex", gap: 8, marginTop: 6, position: "relative" }}>
+      <div style={{ width: "100%", maxWidth: 480, display: "flex", alignItems: "flex-end", gap: 8, marginTop: 6, position: "relative" }}>
         <input ref={fileInputRef} type="file" accept="image/*" onChange={handleFileSelect} style={{ display: "none" }} />
 
         {showMaisMenu && (
@@ -6515,7 +6673,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         )}
         <div style={{ position: "relative" }}>
           <button type="button" onClick={() => { setShowMaisMenu((v) => !v); setShowConectoresMenu(false); setShowAgentesMenu(false); setShowModelosMenu(false); }} title="Mais opções" style={{
-            background: T.panelAlt, border: `1px solid ${T.border2}`, borderRadius: 10, padding: "0 12px", height: "100%",
+            background: T.panelAlt, border: `1px solid ${T.border2}`, borderRadius: 10, padding: "0 12px", height: 40,
             display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
           }}><IconMais color={T.textIcon} /></button>
 
@@ -6634,19 +6792,27 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           )}
         </div>
 
-        <input
+        <textarea
+          ref={textareaMensagemRef}
           value={textInput}
           onChange={(e) => { setTextInput(e.target.value); atualizarSugestoesPalavra(e.target.value); }}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submitText(); } }}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitText(); } }}
           placeholder={pendingImage ? "Descreva o que quer saber sobre a foto (opcional)..." : "Ou digite aqui..."}
-          style={{ flex: 1, background: T.input, border: `1px solid ${T.border2}`, borderRadius: 10, padding: "10px 12px", color: T.text, fontSize: 14, outline: "none" }}
+          rows={1}
+          data-testid="textarea-mensagem"
+          style={{
+            flex: 1, background: T.input, border: `1px solid ${T.border2}`, borderRadius: 10, padding: "10px 12px",
+            color: T.text, fontSize: 14, outline: "none", resize: "none", fontFamily: "inherit",
+            maxHeight: MAX_ALTURA_TEXTAREA, overflowY: "auto", lineHeight: 1.4,
+            transition: "height 0.12s ease",
+          }}
         />
         <button type="button" onClick={ouvirTextoDigitado} title="Ouvir o que digitei" disabled={!textInput.trim()} style={{
-          background: T.panelAlt, border: `1px solid ${T.border2}`, borderRadius: 10, padding: "0 12px",
+          background: T.panelAlt, border: `1px solid ${T.border2}`, borderRadius: 10, padding: "0 12px", height: 40, alignSelf: "flex-end",
           display: "flex", alignItems: "center", justifyContent: "center", cursor: textInput.trim() ? "pointer" : "default", opacity: textInput.trim() ? 1 : 0.4,
-        }}>🔊</button>
+        }}><IconAudioOn color={T.textIcon} /></button>
         <button type="button" onClick={submitText} style={{
-          background: T.accent, border: "none", borderRadius: 10, padding: "0 14px",
+          background: T.accent, border: "none", borderRadius: 10, padding: "0 14px", height: 40, alignSelf: "flex-end",
           display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontSize: 16,
         }}>➤</button>
       </div>
@@ -6843,7 +7009,7 @@ function App() {
   if (travado) {
     return (
       <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 18, padding: 24 }}>
-        <div style={{ fontSize: 40 }}>🔒</div>
+        <IconCadeado color="#EDEAE3" size={40} />
         <div style={{ fontSize: 15, color: "#EDEAE3", textAlign: "center" }}>Polaris travado por inatividade</div>
         <button onClick={desbloquearComBiometria} style={{ background: "#B8935A", border: "none", borderRadius: 10, padding: "13px 22px", color: "#12151A", fontWeight: 600, fontSize: 14, cursor: "pointer" }}>
           Desbloquear com biometria
