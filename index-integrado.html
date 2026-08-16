@@ -5042,6 +5042,12 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   // é CSS; nunca recriado por troca de estado (fica montado o tempo todo
   // que a Chamada estiver aberta, sem cortes).
   const nucleoVideoRef = useRef(null);
+  // Áudio de abertura da Chamada (só voz masculina) — vem de um 3º núcleo
+  // enviado à parte (arquivo tem vídeo+áudio, mas só o áudio é usado aqui;
+  // ver mascote/nucleo-abertura-masculino.mp4). Toca UMA VEZ, sem loop, no
+  // instante em que a Chamada abre — não é o loop visual contínuo (esse
+  // continua sendo nucleo-masculino.mp4/nucleo-feminino.mp4 de sempre).
+  const aberturaAudioRef = useRef(null);
   // Voz premium ElevenLabs (áudio real) — mesclado de index-v2.8-avatar-
   // vivo.html: quando 'gerar_voz' devolve um blob de verdade, o lip-sync
   // passa a usar amplitude REAL via AnalyserNode em vez do envelope
@@ -5388,6 +5394,19 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     }
     return () => { v.pause(); };
   }, [chamadaAberta]);
+
+  // Toca o áudio de abertura (só voz masculina) uma vez ao abrir a Chamada.
+  // Dispara no useEffect logo após o clique em "Chamada com o Polaris" —
+  // dentro da janela de "user activation" do navegador, então autoplay
+  // COM SOM aqui não é bloqueado (diferente do núcleo em vídeo, que é
+  // sempre muted e por isso nunca precisou dessa janela).
+  useEffect(() => {
+    if (!chamadaAberta || nucleoGenero !== "masculino") return;
+    const a = aberturaAudioRef.current;
+    if (!a) return;
+    a.currentTime = 0;
+    a.play().catch(() => {});
+  }, [chamadaAberta, nucleoGenero]);
 
   // FASE 5 — AudioContext/autoplay: a voz nativa (speechSynthesis) e o
   // áudio real da ElevenLabs (Web Audio API, pro lip-sync por amplitude)
@@ -6227,6 +6246,12 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                 src={NUCLEO_VIDEO_POR_GENERO[nucleoGenero] || NUCLEO_VIDEO_POR_GENERO.masculino}
                 muted loop playsInline preload="auto"
                 style={{ width: "100%", height: "100%", objectFit: "cover", filter: isError ? "saturate(0.6) hue-rotate(-20deg)" : "none" }}
+              />
+              <audio
+                ref={aberturaAudioRef}
+                data-testid="polaris-abertura-audio"
+                src="/mascote/nucleo-abertura-masculino.mp4"
+                preload="auto"
               />
               <div className="polaris-avatar-decor" data-testid="polaris-nucleo-overlay" style={{
                 position: "absolute", inset: 0,
