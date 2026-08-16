@@ -113,6 +113,25 @@
      enquanto ele "fala" (estado speaking), efeito simples de constelação */
   @keyframes particulaSubir { 0% { transform: translateY(0) scale(0.6); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(-70px) scale(1.1); opacity: 0; } }
   @keyframes chamadaGlow { 0%, 100% { opacity: 0.5; transform: scale(1); } 50% { opacity: 0.95; transform: scale(1.06); } }
+
+  /* --- Avatar vivo: piscar natural (IDLE), respiração do corpo do urso
+       real (foto), e vocabulário visual do "núcleo de IA" holográfico da
+       Central de Chamada. Tudo reaproveitando o mesmo azul já usado no
+       glow da chamada (#5AAAE6) — não inventa paleta nova. --- */
+  @keyframes piscar { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.08); } }
+  @keyframes respirarUrso { 0%, 100% { transform: scale(1) translateY(0); } 50% { transform: scale(1.015) translateY(-2px); } }
+  @keyframes holoNucleoIdle { 0%, 100% { opacity: 0.35; transform: scale(1); } 50% { opacity: 0.55; transform: scale(1.04); } }
+  @keyframes holoVarredura { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+  @keyframes holoLinhaFlicker { 0%, 100% { opacity: 0.18; } 45% { opacity: 0.5; } 55% { opacity: 0.22; } }
+  @keyframes holoParticula { 0% { transform: translateY(0) scale(0.5); opacity: 0; } 15% { opacity: 0.9; } 100% { transform: translateY(-120px) scale(1); opacity: 0; } }
+
+  /* Acessibilidade (FASE 11): quando a pessoa pede menos movimento no
+     sistema operacional, desligamos só o DECORATIVO (partículas, varredura,
+     parallax, flicker de HUD) — mic, voz, IA e o essencial do lip-sync
+     continuam funcionando normalmente, só sem o floreio visual. */
+  @media (prefers-reduced-motion: reduce) {
+    .polaris-avatar-decor { animation: none !important; }
+  }
   .polaris-scroll::-webkit-scrollbar { width: 4px; }
   .polaris-scroll::-webkit-scrollbar-thumb { background: #2A2F38; border-radius: 4px; }
 
@@ -670,22 +689,94 @@ function LoginGate({ onUnlock, contasSalvas }) {
   );
 }
 
+// ============================================================
+// AVATAR VIVO — configuração centralizada (FASE 12 do pedido de evolução
+// do avatar). Nenhum valor importante fica espalhado como número mágico
+// pelo código do avatar/cenário/lip-sync — tudo lido daqui.
+// ============================================================
+const AVATAR_VIVO_CONFIG = {
+  lipSync: {
+    sensitivity: 1.15,     // ganho aplicado sobre a envoltória sintética
+    smoothing: 0.35,       // 0..1 — quanto maior, mais suave (menos tremido)
+    threshold: 0.06,       // abaixo disso, considera boca fechada (ruído)
+    minMouthOpen: 0.08,    // abertura mínima visível durante fala (nunca 0 achatado)
+    maxMouthOpen: 1.0,
+    frameMs: 60,           // ~16 passos/seg — suave sem sobrecarregar mobile
+  },
+  avatar: {
+    blinkIntervalMinMs: 2600,
+    blinkIntervalMaxMs: 5200,
+    blinkDurationMs: 220,
+    idleBreatheMs: 3600,
+    thinkingTiltDeg: 3.5,
+  },
+  scene: {
+    particleDensity: { high: 5, medium: 3, low: 0 },
+    hologramSpeedMs: { high: 7000, medium: 10000, low: 0 },
+    coreIntensity: { idle: 0.4, listening: 0.6, thinking: 0.75, speaking: 1, error: 0.5 },
+  },
+  performance: {
+    // Sem acesso a device real neste ambiente pra calibrar por FPS medido —
+    // heurística conservadora e documentada como tal no relatório final.
+    qualityLevel: (typeof navigator !== "undefined" && navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ? "medium" : "high",
+    maxParticles: 6,
+  },
+};
+
+function polaris_reduced_motion_ativo() {
+  return typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+// Envoltória sintética de lip-sync (FASE 4): sem stream de áudio real
+// acessível (speechSynthesis não expõe MediaStream/AudioBuffer em nenhum
+// navegador — não é limitação de CORS, é o motor nativo mesmo), a boca é
+// sincronizada por TEMPO/PALAVRA, não por amplitude real do som. Gera uma
+// sequência de "aberturas de boca" (0..1) cobrindo a duração estimada da
+// fala, com padrão mais orgânico que um piscar binário simples.
+function polaris_gerar_envelope_fala(texto, duracaoMs) {
+  const passos = Math.max(4, Math.round(duracaoMs / AVATAR_VIVO_CONFIG.lipSync.frameMs));
+  const palavras = (texto || "").trim().split(/\s+/).filter(Boolean);
+  const vogaisPorPalavra = palavras.map((p) => (p.match(/[aeiouáéíóúâêôãõ]/gi) || []).length || 1);
+  const envelope = [];
+  for (let i = 0; i < passos; i++) {
+    const t = i / passos;
+    const idxPalavra = Math.min(palavras.length - 1, Math.floor(t * palavras.length));
+    const intensidadePalavra = palavras.length ? Math.min(1, (vogaisPorPalavra[idxPalavra] || 1) / 3) : 0.5;
+    // Onda dupla (2 "sílabas" por passo de palavra) + ruído leve — dá o ar
+    // de fala natural sem precisar de amplitude real.
+    const onda = Math.abs(Math.sin(t * palavras.length * Math.PI * 2)) * 0.7 + Math.abs(Math.sin(t * palavras.length * Math.PI * 5.3)) * 0.3;
+    const valor = Math.max(0, Math.min(1, onda * intensidadePalavra * AVATAR_VIVO_CONFIG.lipSync.sensitivity));
+    envelope.push(valor < AVATAR_VIVO_CONFIG.lipSync.threshold ? 0 : valor);
+  }
+  return envelope;
+}
+
 // --- Mascote (urso polar) — reage ao estado real do app ---
-function BearFace({ state }) {
+function BearFace({ state, mouthOpenness = 0, blinking = false }) {
   const isListening = state === "listening";
   const isThinking = state === "thinking";
   const isSpeaking = state === "speaking";
   const isTyping = state === "digitando";
+  const isError = state === "error";
   const escuro = "#3A2E22";
+  const reduzMovimento = polaris_reduced_motion_ativo();
+  // Abertura real da boca durante SPEAKING — vem do envelope de fala
+  // (FASE 4), não mais de um CSS pulse genérico. minMouthOpen garante que
+  // nunca "achata" de vez (fica com cara de boca fechada abrupta).
+  const aberturaBoca = AVATAR_VIVO_CONFIG.lipSync.minMouthOpen + mouthOpenness * (AVATAR_VIVO_CONFIG.lipSync.maxMouthOpen - AVATAR_VIVO_CONFIG.lipSync.minMouthOpen);
   return (
-    <svg width="72" height="72" viewBox="0 0 100 100">
+    <svg width="72" height="72" viewBox="0 0 100 100" style={{ animation: (!isThinking && !isSpeaking && !isListening && !reduzMovimento) ? `respirarUrso ${AVATAR_VIVO_CONFIG.avatar.idleBreatheMs}ms ease-in-out infinite` : "none", transformOrigin: "50% 60%" }}>
       <defs>
         <radialGradient id="pelagemUrso" cx="38%" cy="28%" r="80%">
           <stop offset="0%" stopColor="#FFFFFF" />
           <stop offset="100%" stopColor="#D6CFBD" />
         </radialGradient>
       </defs>
-      <g style={{ filter: "drop-shadow(0 3px 5px rgba(0,0,0,0.45))" }}>
+      <g style={{
+        filter: isError ? "drop-shadow(0 3px 5px rgba(0,0,0,0.45)) saturate(0.5)" : "drop-shadow(0 3px 5px rgba(0,0,0,0.45))",
+        transform: (isThinking && !reduzMovimento) ? `rotate(${AVATAR_VIVO_CONFIG.avatar.thinkingTiltDeg}deg)` : "none",
+        transformOrigin: "50px 55px", transition: "transform 0.5s ease",
+      }}>
         {/* Orelhas */}
         <circle cx="27" cy="26" r="13.5" fill="url(#pelagemUrso)" />
         <circle cx="73" cy="26" r="13.5" fill="url(#pelagemUrso)" />
@@ -701,18 +792,20 @@ function BearFace({ state }) {
         {/* Focinho — patch mais claro, como no urso polar de verdade */}
         <ellipse cx="50" cy="69" rx="20" ry="15" fill="#FDFCF8" opacity="0.95" />
 
-        {/* Estrela Polar na testa */}
+        {/* Estrela Polar na testa — pisca vermelho suave em ERROR, nunca
+            trava a animação (sempre volta a girar/brilhar normal depois) */}
         <path
           d="M50 30 L52 38 L60 40 L52 42 L50 50 L48 42 L40 40 L48 38 Z"
-          fill="#F4D58D"
+          fill={isError ? "#D9756B" : "#F4D58D"}
           opacity={isListening || isSpeaking ? 1 : 0.75}
           style={{
             transformOrigin: "50px 40px",
-            animation: isThinking ? "spin 3s linear infinite" : "starGlow 2.4s ease-in-out infinite",
+            animation: reduzMovimento ? "none" : (isThinking ? "spin 3s linear infinite" : isError ? "pulse 0.7s ease-in-out infinite" : "starGlow 2.4s ease-in-out infinite"),
           }}
         />
 
-        {/* Olhos */}
+        {/* Olhos — pisca periodicamente em IDLE/LISTENING/SPEAKING (blinking
+            vem do estado do componente pai, timer natural, não travado) */}
         {isThinking ? (
           <React.Fragment>
             <path d="M32 57 Q37 61 42 57" fill="none" stroke={escuro} strokeWidth="3.2" strokeLinecap="round" />
@@ -723,21 +816,34 @@ function BearFace({ state }) {
             <path d="M32 57 Q37 61 42 57" fill="none" stroke={escuro} strokeWidth="3.2" strokeLinecap="round" />
             <path d="M58 57 Q63 61 68 57" fill="none" stroke={escuro} strokeWidth="3.2" strokeLinecap="round" />
           </React.Fragment>
+        ) : isError ? (
+          <React.Fragment>
+            <line x1="33" y1="57" x2="43" y2="57" stroke={escuro} strokeWidth="3.2" strokeLinecap="round" />
+            <line x1="57" y1="57" x2="67" y2="57" stroke={escuro} strokeWidth="3.2" strokeLinecap="round" />
+          </React.Fragment>
         ) : (
           <React.Fragment>
-            <ellipse cx="38" cy="58" rx={isListening ? 5.5 : 4.5} ry={isListening ? 6 : 5} fill={escuro} />
-            <ellipse cx="62" cy="58" rx={isListening ? 5.5 : 4.5} ry={isListening ? 6 : 5} fill={escuro} />
-            <circle cx="36.3" cy="55.7" r="1.3" fill="#FFFFFF" opacity="0.85" />
-            <circle cx="60.3" cy="55.7" r="1.3" fill="#FFFFFF" opacity="0.85" />
+            <ellipse cx="38" cy="58" rx={isListening ? 5.5 : 4.5} ry={blinking ? 0.4 : (isListening ? 6 : 5)} fill={escuro} style={{ transition: "ry 0.09s ease" }} />
+            <ellipse cx="62" cy="58" rx={isListening ? 5.5 : 4.5} ry={blinking ? 0.4 : (isListening ? 6 : 5)} fill={escuro} style={{ transition: "ry 0.09s ease" }} />
+            {!blinking && (
+              <React.Fragment>
+                <circle cx="36.3" cy="55.7" r="1.3" fill="#FFFFFF" opacity="0.85" />
+                <circle cx="60.3" cy="55.7" r="1.3" fill="#FFFFFF" opacity="0.85" />
+              </React.Fragment>
+            )}
           </React.Fragment>
         )}
 
         {/* Nariz */}
         <path d="M50 62 C46 62 44.5 64.5 44.5 66.5 C44.5 69 47 70.5 50 70.5 C53 70.5 55.5 69 55.5 66.5 C55.5 64.5 54 62 50 62 Z" fill={escuro} />
 
-        {/* Boca */}
+        {/* Boca — em SPEAKING, abertura real dirigida pelo envelope de fala
+            (FASE 4), não mais um CSS pulse desconectado do áudio. Fica
+            SEMPRE fechada em LISTENING (não finge estar falando ouvindo). */}
         {isSpeaking ? (
-          <ellipse cx="50" cy="78" rx="6.5" ry="8.5" fill={escuro} style={{ animation: "pulse 0.5s ease-in-out infinite alternate" }} />
+          <ellipse cx="50" cy="78" rx={6.5} ry={4 + aberturaBoca * 9} fill={escuro} style={{ transition: `ry ${AVATAR_VIVO_CONFIG.lipSync.smoothing * 200}ms linear` }} />
+        ) : isError ? (
+          <line x1="42" y1="80" x2="58" y2="80" stroke={escuro} strokeWidth="2.6" strokeLinecap="round" />
         ) : (
           <React.Fragment>
             <line x1="50" y1="70.5" x2="50" y2="75" stroke={escuro} strokeWidth="1.6" strokeLinecap="round" />
@@ -4828,6 +4934,13 @@ function renderizarConteudo(texto, T, token) {
 
 function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometriaAtiva, erroBiometria, onNomeCarregado }) {
   const [status, setStatus] = useState("idle");
+  // Avatar vivo (evolução do avatar existente): abertura de boca 0..1
+  // (dirigida pelo envelope de fala sintético, FASE 4) e piscar periódico
+  // (FASE 3, IDLE) — ambos lidos pelo BearFace e pela Chamada em tela cheia.
+  const [mouthOpenness, setMouthOpenness] = useState(0);
+  const [blinking, setBlinking] = useState(false);
+  const audioDesbloqueadoRef = useRef(false);
+  const lipSyncFrameRef = useRef(null);
   // Interface de "chamada" em tela cheia com o Polaris — mesmo `status`
   // (idle/listening/thinking/speaking) que já move o orb do chat normal,
   // só que aqui reage sobre a foto real do urso em vez do SVG.
@@ -5121,6 +5234,53 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
 
   useEffect(() => { continuousModeRef.current = continuousMode; }, [continuousMode]);
 
+  // FASE 3 (IDLE) — piscar natural e ocasional, só quando o avatar não
+  // está processando/falando/ouvindo (senão brigaria com a expressão do
+  // estado). Desligado sob prefers-reduced-motion (é decorativo, não
+  // essencial — mic/voz/IA continuam intactos independente disso).
+  useEffect(() => {
+    if (polaris_reduced_motion_ativo()) return;
+    let cancelado = false;
+    let timeoutPiscar;
+    const agendarPiscada = () => {
+      const delay = AVATAR_VIVO_CONFIG.avatar.blinkIntervalMinMs + Math.random() * (AVATAR_VIVO_CONFIG.avatar.blinkIntervalMaxMs - AVATAR_VIVO_CONFIG.avatar.blinkIntervalMinMs);
+      timeoutPiscar = setTimeout(() => {
+        if (cancelado) return;
+        setBlinking(true);
+        setTimeout(() => { if (!cancelado) setBlinking(false); }, AVATAR_VIVO_CONFIG.avatar.blinkDurationMs);
+        agendarPiscada();
+      }, delay);
+    };
+    agendarPiscada();
+    return () => { cancelado = true; clearTimeout(timeoutPiscar); };
+  }, []);
+
+  // FASE 5 — AudioContext/autoplay: a voz aqui é speechSynthesis nativo
+  // (não Web Audio API), mas o mesmo tipo de trava de gesto do usuário se
+  // aplica no Safari/iOS — a primeira chamada de speak() precisa ter
+  // acontecido dentro (ou logo após) um gesto real, senão fica muda.
+  // "Desbloqueia" com um utterance quase silencioso na primeira interação
+  // real (toque no mic ou envio de texto), então toda fala futura
+  // (assíncrona, depois da resposta da IA voltar) já sai sem bloqueio.
+  const desbloquearAudio = useCallback(() => {
+    if (audioDesbloqueadoRef.current || !window.speechSynthesis) return;
+    audioDesbloqueadoRef.current = true;
+    try {
+      const utterSilenciosa = new SpeechSynthesisUtterance(" ");
+      utterSilenciosa.volume = 0.01;
+      window.speechSynthesis.speak(utterSilenciosa);
+    } catch (e) { /* melhor esforço — se falhar, speak() real ainda tenta depois */ }
+  }, []);
+
+  // FASE 3 (ERROR) — pulso visual curto e discreto, nunca deixa o avatar
+  // preso: sempre volta pra "idle" sozinho logo em seguida. O errorMsg (o
+  // banner de texto) continua sendo a fonte de verdade do que aconteceu —
+  // isso aqui é só o avatar reagindo por 1 instante, não substitui nada.
+  const mostrarErroTransiente = useCallback(() => {
+    setStatus("error");
+    setTimeout(() => setStatus((s) => (s === "error" ? "idle" : s)), 1100);
+  }, []);
+
   const restartIfContinuous = useCallback(() => {
     if (!continuousModeRef.current) return;
     setTimeout(() => {
@@ -5130,9 +5290,21 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     }, 400);
   }, []);
 
+  // FASE 4 — para o lip-sync (interrupção, fim de fala, ou erro): limpa o
+  // loop que anima mouthOpenness e volta a boca pra fechada.
+  const pararLipSync = useCallback(() => {
+    if (lipSyncFrameRef.current) {
+      clearInterval(lipSyncFrameRef.current);
+      lipSyncFrameRef.current = null;
+    }
+    setMouthOpenness(0);
+  }, []);
+
   const speak = useCallback((text) => {
+    desbloquearAudio();
     if (!window.speechSynthesis) { restartIfContinuous(); return; }
     window.speechSynthesis.cancel();
+    pararLipSync();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = VOICES_LANG;
     const voices = window.speechSynthesis.getVoices();
@@ -5140,11 +5312,40 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     const vozEscolhida = (nomeVozSalva && voices.find((v) => v.name === nomeVozSalva))
       || escolherVozRecomendada(voices.filter((v) => v.lang && v.lang.startsWith("pt")));
     if (vozEscolhida) utter.voice = vozEscolhida;
-    utter.onstart = () => setStatus("speaking");
-    utter.onend = () => { setStatus("idle"); restartIfContinuous(); };
-    utter.onerror = () => { setStatus("idle"); restartIfContinuous(); };
+
+    // FASE 4 — lip-sync: sem stream de áudio real acessível (speechSynthesis
+    // não expõe MediaStream/AudioBuffer em nenhum navegador — ver relatório
+    // técnico), a boca é sincronizada por um envelope sintético gerado a
+    // partir do próprio texto, em loop, começando no onstart real e parando
+    // no onend/onerror real — nunca "adivinha" a duração total, só o
+    // padrão de abertura dentro dela.
+    const envelope = polaris_gerar_envelope_fala(text, 2000);
+    let passoEnvelope = 0;
+    utter.onstart = () => {
+      setStatus("speaking");
+      // Lip-sync continua rodando mesmo com prefers-reduced-motion — a
+      // FASE 11 pede pra reduzir o DECORATIVO (partículas, varredura,
+      // parallax), mas manter o essencial (voz, resposta, lip-sync)
+      // funcionando normalmente. Só o floreio visual da cena desliga.
+      lipSyncFrameRef.current = setInterval(() => {
+        setMouthOpenness(envelope[passoEnvelope % envelope.length]);
+        passoEnvelope++;
+      }, AVATAR_VIVO_CONFIG.lipSync.frameMs);
+    };
+    // onboundary (fronteira de palavra) só dispara em parte dos navegadores
+    // (Chrome/Edge desktop e Android confirmam; Safari/iOS não dispara de
+    // forma confiável) — quando disponível, dá um reforço de abertura no
+    // início de cada palavra, por cima do loop de base; quando não
+    // disponível, o loop sozinho já sustenta a fala com aparência natural.
+    utter.onboundary = (ev) => {
+      if (ev.name === "word" && lipSyncFrameRef.current) {
+        setMouthOpenness(Math.min(1, AVATAR_VIVO_CONFIG.lipSync.maxMouthOpen));
+      }
+    };
+    utter.onend = () => { pararLipSync(); setStatus("idle"); restartIfContinuous(); };
+    utter.onerror = () => { pararLipSync(); setStatus("idle"); restartIfContinuous(); };
     window.speechSynthesis.speak(utter);
-  }, [restartIfContinuous]);
+  }, [restartIfContinuous, desbloquearAudio, pararLipSync]);
 
   const monitorarVideo = useCallback((operationId) => {
     const intervalo = setInterval(async () => {
@@ -5256,7 +5457,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         // eslint-disable-next-line no-console
         console.error("Polaris: corpo completo do erro devolvido pela API:", err.detalheCompleto);
       }
-      setStatus("idle");
+      mostrarErroTransiente();
       // Mensagem diferente por causa — antes, qualquer motivo (timeout, sem
       // rede, erro real do servidor, resposta malformada) virava sempre o
       // mesmo texto genérico, o que tornava impossível distinguir um do
@@ -5272,7 +5473,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       }
       restartIfContinuous();
     }
-  }, [messages, speak, restartIfContinuous, token, onAuthFailure, respostaAudio, monitorarVideo, agenteAtivo, modeloIaAtivo, conversaIdAtual]);
+  }, [messages, speak, restartIfContinuous, token, onAuthFailure, respostaAudio, monitorarVideo, agenteAtivo, modeloIaAtivo, conversaIdAtual, mostrarErroTransiente]);
 
   // Parte 1: abre uma conversa salva do histórico navegável — carrega as
   // mensagens dela na tela e marca o conversa_id, pra continuar de onde
@@ -5352,8 +5553,10 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       if (event.error === "not-allowed") {
         setErrorMsg("Permissão de microfone negada. Use o campo de texto abaixo.");
         setContinuousMode(false);
+        mostrarErroTransiente();
       } else if (event.error !== "no-speech") {
         setErrorMsg("Não consegui ouvir direito. Tente de novo.");
+        mostrarErroTransiente();
       } else if (continuousModeRef.current) {
         restartIfContinuous();
       }
@@ -5369,6 +5572,16 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
 
   const startListening = async () => {
     setErrorMsg("");
+    // FASE 5 — este é o gesto real do usuário mais confiável do fluxo de
+    // voz: desbloqueia a síntese de voz aqui pra qualquer speak() futuro
+    // (assíncrono, depois da resposta da IA) já sair sem bloqueio no
+    // Safari/iOS. FASE 6 — se o Polaris estava falando, tocar o mic
+    // interrompe a fala e o lip-sync na hora, antes de começar a ouvir.
+    desbloquearAudio();
+    if (window.speechSynthesis && window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+      pararLipSync();
+    }
     if (!supportsSpeech || !recognitionRef.current) {
       setErrorMsg("Este navegador não suporta reconhecimento de voz.");
       return;
@@ -5398,6 +5611,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   const submitText = (e) => {
     if (e) e.preventDefault();
     if (!textInput.trim() && !pendingImage) return;
+    desbloquearAudio(); // FASE 5 — também é um gesto real (clique/Enter), cobre quem nunca tocou o mic
     handleUserMessage(textInput, pendingImage);
     setTextInput("");
     setPendingImage(null);
@@ -5434,6 +5648,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   const isListening = status === "listening";
   const isThinking = status === "thinking";
   const isSpeaking = status === "speaking";
+  const isError = status === "error";
 
   return (
     <div style={{
@@ -5665,37 +5880,76 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       {chamadaAberta && (
         <div style={{
           position: "fixed", inset: 0, zIndex: 100,
-          background: "linear-gradient(180deg, #EAF4FA 0%, #F8FCFE 55%, #EAF4FA 100%)",
+          // FASE 7 — Central de Inteligência Futurista: fundo escuro/grafite
+          // com iluminação azul baseada no mesmo #5AAAE6 que o glow/partículas
+          // já usavam aqui — não inventa paleta nova, intensifica a que já
+          // existia. O urso (foto real, identidade preservada) continua o
+          // elemento central, só passa a existir DENTRO do ambiente.
+          background: "radial-gradient(ellipse 70% 55% at 50% 38%, rgba(90,170,230,0.16) 0%, transparent 60%), linear-gradient(180deg, #0A1018 0%, #060A10 55%, #05070B 100%)",
           display: "flex", flexDirection: "column", alignItems: "center",
           padding: "20px 16px 18px", overflow: "hidden",
         }}>
-          <div style={{ width: "100%", maxWidth: 480, display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-            <div className="polaris-mono" style={{ fontSize: 10.5, letterSpacing: "0.24em", color: "#52697A", textTransform: "uppercase" }}>
-              Chamada com o Polaris
+          {/* Grade de HUD sutil — mesmo princípio do "instrumento de
+              navegação": moldura fina, sem preenchimento sólido, baixa
+              opacidade. Puramente decorativo → some com reduced-motion. */}
+          <div className="polaris-avatar-decor" style={{
+            position: "absolute", inset: 0, pointerEvents: "none", opacity: 0.35,
+            backgroundImage: "linear-gradient(rgba(90,170,230,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(90,170,230,0.06) 1px, transparent 1px)",
+            backgroundSize: "34px 34px",
+            maskImage: "radial-gradient(ellipse at 50% 30%, black 0%, transparent 70%)",
+          }} />
+          {/* Cantos de mira (HUD) — 4 marcas discretas nos cantos da tela */}
+          {[["top", "left"], ["top", "right"], ["bottom", "left"], ["bottom", "right"]].map(([v, h], i) => (
+            <div key={i} className="polaris-avatar-decor" style={{
+              position: "absolute", [v]: 14, [h]: 14, width: 18, height: 18, pointerEvents: "none",
+              borderTop: v === "top" ? "1px solid rgba(90,170,230,0.4)" : "none",
+              borderBottom: v === "bottom" ? "1px solid rgba(90,170,230,0.4)" : "none",
+              borderLeft: h === "left" ? "1px solid rgba(90,170,230,0.4)" : "none",
+              borderRight: h === "right" ? "1px solid rgba(90,170,230,0.4)" : "none",
+              animation: "holoLinhaFlicker 3.4s ease-in-out infinite", animationDelay: `${i * 0.4}s`,
+            }} />
+          ))}
+
+          <div style={{ width: "100%", maxWidth: 480, display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6, position: "relative", zIndex: 2 }}>
+            <div className="polaris-mono" style={{ fontSize: 10.5, letterSpacing: "0.24em", color: "#7FA8C4", textTransform: "uppercase" }}>
+              {isError ? "⚠ Instabilidade detectada" : "Central de Inteligência — Chamada"}
             </div>
             <button onClick={() => setChamadaAberta(false)} className="polaris-mono" style={{
               display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, padding: "7px 13px", borderRadius: 999,
-              border: "1px solid #CFE3EE", background: "rgba(255,255,255,0.75)", color: "#16222C", cursor: "pointer",
+              border: "1px solid rgba(90,170,230,0.35)", background: "rgba(90,170,230,0.08)", color: "#DCEAF5", cursor: "pointer",
             }}>
               💬 Voltar ao chat
             </button>
           </div>
 
-          <div style={{ flex: 1, width: "100%", maxWidth: 420, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", position: "relative" }}>
+          <div style={{ flex: 1, width: "100%", maxWidth: 420, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", position: "relative", zIndex: 2 }}>
+            {/* Núcleo de IA holográfico (FASE 8) — atrás do urso, nunca por
+                cima do rosto. Intensidade por estado vem de
+                AVATAR_VIVO_CONFIG.scene.coreIntensity (config central,
+                FASE 12) — em SPEAKING, acompanha o mesmo mouthOpenness do
+                lip-sync, então o núcleo "respira" junto com a fala real. */}
+            <div className="polaris-avatar-decor" style={{
+              position: "absolute", width: 340, height: 340, borderRadius: "50%", pointerEvents: "none",
+              border: "1px solid rgba(90,170,230,0.18)",
+              animation: `holoVarredura ${AVATAR_VIVO_CONFIG.scene.hologramSpeedMs[AVATAR_VIVO_CONFIG.performance.qualityLevel] || 9000}ms linear infinite`,
+            }} />
             <div style={{
               position: "absolute", width: 300, height: 300, borderRadius: "50%",
-              background: isSpeaking ? "radial-gradient(circle, rgba(90,170,230,0.45), transparent 70%)"
+              background: isError ? "radial-gradient(circle, rgba(217,117,107,0.35), transparent 70%)"
+                : isSpeaking ? "radial-gradient(circle, rgba(90,170,230,0.45), transparent 70%)"
                 : isListening ? "radial-gradient(circle, rgba(90,170,230,0.3), transparent 70%)"
                 : isThinking ? "radial-gradient(circle, rgba(184,147,90,0.28), transparent 70%)"
-                : "radial-gradient(circle, rgba(184,147,90,0.12), transparent 70%)",
-              animation: (isListening || isSpeaking || isThinking) ? "chamadaGlow 1.8s ease-in-out infinite" : "none",
+                : "radial-gradient(circle, rgba(90,170,230,0.14), transparent 70%)",
+              opacity: AVATAR_VIVO_CONFIG.scene.coreIntensity[isError ? "error" : isSpeaking ? "speaking" : isListening ? "listening" : isThinking ? "thinking" : "idle"] * (isSpeaking ? (0.55 + mouthOpenness * 0.45) : 1),
+              animation: (isListening || isSpeaking || isThinking) ? "chamadaGlow 1.8s ease-in-out infinite" : "holoNucleoIdle 4s ease-in-out infinite",
+              transition: "opacity 0.15s linear",
               pointerEvents: "none",
             }} />
-            {isSpeaking && [0, 1, 2, 3].map((i) => (
-              <div key={i} style={{
-                position: "absolute", bottom: "38%", left: `${46 + i * 4}%`, width: 6, height: 6, borderRadius: "50%",
+            {(isSpeaking || isListening) && Array.from({ length: AVATAR_VIVO_CONFIG.scene.particleDensity[AVATAR_VIVO_CONFIG.performance.qualityLevel] || 0 }).map((_, i) => (
+              <div key={i} className="polaris-avatar-decor" style={{
+                position: "absolute", bottom: "38%", left: `${40 + i * 5}%`, width: 6, height: 6, borderRadius: "50%",
                 background: "#5AAAE6", boxShadow: "0 0 8px 2px rgba(90,170,230,0.8)",
-                animation: `particulaSubir ${1.4 + i * 0.3}s ease-in-out infinite`, animationDelay: `${i * 0.25}s`,
+                animation: `holoParticula ${1.6 + i * 0.3}s ease-in-out infinite`, animationDelay: `${i * 0.25}s`,
                 pointerEvents: "none",
               }} />
             ))}
@@ -5704,12 +5958,24 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
               alt="Polaris"
               style={{
                 position: "relative", zIndex: 1, maxHeight: "48vh", maxWidth: "100%", objectFit: "contain",
-                filter: isSpeaking ? "drop-shadow(0 0 26px rgba(90,170,230,0.55))" : isListening ? "drop-shadow(0 0 18px rgba(90,170,230,0.4))" : isThinking ? "drop-shadow(0 0 14px rgba(184,147,90,0.4))" : "drop-shadow(0 6px 16px rgba(22,34,44,0.18))",
-                transition: "filter 0.4s ease",
+                // Aproximação honesta de "boca falando" sobre foto estática
+                // (sem camada de boca de verdade nos assets — ver FASE 4 do
+                // relatório): pequeno pulso de escala+brilho ligado ao
+                // mesmo mouthOpenness que já move a boca real do BearFace.
+                transform: isSpeaking ? `scale(${1 + mouthOpenness * 0.012})` : "scale(1)",
+                filter: isError ? "drop-shadow(0 0 20px rgba(217,117,107,0.5)) saturate(0.7)"
+                  : isSpeaking ? `drop-shadow(0 0 ${20 + mouthOpenness * 14}px rgba(90,170,230,0.6))`
+                  : isListening ? "drop-shadow(0 0 18px rgba(90,170,230,0.4))"
+                  : isThinking ? "drop-shadow(0 0 14px rgba(184,147,90,0.4))"
+                  : "drop-shadow(0 6px 16px rgba(0,0,0,0.35))",
+                animation: (!isThinking && !isSpeaking && !isListening && !isError && !polaris_reduced_motion_ativo()) ? `respirarUrso ${AVATAR_VIVO_CONFIG.avatar.idleBreatheMs}ms ease-in-out infinite` : "none",
+                transition: "filter 0.15s linear, transform 0.1s linear",
               }}
             />
-            <div className="polaris-mono" style={{ marginTop: 14, fontSize: 13, color: "#52697A", textAlign: "center" }}>
-              {isListening
+            <div className="polaris-mono" style={{ marginTop: 14, fontSize: 13, color: "#9DBBD1", textAlign: "center" }}>
+              {isError
+                ? "Algo não saiu como esperado — tenta de novo."
+                : isListening
                 ? (continuousMode ? 'Ouvindo… diga "Polaris" antes do pedido' : "Ouvindo…")
                 : isThinking ? "Processando…"
                 : isSpeaking ? "Respondendo…"
@@ -5718,13 +5984,14 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           </div>
 
           {errorMsg && (
-            <div style={{ fontSize: 12.5, color: "#16222C", background: "rgba(193,68,60,0.1)", border: "1px solid #C1443C", borderRadius: 10, padding: "9px 13px", marginBottom: 10, maxWidth: 420, textAlign: "center" }}>
+            <div style={{ fontSize: 12.5, color: "#F4E4E2", background: "rgba(217,117,107,0.12)", border: "1px solid #D9756B", borderRadius: 10, padding: "9px 13px", marginBottom: 10, maxWidth: 420, textAlign: "center", position: "relative", zIndex: 2 }}>
               {errorMsg}
             </div>
           )}
 
           <div style={{ width: "100%", maxWidth: 420, display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
             <button
+              data-testid="polaris-chamada-mic-btn"
               onClick={isListening ? stopListening : startListening}
               disabled={isThinking || !supportsSpeech}
               style={{
@@ -5741,30 +6008,30 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
               {supportsSpeech && (
                 <button onClick={toggleContinuousMode} className="polaris-mono" style={{
                   fontSize: 11, padding: "5px 11px", borderRadius: 999,
-                  border: continuousMode ? "1px solid #C1443C" : "1px solid #CFE3EE",
-                  background: continuousMode ? "rgba(193,68,60,0.1)" : "rgba(255,255,255,0.7)",
-                  color: continuousMode ? "#8f3129" : "#52697A", cursor: "pointer",
+                  border: continuousMode ? "1px solid #C1443C" : "1px solid rgba(90,170,230,0.3)",
+                  background: continuousMode ? "rgba(193,68,60,0.15)" : "rgba(90,170,230,0.08)",
+                  color: continuousMode ? "#F0A69E" : "#9DBBD1", cursor: "pointer",
                 }}>
                   📡 {continuousMode ? "Contínuo: ON" : "Modo contínuo"}
                 </button>
               )}
               <button onClick={toggleRespostaAudio} className="polaris-mono" style={{
                 fontSize: 11, padding: "5px 11px", borderRadius: 999,
-                border: respostaAudio ? "1px solid #B8935A" : "1px solid #CFE3EE",
-                background: respostaAudio ? "rgba(184,147,90,0.12)" : "rgba(255,255,255,0.7)",
-                color: respostaAudio ? "#96754A" : "#52697A", cursor: "pointer",
+                border: respostaAudio ? "1px solid #B8935A" : "1px solid rgba(90,170,230,0.3)",
+                background: respostaAudio ? "rgba(184,147,90,0.15)" : "rgba(90,170,230,0.08)",
+                color: respostaAudio ? "#D9BC8C" : "#9DBBD1", cursor: "pointer",
               }}>
                 {respostaAudio ? "🔊 Áudio: ON" : "🔇 Só texto"}
               </button>
             </div>
-            <form onSubmit={(e) => { e.preventDefault(); if (textInput.trim()) { handleUserMessage(textInput); setTextInput(""); } }} style={{ width: "100%", display: "flex", gap: 8, marginTop: 4 }}>
+            <form onSubmit={(e) => { e.preventDefault(); if (textInput.trim()) { desbloquearAudio(); handleUserMessage(textInput); setTextInput(""); } }} style={{ width: "100%", display: "flex", gap: 8, marginTop: 4 }}>
               <input
                 value={textInput}
                 onChange={(e) => setTextInput(e.target.value)}
                 placeholder="Ou digite aqui…"
-                style={{ flex: 1, background: "rgba(255,255,255,0.85)", border: "1px solid #CFE3EE", borderRadius: 10, padding: "11px 14px", color: "#16222C", fontSize: 13.5, outline: "none", boxSizing: "border-box" }}
+                style={{ flex: 1, background: "rgba(10,16,24,0.6)", border: "1px solid rgba(90,170,230,0.3)", borderRadius: 10, padding: "11px 14px", color: "#EAF4FA", fontSize: 13.5, outline: "none", boxSizing: "border-box" }}
               />
-              <button type="submit" style={{ background: "#B8935A", border: "none", borderRadius: 10, padding: "0 16px", color: "#FFFFFF", fontWeight: 600, cursor: "pointer" }}>➤</button>
+              <button type="submit" style={{ background: "#5AAAE6", border: "none", borderRadius: 10, padding: "0 16px", color: "#0A1018", fontWeight: 600, cursor: "pointer" }}>➤</button>
             </form>
           </div>
         </div>
@@ -5792,14 +6059,16 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             position: "relative", zIndex: 2, fontSize: 34,
           }}
         >
-          {isThinking ? (
+          {isError ? (
+            <BearFace state="error" />
+          ) : isThinking ? (
             <BearFace state="thinking" />
           ) : isListening ? (
             <BearFace state="listening" />
           ) : isSpeaking ? (
-            <BearFace state="speaking" />
+            <BearFace state="speaking" mouthOpenness={mouthOpenness} blinking={blinking} />
           ) : (
-            <BearFace state="idle" />
+            <BearFace state="idle" blinking={blinking} />
           )}
         </button>
       </div>
