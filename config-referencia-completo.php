@@ -168,13 +168,34 @@ define('PORTKEY_INTEGRATION_SLUGS', [
 //      valores de $VOZES_ELEVENLABS_MAPA dentro de polaris.php (ação
 //      'gerar_voz') — não é constante de config.php, fica hardcoded no
 //      código mesmo, junto com o resto do mapeamento de vozes.
+// Modelo: padrão de sistema é 'flash' (eleven_flash_v2_5) — metade do
+// custo do 'multilingue' (eleven_multilingual_v2), latência menor,
+// qualidade suficiente pro uso diário. Configurável por pessoa via campo
+// 'voz_modelo' em POLARIS_USERS acima ('flash'/'turbo'/'multilingue') —
+// sem esse campo, usa o padrão flash. Mapa de modelo -> model_id real e
+// custo-por-caractere de cada um também fica hardcoded dentro de
+// polaris.php (ação 'gerar_voz'), mesmo motivo do mapa de vozes.
 // Custo: cobra por caractere convertido (não por segundo de áudio) —
 // confirme o valor real por caractere no plano contratado antes de
-// confiar na estimativa que já está no código (0.00018/caractere, só
-// referência inicial). Decisão pendente, não é constante: se isso deve
-// contar pro MESMO teto diário de mídia (imagem/vídeo) ou ficar de fora
-// — hoje só registra o custo, não bloqueia por limite nenhum.
+// confiar nas estimativas que já estão no código (flash/turbo
+// 0,00009/caractere, multilíngue 0,00018/caractere — referência inicial).
+// Cache: as frases fixas do sistema (aviso de limite, recurso não
+// liberado, confirmação de vídeo iniciado etc. — catálogo dentro da
+// própria ação 'gerar_voz') têm o áudio gerado uma vez e reaproveitado
+// (polaris-secrets/voz-cache/) — não chama a API de novo pra elas.
+// Conversa real da IA nunca entra nesse cache (cada resposta é diferente).
 define('ELEVENLABS_API_KEY', ''); // 'COLE_QUANDO_TIVER' quando a conta existir
+
+// Teto diário de gasto com voz premium, por pessoa não-admin — SEPARADO
+// de LIMITE_DIARIO_NAO_ADMIN (mídia/chat): voz é assinatura+uso, mídia é
+// só uso, não competem pelo mesmo limite. Atingiu o teto: 'gerar_voz'
+// nega com HTTP 429 (fail closed) e o frontend cai pro TTS nativo
+// sozinho, sem saldo extra de escape (perder a voz premium não impede
+// continuar a conversa). Sem essa constante definida, o código já usa
+// 0.50 como padrão — só precisa adicionar se quiser outro valor. Pessoa
+// específica pode ter teto próprio via campo 'limite_voz' em
+// POLARIS_USERS (mesmo padrão do 'limite' geral).
+define('LIMITE_DIARIO_VOZ_NAO_ADMIN', 0.50);
 
 // --- Painel de Fases (fases.php) — [ESPECÍFICA: ativação gradual de
 // features por ambiente, via fases-config.json] ---

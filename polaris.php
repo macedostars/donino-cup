@@ -230,6 +230,12 @@ $PLANOS_CUSTO_TIPICO_BRL = [
 ];
 if (!defined('FUNDO_INFRA_PERCENTUAL')) { define('FUNDO_INFRA_PERCENTUAL', 0.30); }
 
+// Teto diário de gasto com voz premium (ElevenLabs), por pessoa não-admin —
+// SEPARADO do teto de mídia (LIMITE_DIARIO_NAO_ADMIN): voz é assinatura+uso,
+// mídia é só uso, não competem pelo mesmo limite. Sobrepõe se você definir
+// LIMITE_DIARIO_VOZ_NAO_ADMIN no config.php real; sem isso, usa este padrão.
+if (!defined('LIMITE_DIARIO_VOZ_NAO_ADMIN')) { define('LIMITE_DIARIO_VOZ_NAO_ADMIN', 0.50); }
+
 // ============================================================
 // FUNDO DE INFRA — "R$ X disponível de R$ Y necessário", KPI
 // financeiro Master-only no Dashboard Executivo (dashboard_executivo).
@@ -4002,10 +4008,17 @@ if (($body['acao'] ?? '') === 'jogo_verificar_acesso') {
     exit;
 }
 
+// Cache de áudio das frases fixas do sistema (ver catálogo dentro da ação
+// 'gerar_voz' abaixo) — arquivos .mp3 já gerados, reaproveitados em vez de
+// chamar a ElevenLabs de novo pra sempre a mesma frase. Não é conteúdo
+// sensível (é só o áudio de mensagens de sistema, iguais pra todo mundo),
+// mas fica fora de public_html mesmo assim, mais simples de não expor.
+define('VOZ_CACHE_DIR', __DIR__ . '/../../polaris-secrets/voz-cache');
+
 // --- Voz premium (ElevenLabs) — devolve o áudio (audio/mpeg) da resposta
 // da IA já dita em voz alta, com fallback silencioso: se
 // ELEVENLABS_API_KEY não estiver configurada ou a chamada falhar, devolve
-// erro claro (503/502) e o frontend já sabe cair pro speechSynthesis
+// erro claro (503/502/429) e o frontend já sabe cair pro speechSynthesis
 // nativo do navegador sozinho — nunca trava a pessoa sem voz nenhuma.
 // Aberto a qualquer pessoa autenticada (mesmo alcance de quem já pode
 // conversar) — não é dado sensível, é só o áudio da própria resposta que
@@ -4034,6 +4047,76 @@ if (($body['acao'] ?? '') === 'gerar_voz') {
     ];
     $voiceIdReal = $VOZES_ELEVENLABS_MAPA[$vozId] ?? $VOZES_ELEVENLABS_MAPA['lairjose'];
 
+    // Modelo ElevenLabs — configurável por pessoa (campo 'voz_modelo' no
+    // cadastro, mesmo padrão do 'limite' pra teto de gasto), padrão de
+    // sistema é 'flash': metade do custo do Multilíngue, latência menor,
+    // qualidade suficiente pro uso diário de assistente. Quem precisar de
+    // mais qualidade (ex: plano Premium) pode ganhar 'voz_modelo' =>
+    // 'multilingue' no cadastro, sem mudar código nenhum.
+    $MODELOS_ELEVENLABS_MAPA = [
+        'flash'       => 'eleven_flash_v2_5',       // padrão: mais barato, menor latência
+        'turbo'       => 'eleven_turbo_v2_5',       // alternativa, custo comparável ao flash
+        'multilingue' => 'eleven_multilingual_v2',  // qualidade maior, custo maior (~2x)
+    ];
+    // Custo por caractere referência inicial, POR MODELO — revisar contra
+    // o plano real contratado na ElevenLabs antes de confiar de memória
+    // (mesmo aviso que já valia pro valor único anterior).
+    $CUSTO_POR_CARACTERE_ELEVENLABS = [
+        'flash'       => 0.00009,
+        'turbo'       => 0.00009,
+        'multilingue' => 0.00018,
+    ];
+    $MODELO_ELEVENLABS_PADRAO = 'flash';
+    $modeloEscolhido = $currentUser['voz_modelo'] ?? $MODELO_ELEVENLABS_PADRAO;
+    if (!isset($MODELOS_ELEVENLABS_MAPA[$modeloEscolhido])) $modeloEscolhido = $MODELO_ELEVENLABS_PADRAO;
+    $modeloIdReal = $MODELOS_ELEVENLABS_MAPA[$modeloEscolhido];
+    $custoPorCaractere = $CUSTO_POR_CARACTERE_ELEVENLABS[$modeloEscolhido];
+
+    // --- Cache de frases fixas: respostas padrão do sistema (aviso de
+    // limite, recurso não liberado, confirmação de vídeo iniciado, etc.)
+    // não mudam por pessoa — gerar o áudio delas uma vez só e reutilizar
+    // corta custo real em qualquer volume. Conversa real gerada pela IA
+    // (cada resposta é diferente) NUNCA entra aqui — só o catálogo
+    // explícito abaixo, comparação exata, não parecida.
+    $FRASES_FIXAS_VOZ_CACHE = [
+        'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. Fala com o Sérgio pra recarregar.',
+        'Isso que você trouxe é importante, e eu quero que você converse sobre isso com um adulto de confiança agora — seus pais, um professor, ou alguém da sua família. Você não precisa passar por isso sozinho(a). Se precisar falar com alguém agora, o CVV (Centro de Valorização da Vida) atende de graça, 24h, pelo telefone 188 — não precisa ser uma emergência pra ligar.',
+        'Vamos falar sobre outra coisa? Isso não é algo que eu posso conversar aqui.',
+        'Esse recurso não está disponível nessa conta. Se quiser uma imagem pra algo do colégio, pede pra um adulto responsável te ajudar.',
+        'A geração de imagem ainda não está liberada pra sua conta. Fala com o Sérgio se precisar desse recurso.',
+        'Descreve o que você quer na imagem — por exemplo: "gera uma imagem de um urso polar na neve".',
+        'Não posso gerar esse tipo de imagem. Descreve outra coisa que eu ajudo.',
+        'Não consegui salvar a imagem no servidor agora — a pasta imagens-geradas/ pode ter sido apagada e não estou conseguindo recriar ela (problema de permissão). Confere isso direto no Gerenciador de Arquivos, ou me avisa que ajudo a corrigir.',
+        'A imagem foi gerada, mas não consegui salvar ela no nosso servidor pra você baixar depois (provável problema de espaço ou permissão na pasta imagens-geradas/). Tenta de novo, e se continuar falhando, confere a pasta no servidor.',
+        'Não consegui gerar a imagem agora. Tenta de novo em instantes.',
+        'Esse recurso não está disponível nessa conta.',
+        'A geração de vídeo ainda não está liberada pra sua conta. Fala com o Sérgio se precisar desse recurso.',
+        'Descreve o que você quer no vídeo — por exemplo: "gera um vídeo de um urso polar andando na neve".',
+        'Não posso gerar esse tipo de vídeo. Descreve outra coisa que eu ajudo.',
+        'Não consegui iniciar a geração do vídeo agora. Tenta de novo em instantes.',
+        'Comecei a gerar seu vídeo — isso leva alguns minutos, eu te aviso aqui quando estiver pronto.',
+        'Não consegui montar o documento agora. Tenta descrever de um jeito mais específico.',
+    ];
+    $ehFraseFixa = in_array($texto, $FRASES_FIXAS_VOZ_CACHE, true);
+    $cacheKey = md5($texto . '|' . $voiceIdReal . '|' . $modeloIdReal);
+    $cachePath = VOZ_CACHE_DIR . '/' . $cacheKey . '.mp3';
+
+    if ($ehFraseFixa && file_exists($cachePath)) {
+        // Já gerado antes — serve o arquivo direto, sem chamar a API de
+        // novo (custo zero nesta chamada) e sem checar teto: reutilizar
+        // áudio já pago não deveria contar contra o orçamento do dia.
+        $audioCache = @file_get_contents($cachePath);
+        if ($audioCache !== false) {
+            header('Content-Type: audio/mpeg');
+            header('Content-Length: ' . strlen($audioCache));
+            header('X-Voz-Cache: hit');
+            echo $audioCache;
+            exit;
+        }
+        // Leitura falhou (arquivo corrompido/apagado no meio) — segue o
+        // fluxo normal abaixo como se não tivesse cache, sem travar.
+    }
+
     if (!defined('ELEVENLABS_API_KEY') || trim(ELEVENLABS_API_KEY) === '' || ELEVENLABS_API_KEY === 'COLE_QUANDO_TIVER' || strpos($voiceIdReal, 'COLE_') === 0) {
         // Sem chave/voice_id configurado ainda — falha limpa, o frontend já
         // sabe cair pra voz nativa do navegador nesse caso (fallback
@@ -4041,6 +4124,24 @@ if (($body['acao'] ?? '') === 'gerar_voz') {
         http_response_code(503);
         echo json_encode(['ok' => false, 'error' => 'voz_premium_nao_configurada']);
         exit;
+    }
+
+    // --- Teto diário de voz, separado do teto de mídia (imagem/vídeo) —
+    // voz é assinatura+uso, mídia é só uso, não competem pelo mesmo
+    // limite. Fail closed: atinge o teto, nega de forma clara (mesmo
+    // padrão do resto do sistema) e o frontend cai pro TTS nativo
+    // sozinho — nunca trava a conversa, só perde a voz premium até o
+    // próximo dia. Sem saldo extra aqui de propósito (diferente de
+    // chat/imagem/vídeo): perder a voz premium não impede continuar
+    // conversando, então não há necessidade do escape valve.
+    if (!$currentUserIsAdmin) {
+        $limiteVozUsuario = $currentUser['limite_voz'] ?? LIMITE_DIARIO_VOZ_NAO_ADMIN;
+        $gastoVozHoje = polaris_gasto_hoje_provedor($currentUserSlug, 'elevenlabs_voz');
+        if ($gastoVozHoje >= $limiteVozUsuario) {
+            http_response_code(429);
+            echo json_encode(['ok' => false, 'error' => 'voz_limite_diario_atingido', 'gasto_voz_hoje_usd' => round($gastoVozHoje, 4)]);
+            exit; // frontend cai pro fallback nativo automaticamente
+        }
     }
 
     $ch = curl_init("https://api.elevenlabs.io/v1/text-to-speech/{$voiceIdReal}");
@@ -4055,7 +4156,7 @@ if (($body['acao'] ?? '') === 'gerar_voz') {
         ],
         CURLOPT_POSTFIELDS => json_encode([
             'text' => $texto,
-            'model_id' => 'eleven_multilingual_v2', // suporta PT-BR
+            'model_id' => $modeloIdReal, // suporta PT-BR nos 3 modelos mapeados acima
             'voice_settings' => ['stability' => 0.55, 'similarity_boost' => 0.8],
         ]),
     ]);
@@ -4072,18 +4173,23 @@ if (($body['acao'] ?? '') === 'gerar_voz') {
     }
 
     // Custo aproximado: cobra por caractere convertido, não por segundo de
-    // áudio — ajuste o valor por caractere conforme o plano contratado na
-    // ElevenLabs (varia por tier de assinatura). Registrado com o mesmo
-    // mecanismo de custo já usado por texto/imagem, provedor separado
-    // ('elevenlabs_voz') pra aparecer discriminado no Dashboard Executivo.
-    // Decisão pendente, fora do alcance de código: se isso deve contar
-    // pro MESMO teto diário de mídia (imagem/vídeo) ou ficar de fora —
-    // hoje só registra, não bloqueia por limite.
-    $custoEstimado = mb_strlen($texto) * 0.00018; // referência inicial, revisar contra o plano real contratado
+    // áudio — varia por modelo (ver $CUSTO_POR_CARACTERE_ELEVENLABS acima).
+    // Registrado com o mesmo mecanismo de custo já usado por texto/imagem
+    // (polaris_registrar_custo — sem log paralelo), provedor separado
+    // ('elevenlabs_voz') pra aparecer discriminado no Dashboard Executivo
+    // e pro teto diário de voz (acima) conseguir ler só este provedor.
+    $custoEstimado = mb_strlen($texto) * $custoPorCaractere;
     polaris_registrar_custo($currentUserSlug, $custoEstimado, 'elevenlabs_voz');
+
+    if ($ehFraseFixa) {
+        // Salva pra próxima vez não pagar de novo pela mesma frase fixa.
+        if (!is_dir(VOZ_CACHE_DIR)) @mkdir(VOZ_CACHE_DIR, 0755, true);
+        @file_put_contents($cachePath, $audioBinario, LOCK_EX);
+    }
 
     header('Content-Type: audio/mpeg');
     header('Content-Length: ' . strlen($audioBinario));
+    header('X-Voz-Cache: miss');
     echo $audioBinario;
     exit;
 }
@@ -4375,6 +4481,18 @@ function polaris_registrar_custo($userSlug, $valor, $provedor) {
     }
     @file_put_contents(COST_FILE, json_encode($costs), LOCK_EX);
     return round($costs[$today]['por_usuario'][$userSlug], 4);
+}
+
+// --- Gasto de hoje de um usuário, restrito a UM provedor específico (ex:
+// 'elevenlabs_voz') — usado pro teto diário de voz, que não pode competir
+// com o teto de mídia (ambos lêem o mesmo COST_FILE, só a comparação é
+// separada; nada de log paralelo). ---
+function polaris_gasto_hoje_provedor($userSlug, $provedor) {
+    if (!file_exists(COST_FILE)) return 0;
+    $costs = json_decode(@file_get_contents(COST_FILE), true) ?: [];
+    $hoje = $costs[date('Y-m-d')] ?? null;
+    if (!is_array($hoje)) return 0;
+    return $hoje['por_usuario_provedor'][$userSlug][$provedor] ?? 0;
 }
 
 // ============================================================
