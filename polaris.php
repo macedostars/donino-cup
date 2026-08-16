@@ -638,6 +638,10 @@ $ACOES_NIVEL_MINIMO = [
     'aprovar_mudanca_plano' => 'admin',
     'mp_criar_link_pagamento' => 'admin',
     'ver_midias' => 'admin',
+    'diagnostico_configuracao' => 'master',
+    'diagnostico_conexao' => 'master',
+    'diagnostico_saude' => 'master',
+    'diagnostico_conectores' => 'master',
 ];
 $nivelExigidoAcao = $ACOES_NIVEL_MINIMO[$acaoSolicitada] ?? null;
 if ($nivelExigidoAcao === 'admin' && !$currentUserIsAdmin) {
@@ -1618,29 +1622,33 @@ if (($body['acao'] ?? '') === 'postar_rede_social') {
     $urlMidia = $body['url_midia'] ?? '';
     switch ($rede) {
         case 'whatsapp':
-            echo json_encode(polaris_conector_whatsapp_enviar($body['para_numero'] ?? '', $texto));
+            $resultadoPostagem = polaris_conector_whatsapp_enviar($body['para_numero'] ?? '', $texto);
             break;
         case 'instagram':
-            echo json_encode(polaris_conector_instagram_postar($texto, $urlMidia));
+            $resultadoPostagem = polaris_conector_instagram_postar($texto, $urlMidia);
             break;
         case 'tiktok':
-            echo json_encode(polaris_conector_tiktok_postar_video($urlMidia, $texto));
+            $resultadoPostagem = polaris_conector_tiktok_postar_video($urlMidia, $texto);
             break;
         case 'youtube':
-            echo json_encode(polaris_conector_youtube_upload($urlMidia, $body['titulo'] ?? $texto, $body['descricao'] ?? $texto));
+            $resultadoPostagem = polaris_conector_youtube_upload($urlMidia, $body['titulo'] ?? $texto, $body['descricao'] ?? $texto);
             break;
         case 'facebook':
-            echo json_encode(polaris_conector_facebook_postar($texto));
+            $resultadoPostagem = polaris_conector_facebook_postar($texto);
             break;
         case 'linkedin':
-            echo json_encode(polaris_conector_linkedin_postar($texto));
+            $resultadoPostagem = polaris_conector_linkedin_postar($texto);
             break;
         case 'x':
-            echo json_encode(polaris_conector_x_postar($texto));
+            $resultadoPostagem = polaris_conector_x_postar($texto);
             break;
         default:
-            echo json_encode(['ok' => false, 'erro' => 'Rede social não reconhecida: ' . $rede]);
+            $resultadoPostagem = ['ok' => false, 'erro' => 'Rede social não reconhecida: ' . $rede];
     }
+    if (($resultadoPostagem['ok'] ?? false) === true && $rede !== '') {
+        polaris_conector_registrar_sucesso($rede);
+    }
+    echo json_encode($resultadoPostagem);
     exit;
 }
 
@@ -1845,6 +1853,358 @@ if (($body['acao'] ?? '') === 'dashboard_executivo') {
         ];
     }
     echo json_encode($respostaDashboardExec);
+    exit;
+}
+
+// ============================================================
+// PAINEL DE DIAGNÓSTICO (Master-only, só leitura) — "Frente 1"
+// ============================================================
+// 4 ações, cada uma só LÊ o estado real do sistema — nenhuma delas
+// altera nada. Gate de acesso vem do $ACOES_NIVEL_MINIMO (nível
+// 'master'), igual o resto do sistema — fail closed, não escondido só
+// na tela. Regra dura em todo o painel: NUNCA devolver o valor real de
+// uma chave/senha/token, só se está preenchida (e, quando faz sentido,
+// o tamanho) — mesmo princípio do verificar-portkey-opcache.php.
+
+// Espelha as tags de config-referencia-completo.php (arquivo de
+// referência, nunca carregado em produção) — mantido em código aqui de
+// propósito, pra não depender de ler outro arquivo em disco toda vez.
+function polaris_diagnostico_lista_constantes() {
+    return [
+        ['nome' => 'ANTHROPIC_API_KEY', 'tag' => 'OBRIGATÓRIA'],
+        ['nome' => 'ALLOWED_ORIGIN', 'tag' => 'OBRIGATÓRIA'],
+        ['nome' => 'CLAUDE_MODEL_HAIKU', 'tag' => 'OBRIGATÓRIA'],
+        ['nome' => 'CLAUDE_MODEL_SONNET', 'tag' => 'OBRIGATÓRIA'],
+        ['nome' => 'POLARIS_USERS', 'tag' => 'OBRIGATÓRIA'],
+        ['nome' => 'POLARIS_GUIAS', 'tag' => 'ESPECÍFICA: guias passo a passo'],
+        ['nome' => 'POLARIS_JOGOS_URL', 'tag' => 'ESPECÍFICA: Área de Jogos'],
+        ['nome' => 'POLARIS_ENCRYPTION_KEY', 'tag' => 'OBRIGATÓRIA'],
+        ['nome' => 'LIMITE_DIARIO_NAO_ADMIN', 'tag' => 'OBRIGATÓRIA'],
+        ['nome' => 'POLARIS_SENHA_CODIGO', 'tag' => 'ESPECÍFICA: comando de voz "código"'],
+        ['nome' => 'DB_HOST', 'tag' => 'OBRIGATÓRIA'],
+        ['nome' => 'DB_NAME', 'tag' => 'OBRIGATÓRIA'],
+        ['nome' => 'DB_USER', 'tag' => 'OBRIGATÓRIA'],
+        ['nome' => 'DB_PASS', 'tag' => 'OBRIGATÓRIA'],
+        ['nome' => 'OPENAI_API_KEY', 'tag' => 'ESPECÍFICA: gerar imagem + moderação'],
+        ['nome' => 'IMAGE_GEN_COST_USD', 'tag' => 'ESPECÍFICA: gerar imagem'],
+        ['nome' => 'GEMINI_API_KEY', 'tag' => 'ESPECÍFICA: gerar vídeo'],
+        ['nome' => 'VIDEO_GEN_COST_USD', 'tag' => 'ESPECÍFICA: gerar vídeo'],
+        ['nome' => 'VIDEO_GEN_COST_FAST_USD', 'tag' => 'ESPECÍFICA: gerar vídeo'],
+        ['nome' => 'VIDEO_GEN_COST_LITE_USD', 'tag' => 'ESPECÍFICA: gerar vídeo'],
+        ['nome' => 'OPENAI_CHAT_MODEL', 'tag' => 'ESPECÍFICA: escolher IA'],
+        ['nome' => 'GEMINI_CHAT_MODEL', 'tag' => 'ESPECÍFICA: escolher IA'],
+        ['nome' => 'PORTKEY_API_KEY', 'tag' => 'OPCIONAL: observabilidade/Portkey'],
+        ['nome' => 'PORTKEY_INTEGRATION_SLUGS', 'tag' => 'OPCIONAL: observabilidade/Portkey'],
+        ['nome' => 'ADMIN_TOKEN', 'tag' => 'ESPECÍFICA: Painel de Fases'],
+        ['nome' => 'POLARIS_ENV', 'tag' => 'NÃO USADA HOJE'],
+        ['nome' => 'GOVERNED_EXECUTOR_TOKEN', 'tag' => 'ESPECÍFICA: Governed Executor'],
+        ['nome' => 'BIBLE_API_TOKEN', 'tag' => 'NÃO USADA HOJE'],
+        ['nome' => 'GOOGLE_SERVICE_ACCOUNT_JSON', 'tag' => 'ESPECÍFICA: conector Google Sheets'],
+        ['nome' => 'WHATSAPP_TOKEN', 'tag' => 'ESPECÍFICA: conector WhatsApp'],
+        ['nome' => 'WHATSAPP_PHONE_ID', 'tag' => 'ESPECÍFICA: conector WhatsApp'],
+        ['nome' => 'WHATSAPP_VERIFY_TOKEN', 'tag' => 'ESPECÍFICA: conector WhatsApp'],
+        ['nome' => 'INSTAGRAM_TOKEN', 'tag' => 'ESPECÍFICA: conector Instagram'],
+        ['nome' => 'INSTAGRAM_BUSINESS_ID', 'tag' => 'ESPECÍFICA: conector Instagram'],
+        ['nome' => 'TIKTOK_CLIENT_KEY', 'tag' => 'NÃO USADA HOJE'],
+        ['nome' => 'TIKTOK_CLIENT_SECRET', 'tag' => 'NÃO USADA HOJE'],
+        ['nome' => 'TIKTOK_ACCESS_TOKEN', 'tag' => 'ESPECÍFICA: conector TikTok'],
+        ['nome' => 'YOUTUBE_API_KEY', 'tag' => 'NÃO USADA HOJE'],
+        ['nome' => 'YOUTUBE_OAUTH_TOKEN', 'tag' => 'ESPECÍFICA: conector YouTube'],
+        ['nome' => 'FACEBOOK_PAGE_TOKEN', 'tag' => 'ESPECÍFICA: conector Facebook'],
+        ['nome' => 'FACEBOOK_PAGE_ID', 'tag' => 'ESPECÍFICA: conector Facebook'],
+        ['nome' => 'LINKEDIN_ACCESS_TOKEN', 'tag' => 'ESPECÍFICA: conector LinkedIn'],
+        ['nome' => 'LINKEDIN_ORG_ID', 'tag' => 'ESPECÍFICA: conector LinkedIn'],
+        ['nome' => 'X_API_KEY', 'tag' => 'ESPECÍFICA: conector X'],
+        ['nome' => 'X_API_SECRET', 'tag' => 'ESPECÍFICA: conector X'],
+        ['nome' => 'X_ACCESS_TOKEN', 'tag' => 'ESPECÍFICA: conector X'],
+        ['nome' => 'X_ACCESS_SECRET', 'tag' => 'ESPECÍFICA: conector X'],
+        ['nome' => 'BACKUP_EMAIL_DESTINO', 'tag' => 'ESPECÍFICA: aviso de backup/novo cadastro'],
+        ['nome' => 'HOTMART_CLIENT_ID', 'tag' => 'ESPECÍFICA: Vendas por plataforma'],
+        ['nome' => 'HOTMART_CLIENT_SECRET', 'tag' => 'ESPECÍFICA: Vendas por plataforma'],
+        ['nome' => 'HOTMART_BASIC_TOKEN', 'tag' => 'ESPECÍFICA: Vendas por plataforma'],
+        ['nome' => 'EDUZZ_API_KEY', 'tag' => 'ESPECÍFICA: Vendas por plataforma'],
+        ['nome' => 'KIWIFY_CLIENT_ID', 'tag' => 'ESPECÍFICA: Vendas por plataforma'],
+        ['nome' => 'KIWIFY_CLIENT_SECRET', 'tag' => 'ESPECÍFICA: Vendas por plataforma'],
+        ['nome' => 'MONETIZZE_TOKEN', 'tag' => 'ESPECÍFICA: Vendas por plataforma'],
+        ['nome' => 'MERCADOPAGO_ACCESS_TOKEN', 'tag' => 'ESPECÍFICA: cobrança de planos'],
+        ['nome' => 'MERCADOPAGO_WEBHOOK_SECRET', 'tag' => 'ESPECÍFICA: cobrança de planos'],
+        ['nome' => 'MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO', 'tag' => 'ESPECÍFICA: cobrança de planos'],
+    ];
+}
+// Só diz se está preenchida — nunca o valor. Trata array (POLARIS_USERS,
+// POLARIS_GUIAS, PORTKEY_INTEGRATION_SLUGS) como "preenchida" quando tem
+// pelo menos 1 item; escalar, quando sobra algo depois de trim().
+function polaris_diagnostico_valor_preenchido($nomeConstante) {
+    if (!defined($nomeConstante)) return false;
+    $valor = constant($nomeConstante);
+    if (is_array($valor)) return count($valor) > 0;
+    return trim((string) $valor) !== '';
+}
+
+// --- 1) Configuração ---
+if (($body['acao'] ?? '') === 'diagnostico_configuracao') {
+    $listaConstantes = [];
+    foreach (polaris_diagnostico_lista_constantes() as $c) {
+        $listaConstantes[] = [
+            'nome' => $c['nome'],
+            'tag' => $c['tag'],
+            'definida' => defined($c['nome']),
+            'preenchida' => polaris_diagnostico_valor_preenchido($c['nome']),
+        ];
+    }
+
+    // Tamanho + última modificação real em disco de cada arquivo PHP
+    // principal — pra confirmar rápido se a versão em produção bate com
+    // o que foi deployado, sem precisar de script avulso toda vez.
+    $arquivosPrincipais = [
+        'api/polaris.php' => __FILE__,
+        'api/conectores.php' => __DIR__ . '/conectores.php',
+        'cadastro.php' => __DIR__ . '/../cadastro.php',
+        'api/fases.php' => __DIR__ . '/fases.php',
+    ];
+    $versaoArquivos = [];
+    foreach ($arquivosPrincipais as $rotulo => $caminho) {
+        $existe = file_exists($caminho);
+        $versaoArquivos[] = [
+            'arquivo' => $rotulo,
+            'existe' => $existe,
+            'tamanho_bytes' => $existe ? filesize($caminho) : null,
+            'modificado_em' => $existe ? date('Y-m-d H:i:s', filemtime($caminho)) : null,
+        ];
+    }
+
+    // Existência dos arquivos/pastas essenciais do site.
+    $arquivosEssenciais = [
+        'index.html' => __DIR__ . '/../index.html',
+        'cadastro.php' => __DIR__ . '/../cadastro.php',
+        'termos/index.html' => __DIR__ . '/../termos/index.html',
+        'icone-192.png' => __DIR__ . '/../icone-192.png',
+        'icone-180.png' => __DIR__ . '/../icone-180.png',
+        'urso-mascote.png' => __DIR__ . '/../urso-mascote.png',
+        'fases-config.json' => __DIR__ . '/../fases-config.json',
+        'api/polaris.php' => __FILE__,
+        'api/conectores.php' => __DIR__ . '/conectores.php',
+        'api/fases.php' => __DIR__ . '/fases.php',
+    ];
+    $listaEssenciais = [];
+    foreach ($arquivosEssenciais as $rotulo => $caminho) {
+        $listaEssenciais[] = ['item' => $rotulo, 'existe' => file_exists($caminho)];
+    }
+    $pastaMascote = __DIR__ . '/../mascote';
+    $pastaGuias = __DIR__ . '/../guias';
+    $listaEssenciais[] = ['item' => 'mascote/ (pasta)', 'existe' => is_dir($pastaMascote), 'arquivos_dentro' => is_dir($pastaMascote) ? count(glob($pastaMascote . '/*') ?: []) : 0];
+    $listaEssenciais[] = ['item' => 'guias/ (pasta)', 'existe' => is_dir($pastaGuias), 'arquivos_dentro' => is_dir($pastaGuias) ? count(glob($pastaGuias . '/*') ?: []) : 0];
+
+    echo json_encode([
+        'ok' => true,
+        'constantes' => $listaConstantes,
+        'versao_arquivos' => $versaoArquivos,
+        'arquivos_essenciais' => $listaEssenciais,
+    ]);
+    exit;
+}
+
+// Testa SMTP com a credencial GMAIL PESSOAL de quem está chamando (a
+// mesma que polaris_gmail_enviar usa) — conecta, autentica (AUTH LOGIN)
+// e confirma o código 235, mas NUNCA chega a MAIL FROM/RCPT TO/DATA:
+// nenhum e-mail sai, nenhuma cota é gasta. Se a pessoa não tiver o
+// Gmail conectado, devolve isso de forma clara em vez de tentar.
+function polaris_diagnostico_testar_smtp($currentUserSlug) {
+    $todosConectoresSmtp = polaris_ler_conectores_pessoais();
+    $credSmtp = $todosConectoresSmtp[$currentUserSlug]['gmail'] ?? null;
+    if (!$credSmtp || empty($credSmtp['email']) || empty($credSmtp['app_password'])) {
+        return ['ok' => false, 'erro' => 'Gmail não conectado nesta conta (Conectores → Gmail).'];
+    }
+    $emailRemetenteSmtp = $credSmtp['email'];
+    $senhaAppSmtp = str_replace(' ', '', $credSmtp['app_password']);
+    $conexaoSmtp = @stream_socket_client('ssl://smtp.gmail.com:465', $codErroSmtp, $msgErroSmtp, 8);
+    if (!$conexaoSmtp) {
+        return ['ok' => false, 'erro' => 'não conectou em smtp.gmail.com:465'];
+    }
+    $lerSmtp = function () use ($conexaoSmtp) { return fgets($conexaoSmtp, 515); };
+    $enviarSmtp = function ($cmd) use ($conexaoSmtp) { fwrite($conexaoSmtp, $cmd . "\r\n"); };
+    $lerSmtp();
+    $enviarSmtp('EHLO polaris-diagnostico'); $lerSmtp();
+    $enviarSmtp('AUTH LOGIN'); $lerSmtp();
+    $enviarSmtp(base64_encode($emailRemetenteSmtp)); $lerSmtp();
+    $enviarSmtp(base64_encode($senhaAppSmtp)); $respAuthSmtp = $lerSmtp();
+    $autenticouSmtp = strpos($respAuthSmtp, '235') === 0;
+    $enviarSmtp('QUIT');
+    fclose($conexaoSmtp);
+    return ['ok' => $autenticouSmtp, 'erro' => $autenticouSmtp ? null : 'autenticação Gmail falhou (senha de app pode ter mudado/expirado)'];
+}
+
+// Certificado SSL real do domínio configurado em ALLOWED_ORIGIN.
+function polaris_diagnostico_testar_ssl() {
+    $hostSsl = defined('ALLOWED_ORIGIN') ? parse_url(ALLOWED_ORIGIN, PHP_URL_HOST) : null;
+    if (!$hostSsl) return ['ok' => false, 'erro' => 'ALLOWED_ORIGIN não definida ou inválida'];
+    $contextoSsl = stream_context_create(['ssl' => ['capture_peer_cert' => true, 'verify_peer' => false, 'verify_peer_name' => false]]);
+    $conexaoSsl = @stream_socket_client("ssl://{$hostSsl}:443", $codErroSsl, $msgErroSsl, 8, STREAM_CLIENT_CONNECT, $contextoSsl);
+    if (!$conexaoSsl) {
+        return ['ok' => false, 'erro' => "não conectou em {$hostSsl}:443"];
+    }
+    $parametrosSsl = stream_context_get_params($conexaoSsl);
+    fclose($conexaoSsl);
+    $certificadoSsl = $parametrosSsl['options']['ssl']['peer_certificate'] ?? null;
+    if (!$certificadoSsl) return ['ok' => false, 'erro' => 'conectou mas não obteve o certificado'];
+    $infoCertSsl = openssl_x509_parse($certificadoSsl);
+    $validoAteSsl = $infoCertSsl['validTo_time_t'] ?? null;
+    if (!$validoAteSsl) return ['ok' => false, 'erro' => 'não conseguiu ler a validade do certificado'];
+    $diasRestantesSsl = (int) floor(($validoAteSsl - time()) / 86400);
+    return [
+        'ok' => true,
+        'host' => $hostSsl,
+        'valido_ate' => date('Y-m-d', $validoAteSsl),
+        'dias_restantes' => $diasRestantesSsl,
+        'alerta' => $diasRestantesSsl < 15,
+    ];
+}
+
+// --- 2) Conexão ---
+if (($body['acao'] ?? '') === 'diagnostico_conexao') {
+    $resultadoConexao = [];
+
+    // MySQL — só confirma que consegue conectar, nunca lê/mostra dado.
+    try {
+        $pdoDiagnostico = new PDO(
+            'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4',
+            DB_USER, DB_PASS,
+            [PDO::ATTR_TIMEOUT => 5, PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+        );
+        $pdoDiagnostico = null;
+        $resultadoConexao['mysql'] = ['ok' => true];
+    } catch (Throwable $eDiagMysql) {
+        $resultadoConexao['mysql'] = ['ok' => false];
+    }
+
+    // Anthropic/Portkey — chamada real mas mínima (GET /v1/models, não
+    // gera texto, não gasta token de geração), passando pelo MESMO
+    // roteamento de sempre (polaris_llm_endpoint/polaris_llm_headers) —
+    // se isso sair via Portkey sem querer, este teste já mostra (campo
+    // via_portkey), resolvendo de vez a dúvida sobre onde a chamada real
+    // está indo parar.
+    $urlModelosDiag = polaris_llm_endpoint('https://api.anthropic.com/v1/models', 'anthropic');
+    $headersModelosDiag = polaris_llm_headers([
+        'x-api-key: ' . (defined('ANTHROPIC_API_KEY') ? ANTHROPIC_API_KEY : ''),
+        'anthropic-version: 2023-06-01',
+    ], 'anthropic');
+    $chDiagAnthropic = curl_init($urlModelosDiag);
+    curl_setopt_array($chDiagAnthropic, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => $headersModelosDiag,
+        CURLOPT_TIMEOUT => 8,
+    ]);
+    curl_exec($chDiagAnthropic);
+    $codigoDiagAnthropic = curl_getinfo($chDiagAnthropic, CURLINFO_HTTP_CODE);
+    $erroDiagAnthropic = curl_error($chDiagAnthropic);
+    curl_close($chDiagAnthropic);
+    $resultadoConexao['anthropic'] = [
+        'ok' => $codigoDiagAnthropic >= 200 && $codigoDiagAnthropic < 300,
+        'http_code' => $codigoDiagAnthropic ?: null,
+        'erro_curl' => $erroDiagAnthropic ?: null,
+        'via_portkey' => strpos($urlModelosDiag, 'portkey.ai') !== false,
+    ];
+
+    $resultadoConexao['smtp'] = polaris_diagnostico_testar_smtp($currentUserSlug);
+    $resultadoConexao['ssl'] = polaris_diagnostico_testar_ssl();
+
+    echo json_encode(['ok' => true] + $resultadoConexao);
+    exit;
+}
+
+// --- 3) Saúde geral ---
+if (($body['acao'] ?? '') === 'diagnostico_saude') {
+    $resultadoSaude = ['ok' => true];
+
+    // OPcache — confirma se o próprio polaris.php (__FILE__) está com
+    // bytecode em cache mais antigo que o arquivo no disco (sintoma de
+    // deploy que não "pegou" de verdade no PHP-FPM/OPcache).
+    $opcacheSaude = ['ativo' => false];
+    if (function_exists('opcache_get_status')) {
+        $statusOpc = @opcache_get_status(false);
+        if ($statusOpc && !empty($statusOpc['opcache_enabled'])) {
+            $opcacheSaude['ativo'] = true;
+            $statusOpcCompleto = @opcache_get_status(true);
+            $scriptsOpc = $statusOpcCompleto['scripts'] ?? [];
+            $caminhoRealPolaris = realpath(__FILE__);
+            $opcacheSaude['polaris_em_cache'] = false;
+            foreach ($scriptsOpc as $caminhoScriptOpc => $infoScriptOpc) {
+                if (realpath($caminhoScriptOpc) === $caminhoRealPolaris) {
+                    $tsCacheOpc = $infoScriptOpc['timestamp'] ?? 0;
+                    $opcacheSaude['polaris_em_cache'] = true;
+                    $opcacheSaude['cache_timestamp'] = $tsCacheOpc ? date('Y-m-d H:i:s', $tsCacheOpc) : null;
+                    $opcacheSaude['cache_desatualizado'] = $tsCacheOpc > 0 && $tsCacheOpc < filemtime(__FILE__);
+                    break;
+                }
+            }
+        }
+    }
+    $resultadoSaude['opcache'] = $opcacheSaude;
+
+    $livreDisco = @disk_free_space(__DIR__);
+    $totalDisco = @disk_total_space(__DIR__);
+    $resultadoSaude['disco'] = [
+        'livre_mb' => $livreDisco !== false ? round($livreDisco / 1048576) : null,
+        'total_mb' => $totalDisco !== false ? round($totalDisco / 1048576) : null,
+        'percentual_usado' => ($livreDisco !== false && $totalDisco !== false && $totalDisco > 0) ? round((1 - $livreDisco / $totalDisco) * 100) : null,
+    ];
+
+    // Últimas 20 linhas do error.log, com filtro opcional por categoria.
+    $categoriaLog = $body['categoria'] ?? '';
+    $padroesCategoriaLog = [
+        'portkey' => '/portkey/i',
+        'anthropic' => '/anthropic/i',
+        'banco' => '/(mysql|pdo|banco)/i',
+        'conector' => '/(conector|whatsapp|instagram|tiktok|youtube|facebook|linkedin|gmail|hotmart|eduzz|kiwify|monetizze|mercadopago)/i',
+    ];
+    $linhasLogDiag = [];
+    if (defined('ERROR_LOG_FILE') && file_exists(ERROR_LOG_FILE)) {
+        $todasLinhasLog = @file(ERROR_LOG_FILE, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
+        if ($categoriaLog !== '' && isset($padroesCategoriaLog[$categoriaLog])) {
+            $todasLinhasLog = array_values(array_filter($todasLinhasLog, function ($linhaLog) use ($padroesCategoriaLog, $categoriaLog) {
+                return preg_match($padroesCategoriaLog[$categoriaLog], $linhaLog) === 1;
+            }));
+        }
+        $linhasLogDiag = array_slice($todasLinhasLog, -20);
+    }
+    $resultadoSaude['log'] = [
+        'categoria_aplicada' => ($categoriaLog !== '' && isset($padroesCategoriaLog[$categoriaLog])) ? $categoriaLog : null,
+        'categorias_disponiveis' => array_keys($padroesCategoriaLog),
+        'linhas' => $linhasLogDiag,
+    ];
+
+    echo json_encode($resultadoSaude);
+    exit;
+}
+
+// --- 4) Conectores ---
+if (($body['acao'] ?? '') === 'diagnostico_conectores') {
+    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+    require_once __DIR__ . '/conectores.php';
+    $plataformasDiag = [
+        'whatsapp' => 'WHATSAPP_TOKEN',
+        'instagram' => 'INSTAGRAM_TOKEN',
+        'tiktok' => 'TIKTOK_ACCESS_TOKEN',
+        'youtube' => 'YOUTUBE_OAUTH_TOKEN',
+        'facebook' => 'FACEBOOK_PAGE_TOKEN',
+        'linkedin' => 'LINKEDIN_ACCESS_TOKEN',
+        'x' => 'X_ACCESS_TOKEN',
+        'hotmart' => 'HOTMART_CLIENT_ID',
+        'eduzz' => 'EDUZZ_API_KEY',
+        'kiwify' => 'KIWIFY_CLIENT_ID',
+        'monetizze' => 'MONETIZZE_TOKEN',
+        'mercadopago' => 'MERCADOPAGO_ACCESS_TOKEN',
+    ];
+    $listaConectoresDiag = [];
+    foreach ($plataformasDiag as $plataformaDiag => $constanteCredDiag) {
+        $ultimoSucessoDiag = polaris_conector_ultimo_sucesso($plataformaDiag);
+        $listaConectoresDiag[] = [
+            'plataforma' => $plataformaDiag,
+            'credencial_preenchida' => polaris_conector_configurado($constanteCredDiag),
+            'ultimo_sucesso' => $ultimoSucessoDiag ? date('Y-m-d H:i:s', $ultimoSucessoDiag) : null,
+        ];
+    }
+    echo json_encode(['ok' => true, 'conectores' => $listaConectoresDiag]);
     exit;
 }
 

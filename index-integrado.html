@@ -1651,6 +1651,194 @@ function DashboardExecutivoView({ T, token }) {
   );
 }
 
+// --- Painel de Diagnóstico (Master-only, só leitura) — "Frente 1". 4
+// seções, 1 botão cada, sem confirmação (nenhuma delas altera nada no
+// sistema). Regra dura: nunca mostrar valor real de chave/senha/token,
+// só se está preenchida. ---
+function DiagnosticoView({ T, token }) {
+  const [secaoAtiva, setSecaoAtiva] = useState(null);
+  const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState("");
+  const [resultado, setResultado] = useState(null);
+  const [categoriaLog, setCategoriaLog] = useState("");
+
+  const rodar = (acao, extra) => {
+    setSecaoAtiva(acao);
+    setCarregando(true);
+    setErro("");
+    setResultado(null);
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao, ...(extra || {}) }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!data.ok) { setErro(data.erro || "Não consegui rodar esse diagnóstico."); return; }
+        setResultado(data);
+      })
+      .catch(() => setErro("Falha ao falar com o servidor."))
+      .finally(() => setCarregando(false));
+  };
+
+  const Selo = ({ ok, texto }) => (
+    <span className="polaris-mono" style={{ fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: ok ? "rgba(60,180,120,0.16)" : "rgba(220,80,80,0.16)", color: ok ? T.successDot : T.error, whiteSpace: "nowrap" }}>
+      {texto ?? (ok ? "OK" : "FALHOU")}
+    </span>
+  );
+
+  const botoes = [
+    { key: "diagnostico_configuracao", nome: "1. Configuração" },
+    { key: "diagnostico_conexao", nome: "2. Conexão" },
+    { key: "diagnostico_saude", nome: "3. Saúde geral" },
+    { key: "diagnostico_conectores", nome: "4. Conectores" },
+  ];
+
+  return (
+    <div>
+      <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginBottom: 14, lineHeight: 1.6 }}>
+        Cada botão só LÊ o estado real do sistema agora — nada aqui altera nada. Nenhuma chave/senha/token real aparece na tela, só se está preenchida.
+      </div>
+
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
+        {botoes.map((b) => (
+          <button key={b.key} onClick={() => rodar(b.key)} className="polaris-mono" style={{
+            background: secaoAtiva === b.key ? T.accent : T.panelAlt, color: secaoAtiva === b.key ? T.onAccent : T.text,
+            border: `1px solid ${T.border2}`, borderRadius: 8, padding: "8px 12px", fontSize: 11.5, cursor: "pointer",
+          }}>
+            {b.nome}
+          </button>
+        ))}
+      </div>
+
+      {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>Rodando…</div>}
+      {erro && <div style={{ color: T.error, fontSize: 13, padding: "12px 0" }}>{erro}</div>}
+
+      {!carregando && !erro && resultado && secaoAtiva === "diagnostico_configuracao" && (
+        <div>
+          <div className="polaris-mono" style={{ fontSize: 11, color: T.accent, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Versão dos arquivos em produção</div>
+          <div style={{ marginBottom: 16 }}>
+            {(resultado.versao_arquivos || []).map((a) => (
+              <div key={a.arquivo} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
+                <span className="polaris-mono" style={{ fontSize: 11.5, color: T.text }}>{a.arquivo}</span>
+                <span className="polaris-mono" style={{ fontSize: 10.5, color: a.existe ? T.muted : T.error }}>
+                  {a.existe ? `${a.tamanho_bytes} bytes · ${a.modificado_em}` : "não encontrado"}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="polaris-mono" style={{ fontSize: 11, color: T.accent, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Arquivos essenciais</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 16 }}>
+            {(resultado.arquivos_essenciais || []).map((it) => (
+              <span key={it.item} className="polaris-mono" style={{ fontSize: 10.5, padding: "3px 9px", borderRadius: 999, border: `1px solid ${T.border2}`, color: it.existe ? T.muted3 : T.error }}>
+                {it.existe ? "✓" : "✕"} {it.item}{it.arquivos_dentro !== undefined ? ` (${it.arquivos_dentro})` : ""}
+              </span>
+            ))}
+          </div>
+
+          <div className="polaris-mono" style={{ fontSize: 11, color: T.accent, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Constantes do config.php ({(resultado.constantes || []).length})</div>
+          <div>
+            {(resultado.constantes || []).map((c) => (
+              <div key={c.nome} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 0", borderBottom: `1px solid ${T.borderSoft}`, gap: 8 }}>
+                <div style={{ minWidth: 0 }}>
+                  <div className="polaris-mono" style={{ fontSize: 11.5, color: T.text }}>{c.nome}</div>
+                  <div className="polaris-mono" style={{ fontSize: 9.5, color: T.faint }}>{c.tag}</div>
+                </div>
+                <Selo ok={c.preenchida} texto={!c.definida ? "não definida" : c.preenchida ? "preenchida" : "vazia"} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {!carregando && !erro && resultado && secaoAtiva === "diagnostico_conexao" && (
+        <div>
+          {[
+            ["mysql", "MySQL"],
+            ["anthropic", "Anthropic / Portkey"],
+            ["smtp", "SMTP (Gmail, sua conta)"],
+            ["ssl", "Certificado SSL"],
+          ].map(([chave, nome]) => {
+            const r = resultado[chave] || {};
+            return (
+              <div key={chave} style={{ padding: "10px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ fontSize: 13, fontWeight: 600, color: T.text }}>{nome}</span>
+                  <Selo ok={r.ok} />
+                </div>
+                {chave === "anthropic" && (
+                  <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted, marginTop: 4 }}>
+                    HTTP {r.http_code ?? "—"} · via Portkey: {r.via_portkey ? "sim" : "não"}{r.erro_curl ? ` · ${r.erro_curl}` : ""}
+                  </div>
+                )}
+                {chave === "ssl" && r.ok && (
+                  <div className="polaris-mono" style={{ fontSize: 10.5, color: r.alerta ? T.error : T.muted, marginTop: 4 }}>
+                    Válido até {r.valido_ate} · {r.dias_restantes} dias restantes{r.alerta ? " — ALERTA, renove logo" : ""}
+                  </div>
+                )}
+                {r.erro && <div className="polaris-mono" style={{ fontSize: 10.5, color: T.error, marginTop: 4 }}>{r.erro}</div>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {!carregando && !erro && resultado && secaoAtiva === "diagnostico_saude" && (
+        <div>
+          <div style={{ padding: "10px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span style={{ fontSize: 13, fontWeight: 600, color: T.text }}>OPcache</span>
+              <Selo ok={!resultado.opcache?.cache_desatualizado} texto={!resultado.opcache?.ativo ? "desativado" : resultado.opcache?.cache_desatualizado ? "DESATUALIZADO" : "atualizado"} />
+            </div>
+            {resultado.opcache?.ativo && (
+              <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted, marginTop: 4 }}>
+                polaris.php em cache: {resultado.opcache.polaris_em_cache ? "sim" : "não"}{resultado.opcache.cache_timestamp ? ` · cacheado em ${resultado.opcache.cache_timestamp}` : ""}
+              </div>
+            )}
+          </div>
+
+          <div style={{ padding: "10px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: T.text, marginBottom: 4 }}>Disco</div>
+            <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted }}>
+              {resultado.disco?.livre_mb ?? "—"} MB livres de {resultado.disco?.total_mb ?? "—"} MB ({resultado.disco?.percentual_usado ?? "—"}% usado)
+            </div>
+          </div>
+
+          <div style={{ padding: "10px 0" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+              <span style={{ fontSize: 13, fontWeight: 600, color: T.text }}>Últimas linhas do error.log</span>
+              <select value={categoriaLog} onChange={(e) => { setCategoriaLog(e.target.value); rodar("diagnostico_saude", { categoria: e.target.value }); }} className="polaris-mono" style={{ background: T.input, border: `1px solid ${T.border2}`, borderRadius: 6, padding: "4px 8px", color: T.text, fontSize: 10.5 }}>
+                <option value="">todas</option>
+                {(resultado.log?.categorias_disponiveis || []).map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </div>
+            <div className="polaris-mono" style={{ fontSize: 10, color: T.faint, background: T.panelAlt, borderRadius: 8, padding: 10, maxHeight: 260, overflowY: "auto", whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
+              {(resultado.log?.linhas || []).length === 0 ? "(sem linhas)" : resultado.log.linhas.join("\n")}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!carregando && !erro && resultado && secaoAtiva === "diagnostico_conectores" && (
+        <div>
+          {(resultado.conectores || []).map((c) => (
+            <div key={c.plataforma} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: T.text, textTransform: "capitalize" }}>{c.plataforma}</div>
+                <div className="polaris-mono" style={{ fontSize: 10, color: T.faint, marginTop: 2 }}>
+                  {c.ultimo_sucesso ? `último sucesso: ${c.ultimo_sucesso}` : "nenhum sucesso registrado ainda"}
+                </div>
+              </div>
+              <Selo ok={c.credencial_preenchida} texto={c.credencial_preenchida ? "preenchida" : "vazia"} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const REDES_SOCIAIS_CONECTORES = [
   { chave: "whatsapp", nome: "WhatsApp", campos: ["para_numero", "texto"] },
   { chave: "instagram", nome: "Instagram", campos: ["texto", "url_midia"] },
@@ -3554,6 +3742,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     { grupo: "sistema", Icon: IconLocalizacao, nome: "Localização", detalhe: "Só no app Android nativo, com permissão aceita — mostra uma notificação fixa enquanto ativo", acao: abrirLocalizacoes, acaoLabel: "Ver localizações", apenasAdmin: true },
     { grupo: "sistema", Icon: IconMencao, nome: "Menções ao seu nome", detalhe: "Registra quando alguém menciona \"Sérgio\" numa conversa (log, não notificação em tempo real ainda)", acao: abrirMencoes, acaoLabel: "Ver menções", apenasAdmin: true },
     { grupo: "sistema", Icon: IconFinanceiro, nome: "Painel de tarefas", detalhe: "Tarefas de todas as pessoas, com tempo total — restrito ao Master Admin", acao: () => setVista("tarefasadmin"), acaoLabel: "Ver painel", apenasAdmin: true, apenasMaster: true },
+    { grupo: "sistema", Icon: IconCusto, nome: "Diagnóstico", detalhe: "Configuração, conexão, saúde geral e conectores — só leitura, restrito ao Master Admin", acao: () => setVista("diagnostico"), acaoLabel: "Ver diagnóstico", apenasAdmin: true, apenasMaster: true },
     // --- Guias passo a passo: um item por guia que essa pessoa tem
     // permissão de área pra ver — a lista já vem filtrada do backend
     // (acao "guias_disponiveis"), então quem não tem a área nem tem o
@@ -3580,7 +3769,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
 
   // --- Selo "NOVO" — marca o que foi lançado nessa leva de melhorias,
   // some sozinho depois que a pessoa clica no item pela primeira vez. ---
-  const ITENS_NOVOS = ["Meu Perfil", "Meus contatos", "Blog", "Painel", "Leads capturados", "Mensagem pra todos", "Caixa de feedback", "Notificações", "Uso & créditos", "Agente sênior", "Modelo de IA", "Falar com o admin", "Polaris Shield", "Conversas", "Minha tarefa", "Painel de tarefas", "Dashboard Executivo", "Publicar nas redes sociais", "Vendas por plataforma", "Conectores de risco (Governed Executor)", "Aparência"];
+  const ITENS_NOVOS = ["Meu Perfil", "Meus contatos", "Blog", "Painel", "Leads capturados", "Mensagem pra todos", "Caixa de feedback", "Notificações", "Uso & créditos", "Agente sênior", "Modelo de IA", "Falar com o admin", "Polaris Shield", "Conversas", "Minha tarefa", "Painel de tarefas", "Dashboard Executivo", "Publicar nas redes sociais", "Vendas por plataforma", "Conectores de risco (Governed Executor)", "Aparência", "Diagnóstico"];
   const [itensVistos, setItensVistos] = useState(() => {
     try { return new Set(JSON.parse(localStorage.getItem("polaris_itens_vistos") || "[]")); } catch (e) { return new Set(); }
   });
@@ -3660,7 +3849,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <div className="polaris-mono" style={{ fontSize: 11, letterSpacing: "0.2em", color: T.muted, textTransform: "uppercase" }}>
-            {vista === "conversas" ? "Conversas" : vista === "minhatarefa" ? "Minha tarefa" : vista === "tarefasadmin" ? "Painel de tarefas" : vista === "historico" ? "Histórico de conversas" : vista === "custos" ? "Gastos de hoje" : vista === "localizacao" ? "Localização" : vista === "mencoes" ? "Menções ao seu nome" : vista === "midias" ? "Fotos e vídeos" : vista === "voz" ? "Escolher voz" : vista === "financeiro" ? "Financeiro" : vista === "dashboardExecutivo" ? "Dashboard Executivo" : vista === "publicarRedes" ? "Publicar nas redes sociais" : vista === "vendasPlataforma" ? "Vendas por plataforma" : vista === "conectoresRisco" ? "Conectores de risco (Governed Executor)" : vista === "aparencia" ? "Aparência" : vista === "precadastros" ? "Pré-cadastros" : vista === "conectoresTodos" ? "Conectores das pessoas" : vista === "sobremim" ? "Sobre mim" : vista === "versiculo" ? "Versículo do dia" : vista === "sugerirlivro" ? "Sugerir livro" : vista === "pedidoslivros" ? "Pedidos de livros" : vista === "meusarquivos" ? "Meus arquivos" : vista === "ranking" ? "Meu desempenho" : vista === "meuplano" ? "Meu plano" : vista === "seguranca" ? "Segurança" : vista === "suporte" ? "Suporte" : vista === "biometria" ? "Biometria" : vista === "notificacoes" ? "Notificações" : vista === "mensagemtodos" ? "Mensagem pra todos" : vista === "enviarfeedback" ? "Falar com o admin" : vista === "caixafeedback" ? "Caixa de feedback" : vista === "blogadmin" ? "Blog" : vista === "painelhome" ? "Painel" : vista === "leadsview" ? "Leads capturados" : vista === "meuperfil" ? "Meu Perfil" : vista === "meuscontatos" ? "Meus Contatos" : vista === "acessodireto" ? "Criar acesso direto" : (vista === "recursos" && grupoAtivo) ? (GRUPOS.find((g) => g.key === grupoAtivo)?.nome || "Menu") : "Menu"}
+            {vista === "conversas" ? "Conversas" : vista === "minhatarefa" ? "Minha tarefa" : vista === "tarefasadmin" ? "Painel de tarefas" : vista === "historico" ? "Histórico de conversas" : vista === "custos" ? "Gastos de hoje" : vista === "localizacao" ? "Localização" : vista === "mencoes" ? "Menções ao seu nome" : vista === "midias" ? "Fotos e vídeos" : vista === "voz" ? "Escolher voz" : vista === "financeiro" ? "Financeiro" : vista === "dashboardExecutivo" ? "Dashboard Executivo" : vista === "publicarRedes" ? "Publicar nas redes sociais" : vista === "vendasPlataforma" ? "Vendas por plataforma" : vista === "conectoresRisco" ? "Conectores de risco (Governed Executor)" : vista === "aparencia" ? "Aparência" : vista === "diagnostico" ? "Diagnóstico" : vista === "precadastros" ? "Pré-cadastros" : vista === "conectoresTodos" ? "Conectores das pessoas" : vista === "sobremim" ? "Sobre mim" : vista === "versiculo" ? "Versículo do dia" : vista === "sugerirlivro" ? "Sugerir livro" : vista === "pedidoslivros" ? "Pedidos de livros" : vista === "meusarquivos" ? "Meus arquivos" : vista === "ranking" ? "Meu desempenho" : vista === "meuplano" ? "Meu plano" : vista === "seguranca" ? "Segurança" : vista === "suporte" ? "Suporte" : vista === "biometria" ? "Biometria" : vista === "notificacoes" ? "Notificações" : vista === "mensagemtodos" ? "Mensagem pra todos" : vista === "enviarfeedback" ? "Falar com o admin" : vista === "caixafeedback" ? "Caixa de feedback" : vista === "blogadmin" ? "Blog" : vista === "painelhome" ? "Painel" : vista === "leadsview" ? "Leads capturados" : vista === "meuperfil" ? "Meu Perfil" : vista === "meuscontatos" ? "Meus Contatos" : vista === "acessodireto" ? "Criar acesso direto" : (vista === "recursos" && grupoAtivo) ? (GRUPOS.find((g) => g.key === grupoAtivo)?.nome || "Menu") : "Menu"}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             {vista !== "recursos" && (
@@ -4049,6 +4238,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         {vista === "vendasPlataforma" && <VendasPlataformaView T={T} token={token} />}
         {vista === "conectoresRisco" && <ConectoresRiscoView T={T} token={token} />}
         {vista === "aparencia" && <AparenciaView T={T} tema={tema} modo={modo} setTema={setTema} setModo={setModo} />}
+        {vista === "diagnostico" && <DiagnosticoView T={PALETA_GELO_POLAR_FIXA} token={token} />}
 
         {vista === "precadastros" && (
           <div>

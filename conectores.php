@@ -100,6 +100,37 @@ function polaris_fundo_infra_reservar($valorReservado) {
 }
 
 // ------------------------------------------------------------
+// Rastreamento de "último sucesso" por conector — usado pelo Painel de
+// Diagnóstico (diagnostico_conectores, em polaris.php) pra mostrar quando
+// cada plataforma respondeu com sucesso pela última vez, sem expor
+// credencial nenhuma. Chamado a partir de postar_rede_social (polaris.php)
+// e do webhook da MercadoPago (abaixo, neste arquivo) depois que a ação
+// real já confirmou sucesso — nunca antes, nunca em caso de erro.
+// ------------------------------------------------------------
+function polaris_conector_registrar_sucesso($plataforma) {
+    $arq = __DIR__ . '/../../polaris-secrets/conectores-ultimo-sucesso.json';
+    $fp = @fopen($arq, 'c+');
+    if (!$fp) return;
+    if (!flock($fp, LOCK_EX)) { fclose($fp); return; }
+    $conteudo = stream_get_contents($fp);
+    $dados = $conteudo ? (json_decode($conteudo, true) ?: []) : [];
+    if (!is_array($dados)) $dados = [];
+    $dados[$plataforma] = time();
+    ftruncate($fp, 0);
+    rewind($fp);
+    fwrite($fp, json_encode($dados));
+    fflush($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+}
+function polaris_conector_ultimo_sucesso($plataforma) {
+    $arq = __DIR__ . '/../../polaris-secrets/conectores-ultimo-sucesso.json';
+    if (!file_exists($arq)) return null;
+    $dados = json_decode(@file_get_contents($arq), true) ?: [];
+    return $dados[$plataforma] ?? null;
+}
+
+// ------------------------------------------------------------
 // IDEMPOTÊNCIA do webhook da MercadoPago: ela pode reenviar a mesma
 // notificação (rede instável, timeout na resposta, etc) — sem isso, um
 // reenvio credita o saldo/troca o plano DE NOVO pro mesmo pagamento.
@@ -809,6 +840,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
         }
         $valorReservadoFundoInfra = round($valorPago * FUNDO_INFRA_PERCENTUAL, 2);
         $totalFundoInfraAtual = polaris_fundo_infra_reservar($valorReservadoFundoInfra);
+        polaris_conector_registrar_sucesso('mercadopago');
         polaris_registrar_auditoria(
             'webhook-mercadopago',
             'pagamento_automatico',
