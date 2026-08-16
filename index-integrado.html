@@ -94,6 +94,12 @@
   @keyframes flocoCaindo { 0% { transform: translateY(0); opacity: 0; } 10% { opacity: 1; } 100% { transform: translateY(110px); opacity: 0; } }
   @keyframes ursoCorrendo { 0% { left: -40px; } 100% { left: 105%; } }
   @keyframes respirar { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }
+  /* Splash/loading de vídeo (abertura do app) — fade de ~150ms na entrada de
+     cada estágio, só pra evitar qualquer flash perceptível na troca (o corte
+     splash->loading já é seco no próprio vídeo fonte, isso aqui é só rede
+     de segurança contra o navegador ainda não ter decodificado o 1º frame). */
+  @keyframes polarisStageFadeIn { from { opacity: 0; } to { opacity: 1; } }
+  .polaris-stage-video { animation: polarisStageFadeIn 150ms ease-out; }
   button, .polaris-clicavel { transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease; }
   button:active { transform: scale(0.96); }
   button:not(:disabled):hover { filter: brightness(1.08); }
@@ -5911,6 +5917,21 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       display: "flex", flexDirection: "column", alignItems: "center", padding: "28px 16px 16px",
       transition: "background 0.25s ease, color 0.25s ease",
     }}>
+      {/* Fundo em vídeo da tela de conversa — só no modo escuro (lua). O
+          vídeo (galáxia) é escuro por natureza; nos 7 temas em modo claro
+          (sol) o texto é escuro sobre fundo claro — colocar esse fundo
+          atrás quebraria o contraste em vez de só competir com ele, então
+          nem entra nesse caso, mantém o T.bg sólido normal de sempre. */}
+      {modo === "lua" && (
+        <React.Fragment>
+          <video
+            autoPlay muted loop playsInline
+            src="/videos/starspolaris-chat-bg.mp4"
+            style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", objectFit: "cover", zIndex: -1 }}
+          />
+          <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.15)", zIndex: -1 }} />
+        </React.Fragment>
+      )}
       {/* Header */}
       <div style={{ width: "100%", maxWidth: 480, display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
@@ -6631,6 +6652,20 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
 }
 
 function App() {
+  // --- Abertura do app: splash (estrela+urso, ~10s) -> loading (barra,
+  // ~5.5s) -> app de verdade. Cada vídeo toca UMA VEZ (sem loop) e avança
+  // sozinho no onEnded — não trava esperando clique. Fica DEPOIS de todos
+  // os hooks (mesma regra do "if (!token) return <LoginGate/>" logo
+  // abaixo) — um return condicional ANTES de outros useState/useEffect
+  // muda quantos hooks rodam entre uma renderização e outra do mesmo
+  // componente, o que quebra a ordem que o React espera.
+  // Não existe hoje nenhuma inicialização assíncrona que bloqueie o
+  // primeiro render de LoginGate/Polaris (token vem sync do localStorage,
+  // dados de usuário chegam DEPOIS via useEffect dentro de Polaris sem
+  // travar a tela) — então não tem o que "esperar" além do próprio vídeo
+  // de loading acabar. Se um dia entrar uma inicialização de verdade que
+  // possa passar de ~5.5s, é aqui que entra o "segura no último frame".
+  const [stage, setStage] = useState("splash"); // 'splash' | 'loading' | 'app'
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_STORAGE_KEY) || "");
   const [travado, setTravado] = useState(false);
   const [erroBiometria, setErroBiometria] = useState("");
@@ -6748,6 +6783,35 @@ function App() {
       eventos.forEach(ev => window.removeEventListener(ev, resetIdleTimer));
     };
   }, [token, travado, resetIdleTimer]);
+
+  if (stage === "splash") {
+    return (
+      <video
+        key="splash"
+        className="polaris-stage-video"
+        src="/videos/starspolaris-splash.mp4"
+        autoPlay
+        muted
+        playsInline
+        onEnded={() => setStage("loading")}
+        style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", objectFit: "cover", zIndex: 0, background: "#0a0f18" }}
+      />
+    );
+  }
+  if (stage === "loading") {
+    return (
+      <video
+        key="loading"
+        className="polaris-stage-video"
+        src="/videos/starspolaris-loading.mp4"
+        autoPlay
+        muted
+        playsInline
+        onEnded={() => setStage("app")}
+        style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", objectFit: "cover", zIndex: 0, background: "#0a0f18" }}
+      />
+    );
+  }
 
   if (!token) return <LoginGate onUnlock={setToken} contasSalvas={contasSalvas} />;
 
