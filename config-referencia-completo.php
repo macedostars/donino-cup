@@ -155,6 +155,27 @@ define('PORTKEY_INTEGRATION_SLUGS', [
     'google' => '',
 ]);
 
+// --- Voz premium ElevenLabs — [OPCIONAL: sem isso, a voz cai sozinha pro
+// TTS nativo do navegador — fallback já implementado, nada quebra] ---
+// Sem ELEVENLABS_API_KEY definida (ou vazia), a ação 'gerar_voz' devolve
+// 503 na hora e o frontend já sabe cair pro speechSynthesis nativo,
+// silenciosamente — a pessoa continua ouvindo o Polaris, só numa voz
+// diferente. 3 passos pra ativar de verdade:
+//   1. Criar conta em elevenlabs.io, gerar uma chave de API.
+//   2. Colar ela abaixo.
+//   3. Pegar o voice_id real de cada voz (Lairjose/Yuri/Adriano) em
+//      app.elevenlabs.io → Voices → cada voz → "Voice ID", e colar nos 3
+//      valores de $VOZES_ELEVENLABS_MAPA dentro de polaris.php (ação
+//      'gerar_voz') — não é constante de config.php, fica hardcoded no
+//      código mesmo, junto com o resto do mapeamento de vozes.
+// Custo: cobra por caractere convertido (não por segundo de áudio) —
+// confirme o valor real por caractere no plano contratado antes de
+// confiar na estimativa que já está no código (0.00018/caractere, só
+// referência inicial). Decisão pendente, não é constante: se isso deve
+// contar pro MESMO teto diário de mídia (imagem/vídeo) ou ficar de fora
+// — hoje só registra o custo, não bloqueia por limite nenhum.
+define('ELEVENLABS_API_KEY', ''); // 'COLE_QUANDO_TIVER' quando a conta existir
+
 // --- Painel de Fases (fases.php) — [ESPECÍFICA: ativação gradual de
 // features por ambiente, via fases-config.json] ---
 // ADMIN_TOKEN: token PRÓPRIO desse painel, header X-Admin-Token — não

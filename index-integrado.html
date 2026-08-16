@@ -181,6 +181,14 @@ function escolherVozRecomendada(vozesPt) {
   }
   return vozesPt[0];
 }
+// Vozes premium (ElevenLabs) — padrão de fábrica. A voz do navegador
+// (lista acima) só entra se a chamada à API falhar (voz nunca configurada,
+// rede, cota) — fallback automático, já implementado em speak().
+const VOZES_ELEVENLABS_UI = {
+  lairjose: { nome: "Lairjose", desc: "Calmo, futurista, tom médio-grave — padrão" },
+  yuri: { nome: "Yuri", desc: "Grave, mais autoridade" },
+  adriano: { nome: "Adriano", desc: "Narrador, tom mais teatral" },
+};
 const POLARIS_API_URL = "https://starspolaris.com/api/polaris.php";
 const WAKE_WORD = "polaris";
 const TOKEN_STORAGE_KEY = "polaris_access_token";
@@ -4297,8 +4305,35 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
           const vozesOrdenadas = vozRecomendada
             ? [vozRecomendada, ...vozes.filter((v) => v.name !== vozRecomendada.name)]
             : vozes;
+          const vozElevenAtual = localStorage.getItem("polaris_voz_elevenlabs") || "lairjose";
           return (
           <div>
+            <div className="polaris-mono" style={{ fontSize: 10.5, color: T.successDot, marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.08em" }}>
+              Voz premium (padrão)
+            </div>
+            {Object.entries(VOZES_ELEVENLABS_UI).map(([id, v]) => (
+              <button
+                key={id}
+                onClick={() => localStorage.setItem("polaris_voz_elevenlabs", id)}
+                style={{
+                  width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center",
+                  padding: "12px 4px", background: "none", border: "none", borderBottom: `1px solid ${T.borderSoft}`,
+                  cursor: "pointer", textAlign: "left",
+                }}
+              >
+                <span style={{ fontSize: 14, color: T.text }}>
+                  {v.nome}
+                  <span className="polaris-mono" style={{ display: "block", fontSize: 10.5, color: T.faint, marginTop: 2 }}>{v.desc}</span>
+                </span>
+                {vozElevenAtual === id && <span style={{ color: T.successDot, fontSize: 16 }}>✓</span>}
+              </button>
+            ))}
+            <div className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, margin: "10px 0 22px", lineHeight: 1.5 }}>
+              Se a voz premium falhar ou ainda não estiver configurada, o Polaris cai automaticamente pra voz do aparelho abaixo — sem travar a conversa.
+            </div>
+            <div className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.08em", borderTop: `1px solid ${T.borderSoft}`, paddingTop: 16 }}>
+              Voz do aparelho (reserva)
+            </div>
             {vozes.length === 0 && (
               <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>
                 Carregando vozes disponíveis no aparelho…
@@ -4941,6 +4976,15 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   const [blinking, setBlinking] = useState(false);
   const audioDesbloqueadoRef = useRef(false);
   const lipSyncFrameRef = useRef(null);
+  // Voz premium ElevenLabs (áudio real) — mesclado de index-v2.8-avatar-
+  // vivo.html: quando 'gerar_voz' devolve um blob de verdade, o lip-sync
+  // passa a usar amplitude REAL via AnalyserNode em vez do envelope
+  // sintético (que continua sendo o fallback, usado quando ElevenLabs não
+  // está configurada ou falha — nunca os dois ao mesmo tempo).
+  const audioCtxRef = useRef(null);
+  const analyserRef = useRef(null);
+  const audioElRef = useRef(null);
+  const rafIdRef = useRef(null);
   // Interface de "chamada" em tela cheia com o Polaris — mesmo `status`
   // (idle/listening/thinking/speaking) que já move o orb do chat normal,
   // só que aqui reage sobre a foto real do urso em vez do SVG.
@@ -5255,21 +5299,36 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     return () => { cancelado = true; clearTimeout(timeoutPiscar); };
   }, []);
 
-  // FASE 5 — AudioContext/autoplay: a voz aqui é speechSynthesis nativo
-  // (não Web Audio API), mas o mesmo tipo de trava de gesto do usuário se
-  // aplica no Safari/iOS — a primeira chamada de speak() precisa ter
-  // acontecido dentro (ou logo após) um gesto real, senão fica muda.
-  // "Desbloqueia" com um utterance quase silencioso na primeira interação
-  // real (toque no mic ou envio de texto), então toda fala futura
-  // (assíncrona, depois da resposta da IA voltar) já sai sem bloqueio.
+  // FASE 5 — AudioContext/autoplay: a voz nativa (speechSynthesis) e o
+  // áudio real da ElevenLabs (Web Audio API, pro lip-sync por amplitude)
+  // têm a MESMA exigência do Safari/iOS — só desbloqueiam dentro (ou logo
+  // após) um gesto real do usuário. "Desbloqueia" os dois juntos na
+  // primeira interação real (toque no mic ou envio de texto): um
+  // utterance quase silencioso pro TTS nativo, e cria/retoma o
+  // AudioContext compartilhado aqui mesmo — diferente do índice-v2.8
+  // original, que só criava o AudioContext dentro de speak() (já depois
+  // de um await, fora da pilha síncrona do gesto — mais frágil no
+  // Safari). Assim toda fala futura (assíncrona, depois da resposta da
+  // IA voltar) já sai sem bloqueio, seja ElevenLabs ou nativa.
   const desbloquearAudio = useCallback(() => {
-    if (audioDesbloqueadoRef.current || !window.speechSynthesis) return;
+    if (audioDesbloqueadoRef.current) return;
     audioDesbloqueadoRef.current = true;
+    if (window.speechSynthesis) {
+      try {
+        const utterSilenciosa = new SpeechSynthesisUtterance(" ");
+        utterSilenciosa.volume = 0.01;
+        window.speechSynthesis.speak(utterSilenciosa);
+      } catch (e) { /* melhor esforço — se falhar, speak() real ainda tenta depois */ }
+    }
     try {
-      const utterSilenciosa = new SpeechSynthesisUtterance(" ");
-      utterSilenciosa.volume = 0.01;
-      window.speechSynthesis.speak(utterSilenciosa);
-    } catch (e) { /* melhor esforço — se falhar, speak() real ainda tenta depois */ }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC && !audioCtxRef.current) {
+        audioCtxRef.current = new AC();
+      }
+      if (audioCtxRef.current && audioCtxRef.current.state === "suspended") {
+        audioCtxRef.current.resume();
+      }
+    } catch (e) { /* Web Audio API indisponível — lip-sync por amplitude real fica indisponível, envelope sintético cobre */ }
   }, []);
 
   // FASE 3 (ERROR) — pulso visual curto e discreto, nunca deixa o avatar
@@ -5290,18 +5349,72 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     }, 400);
   }, []);
 
-  // FASE 4 — para o lip-sync (interrupção, fim de fala, ou erro): limpa o
-  // loop que anima mouthOpenness e volta a boca pra fechada.
+  // FASE 4 — para o lip-sync por AMPLITUDE REAL (áudio ElevenLabs, via
+  // AnalyserNode) — mesclado de index-v2.8-avatar-vivo.html, com os
+  // parâmetros (threshold/sensitivity/smoothing) vindos de
+  // AVATAR_VIVO_CONFIG.lipSync em vez de número mágico hardcoded.
+  const pararAnaliseAudio = useCallback(() => {
+    if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current);
+    rafIdRef.current = null;
+  }, []);
+
+  const iniciarAnaliseAudio = useCallback((audioEl) => {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!audioCtxRef.current && AC) audioCtxRef.current = new AC();
+      const ctx = audioCtxRef.current;
+      if (!ctx) return; // Web Audio API indisponível — segue sem análise por amplitude
+      if (ctx.state === "suspended") ctx.resume();
+      // Uma única fonte por elemento de áudio — reconectar destruiria a anterior.
+      if (!audioEl.__polarisSource) {
+        audioEl.__polarisSource = ctx.createMediaElementSource(audioEl);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = AVATAR_VIVO_CONFIG.lipSync.smoothing + 0.35; // suaviza pra não tremer
+        audioEl.__polarisSource.connect(analyser);
+        analyser.connect(ctx.destination);
+        analyserRef.current = analyser;
+      }
+      const analyser = analyserRef.current;
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      const loop = () => {
+        analyser.getByteFrequencyData(data);
+        let soma = 0;
+        for (let i = 0; i < data.length; i++) soma += data[i];
+        const media = soma / data.length / 255; // 0..1
+        const intensidade = media < AVATAR_VIVO_CONFIG.lipSync.threshold ? 0 : Math.min(AVATAR_VIVO_CONFIG.lipSync.maxMouthOpen, media * AVATAR_VIVO_CONFIG.lipSync.sensitivity * 1.4);
+        setMouthOpenness(intensidade);
+        rafIdRef.current = requestAnimationFrame(loop);
+      };
+      loop();
+    } catch (err) {
+      console.warn("Análise de áudio por amplitude real indisponível, lip-sync segue no envelope sintético:", err);
+    }
+  }, []);
+
+  // FASE 4 — para QUALQUER lip-sync ativo (interrupção, fim de fala, ou
+  // erro), seja o loop sintético (setInterval) ou o de amplitude real
+  // (rAF sobre o áudio ElevenLabs) — sempre os dois juntos, nunca deixa
+  // um rodando sozinho, e sempre volta a boca pra fechada.
   const pararLipSync = useCallback(() => {
     if (lipSyncFrameRef.current) {
       clearInterval(lipSyncFrameRef.current);
       lipSyncFrameRef.current = null;
     }
+    pararAnaliseAudio();
+    if (audioElRef.current) {
+      audioElRef.current.pause();
+    }
     setMouthOpenness(0);
-  }, []);
+  }, [pararAnaliseAudio]);
 
-  const speak = useCallback((text) => {
-    desbloquearAudio();
+  // Voz nativa do navegador — fallback de sempre (sem custo, sem
+  // dependência de rede além do que a IA já usou pra responder). Lip-sync
+  // aqui continua sendo o envelope sintético (FASE 4 original): sem
+  // stream de áudio real acessível (speechSynthesis não expõe
+  // MediaStream/AudioBuffer em nenhum navegador — ver relatório técnico),
+  // a boca é sincronizada por tempo/palavra, não por amplitude.
+  const speakNativo = useCallback((text) => {
     if (!window.speechSynthesis) { restartIfContinuous(); return; }
     window.speechSynthesis.cancel();
     pararLipSync();
@@ -5313,12 +5426,6 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       || escolherVozRecomendada(voices.filter((v) => v.lang && v.lang.startsWith("pt")));
     if (vozEscolhida) utter.voice = vozEscolhida;
 
-    // FASE 4 — lip-sync: sem stream de áudio real acessível (speechSynthesis
-    // não expõe MediaStream/AudioBuffer em nenhum navegador — ver relatório
-    // técnico), a boca é sincronizada por um envelope sintético gerado a
-    // partir do próprio texto, em loop, começando no onstart real e parando
-    // no onend/onerror real — nunca "adivinha" a duração total, só o
-    // padrão de abertura dentro dela.
     const envelope = polaris_gerar_envelope_fala(text, 2000);
     let passoEnvelope = 0;
     utter.onstart = () => {
@@ -5345,7 +5452,51 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     utter.onend = () => { pararLipSync(); setStatus("idle"); restartIfContinuous(); };
     utter.onerror = () => { pararLipSync(); setStatus("idle"); restartIfContinuous(); };
     window.speechSynthesis.speak(utter);
-  }, [restartIfContinuous, desbloquearAudio, pararLipSync]);
+  }, [restartIfContinuous, pararLipSync]);
+
+  // Voz premium (ElevenLabs, áudio real) — tenta primeiro; se a conta não
+  // estiver configurada (503, o caso hoje — ELEVENLABS_API_KEY vazia) ou
+  // qualquer outra falha (rede, cota, erro 502), cai pra speakNativo()
+  // silenciosamente, sem popup de erro pra pessoa comum e sem travar a
+  // conversa sem voz nenhuma.
+  const speak = useCallback(async (text) => {
+    desbloquearAudio();
+    const vozId = localStorage.getItem("polaris_voz_elevenlabs") || "lairjose";
+    setStatus("speaking");
+    try {
+      const resp = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify({ acao: "gerar_voz", texto: text, voz: vozId }),
+      });
+      if (!resp.ok) throw new Error("voz_api_falhou");
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const audioEl = audioElRef.current || new Audio();
+      audioElRef.current = audioEl;
+      audioEl.src = url;
+      iniciarAnaliseAudio(audioEl);
+      audioEl.onended = () => {
+        pararLipSync();
+        setStatus("idle");
+        URL.revokeObjectURL(url);
+        restartIfContinuous();
+      };
+      audioEl.onerror = () => {
+        // onerror dispara fora da pilha do await — não é pego pelo catch
+        // abaixo, então o fallback precisa ser chamado direto aqui.
+        pararLipSync();
+        console.warn("Falha ao tocar áudio ElevenLabs, usando voz nativa.");
+        speakNativo(text);
+      };
+      await audioEl.play();
+    } catch (err) {
+      // Fallback silencioso: se ElevenLabs falhar (rede, cota, chave não
+      // configurada — 503 é o caso normal hoje), cai pro navegador.
+      console.warn("Voz ElevenLabs indisponível, usando voz nativa:", err);
+      speakNativo(text);
+    }
+  }, [restartIfContinuous, iniciarAnaliseAudio, pararLipSync, speakNativo, desbloquearAudio, token]);
 
   const monitorarVideo = useCallback((operationId) => {
     const intervalo = setInterval(async () => {
@@ -5578,9 +5729,11 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     // Safari/iOS. FASE 6 — se o Polaris estava falando, tocar o mic
     // interrompe a fala e o lip-sync na hora, antes de começar a ouvir.
     desbloquearAudio();
-    if (window.speechSynthesis && window.speechSynthesis.speaking) {
-      window.speechSynthesis.cancel();
-      pararLipSync();
+    const falandoAgora = (window.speechSynthesis && window.speechSynthesis.speaking)
+      || (audioElRef.current && !audioElRef.current.paused);
+    if (falandoAgora) {
+      if (window.speechSynthesis) window.speechSynthesis.cancel();
+      pararLipSync(); // pausa também o áudio real da ElevenLabs, se for o que estava tocando
     }
     if (!supportsSpeech || !recognitionRef.current) {
       setErrorMsg("Este navegador não suporta reconhecimento de voz.");

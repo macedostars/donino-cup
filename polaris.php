@@ -4002,6 +4002,92 @@ if (($body['acao'] ?? '') === 'jogo_verificar_acesso') {
     exit;
 }
 
+// --- Voz premium (ElevenLabs) — devolve o áudio (audio/mpeg) da resposta
+// da IA já dita em voz alta, com fallback silencioso: se
+// ELEVENLABS_API_KEY não estiver configurada ou a chamada falhar, devolve
+// erro claro (503/502) e o frontend já sabe cair pro speechSynthesis
+// nativo do navegador sozinho — nunca trava a pessoa sem voz nenhuma.
+// Aberto a qualquer pessoa autenticada (mesmo alcance de quem já pode
+// conversar) — não é dado sensível, é só o áudio da própria resposta que
+// a pessoa já recebeu em texto.
+if (($body['acao'] ?? '') === 'gerar_voz') {
+    $texto = trim((string)($body['texto'] ?? ''));
+    $vozId = $body['voz'] ?? 'lairjose';
+
+    if ($texto === '') {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'texto ausente']);
+        exit;
+    }
+    // Trava de segurança de custo: nunca manda um texto absurdamente
+    // grande pra API de voz, mesmo que a IA tenha gerado uma resposta longa.
+    if (mb_strlen($texto) > 800) {
+        $texto = mb_substr($texto, 0, 800) . '...';
+    }
+
+    // Placeholder — trocar pelos voice_id reais da conta ElevenLabs
+    // (app.elevenlabs.io → Voices → cada voz → copiar o Voice ID).
+    $VOZES_ELEVENLABS_MAPA = [
+        'lairjose' => 'COLE_O_VOICE_ID_LAIRJOSE',
+        'yuri'     => 'COLE_O_VOICE_ID_YURI',
+        'adriano'  => 'COLE_O_VOICE_ID_ADRIANO',
+    ];
+    $voiceIdReal = $VOZES_ELEVENLABS_MAPA[$vozId] ?? $VOZES_ELEVENLABS_MAPA['lairjose'];
+
+    if (!defined('ELEVENLABS_API_KEY') || trim(ELEVENLABS_API_KEY) === '' || ELEVENLABS_API_KEY === 'COLE_QUANDO_TIVER' || strpos($voiceIdReal, 'COLE_') === 0) {
+        // Sem chave/voice_id configurado ainda — falha limpa, o frontend já
+        // sabe cair pra voz nativa do navegador nesse caso (fallback
+        // silencioso, sem popup de erro pra pessoa comum).
+        http_response_code(503);
+        echo json_encode(['ok' => false, 'error' => 'voz_premium_nao_configurada']);
+        exit;
+    }
+
+    $ch = curl_init("https://api.elevenlabs.io/v1/text-to-speech/{$voiceIdReal}");
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_TIMEOUT => 20,
+        CURLOPT_HTTPHEADER => [
+            'Content-Type: application/json',
+            'xi-api-key: ' . trim(ELEVENLABS_API_KEY),
+            'Accept: audio/mpeg',
+        ],
+        CURLOPT_POSTFIELDS => json_encode([
+            'text' => $texto,
+            'model_id' => 'eleven_multilingual_v2', // suporta PT-BR
+            'voice_settings' => ['stability' => 0.55, 'similarity_boost' => 0.8],
+        ]),
+    ]);
+    $audioBinario = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $erroCurl = curl_error($ch);
+    curl_close($ch);
+
+    if ($erroCurl || $httpCode !== 200 || !$audioBinario) {
+        polaris_log_error("ElevenLabs falhou (HTTP {$httpCode}): {$erroCurl}");
+        http_response_code(502);
+        echo json_encode(['ok' => false, 'error' => 'voz_premium_indisponivel']);
+        exit; // frontend cai pro fallback nativo automaticamente
+    }
+
+    // Custo aproximado: cobra por caractere convertido, não por segundo de
+    // áudio — ajuste o valor por caractere conforme o plano contratado na
+    // ElevenLabs (varia por tier de assinatura). Registrado com o mesmo
+    // mecanismo de custo já usado por texto/imagem, provedor separado
+    // ('elevenlabs_voz') pra aparecer discriminado no Dashboard Executivo.
+    // Decisão pendente, fora do alcance de código: se isso deve contar
+    // pro MESMO teto diário de mídia (imagem/vídeo) ou ficar de fora —
+    // hoje só registra, não bloqueia por limite.
+    $custoEstimado = mb_strlen($texto) * 0.00018; // referência inicial, revisar contra o plano real contratado
+    polaris_registrar_custo($currentUserSlug, $custoEstimado, 'elevenlabs_voz');
+
+    header('Content-Type: audio/mpeg');
+    header('Content-Length: ' . strlen($audioBinario));
+    echo $audioBinario;
+    exit;
+}
+
 // --- Modo "ver histórico": devolve as conversas salvas pra exibir na tela,
 // sem chamar a API da Anthropic (não gera custo nenhum).
 // Admin pode pedir o histórico de QUALQUER pessoa. Um responsável pode
