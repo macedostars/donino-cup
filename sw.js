@@ -1,38 +1,40 @@
 // Service Worker do StarsPolaris.
 // ------------------------------------------------------------
-// Este arquivo NUNCA existiu neste repositório até agora — confirmado
+// Este arquivo NUNCA existiu neste repositório até 2026-08-20 — confirmado
 // via `git log --all --full-history -- "*sw.js"`, retornou vazio. O
 // index-integrado.html já registrava `/sw.js` há tempo
 // (navigator.serviceWorker.register), mas o arquivo real vivia só em
-// produção, fora do controle de versão daqui — por isso ninguém deste
-// lado tinha visibilidade de qual era a estratégia de cache dele.
+// produção, fora do controle de versão daqui.
 //
-// CAUSA RAIZ do 404 fantasma em starspolaris-splash.mp4 (relatado com
-// print real do Network, guia anônima): um Service Worker antigo,
-// instalado no navegador da pessoa numa visita anterior, guardava uma
-// lista fixa de arquivos em cache (precache) que nunca incluía os
-// vídeos novos (splash/loading/chat-bg/núcleo) — eles não existiam
-// ainda quando aquele SW antigo foi instalado. Ao interceptar o
-// fetch desses vídeos nesta rodada, ele não achava no cache dele e
-// não caía pra rede direito, resultando no 404 "fantasma" (o arquivo
-// existe de verdade no servidor — confirmado por integridade e
-// caminho exatos — só o SW antigo nunca soube disso).
+// CAUSA RAIZ original (starspolaris-splash.mp4 404 fantasma): um Service
+// Worker antigo guardava uma lista fixa de arquivos em cache (precache)
+// que nunca incluía os vídeos novos.
 //
-// CORREÇÃO: 2 regras, pra essa classe de bug nunca mais acontecer,
-// não só resolver o sintoma de hoje:
-//   1. CACHE_VERSION abaixo — trocar esse número (mesmo que só +1) em
-//      qualquer deploy futuro força a troca de identidade do cache;
-//      o handler 'activate' apaga toda versão antiga automaticamente.
-//   2. Vídeo/áudio NUNCA entra no precache, e o handler 'fetch' abaixo
-//      deixa esse tipo de requisição passar direto pro navegador sem
-//      interceptar — mídia é grande, muda com frequência, e cachear
-//      isso num Service Worker é exatamente o que causou o bug.
+// SEGUNDA CAUSA RAIZ (esta versão): a primeira correção ainda deixava
+// QUALQUER arquivo não listado como mídia/API passar por
+// "cache-first com fallback pra rede" — incluindo imagens de marca como
+// urso-mascote.png. Isso parecia inofensivo (nunca tinha nada em cache
+// pra esses arquivos, então sempre caía no fallback de rede) até alguém
+// trocar o conteÚdo de uma dessas imagens: a chamada fetch() DENTRO do
+// Service Worker não é coberta pelo "Disable cache" do DevTools nem
+// sempre pelo "Clear site data" (são APIs diferentes do cache HTTP
+// normal do navegador) — então essa "rede" podia devolver uma cópia
+// antiga do cache HTTP comum, silenciosamente, sem nenhuma ferramenta
+// normal de limpar cache conseguir alcançar.
+//
+// CORREÇÃO: modelo de LISTA DE PERMISSÃO, não mais lista de bloqueio. Só
+// os arquivos em ARQUIVOS_PRECACHE (hoje: só os 2 ícones do PWA, que
+// precisam funcionar offline e raramente mudam) passam pelo cache deste
+// Service Worker. Absolutamente tudo mais — HTML, imagens de marca,
+// mídia, API — passa direto pro navegador, sem nenhuma camada de cache
+// própria no meio, sempre respeitando cache normal de HTTP/DevTools.
 // ------------------------------------------------------------
 
-const CACHE_VERSION = 'polaris-v1';
+const CACHE_VERSION = 'polaris-v2';
 
 // Só ícones pequenos e estáveis entram no precache — nunca vídeo, nunca
-// a API (/api/*), nunca o HTML principal (sempre precisa vir fresco).
+// a API (/api/*), nunca o HTML principal, nunca imagens de marca que
+// podem ser trocadas (mascote, etc.).
 const ARQUIVOS_PRECACHE = [
   '/icone-192.png',
   '/icone-180.png',
@@ -52,8 +54,7 @@ self.addEventListener('install', (evento) => {
 self.addEventListener('activate', (evento) => {
   evento.waitUntil(
     Promise.all([
-      // Apaga QUALQUER cache de versão anterior a este — é isso que
-      // limpa de vez a lista velha que não conhecia os vídeos novos.
+      // Apaga QUALQUER cache de versão anterior a este.
       caches.keys().then((chaves) =>
         Promise.all(chaves.filter((c) => c !== CACHE_VERSION).map((c) => caches.delete(c)))
       ),
@@ -65,13 +66,14 @@ self.addEventListener('activate', (evento) => {
 self.addEventListener('fetch', (evento) => {
   const url = new URL(evento.request.url);
 
-  // Mídia (vídeo/áudio) e a API sempre direto pro navegador, sem
-  // interceptar — nunca servidos nem gravados no cache deste SW.
-  if (/\.(mp4|mp3|wav|webm|ogg)$/i.test(url.pathname) || url.pathname.startsWith('/api/')) {
+  // Lista de PERMISSÃO: só os arquivos explicitamente precacheados usam
+  // cache-first. Tudo mais (inclusive imagens de marca, que podem ser
+  // trocadas a qualquer momento) passa direto pro navegador, sem cache
+  // próprio deste Service Worker.
+  if (!ARQUIVOS_PRECACHE.includes(url.pathname)) {
     return;
   }
 
-  // Resto (ícones, etc.): cache-first com fallback pra rede.
   evento.respondWith(
     caches.match(evento.request).then((respostaCache) => respostaCache || fetch(evento.request))
   );
