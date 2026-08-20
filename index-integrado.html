@@ -139,7 +139,7 @@
      inline; misturar as duas apagava a reação real por amplitude. */
   @keyframes nucleoRespirar { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.025); } }
   @keyframes holoVarredura { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-  @keyframes ondaChoque { 0% { transform: scale(1); opacity: 0.5; } 100% { transform: scale(1.55); opacity: 0; } }
+  @keyframes ondaChoque { 0% { transform: scale(1); opacity: 0.8; } 100% { transform: scale(1.55); opacity: 0; } }
   @keyframes holoLinhaFlicker { 0%, 100% { opacity: 0.18; } 45% { opacity: 0.5; } 55% { opacity: 0.22; } }
   @keyframes holoParticula { 0% { transform: translateY(0) scale(0.5); opacity: 0; } 15% { opacity: 0.9; } 100% { transform: translateY(-120px) scale(1); opacity: 0; } }
 
@@ -6043,7 +6043,16 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
 
   return (
     <div style={{
-      minHeight: "100vh", background: T.bg, color: T.text,
+      minHeight: "100vh",
+      // BUG CORRIGIDO: com o vídeo de fundo (modo lua), esse background
+      // sólido precisa sumir — mesmo o vídeo sendo "position: fixed,
+      // z-index: -1", ele é filho de um <div> comum (sem position
+      // própria), então o navegador pinta o fundo sólido do pai POR CIMA
+      // do vídeo em vez de atrás dele (armadilha clássica de z-index
+      // negativo em ancestral não-posicionado). Resultado: o vídeo
+      // tocava a hora toda, só nunca aparecia — sempre coberto pela cor
+      // sólida. Sem vídeo (modo sol), continua T.bg normal de sempre.
+      background: modo === "lua" ? "transparent" : T.bg, color: T.text,
       display: "flex", flexDirection: "column", alignItems: "center", padding: "28px 16px 16px",
       transition: "background 0.25s ease, color 0.25s ease",
     }}>
@@ -6417,14 +6426,18 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
               animation: `holoVarredura ${AVATAR_VIVO_CONFIG.scene.hologramSpeedMs[AVATAR_VIVO_CONFIG.performance.qualityLevel] || 9000}ms linear infinite`,
             }} />
             {/* Ondas de choque — anéis expandindo e sumindo pra fora do
-                globo, tipo sonar/pulso, sensação de algo "vivo" emitindo
-                energia. 3 anéis com atraso escalonado (mesmo período,
-                defasados 1/3 cada) dão o efeito contínuo de vários pulsos
-                se sucedendo, não um anel só piscando sozinho. */}
+                globo, tipo sonar/pulso magnético, sensação de algo "vivo"
+                emitindo energia. 3 anéis com atraso escalonado (mesmo
+                período, defasados 1/3 cada) dão o efeito contínuo de
+                vários pulsos se sucedendo, não um anel só piscando
+                sozinho. Borda mais grossa + glow (box-shadow) — a
+                primeira versão (1px, sem glow) ficava sutil demais pra
+                notar contra o brilho do vídeo do globo por trás. */}
             {[0, 1, 2].map((i) => (
               <div key={`onda-${i}`} className="polaris-avatar-decor" style={{
                 position: "absolute", width: "min(400px, 92vw, 48vh)", height: "min(400px, 92vw, 48vh)", borderRadius: "50%", pointerEvents: "none",
-                border: `1px solid ${isError ? "rgba(217,117,107,0.5)" : "rgba(90,170,230,0.5)"}`,
+                border: `2px solid ${isError ? "rgba(217,117,107,0.75)" : "rgba(90,170,230,0.75)"}`,
+                boxShadow: `0 0 16px 2px ${isError ? "rgba(217,117,107,0.4)" : "rgba(90,170,230,0.4)"}`,
                 animation: "ondaChoque 3.6s ease-out infinite",
                 animationDelay: `${i * 1.2}s`,
               }} />
