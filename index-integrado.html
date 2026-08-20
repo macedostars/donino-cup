@@ -101,10 +101,9 @@
   @keyframes flocoCaindo { 0% { transform: translateY(0); opacity: 0; } 10% { opacity: 1; } 100% { transform: translateY(110px); opacity: 0; } }
   @keyframes ursoCorrendo { 0% { left: -40px; } 100% { left: 105%; } }
   @keyframes respirar { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }
-  /* Splash/loading de vídeo (abertura do app) — fade de ~150ms na entrada de
-     cada estágio, só pra evitar qualquer flash perceptível na troca (o corte
-     splash->loading já é seco no próprio vídeo fonte, isso aqui é só rede
-     de segurança contra o navegador ainda não ter decodificado o 1º frame). */
+  /* Vídeo de intro (abertura do app) — fade de ~150ms na entrada, só pra
+     evitar qualquer flash perceptível antes do navegador decodificar o
+     1º frame. */
   @keyframes polarisStageFadeIn { from { opacity: 0; } to { opacity: 1; } }
   .polaris-stage-video { animation: polarisStageFadeIn 150ms ease-out; }
   button, .polaris-clicavel { transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease; }
@@ -771,7 +770,15 @@ const AVATAR_VIVO_CONFIG = {
     nucleoVideo: {
       overlayOpacity: { idle: 0.22, listening: 0.34, thinking: 0.42, speaking: 0.4, error: 0.32 },
       overlayOpacitySpeakingRange: 0.5,
-      scaleSpeakingRange: 0.03,
+      // Sem foto de urso sobreposta (removida — o globo é o rosto do
+      // Polaris agora), o próprio globo precisa "parecer real" ao
+      // responder: além do brilho por cima (overlayOpacity), o vídeo em
+      // si ganha um pulso de escala maior que antes (era só 0.03, quase
+      // imperceptível sem a foto por cima escondendo o vídeo) e brilho
+      // (brightness/saturate) reagindo em tempo real ao mouthOpenness.
+      scaleSpeakingRange: 0.07,
+      videoBrightnessSpeakingRange: 0.55,
+      videoSaturateSpeakingRange: 0.4,
       transitionMs: 140,
     },
   },
@@ -5082,12 +5089,12 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   // é CSS; nunca recriado por troca de estado (fica montado o tempo todo
   // que a Chamada estiver aberta, sem cortes).
   const nucleoVideoRef = useRef(null);
-  // Áudio de abertura da Chamada (só voz masculina) — vem de um 3º núcleo
-  // enviado à parte (arquivo tem vídeo+áudio, mas só o áudio é usado aqui;
-  // ver mascote/nucleo-abertura-masculino.mp4). Toca UMA VEZ, sem loop, no
-  // instante em que a Chamada abre — não é o loop visual contínuo (esse
-  // continua sendo nucleo-masculino.mp4/nucleo-feminino.mp4 de sempre).
-  const aberturaAudioRef = useRef(null);
+  // Vídeo de abertura da Chamada (globo + voz, mascote/nucleo-abertura-
+  // video.mp4) — toca UMA VEZ, sem loop, por cima do núcleo assim que a
+  // Chamada abre; ao terminar (onEnded), some e revela o loop contínuo de
+  // sempre (nucleo-masculino.mp4/nucleo-feminino.mp4) já rodando por baixo.
+  const aberturaVideoRef = useRef(null);
+  const [mostrarAberturaVideo, setMostrarAberturaVideo] = useState(false);
   // Voz premium ElevenLabs (áudio real) — mesclado de index-v2.8-avatar-
   // vivo.html: quando 'gerar_voz' devolve um blob de verdade, o lip-sync
   // passa a usar amplitude REAL via AnalyserNode em vez do envelope
@@ -5099,7 +5106,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   const rafIdRef = useRef(null);
   // Interface de "chamada" em tela cheia com o Polaris — mesmo `status`
   // (idle/listening/thinking/speaking) que já move o orb do chat normal,
-  // só que aqui reage sobre a foto real do urso em vez do SVG.
+  // só que aqui reage sobre o globo em vídeo (núcleo) em vez do SVG.
   const [chamadaAberta, setChamadaAberta] = useState(false);
   const [messages, setMessages] = useState([]);
   // Parte 1: id da conversa atual no histórico navegável (tabela
@@ -5502,18 +5509,27 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     return () => { v.pause(); };
   }, [chamadaAberta]);
 
-  // Toca o áudio de abertura (só voz masculina) uma vez ao abrir a Chamada.
-  // Dispara no useEffect logo após o clique em "Chamada com o Polaris" —
-  // dentro da janela de "user activation" do navegador, então autoplay
-  // COM SOM aqui não é bloqueado (diferente do núcleo em vídeo, que é
-  // sempre muted e por isso nunca precisou dessa janela).
+  // Mostra o vídeo de abertura (com som) uma vez a cada vez que a Chamada
+  // abre. Dispara no useEffect logo após o clique em "Chamada com o
+  // Polaris" — dentro da janela de "user activation" do navegador, então
+  // autoplay COM SOM aqui não é bloqueado (diferente do núcleo em vídeo,
+  // que é sempre muted e por isso nunca precisou dessa janela). Reseta pra
+  // false ao fechar, pra tocar de novo na próxima abertura.
   useEffect(() => {
-    if (!chamadaAberta || nucleoGenero !== "masculino") return;
-    const a = aberturaAudioRef.current;
-    if (!a) return;
-    a.currentTime = 0;
-    a.play().catch(() => {});
-  }, [chamadaAberta, nucleoGenero]);
+    setMostrarAberturaVideo(chamadaAberta);
+  }, [chamadaAberta]);
+
+  // Reforço do play() com som, dentro do mesmo gesto real (mesmo padrão
+  // do antigo áudio de abertura) — o atributo autoPlay sozinho cobre a
+  // maioria dos casos, isso aqui é rede de segurança pros navegadores
+  // mais restritivos.
+  useEffect(() => {
+    if (!mostrarAberturaVideo) return;
+    const v = aberturaVideoRef.current;
+    if (!v) return;
+    v.currentTime = 0;
+    v.play().catch(() => {});
+  }, [mostrarAberturaVideo]);
 
   // FASE 5 — AudioContext/autoplay: a voz nativa (speechSynthesis) e o
   // áudio real da ElevenLabs (Web Audio API, pro lip-sync por amplitude)
@@ -6375,9 +6391,15 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           </div>
 
           <div style={{ flex: 1, width: "100%", maxWidth: 420, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", position: "relative", zIndex: 2 }}>
-            {/* Núcleo de IA — vídeo real (loop de 8s, camada de base, nunca
-                interrompido por troca de estado) atrás do urso, nunca por
-                cima do rosto. O brilho reativo por cima (mix-blend-mode
+            {/* Núcleo de IA — vídeo real (loop, camada de base, nunca
+                interrompido por troca de estado) é o rosto do Polaris na
+                Chamada — sem foto de urso sobreposta (removida: o globo
+                reage sozinho, com brilho por cima e brightness/saturate
+                no próprio vídeo, ver nucleoVideoCfg.videoBrightnessSpeaking
+                Range/videoSaturateSpeakingRange abaixo). Ao abrir a
+                Chamada, o vídeo de abertura (mostrarAberturaVideo) toca
+                por cima UMA VEZ com som; ao terminar, revela esse loop já
+                rodando por baixo. O brilho reativo por cima (mix-blend-mode
                 "screen") é quem muda por estado: opacidade é SEMPRE
                 controlada por JS (nucleoOverlayOpacity, com transition,
                 nunca @keyframes — animar a mesma propriedade nos dois
@@ -6395,28 +6417,49 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
               border: "1px solid rgba(90,170,230,0.18)",
               animation: `holoVarredura ${AVATAR_VIVO_CONFIG.scene.hologramSpeedMs[AVATAR_VIVO_CONFIG.performance.qualityLevel] || 9000}ms linear infinite`,
             }} />
-            <div style={{ position: "absolute", width: 300, height: 300, borderRadius: "50%", overflow: "hidden", pointerEvents: "none" }}>
+            <div style={{
+              position: "absolute", width: 300, height: 300, borderRadius: "50%", overflow: "hidden", pointerEvents: "none",
+              transform: isSpeaking ? `scale(${1 + mouthOpenness * nucleoVideoCfg.scaleSpeakingRange})` : "scale(1)",
+              transition: `transform ${nucleoVideoCfg.transitionMs}ms ease-out`,
+              boxShadow: isSpeaking ? `0 0 ${24 + mouthOpenness * 40}px rgba(90,170,230,${0.25 + mouthOpenness * 0.35})` : "none",
+            }}>
               <video
                 ref={nucleoVideoRef}
                 data-testid="polaris-nucleo-video"
                 data-genero-atual={nucleoGenero}
                 src={NUCLEO_VIDEO_POR_GENERO[nucleoGenero] || NUCLEO_VIDEO_POR_GENERO.masculino}
                 muted loop playsInline preload="auto"
-                style={{ width: "100%", height: "100%", objectFit: "cover", filter: isError ? "saturate(0.6) hue-rotate(-20deg)" : "none" }}
+                style={{
+                  width: "100%", height: "100%", objectFit: "cover",
+                  // O globo é o "rosto" do Polaris agora (sem foto de urso
+                  // por cima) — em SPEAKING, brilho/saturação sobem em
+                  // tempo real com mouthOpenness (mesma fonte do lip-sync),
+                  // pra parecer que é ele mesmo respondendo, não só uma
+                  // esfera decorativa girando.
+                  filter: isError ? "saturate(0.6) hue-rotate(-20deg)"
+                    : isSpeaking ? `brightness(${1 + mouthOpenness * nucleoVideoCfg.videoBrightnessSpeakingRange}) saturate(${1 + mouthOpenness * nucleoVideoCfg.videoSaturateSpeakingRange})`
+                    : "none",
+                  transition: `filter ${nucleoVideoCfg.transitionMs}ms ease-out`,
+                }}
               />
-              <audio
-                ref={aberturaAudioRef}
-                data-testid="polaris-abertura-audio"
-                src="/mascote/nucleo-abertura-masculino.mp4"
-                preload="auto"
-              />
+              {mostrarAberturaVideo && (
+                <video
+                  ref={aberturaVideoRef}
+                  data-testid="polaris-abertura-video"
+                  src="/mascote/nucleo-abertura-video.mp4"
+                  autoPlay
+                  playsInline
+                  preload="auto"
+                  onEnded={() => setMostrarAberturaVideo(false)}
+                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", zIndex: 2 }}
+                />
+              )}
               <div className="polaris-avatar-decor" data-testid="polaris-nucleo-overlay" style={{
                 position: "absolute", inset: 0,
                 background: isError ? "radial-gradient(circle, rgba(217,117,107,0.6), transparent 70%)" : "radial-gradient(circle, rgba(90,170,230,0.65), transparent 70%)",
                 mixBlendMode: "screen",
                 opacity: nucleoOverlayOpacity,
-                transform: isSpeaking ? `scale(${1 + mouthOpenness * nucleoVideoCfg.scaleSpeakingRange})` : "scale(1)",
-                transition: `opacity ${nucleoVideoCfg.transitionMs}ms ease-out, transform ${nucleoVideoCfg.transitionMs}ms ease-out`,
+                transition: `opacity ${nucleoVideoCfg.transitionMs}ms ease-out`,
                 animation: (!isSpeaking && !isListening && !isThinking && !isError) ? "nucleoRespirar 4s ease-in-out infinite" : "none",
               }} />
             </div>
@@ -6428,25 +6471,6 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                 pointerEvents: "none",
               }} />
             ))}
-            <img
-              src={(isListening || isThinking || isSpeaking) ? "/mascote/urso-real-principal-v2.png" : "/mascote/urso-real-principal-v1.png"}
-              alt="Polaris"
-              style={{
-                position: "relative", zIndex: 1, maxHeight: "48vh", maxWidth: "100%", objectFit: "contain",
-                // Aproximação honesta de "boca falando" sobre foto estática
-                // (sem camada de boca de verdade nos assets — ver FASE 4 do
-                // relatório): pequeno pulso de escala+brilho ligado ao
-                // mesmo mouthOpenness que já move a boca real do BearFace.
-                transform: isSpeaking ? `scale(${1 + mouthOpenness * 0.012})` : "scale(1)",
-                filter: isError ? "drop-shadow(0 0 20px rgba(217,117,107,0.5)) saturate(0.7)"
-                  : isSpeaking ? `drop-shadow(0 0 ${20 + mouthOpenness * 14}px rgba(90,170,230,0.6))`
-                  : isListening ? "drop-shadow(0 0 18px rgba(90,170,230,0.4))"
-                  : isThinking ? "drop-shadow(0 0 14px rgba(184,147,90,0.4))"
-                  : "drop-shadow(0 6px 16px rgba(0,0,0,0.35))",
-                animation: (!isThinking && !isSpeaking && !isListening && !isError && !polaris_reduced_motion_ativo()) ? `respirarUrso ${AVATAR_VIVO_CONFIG.avatar.idleBreatheMs}ms ease-in-out infinite` : "none",
-                transition: "filter 0.15s linear, transform 0.1s linear",
-              }}
-            />
             <div className="polaris-mono" style={{ marginTop: 14, fontSize: 13, color: "#9DBBD1", textAlign: "center" }}>
               {isError
                 ? "Algo não saiu como esperado — tenta de novo."
@@ -6843,20 +6867,21 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
 }
 
 function App() {
-  // --- Abertura do app: splash (estrela+urso, ~10s) -> loading (barra,
-  // ~5.5s) -> app de verdade. Cada vídeo toca UMA VEZ (sem loop) e avança
-  // sozinho no onEnded — não trava esperando clique. Fica DEPOIS de todos
-  // os hooks (mesma regra do "if (!token) return <LoginGate/>" logo
-  // abaixo) — um return condicional ANTES de outros useState/useEffect
-  // muda quantos hooks rodam entre uma renderização e outra do mesmo
-  // componente, o que quebra a ordem que o React espera.
+  // --- Abertura do app: um único vídeo de intro (nebulosa -> logo
+  // StarsPolaris -> barra de carregamento, ~15.5s), já vem pronto assim
+  // da fonte, sem precisar de dois arquivos/estágios separados como
+  // antes. Toca UMA VEZ (sem loop) e avança sozinho no onEnded — não
+  // trava esperando clique. Fica DEPOIS de todos os hooks (mesma regra do
+  // "if (!token) return <LoginGate/>" logo abaixo) — um return condicional
+  // ANTES de outros useState/useEffect muda quantos hooks rodam entre uma
+  // renderização e outra do mesmo componente, o que quebra a ordem que o
+  // React espera.
   // Não existe hoje nenhuma inicialização assíncrona que bloqueie o
   // primeiro render de LoginGate/Polaris (token vem sync do localStorage,
   // dados de usuário chegam DEPOIS via useEffect dentro de Polaris sem
   // travar a tela) — então não tem o que "esperar" além do próprio vídeo
-  // de loading acabar. Se um dia entrar uma inicialização de verdade que
-  // possa passar de ~5.5s, é aqui que entra o "segura no último frame".
-  const [stage, setStage] = useState("splash"); // 'splash' | 'loading' | 'app'
+  // de intro acabar.
+  const [stage, setStage] = useState("intro"); // 'intro' | 'app'
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_STORAGE_KEY) || "");
   const [travado, setTravado] = useState(false);
   const [erroBiometria, setErroBiometria] = useState("");
@@ -6975,26 +7000,12 @@ function App() {
     };
   }, [token, travado, resetIdleTimer]);
 
-  if (stage === "splash") {
+  if (stage === "intro") {
     return (
       <video
-        key="splash"
+        key="intro"
         className="polaris-stage-video"
-        src="/videos/starspolaris-splash.mp4"
-        autoPlay
-        muted
-        playsInline
-        onEnded={() => setStage("loading")}
-        style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", objectFit: "cover", zIndex: 0, background: "#0a0f18" }}
-      />
-    );
-  }
-  if (stage === "loading") {
-    return (
-      <video
-        key="loading"
-        className="polaris-stage-video"
-        src="/videos/starspolaris-loading.mp4"
+        src="/videos/starspolaris-intro.mp4"
         autoPlay
         muted
         playsInline
