@@ -6400,11 +6400,19 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                 não mexe em opacity); LISTENING/THINKING/SPEAKING não usam
                 keyframe nenhuma — só o valor real, contínuo, sem "pulsação
                 exagerada" nem período fixo tipo batimento cardíaco. */}
-            {/* Tamanho em min(px, vw) — maior que antes (era fixo em 340/300px)
-                pra preencher mais a tela, mas ainda cabe em telas estreitas
-                sem estourar a largura (vw trava o teto em telas pequenas). */}
+            {/* Tamanho em min(px, vw, vh) — maior que antes (era fixo em
+                340/300px) pra preencher mais a tela, mas sem estourar:
+                vw trava o teto em telas estreitas, vh trava em telas
+                curtas (ex: janela de navegador no laptop, bem menos alta
+                que um celular). BUG CORRIGIDO: o globo é absolutamente
+                posicionado (não ocupa espaço no fluxo normal — quem
+                determina a altura do container é só o texto de status
+                abaixo dele), então aumentar o tamanho sem travar pela
+                altura disponível fazia o globo crescer por cima do botão
+                do microfone em telas curtas, sem o layout "perceber" a
+                sobreposição. */}
             <div className="polaris-avatar-decor" style={{
-              position: "absolute", width: "min(400px, 92vw)", height: "min(400px, 92vw)", borderRadius: "50%", pointerEvents: "none",
+              position: "absolute", width: "min(400px, 92vw, 48vh)", height: "min(400px, 92vw, 48vh)", borderRadius: "50%", pointerEvents: "none",
               border: "1px solid rgba(90,170,230,0.18)",
               animation: `holoVarredura ${AVATAR_VIVO_CONFIG.scene.hologramSpeedMs[AVATAR_VIVO_CONFIG.performance.qualityLevel] || 9000}ms linear infinite`,
             }} />
@@ -6415,14 +6423,14 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                 se sucedendo, não um anel só piscando sozinho. */}
             {[0, 1, 2].map((i) => (
               <div key={`onda-${i}`} className="polaris-avatar-decor" style={{
-                position: "absolute", width: "min(400px, 92vw)", height: "min(400px, 92vw)", borderRadius: "50%", pointerEvents: "none",
+                position: "absolute", width: "min(400px, 92vw, 48vh)", height: "min(400px, 92vw, 48vh)", borderRadius: "50%", pointerEvents: "none",
                 border: `1px solid ${isError ? "rgba(217,117,107,0.5)" : "rgba(90,170,230,0.5)"}`,
                 animation: "ondaChoque 3.6s ease-out infinite",
                 animationDelay: `${i * 1.2}s`,
               }} />
             ))}
             <div style={{
-              position: "absolute", width: "min(360px, 82vw)", height: "min(360px, 82vw)", borderRadius: "50%", overflow: "hidden", pointerEvents: "none",
+              position: "absolute", width: "min(360px, 82vw, 43vh)", height: "min(360px, 82vw, 43vh)", borderRadius: "50%", overflow: "hidden", pointerEvents: "none",
               transform: isSpeaking ? `scale(${1 + mouthOpenness * nucleoVideoCfg.scaleSpeakingRange})` : "scale(1)",
               transition: `transform ${nucleoVideoCfg.transitionMs}ms ease-out`,
               boxShadow: isSpeaking ? `0 0 ${24 + mouthOpenness * 40}px rgba(90,170,230,${0.25 + mouthOpenness * 0.35})` : "none",
