@@ -163,6 +163,7 @@
     min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 14px; padding: 24px; text-align: center;
   }
+  #splash-abertura img { width: 96px; height: 96px; object-fit: contain; animation: respirar 2.6s ease-in-out infinite; }
   #splash-abertura .splash-titulo { font-family: 'Space Grotesk', sans-serif; font-size: 15px; letter-spacing: 0.35em; color: #EDEAE3; font-weight: 600; }
   #splash-abertura .splash-status { font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: #7A8394; }
 </style>
@@ -170,6 +171,7 @@
 <body>
 <div id="root">
   <div id="splash-abertura">
+    <img src="/urso-mascote.png" alt="Polaris" onerror="this.style.display='none'" />
     <div class="splash-titulo">POLARIS</div>
     <div class="splash-status">Carregando…</div>
   </div>
@@ -6989,7 +6991,14 @@ function App() {
         // aberta: qualquer erro de carregamento/decodificação segue
         // direto pro app, igual a um 'ended' normal.
         onError={() => setStage("app")}
-        style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", objectFit: "cover", zIndex: 0, background: "#0a0f18" }}
+        // objectFit "contain", não "cover": o vídeo fonte é 16:9
+        // (widescreen) e a tela de celular é bem mais estreita/alta que
+        // isso — "cover" cortava as bordas laterais pra preencher a tela
+        // toda, levando parte do texto "STARSPOLARIS" (perto da borda)
+        // junto no corte. "contain" mostra o quadro inteiro sempre, com
+        // barras (na cor de fundo, praticamente invisíveis) só quando a
+        // proporção da tela for bem diferente de 16:9.
+        style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", objectFit: "contain", zIndex: 0, background: "#0a0f18" }}
       />
     );
   }
