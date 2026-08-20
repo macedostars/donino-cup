@@ -5709,8 +5709,25 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     }
   }, [restartIfContinuous, iniciarAnaliseAudio, pararLipSync, speakNativo, desbloquearAudio, token]);
 
+  // BUG CORRIGIDO: sem limite de tentativas, esse polling nunca desistia
+  // se o vídeo nunca terminasse de gerar (ou a ação 'verificar_video'
+  // falhasse) — ficava perguntando pro servidor a cada 15s pra sempre,
+  // e cada vídeo pedido empilhava outro polling por cima do anterior,
+  // sobrecarregando o polaris.php (visto em produção: dezenas de
+  // chamadas, alguns 503, minutos de atividade de rede contínua).
+  // MAX_TENTATIVAS_VIDEO * 15s = 10 minutos é tempo de sobra pra
+  // qualquer geração real terminar; passado isso, desiste e avisa em vez
+  // de continuar pra sempre.
+  const MAX_TENTATIVAS_VIDEO = 40;
   const monitorarVideo = useCallback((operationId) => {
+    let tentativas = 0;
     const intervalo = setInterval(async () => {
+      tentativas += 1;
+      if (tentativas > MAX_TENTATIVAS_VIDEO) {
+        clearInterval(intervalo);
+        setMessages((prev) => [...prev, { role: "assistant", content: "Não consegui terminar de gerar o vídeo a tempo. Tenta pedir de novo." }]);
+        return;
+      }
       try {
         const resp = await fetch(POLARIS_API_URL, {
           method: "POST",
@@ -6382,13 +6399,16 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                 não mexe em opacity); LISTENING/THINKING/SPEAKING não usam
                 keyframe nenhuma — só o valor real, contínuo, sem "pulsação
                 exagerada" nem período fixo tipo batimento cardíaco. */}
+            {/* Tamanho em min(px, vw) — maior que antes (era fixo em 340/300px)
+                pra preencher mais a tela, mas ainda cabe em telas estreitas
+                sem estourar a largura (vw trava o teto em telas pequenas). */}
             <div className="polaris-avatar-decor" style={{
-              position: "absolute", width: 340, height: 340, borderRadius: "50%", pointerEvents: "none",
+              position: "absolute", width: "min(400px, 92vw)", height: "min(400px, 92vw)", borderRadius: "50%", pointerEvents: "none",
               border: "1px solid rgba(90,170,230,0.18)",
               animation: `holoVarredura ${AVATAR_VIVO_CONFIG.scene.hologramSpeedMs[AVATAR_VIVO_CONFIG.performance.qualityLevel] || 9000}ms linear infinite`,
             }} />
             <div style={{
-              position: "absolute", width: 300, height: 300, borderRadius: "50%", overflow: "hidden", pointerEvents: "none",
+              position: "absolute", width: "min(360px, 82vw)", height: "min(360px, 82vw)", borderRadius: "50%", overflow: "hidden", pointerEvents: "none",
               transform: isSpeaking ? `scale(${1 + mouthOpenness * nucleoVideoCfg.scaleSpeakingRange})` : "scale(1)",
               transition: `transform ${nucleoVideoCfg.transitionMs}ms ease-out`,
               boxShadow: isSpeaking ? `0 0 ${24 + mouthOpenness * 40}px rgba(90,170,230,${0.25 + mouthOpenness * 0.35})` : "none",
