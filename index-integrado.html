@@ -6451,6 +6451,11 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                   playsInline
                   preload="auto"
                   onEnded={() => setMostrarAberturaVideo(false)}
+                  // Mesma falha aberta do vídeo de intro (App): se esse
+                  // vídeo falhar, 'ended' nunca dispara — sem isso, ficaria
+                  // cobrindo o núcleo pra sempre, travando a Chamada logo
+                  // na abertura.
+                  onError={() => setMostrarAberturaVideo(false)}
                   style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", zIndex: 2 }}
                 />
               )}
@@ -7010,6 +7015,12 @@ function App() {
         muted
         playsInline
         onEnded={() => setStage("app")}
+        // Se o vídeo falhar (arquivo ausente, erro de rede, formato não
+        // suportado), 'ended' nunca dispara — sem isso, o app trava pra
+        // sempre nesta tela e ninguém consegue nem chegar no login. Falha
+        // aberta: qualquer erro de carregamento/decodificação segue
+        // direto pro app, igual a um 'ended' normal.
+        onError={() => setStage("app")}
         style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", objectFit: "cover", zIndex: 0, background: "#0a0f18" }}
       />
     );
