@@ -5317,6 +5317,21 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   const analyserRef = useRef(null);
   const audioElRef = useRef(null);
   const rafIdRef = useRef(null);
+  // BUG CORRIGIDO: voz do boot/onboarding (speechSynthesis ou áudio
+  // ElevenLabs via audioElRef, tocados por speak()/speakNativo()) e o
+  // áudio embutido no vídeo de abertura da Chamada (aberturaVideoRef, som
+  // próprio no .mp4) eram duas fontes independentes — nenhuma checava a
+  // outra antes de começar. Se a pessoa entrasse na Chamada com o boot
+  // ainda falando, as duas vozes tocavam juntas, sobrepostas. Regra geral
+  // pra não repetir essa classe de bug: só UMA fonte de voz por vez em
+  // todo o app — toda vez que uma nova vai começar (aqui ou em qualquer
+  // outra tela), para explicitamente as outras primeiro, nunca conta com
+  // troca de tela/desmontagem de componente pra isso acontecer sozinho.
+  const pararTodaVozAtiva = useCallback(() => {
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    if (audioElRef.current) audioElRef.current.pause();
+    if (aberturaVideoRef.current) aberturaVideoRef.current.pause();
+  }, []);
   // Interface de "chamada" em tela cheia com o Polaris — mesmo `status`
   // (idle/listening/thinking/speaking) que já move o orb do chat normal,
   // só que aqui reage sobre o globo em vídeo (núcleo) em vez do SVG.
@@ -5728,9 +5743,17 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   // autoplay COM SOM aqui não é bloqueado (diferente do núcleo em vídeo,
   // que é sempre muted e por isso nunca precisou dessa janela). Reseta pra
   // false ao fechar, pra tocar de novo na próxima abertura.
+  //
+  // BUG CORRIGIDO: antes disso, entrar na Chamada com o boot/onboarding
+  // ainda falando fazia as duas vozes tocarem juntas (ver pararTodaVozAtiva
+  // acima). Chamado nos dois sentidos da troca (abrindo E fechando) — ao
+  // abrir, para a voz de fora antes do áudio de abertura começar; ao
+  // fechar, para o áudio de abertura (se ainda estiver tocando) antes de
+  // qualquer outra tela com voz própria assumir.
   useEffect(() => {
+    pararTodaVozAtiva();
     setMostrarAberturaVideo(chamadaAberta);
-  }, [chamadaAberta]);
+  }, [chamadaAberta, pararTodaVozAtiva]);
 
   // Reforço do play() com som, dentro do mesmo gesto real (mesmo padrão
   // do antigo áudio de abertura) — o atributo autoPlay sozinho cobre a
@@ -5870,7 +5893,10 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   // a boca é sincronizada por tempo/palavra, não por amplitude.
   const speakNativo = useCallback((text) => {
     if (!window.speechSynthesis) { restartIfContinuous(); return; }
-    window.speechSynthesis.cancel();
+    // Regra geral (só uma voz por vez): para qualquer outra fonte de voz
+    // ativa — incluindo o áudio embutido do vídeo de abertura da Chamada —
+    // antes de começar esta.
+    pararTodaVozAtiva();
     pararLipSync();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = VOICES_LANG;
@@ -5906,7 +5932,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     utter.onend = () => { pararLipSync(); setStatus("idle"); restartIfContinuous(); };
     utter.onerror = () => { pararLipSync(); setStatus("idle"); restartIfContinuous(); };
     window.speechSynthesis.speak(utter);
-  }, [restartIfContinuous, pararLipSync]);
+  }, [restartIfContinuous, pararLipSync, pararTodaVozAtiva]);
 
   // Voz premium (ElevenLabs, áudio real) — tenta primeiro; se a conta não
   // estiver configurada (503, o caso hoje — ELEVENLABS_API_KEY vazia) ou
@@ -5914,6 +5940,10 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   // silenciosamente, sem popup de erro pra pessoa comum e sem travar a
   // conversa sem voz nenhuma.
   const speak = useCallback(async (text) => {
+    // Regra geral (só uma voz por vez): para qualquer outra fonte de voz
+    // ativa — incluindo o áudio embutido do vídeo de abertura da Chamada —
+    // antes de começar esta.
+    pararTodaVozAtiva();
     desbloquearAudio();
     const vozId = localStorage.getItem("polaris_voz_elevenlabs") || "lairjose";
     setStatus("speaking");
@@ -5950,7 +5980,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       console.warn("Voz ElevenLabs indisponível, usando voz nativa:", err);
       speakNativo(text);
     }
-  }, [restartIfContinuous, iniciarAnaliseAudio, pararLipSync, speakNativo, desbloquearAudio, token]);
+  }, [restartIfContinuous, iniciarAnaliseAudio, pararLipSync, speakNativo, desbloquearAudio, token, pararTodaVozAtiva]);
 
   // BUG CORRIGIDO: sem limite de tentativas, esse polling nunca desistia
   // se o vídeo nunca terminasse de gerar (ou a ação 'verificar_video'
