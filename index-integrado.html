@@ -140,6 +140,7 @@
   @keyframes nucleoRespirar { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.025); } }
   @keyframes holoVarredura { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
   @keyframes ondaChoque { 0% { transform: scale(1); opacity: 0.8; } 100% { transform: scale(1.55); opacity: 0; } }
+  @keyframes polarisBarraCarregando { from { width: 0%; } to { width: 100%; } }
   @keyframes holoLinhaFlicker { 0%, 100% { opacity: 0.18; } 45% { opacity: 0.5; } 55% { opacity: 0.22; } }
   @keyframes holoParticula { 0% { transform: translateY(0) scale(0.5); opacity: 0; } 15% { opacity: 0.9; } 100% { transform: translateY(-120px) scale(1); opacity: 0; } }
 
@@ -6897,21 +6898,30 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
 }
 
 function App() {
-  // --- Abertura do app: um único vídeo de intro (nebulosa -> logo
-  // StarsPolaris -> barra de carregamento, ~15.5s), já vem pronto assim
-  // da fonte, sem precisar de dois arquivos/estágios separados como
-  // antes. Toca UMA VEZ (sem loop) e avança sozinho no onEnded — não
-  // trava esperando clique. Fica DEPOIS de todos os hooks (mesma regra do
-  // "if (!token) return <LoginGate/>" logo abaixo) — um return condicional
-  // ANTES de outros useState/useEffect muda quantos hooks rodam entre uma
-  // renderização e outra do mesmo componente, o que quebra a ordem que o
-  // React espera.
+  // --- Abertura do app: fundo em vídeo (o mesmo loop de galáxia do chat
+  // — escuro, abstrato, sem texto cravado perto da borda, então nunca
+  // corta nada em "cover" tela cheia em qualquer proporção de tela,
+  // diferente do vídeo de intro anterior que tinha logo/texto compostos
+  // nele mesmo). "POLARIS" + barra de carregando são texto/CSS por cima
+  // (INTRO_DURACAO_MS abaixo), não cravados no vídeo — dá controle total
+  // do encaixe na tela sem depender de gerar vídeo novo. Avança sozinho
+  // depois de INTRO_DURACAO_MS — não trava esperando clique. Fica DEPOIS
+  // de todos os hooks (mesma regra do "if (!token) return <LoginGate/>"
+  // logo abaixo) — um return condicional ANTES de outros useState/
+  // useEffect muda quantos hooks rodam entre uma renderização e outra do
+  // mesmo componente, o que quebra a ordem que o React espera.
   // Não existe hoje nenhuma inicialização assíncrona que bloqueie o
   // primeiro render de LoginGate/Polaris (token vem sync do localStorage,
   // dados de usuário chegam DEPOIS via useEffect dentro de Polaris sem
-  // travar a tela) — então não tem o que "esperar" além do próprio vídeo
-  // de intro acabar.
+  // travar a tela) — então não tem o que "esperar" além do tempo fixo da
+  // intro.
+  const INTRO_DURACAO_MS = 3200;
   const [stage, setStage] = useState("intro"); // 'intro' | 'app'
+  useEffect(() => {
+    if (stage !== "intro") return;
+    const t = setTimeout(() => setStage("app"), INTRO_DURACAO_MS);
+    return () => clearTimeout(t);
+  }, [stage]);
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_STORAGE_KEY) || "");
   const [travado, setTravado] = useState(false);
   const [erroBiometria, setErroBiometria] = useState("");
@@ -7032,44 +7042,28 @@ function App() {
 
   if (stage === "intro") {
     return (
-      <div style={{ position: "fixed", inset: 0, background: "#0a0f18", overflow: "hidden" }}>
-        {/* Camada de fundo: o MESMO vídeo, borrado e escurecido, em "cover"
-            (preenche a tela toda, sem se preocupar com corte — ninguém
-            repara detalhe numa camada borrada). Resolve o "contain" sozinho
-            parecer 'vídeo em meia tela' (barras pretas em cima/embaixo em
-            tela de celular, 16:9 numa tela bem mais alta que larga) sem
-            voltar a cortar o texto "STARSPOLARIS" do vídeo nítido em cima —
-            preenche visualmente a tela inteira com o clima do próprio
-            vídeo, técnica igual à do YouTube/Instagram pra conteúdo com
-            proporção diferente da tela. */}
+      <div className="polaris-stage-video" style={{ position: "fixed", inset: 0, background: "#0a0f18", overflow: "hidden", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+        {/* Fundo: loop de galáxia (mesmo vídeo do fundo do chat) — escuro,
+            abstrato, sem texto cravado perto da borda, então "cover" tela
+            cheia nunca corta nada de importante em nenhuma proporção de
+            tela (ao contrário do vídeo de intro anterior, que tinha
+            logo/texto compostos nele mesmo e não tinha como controlar o
+            enquadramento). "POLARIS" e a barra de carregando abaixo são
+            texto/CSS por cima, não cravados em vídeo nenhum. */}
         <video
-          key="intro-fundo"
-          autoPlay muted playsInline aria-hidden="true"
-          src="/videos/starspolaris-intro.mp4"
-          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", filter: "blur(40px) brightness(0.45)", transform: "scale(1.1)" }}
+          autoPlay muted loop playsInline aria-hidden="true"
+          src="/videos/starspolaris-chat-bg.mp4"
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
         />
-        <video
-          key="intro"
-          className="polaris-stage-video"
-          src="/videos/starspolaris-intro.mp4"
-          autoPlay
-          muted
-          playsInline
-          onEnded={() => setStage("app")}
-          // Se o vídeo falhar (arquivo ausente, erro de rede, formato não
-          // suportado), 'ended' nunca dispara — sem isso, o app trava pra
-          // sempre nesta tela e ninguém consegue nem chegar no login. Falha
-          // aberta: qualquer erro de carregamento/decodificação segue
-          // direto pro app, igual a um 'ended' normal.
-          onError={() => setStage("app")}
-          // objectFit "contain", não "cover": o vídeo fonte é 16:9
-          // (widescreen) e a tela de celular é bem mais estreita/alta que
-          // isso — "cover" cortava as bordas laterais pra preencher a tela
-          // toda, levando parte do texto "STARSPOLARIS" (perto da borda)
-          // junto no corte. "contain" mostra o quadro inteiro sempre; a
-          // camada de fundo borrada acima cobre a barra que sobraria.
-          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", zIndex: 1 }}
-        />
+        <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.25)" }} />
+        <div style={{ position: "relative", display: "flex", flexDirection: "column", alignItems: "center", gap: 14, padding: 24 }}>
+          <div className="polaris-titulo-premium" style={{ fontSize: 34, fontWeight: 700, color: "#EDEAE3" }}>POLARIS</div>
+          <div className="polaris-mono" style={{ fontSize: 10, letterSpacing: "0.14em", color: "#9DBBD1" }}>STARSPOLARIS</div>
+          <div style={{ width: 180, height: 3, borderRadius: 999, background: "rgba(90,170,230,0.18)", overflow: "hidden", marginTop: 10 }}>
+            <div style={{ height: "100%", background: "linear-gradient(90deg, #5AAAE6, #B8935A)", animation: `polarisBarraCarregando ${INTRO_DURACAO_MS}ms linear forwards` }} />
+          </div>
+          <div className="polaris-mono" style={{ fontSize: 11, color: "#7A8394" }}>Carregando…</div>
+        </div>
       </div>
     );
   }
