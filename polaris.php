@@ -672,6 +672,7 @@ $ACOES_NIVEL_MINIMO = [
     'diagnostico_conexao' => 'master',
     'diagnostico_saude' => 'master',
     'diagnostico_conectores' => 'master',
+    'historico_gastos' => 'master',
 ];
 $nivelExigidoAcao = $ACOES_NIVEL_MINIMO[$acaoSolicitada] ?? null;
 if ($nivelExigidoAcao === 'admin' && !$currentUserIsAdmin) {
@@ -2235,6 +2236,38 @@ if (($body['acao'] ?? '') === 'diagnostico_conectores') {
         ];
     }
     echo json_encode(['ok' => true, 'conectores' => $listaConectoresDiag]);
+    exit;
+}
+
+// --- Histórico de gastos (Master-only) — Tarefa 2 da ORDEM DIRETA de
+// 2026-08-21: visão contínua de gasto por dia (não só "Custo hoje" nem só
+// o resumo dentro do Dashboard Executivo). Reaproveita polaris_registrar_custo()
+// / COST_FILE já existente — nenhum log paralelo novo. ---
+if (($body['acao'] ?? '') === 'historico_gastos') {
+    $diasSolicitados = (int) ($body['dias'] ?? 30);
+    if ($diasSolicitados < 1) $diasSolicitados = 1;
+    if ($diasSolicitados > 90) $diasSolicitados = 90; // COST_FILE só guarda os últimos 90 dias
+    $provedorFiltro = $body['provedor'] ?? null;
+    if ($provedorFiltro === '') $provedorFiltro = null;
+
+    $historico = polaris_historico_gastos($diasSolicitados, $provedorFiltro);
+    echo json_encode([
+        'ok' => true,
+        'dias' => $diasSolicitados,
+        'provedor_filtro' => $provedorFiltro,
+        'serie' => $historico['serie'],
+        'provedores_disponiveis' => $historico['provedores_disponiveis'],
+        'total_periodo_usd' => $historico['total_periodo_usd'],
+        // Transparência (instrução dura: não inventar dado) — o que cada
+        // provedor representa em precisão hoje, pro Master decidir com
+        // informação real, não um gráfico que parece mais preciso do que é.
+        'metodologia' => [
+            'anthropic' => 'Majoritariamente real (por token, chat principal via Claude); uma fração é estimativa fixa (documento R$0,01 e ação de conector R$0,005 por chamada).',
+            'openai' => 'Estimativa fixa por chamada — provedor compartilhado entre "gerar imagem" e "chat com modelo alternativo", não dá pra separar os dois no dado salvo hoje.',
+            'google' => 'Estimativa fixa por chamada — provedor compartilhado entre "gerar vídeo" e "chat com modelo alternativo", mesma limitação do openai acima.',
+            'elevenlabs_voz' => 'Estimativa por caractere convertido, não o custo real devolvido pela API da ElevenLabs (ela não expõe custo por chamada).',
+        ],
+    ]);
     exit;
 }
 
@@ -4561,6 +4594,53 @@ function polaris_gasto_hoje_provedor($userSlug, $provedor) {
     $hoje = $costs[date('Y-m-d')] ?? null;
     if (!is_array($hoje)) return 0;
     return $hoje['por_usuario_provedor'][$userSlug][$provedor] ?? 0;
+}
+
+// --- Histórico de gastos (Master-only, Tarefa 2 da ORDEM DIRETA de
+// 2026-08-21): série diária a partir do MESMO COST_FILE que já alimenta
+// "Custo hoje" e o Fundo de Infra — sem log paralelo novo. O filtro por
+// 'provedor' é o nível de detalhe real que existe hoje (anthropic/openai/
+// google/elevenlabs_voz); NÃO existe uma categoria por tipo de uso
+// (chat/imagem/vídeo) separada de provedor — 'openai' é compartilhado
+// entre "gerar imagem" e "chat com modelo alternativo", e 'google' entre
+// "gerar vídeo" e o mesmo chat alternativo — então filtrar por provedor
+// não equivale a filtrar por categoria de uso (ver 'metodologia' na
+// resposta da ação, que documenta isso pro Master, não esconde). ---
+function polaris_historico_gastos($dias, $provedor = null) {
+    $costs = [];
+    if (file_exists(COST_FILE)) {
+        $costs = json_decode(@file_get_contents(COST_FILE), true) ?: [];
+    }
+    ksort($costs);
+    $datasRecentes = array_slice(array_keys($costs), -$dias, null, true);
+
+    $provedoresVistos = [];
+    $serie = [];
+    foreach ($datasRecentes as $data) {
+        $porUsuarioProvedor = $costs[$data]['por_usuario_provedor'] ?? [];
+        $totalDoDia = 0;
+        $porProvedorDoDia = [];
+        foreach ($porUsuarioProvedor as $porProvedor) {
+            foreach ($porProvedor as $nomeProvedor => $valor) {
+                $provedoresVistos[$nomeProvedor] = true;
+                $porProvedorDoDia[$nomeProvedor] = ($porProvedorDoDia[$nomeProvedor] ?? 0) + $valor;
+                if ($provedor === null || $provedor === $nomeProvedor) {
+                    $totalDoDia += $valor;
+                }
+            }
+        }
+        $serie[] = [
+            'data' => $data,
+            'total_usd' => round($totalDoDia, 4),
+            'por_provedor_usd' => array_map(function ($v) { return round($v, 4); }, $porProvedorDoDia),
+        ];
+    }
+
+    return [
+        'serie' => $serie,
+        'provedores_disponiveis' => array_keys($provedoresVistos),
+        'total_periodo_usd' => round(array_sum(array_column($serie, 'total_usd')), 4),
+    ];
 }
 
 // ============================================================

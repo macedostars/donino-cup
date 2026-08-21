@@ -2006,6 +2006,138 @@ function DiagnosticoView({ T, token }) {
   );
 }
 
+// --- Gastos contínuos (Master-only, Tarefa 2 da ORDEM DIRETA de
+// 2026-08-21): série diária de gasto, reaproveitando o MESMO
+// polaris_registrar_custo()/COST_FILE de sempre — nada de log paralelo.
+// Diferente do "Custo hoje" (só o dia atual) e do Fundo de Infra (só um
+// resumo dentro do Dashboard Executivo), aqui dá pra olhar o histórico. ---
+const PERIODOS_GASTOS = [
+  { dias: 7, nome: "7 dias" },
+  { dias: 30, nome: "30 dias" },
+  { dias: 90, nome: "90 dias (máximo guardado)" },
+];
+
+function GastosContinuosView({ T, token }) {
+  const [dias, setDias] = useState(30);
+  const [provedorFiltro, setProvedorFiltro] = useState("");
+  const [dados, setDados] = useState(null);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState("");
+
+  useEffect(() => {
+    setCarregando(true);
+    setErro("");
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "historico_gastos", dias, provedor: provedorFiltro || undefined }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!data.ok) { setErro(data.erro || "Não consegui carregar o histórico de gastos."); return; }
+        setDados(data);
+      })
+      .catch(() => setErro("Falha ao falar com o servidor."))
+      .finally(() => setCarregando(false));
+  }, [token, dias, provedorFiltro]);
+
+  const serie = dados?.serie || [];
+  const maiorValorDoDia = Math.max(0.0001, ...serie.map((d) => d.total_usd));
+
+  return (
+    <div>
+      <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginBottom: 14, lineHeight: 1.7 }}>
+        Gasto por dia, não só o dia de hoje — mesmo registro de custo que já alimenta "Custo hoje" e o Fundo de Infra, sem log paralelo novo. O filtro de provedor é o nível de detalhe real que existe hoje; não é o mesmo que categoria de uso (veja o aviso de metodologia abaixo do gráfico).
+      </div>
+
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+        {PERIODOS_GASTOS.map((p) => (
+          <button
+            key={p.dias}
+            onClick={() => setDias(p.dias)}
+            className="polaris-mono"
+            style={{
+              padding: "6px 12px", borderRadius: 999, fontSize: 11, cursor: "pointer",
+              border: `1px solid ${dias === p.dias ? T.accent : T.border2}`,
+              background: dias === p.dias ? "rgba(184,147,90,0.16)" : "transparent",
+              color: dias === p.dias ? T.accent : T.muted3,
+            }}
+          >
+            {p.nome}
+          </button>
+        ))}
+        {dados?.provedores_disponiveis?.length > 0 && (
+          <select
+            value={provedorFiltro}
+            onChange={(e) => setProvedorFiltro(e.target.value)}
+            className="polaris-mono"
+            style={{ background: T.input, border: `1px solid ${T.border2}`, borderRadius: 6, padding: "4px 8px", color: T.text, fontSize: 10.5 }}
+          >
+            <option value="">Todos os provedores</option>
+            {dados.provedores_disponiveis.map((p) => (
+              <option key={p} value={p}>{p}</option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>Carregando…</div>}
+      {erro && <div style={{ color: T.error, fontSize: 13, padding: "12px 0" }}>{erro}</div>}
+
+      {!carregando && !erro && dados && (
+        <div>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 14 }}>
+            <span style={{ fontSize: 22, fontWeight: 700, color: T.text }}>${dados.total_periodo_usd.toFixed(3)}</span>
+            <span style={{ fontSize: 12, color: T.muted }}>
+              no período{provedorFiltro ? ` (só ${provedorFiltro})` : " (todos os provedores)"}
+            </span>
+          </div>
+
+          {serie.length === 0 && (
+            <div className="polaris-mono" style={{ fontSize: 11, color: T.faint, padding: "12px 0" }}>Nenhum gasto registrado nesse período.</div>
+          )}
+
+          {serie.length > 0 && (
+            <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 120, marginBottom: 10, overflowX: "auto" }}>
+              {serie.map((d) => (
+                <div key={d.data} title={`${d.data}: $${d.total_usd.toFixed(3)}`} style={{ display: "flex", flexDirection: "column", alignItems: "center", flex: "1 0 6px", minWidth: 6 }}>
+                  <div style={{
+                    width: "100%", borderRadius: "3px 3px 0 0",
+                    background: "linear-gradient(180deg,#B8935A,#8354E8)",
+                    height: `${Math.max(2, (d.total_usd / maiorValorDoDia) * 100)}px`,
+                  }} />
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div style={{ maxHeight: 220, overflowY: "auto", border: `1px solid ${T.borderSoft}`, borderRadius: 10 }}>
+            {[...serie].reverse().map((d) => (
+              <div key={d.data} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "7px 12px", borderBottom: `1px solid ${T.borderSoft}` }}>
+                <span className="polaris-mono" style={{ fontSize: 11, color: T.muted3 }}>{d.data}</span>
+                <span className="polaris-mono" style={{ fontSize: 11.5, color: T.text, fontWeight: 600 }}>${d.total_usd.toFixed(3)}</span>
+              </div>
+            ))}
+          </div>
+
+          {dados.metodologia && (
+            <div style={{ marginTop: 16, background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 10, padding: "10px 12px" }}>
+              <div className="polaris-mono" style={{ fontSize: 10.5, color: T.accent, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 6 }}>
+                Precisão por provedor (não inventado — o que é real vs. estimado)
+              </div>
+              {Object.entries(dados.metodologia).map(([prov, texto]) => (
+                <div key={prov} className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, lineHeight: 1.6, marginBottom: 4 }}>
+                  <strong style={{ color: T.muted3 }}>{prov}:</strong> {texto}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const REDES_SOCIAIS_CONECTORES = [
   { chave: "whatsapp", nome: "WhatsApp", campos: ["para_numero", "texto"] },
   { chave: "instagram", nome: "Instagram", campos: ["texto", "url_midia"] },
@@ -3910,6 +4042,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     { grupo: "sistema", Icon: IconMencao, nome: "Menções ao seu nome", detalhe: "Registra quando alguém menciona \"Sérgio\" numa conversa (log, não notificação em tempo real ainda)", acao: abrirMencoes, acaoLabel: "Ver menções", apenasAdmin: true },
     { grupo: "sistema", Icon: IconFinanceiro, nome: "Painel de tarefas", detalhe: "Tarefas de todas as pessoas, com tempo total — restrito ao Master Admin", acao: () => setVista("tarefasadmin"), acaoLabel: "Ver painel", apenasAdmin: true, apenasMaster: true },
     { grupo: "sistema", Icon: IconCusto, nome: "Diagnóstico", detalhe: "Configuração, conexão, saúde geral e conectores — só leitura, restrito ao Master Admin", acao: () => setVista("diagnostico"), acaoLabel: "Ver diagnóstico", apenasAdmin: true, apenasMaster: true },
+    { grupo: "sistema", Icon: IconCusto, nome: "Gastos contínuos", detalhe: "Gasto por dia (não só hoje), com filtro de período e provedor — restrito ao Master Admin", acao: () => setVista("gastosContinuos"), acaoLabel: "Ver gastos", apenasAdmin: true, apenasMaster: true },
     // --- Guias passo a passo: um item por guia que essa pessoa tem
     // permissão de área pra ver — a lista já vem filtrada do backend
     // (acao "guias_disponiveis"), então quem não tem a área nem tem o
@@ -4460,6 +4593,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         {vista === "conectoresRisco" && <ConectoresRiscoView T={T} token={token} />}
         {vista === "aparencia" && <AparenciaView T={T} tema={tema} modo={modo} setTema={setTema} setModo={setModo} />}
         {vista === "diagnostico" && <DiagnosticoView T={PALETA_GELO_POLAR_FIXA} token={token} />}
+        {vista === "gastosContinuos" && <GastosContinuosView T={PALETA_GELO_POLAR_FIXA} token={token} />}
 
         {vista === "precadastros" && (
           <div>
