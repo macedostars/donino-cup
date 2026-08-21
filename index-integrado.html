@@ -6653,7 +6653,10 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             )}
             <div style={{ fontSize: 13, color: T.faint }}>Fale ou digite algo pra começar.</div>
             <RelogioClima T={T} />
-            <FamiliaUrsosNaNeve />
+            {/* Ursos correndo + neve — só no modo Sol (dia). No modo Lua
+                (noite) o fundo já é o vídeo de galáxia; a cena de neve
+                competia visualmente com ele em vez de somar. */}
+            {modo === "sol" && <FamiliaUrsosNaNeve />}
           </div>
         )}
         {messages.map((m, i) => (
