@@ -673,6 +673,7 @@ $ACOES_NIVEL_MINIMO = [
     'diagnostico_saude' => 'master',
     'diagnostico_conectores' => 'master',
     'historico_gastos' => 'master',
+    'saldos_apis' => 'master',
 ];
 $nivelExigidoAcao = $ACOES_NIVEL_MINIMO[$acaoSolicitada] ?? null;
 if ($nivelExigidoAcao === 'admin' && !$currentUserIsAdmin) {
@@ -2268,6 +2269,110 @@ if (($body['acao'] ?? '') === 'historico_gastos') {
             'elevenlabs_voz' => 'Estimativa por caractere convertido, não o custo real devolvido pela API da ElevenLabs (ela não expõe custo por chamada).',
         ],
     ]);
+    exit;
+}
+
+// --- Saldos reais de API por provedor (Master-only) — Tarefa 3 da ORDEM
+// DIRETA de 2026-08-21. Investigado provedor por provedor: só 2 dos 5
+// (ElevenLabs, MercadoPago) expõem endpoint real de saldo/crédito
+// acessível pela credencial já configurada aqui. Os outros 3 (Anthropic,
+// OpenAI, Gemini/Google AI) NÃO têm — reportado como indisponível, com o
+// motivo real, NUNCA simulado/aproximado (instrução dura da tarefa). ---
+if (($body['acao'] ?? '') === 'saldos_apis') {
+    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+    require_once __DIR__ . '/conectores.php';
+
+    $saldos = [];
+
+    // Anthropic: sem endpoint público de saldo/crédito restante. Existe
+    // uma Admin API separada (exige "Admin API Key", diferente da chave
+    // usada pelo chat) com relatório de USO e CUSTO — não de saldo.
+    $saldos['anthropic'] = [
+        'disponivel' => false,
+        'motivo' => 'A API da Anthropic não expõe endpoint de saldo/crédito restante. Existe uma Admin API separada (exige uma "Admin API Key" diferente da chave usada pelo chat) com relatório de uso e custo — não de saldo disponível.',
+    ];
+
+    // OpenAI: os endpoints antigos de billing (/dashboard/billing/*)
+    // eram não-documentados, ligados à sessão do painel (não à API key),
+    // e foram descontinuados — não existe mais endpoint oficial de saldo
+    // acessível pela chave de API comum.
+    $saldos['openai'] = [
+        'disponivel' => false,
+        'motivo' => 'A OpenAI não tem mais um endpoint oficial de saldo acessível pela API key comum — os endpoints antigos de billing eram não-documentados (ligados à sessão do painel, não à chave de API) e foram descontinuados.',
+    ];
+
+    // Gemini: a chave usada aqui (GEMINI_API_KEY) é da Generative
+    // Language API / AI Studio, que não expõe saldo. Só a API de Cloud
+    // Billing do Google Cloud mostraria isso, e exige credencial de
+    // projeto GCP + permissão de billing — diferente da chave usada aqui.
+    $saldos['google'] = [
+        'disponivel' => false,
+        'motivo' => 'A chave usada (Generative Language API / AI Studio) não expõe saldo. Só a API de Cloud Billing do Google Cloud mostraria isso, e exige credencial de projeto GCP + permissão de billing — diferente da chave de API usada aqui.',
+    ];
+
+    // ElevenLabs: endpoint real de cota (GET /v1/user/subscription) —
+    // devolve caracteres usados/limite do período (não em dinheiro), mas
+    // é o dado real de "quanto ainda dá pra usar" que a API expõe.
+    if (polaris_conector_configurado('ELEVENLABS_API_KEY')) {
+        $chSaldoEl = curl_init('https://api.elevenlabs.io/v1/user/subscription');
+        curl_setopt_array($chSaldoEl, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => ['xi-api-key: ' . trim(ELEVENLABS_API_KEY)],
+            CURLOPT_TIMEOUT => 8,
+        ]);
+        $respSaldoEl = curl_exec($chSaldoEl);
+        $codigoSaldoEl = curl_getinfo($chSaldoEl, CURLINFO_HTTP_CODE);
+        curl_close($chSaldoEl);
+        $dadosSaldoEl = json_decode($respSaldoEl, true);
+        if ($codigoSaldoEl >= 200 && $codigoSaldoEl < 300 && is_array($dadosSaldoEl)) {
+            $usadosEl = $dadosSaldoEl['character_count'] ?? null;
+            $limiteEl = $dadosSaldoEl['character_limit'] ?? null;
+            $saldos['elevenlabs'] = [
+                'disponivel' => true,
+                'tipo' => 'cota_caracteres',
+                'caracteres_usados' => $usadosEl,
+                'caracteres_limite' => $limiteEl,
+                'caracteres_restantes' => ($usadosEl !== null && $limiteEl !== null) ? max(0, $limiteEl - $usadosEl) : null,
+                'proxima_renovacao' => isset($dadosSaldoEl['next_character_count_reset_unix'])
+                    ? date('Y-m-d H:i:s', $dadosSaldoEl['next_character_count_reset_unix']) : null,
+                'plano' => $dadosSaldoEl['tier'] ?? null,
+            ];
+        } else {
+            $saldos['elevenlabs'] = ['disponivel' => false, 'motivo' => 'Chamada real à API falhou.', 'http_code' => $codigoSaldoEl ?: null];
+        }
+    } else {
+        $saldos['elevenlabs'] = ['disponivel' => false, 'motivo' => 'ELEVENLABS_API_KEY não configurada.'];
+    }
+
+    // MercadoPago: endpoint real de saldo em conta — não é "crédito de
+    // API", é o próprio dinheiro disponível na conta MP conectada.
+    if (polaris_conector_configurado('MERCADOPAGO_ACCESS_TOKEN')) {
+        $chSaldoMp = curl_init('https://api.mercadopago.com/v1/account/balance');
+        curl_setopt_array($chSaldoMp, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . MERCADOPAGO_ACCESS_TOKEN],
+            CURLOPT_TIMEOUT => 8,
+        ]);
+        $respSaldoMp = curl_exec($chSaldoMp);
+        $codigoSaldoMp = curl_getinfo($chSaldoMp, CURLINFO_HTTP_CODE);
+        curl_close($chSaldoMp);
+        $dadosSaldoMp = json_decode($respSaldoMp, true);
+        if ($codigoSaldoMp >= 200 && $codigoSaldoMp < 300 && is_array($dadosSaldoMp)) {
+            $saldos['mercadopago'] = [
+                'disponivel' => true,
+                'tipo' => 'saldo_conta',
+                'saldo_disponivel' => $dadosSaldoMp['available_balance'] ?? null,
+                'saldo_indisponivel' => $dadosSaldoMp['unavailable_balance'] ?? null,
+                'moeda' => $dadosSaldoMp['currency_id'] ?? null,
+            ];
+        } else {
+            $saldos['mercadopago'] = ['disponivel' => false, 'motivo' => 'Chamada real à API falhou (endpoint pode exigir permissão extra do token).', 'http_code' => $codigoSaldoMp ?: null];
+        }
+    } else {
+        $saldos['mercadopago'] = ['disponivel' => false, 'motivo' => 'MERCADOPAGO_ACCESS_TOKEN não configurado.'];
+    }
+
+    echo json_encode(['ok' => true, 'saldos' => $saldos]);
     exit;
 }
 
