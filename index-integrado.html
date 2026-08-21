@@ -5915,18 +5915,40 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     if (!SpeechRecognition) { setSupportsSpeech(false); return; }
     const recognition = new SpeechRecognition();
     recognition.lang = VOICES_LANG;
-    recognition.continuous = false;
-    recognition.interimResults = false;
 
+    // BUG CORRIGIDO (causa real de "demora, não escuta bem, troca palavra"
+    // no Modo Contínuo): antes, mesmo o Modo Contínuo usava uma sessão de
+    // reconhecimento de UMA FRASE SÓ (continuous=false) — pra "continuar
+    // ouvindo", o código dependia de reiniciar uma sessão nova a cada
+    // frase, com um atraso de 400ms no meio (restartIfContinuous). Nesse
+    // intervalo o reconhecimento fica DESLIGADO — se a pessoa continuasse
+    // falando (fala natural raramente tem pausa exata ali), o começo da
+    // frase seguinte se perdia, resultando em palavra trocada/faltando ou
+    // a palavra de ativação "polaris" nunca sendo captada (silenciosamente
+    // descartado, sem nem avisar — parecia "não responde"). No modo
+    // contínuo, a sessão agora fica de verdade contínua (continuous=true),
+    // sem parar entre frases — reiniciar só continua acontecendo se o
+    // reconhecimento realmente encerrar sozinho (erro/timeout do
+    // navegador), não mais a cada frase reconhecida.
     recognition.onresult = (event) => {
-      const transcript = event.results[0][0].transcript;
-      if (continuousModeRef.current) {
+      const modoContinuo = continuousModeRef.current;
+      if (!modoContinuo) {
+        const transcript = event.results[0][0].transcript;
+        handleUserMessage(transcript);
+        return;
+      }
+      // interimResults=true no modo contínuo (ver abaixo) faz esse evento
+      // disparar várias vezes por frase — só processa quando o trecho
+      // realmente terminou (isFinal), senão a mesma fala seria enviada
+      // incompleta várias vezes.
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const resultado = event.results[i];
+        if (!resultado.isFinal) continue;
+        const transcript = resultado[0].transcript;
         const lower = transcript.toLowerCase();
-        if (!lower.includes(WAKE_WORD)) { restartIfContinuous(); return; }
+        if (!lower.includes(WAKE_WORD)) continue; // sem a palavra de ativação, ignora essa frase — a sessão continua ouvindo sozinha, sem precisar reiniciar
         const cleaned = transcript.replace(new RegExp(WAKE_WORD, "i"), "").trim();
         handleUserMessage(cleaned || transcript);
-      } else {
-        handleUserMessage(transcript);
       }
     };
     recognition.onerror = (event) => {
@@ -5935,14 +5957,22 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         setErrorMsg("Permissão de microfone negada. Use o campo de texto abaixo.");
         setContinuousMode(false);
         mostrarErroTransiente();
-      } else if (event.error !== "no-speech") {
+      } else if (event.error === "no-speech") {
+        restartIfContinuous();
+      } else {
         setErrorMsg("Não consegui ouvir direito. Tente de novo.");
         mostrarErroTransiente();
-      } else if (continuousModeRef.current) {
+        // Erro recuperável (rede, captura de áudio, etc) durante o Modo
+        // Contínuo — sem isso, o modo contínuo morria calado no primeiro
+        // erro transitório, e só voltava se a pessoa desligasse/religasse
+        // manualmente. Autocura, igual ao "no-speech".
         restartIfContinuous();
       }
     };
-    recognition.onend = () => { setStatus((s) => (s === "listening" ? "idle" : s)); };
+    recognition.onend = () => {
+      setStatus((s) => (s === "listening" ? "idle" : s));
+      restartIfContinuous();
+    };
     recognitionRef.current = recognition;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -5980,6 +6010,13 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       return;
     }
     setStatus("listening");
+    // Contínua de verdade (continuous=true) só no Modo Contínuo — é isso
+    // que elimina o intervalo surdo entre frases (ver comentário no
+    // useEffect de setup do recognition). No toque avulso (não contínuo)
+    // continua false: uma frase, reconhece, encerra — comportamento de
+    // sempre, sem mudança.
+    recognitionRef.current.continuous = continuousModeRef.current;
+    recognitionRef.current.interimResults = continuousModeRef.current;
     try { recognitionRef.current.start(); } catch (e) {
       setErrorMsg("Não consegui iniciar o reconhecimento de voz.");
       setStatus("idle");
