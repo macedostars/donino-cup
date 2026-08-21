@@ -4131,8 +4131,37 @@ if (($body['acao'] ?? '') === 'checkout_self_service') {
 function polaris_catalogo_guias() {
     return defined('POLARIS_GUIAS') ? POLARIS_GUIAS : [];
 }
+
+// --- Manual de funcionalidades pro Assistente de Dúvidas do próprio app
+// (Tarefa 2 da ORDEM DIRETA de 2026-08-21) — reaproveita o MESMO
+// catálogo POLARIS_GUIAS, sem criar um segundo sistema de conteúdo. Só
+// os itens SEM 'area' entram aqui (recursos gerais do Polaris, abertos a
+// todo mundo); guias de área (processos de negócio como Bling, produção
+// etc.) ficam de fora de propósito — são específicos de quem tem aquela
+// área, não fariam sentido virar contexto solto na conversa de qualquer
+// pessoa. Cada entrada usa um campo novo, 'resumo' (texto curto pro
+// chat responder direto), que convive com 'titulo'/'area'/'url' já
+// existentes sem mudar o formato deles. ---
+function polaris_manual_app_contexto() {
+    $itensGerais = [];
+    foreach (polaris_catalogo_guias() as $slugGuia => $infoGuia) {
+        $area = $infoGuia['area'] ?? '';
+        if ($area === '' || $area === null) {
+            $resumo = trim($infoGuia['resumo'] ?? '');
+            if ($resumo === '') continue;
+            $titulo = $infoGuia['titulo'] ?? $slugGuia;
+            $itensGerais[] = "- {$titulo}: {$resumo}";
+        }
+    }
+    return $itensGerais ? implode("\n", $itensGerais) : '';
+}
 function polaris_usuario_tem_area($infoUsuario, $area) {
     if (!empty($infoUsuario['admin'])) return true;
+    // Guia sem 'area' definida (string vazia ou null) = recurso geral,
+    // aberto a todo mundo — não deve ficar escondido atrás de uma área
+    // que ninguém tem. Só entra na checagem de área quando o guia
+    // realmente declarar uma.
+    if ($area === '' || $area === null) return true;
     return in_array($area, $infoUsuario['areas'] ?? [], true);
 }
 
@@ -4972,6 +5001,18 @@ $linhaSentinelConfidencial = ($currentUserIsMasterAdmin || $currentUserSlug === 
     ? " Também existe uma quinta linha, DNL Luxury — informação sigilosa, não mencione isso a mais ninguém além de Sérgio e Daniela."
     : "";
 
+// Assistente de dúvidas sobre o próprio app (Tarefa 2 da ORDEM DIRETA de
+// 2026-08-21) — escopo bem separado do CONTEXTO DO NEGÓCIO acima, de
+// propósito: uma pergunta sobre "como eu vejo minhas conversas" nunca
+// deve tocar em dado de Macedo Stars/Sentinel, e vice-versa. Some por
+// completo do prompt (string vazia) enquanto não houver nenhum item
+// geral com 'resumo' cadastrado em POLARIS_GUIAS — não força uma seção
+// vazia na conversa.
+$manualAppTexto = polaris_manual_app_contexto();
+$linhaManualApp = $manualAppTexto !== ''
+    ? "\n\nDÚVIDAS SOBRE COMO USAR O PRÓPRIO APP POLARIS (diferente do negócio acima — nunca confunda os dois):\nSe a pergunta for sobre como usar um recurso do próprio Polaris (o app em si, não a Macedo Stars/Sentinel) — por exemplo \"como eu vejo X\", \"pra que serve Y\", \"onde eu acho Z\" — responda direto usando SÓ o que está listado abaixo. Nunca invente um recurso que não está nessa lista; se a dúvida da pessoa não estiver coberta aqui, diga com honestidade que não tem certeza e sugira falar com o admin, em vez de arriscar uma resposta errada.\n{$manualAppTexto}"
+    : "";
+
 // Free tem um pouco mais de moderação na profundidade (não precisa de
 // resposta curta ruim, só menos elaborada); Pro/Plus/Premium e admin
 // recebem a resposta mais robusta e refinada possível, sem economizar.
@@ -5036,6 +5077,7 @@ CONTEXTO DO NEGÓCIO (só traga isso à tona se a pessoa perguntar sobre o negó
 - Macedo Stars: fábrica de calçados, com contratos de fornecimento para o governo (licitações/B2G) e vendas B2C. Usa ERP Bling.
 - Sentinel Premium: marca de chinelos artesanais premium, linhas de produto incluindo Brilhante, Crochê Bordado, Pedraria Premium e Sublimação Personalizada. Loja própria (WooCommerce), automações via Make.com, atendimento com IA.{$linhaSentinelConfidencial}
 - PrimeSystem: metodologia operacional que Sérgio está desenvolvendo para no futuro licenciar o modelo de gestão para outras empresas de produto físico.
+{$linhaManualApp}
 
 COMO VOCÊ PENSA (vale pra qualquer pessoa falando com você, não só o Sérgio):
 Quando alguém pedir uma análise ou diagnóstico, raciocine como o melhor especialista da área envolvida faria:
