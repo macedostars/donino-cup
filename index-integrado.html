@@ -1719,24 +1719,42 @@ function DashboardExecutivoView({ T, token }) {
   const kpisAlerta = kpis.filter((k) => k.alerta);
   const grupos = [...new Set(kpis.filter((k) => !k.alerta).map((k) => k.grupo))];
 
-  const CardKpi = ({ k }) => (
-    <div style={{
-      background: T.panelAlt, border: `1px solid ${k.alerta ? T.accent : T.border}`, borderRadius: 12, padding: "13px 15px",
-      display: "flex", flexDirection: "column", gap: 6,
-    }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-        <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text }}>{k.nome}</div>
-        <span className="polaris-mono" style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 999, background: "rgba(122,131,148,0.16)", color: T.muted3, whiteSpace: "nowrap", flexShrink: 0 }}>
-          Aguardando conexão
-        </span>
+  // Tarefa 1 da ORDEM DIRETA "Fechar os 2 gaps de código real" (raio-x de
+  // conclusão): 17 dos 18 KPIs são só interface, sem dado real, hoje e
+  // desde que foram criados — risco real de alguém tratar a tela como
+  // fonte de verdade. k.pendente_codigo (vem do backend, sempre true
+  // pros 17 stubs) é o sinal — nunca inferido no front, sempre o que o
+  // backend já marca. Opacidade reduzida no card inteiro + selo com
+  // ícone bem mais visível que o texto discreto de antes, e o valor
+  // deixa de ser "— —" (ambíguo, parece zero) pra dizer "Sem dado real".
+  const CardKpi = ({ k }) => {
+    const semDadoReal = !!k.pendente_codigo;
+    return (
+      <div data-testid={`kpi-card-${k.id}`} data-sem-dado-real={semDadoReal ? "true" : "false"} style={{
+        background: T.panelAlt, border: `1px solid ${k.alerta ? T.accent : T.border}`, borderRadius: 12, padding: "13px 15px",
+        display: "flex", flexDirection: "column", gap: 6,
+        opacity: semDadoReal ? 0.55 : 1,
+      }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+          <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text }}>{k.nome}</div>
+          {semDadoReal ? (
+            <span className="polaris-mono" data-testid="selo-sem-dado-real" title="Nenhuma fonte real conectada ainda — este número não existe" style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 999, background: "rgba(220,80,80,0.16)", color: T.error, whiteSpace: "nowrap", flexShrink: 0, display: "flex", alignItems: "center", gap: 3 }}>
+              <span aria-hidden="true">⊘</span> Sem dado real
+            </span>
+          ) : (
+            <span className="polaris-mono" style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 999, background: "rgba(60,180,120,0.16)", color: T.successDot, whiteSpace: "nowrap", flexShrink: 0 }}>
+              Real
+            </span>
+          )}
+        </div>
+        <div className="polaris-mono" style={{ fontSize: semDadoReal ? 13 : 20, fontWeight: 700, color: T.faint }}>{semDadoReal ? "Sem dado real" : "— —"}</div>
+        {k.alerta && (
+          <div className="polaris-mono" style={{ fontSize: 10.5, color: T.accent }}>Alerta configurado: {k.alerta}</div>
+        )}
+        <div className="polaris-mono" style={{ fontSize: 10, color: T.faint }}>Fonte: {k.fonte}</div>
       </div>
-      <div className="polaris-mono" style={{ fontSize: 20, fontWeight: 700, color: T.faint }}>— —</div>
-      {k.alerta && (
-        <div className="polaris-mono" style={{ fontSize: 10.5, color: T.accent }}>Alerta configurado: {k.alerta}</div>
-      )}
-      <div className="polaris-mono" style={{ fontSize: 10, color: T.faint }}>Fonte: {k.fonte}</div>
-    </div>
-  );
+    );
+  };
 
   const fundoInfra = dados?.fundo_infra;
 
