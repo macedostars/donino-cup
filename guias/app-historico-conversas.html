@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<!--
+  TEMPLATE BASE DE GUIA — paleta "Gelo Polar"
+  ============================================================
+  Pra criar um guia novo:
+    1. Copia este arquivo pra guias/nome-da-area-tarefa.html
+       (ex.: guias/bling-nota-fiscal.html, guias/producao-corte.html —
+       o nome do arquivo, sem ".html", precisa ser EXATAMENTE o "slug"
+       cadastrado em POLARIS_GUIAS no config.php do servidor).
+    2. Troca só o texto "Título do guia", "Título do passo" e "Texto do
+       passo" pelo conteúdo real. Copia/cola o bloco .passo quantas
+       vezes precisar.
+    3. NUNCA muda cor, estrutura, o cabeçalho com a família de ursos, ou
+       o <script> de verificação de acesso no fim do arquivo — é ele que
+       garante que só quem está logado e tem permissão da área vê o guia.
+  ============================================================
+-->
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<title>Histórico de conversas (Memória) — Polaris</title>
+<style>
+  :root {
+    --gelo-fundo-1: #EAF4FA;
+    --gelo-fundo-2: #F8FCFE;
+    --gelo-painel: rgba(255,255,255,0.72);
+    --gelo-borda: #CFE3EE;
+    --gelo-borda-suave: #E2EFF5;
+    --gelo-texto: #16222C;
+    --gelo-texto-suave: #52697A;
+    --gelo-texto-fraco: #8AA0AD;
+    --gelo-acento: #B8935A;
+    --gelo-acento-forte: #96754A;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Space Grotesk", Roboto, Arial, sans-serif;
+    color: var(--gelo-texto);
+    background:
+      radial-gradient(1.4px 1.4px at 12% 18%, rgba(184,147,90,0.35) 0, transparent 100%),
+      radial-gradient(1.2px 1.2px at 30% 62%, rgba(184,147,90,0.25) 0, transparent 100%),
+      radial-gradient(1.4px 1.4px at 55% 30%, rgba(184,147,90,0.3) 0, transparent 100%),
+      radial-gradient(1.2px 1.2px at 78% 70%, rgba(184,147,90,0.22) 0, transparent 100%),
+      radial-gradient(1.4px 1.4px at 90% 22%, rgba(184,147,90,0.3) 0, transparent 100%),
+      linear-gradient(180deg, var(--gelo-fundo-1) 0%, var(--gelo-fundo-2) 45%, #FFFFFF 100%);
+    background-attachment: fixed;
+  }
+  .polaris-mono { font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+  /* Conteúdo real só aparece depois que o acesso é confirmado pelo
+     script no fim do arquivo — evita mostrar o guia antes de saber se a
+     pessoa tem permissão. */
+  #guia-conteudo { display: none; }
+  #guia-verificando, #guia-erro {
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 24px; gap: 14px;
+  }
+  #guia-erro { display: none; }
+
+  .topo {
+    max-width: 720px; margin: 0 auto; padding: 36px 20px 8px; text-align: center;
+  }
+  .voltar-link {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--gelo-acento-forte); text-decoration: none; font-weight: 600;
+  }
+  .voltar-link:hover { text-decoration: underline; }
+  .guia-titulo {
+    font-size: 26px; font-weight: 700; margin: 18px 0 6px; color: var(--gelo-texto); line-height: 1.25;
+  }
+  .guia-subtitulo {
+    font-size: 13.5px; color: var(--gelo-texto-suave); margin: 0 0 4px;
+  }
+
+  .passos {
+    max-width: 720px; margin: 28px auto 60px; padding: 0 20px; display: flex; flex-direction: column; gap: 16px;
+  }
+  .passo {
+    display: flex; gap: 16px; align-items: flex-start;
+    background: var(--gelo-painel); backdrop-filter: blur(10px) saturate(140%); -webkit-backdrop-filter: blur(10px) saturate(140%);
+    border: 1px solid var(--gelo-borda); border-radius: 16px; padding: 18px 20px;
+    box-shadow: 0 4px 18px rgba(22,34,44,0.06);
+  }
+  .passo-numero {
+    flex-shrink: 0; width: 34px; height: 34px; border-radius: 999px;
+    background: var(--gelo-acento); color: #FFFFFF; font-weight: 700; font-size: 14px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .passo-corpo { flex: 1; }
+  .passo-titulo { font-size: 16px; font-weight: 700; margin: 2px 0 6px; color: var(--gelo-texto); }
+  .passo-texto { font-size: 14.5px; line-height: 1.65; margin: 0; color: var(--gelo-texto-suave); }
+
+  .rodape {
+    max-width: 720px; margin: 0 auto 48px; padding: 0 20px; text-align: center;
+    font-size: 11px; color: var(--gelo-texto-fraco); letter-spacing: 0.04em;
+  }
+
+  .bear-header { display: flex; justify-content: center; margin-bottom: 4px; }
+</style>
+</head>
+<body>
+
+  <!-- Tela de verificação — some assim que o acesso é confirmado -->
+  <div id="guia-verificando">
+    <div class="polaris-mono" style="font-size:11px; letter-spacing:0.15em; text-transform:uppercase; color:var(--gelo-texto-fraco);">POLARIS</div>
+    <div style="font-size:14px; color:var(--gelo-texto-suave);">Verificando seu acesso…</div>
+  </div>
+
+  <!-- Tela de erro de rede (não de permissão — permissão redireciona direto) -->
+  <div id="guia-erro">
+    <div class="polaris-mono" style="font-size:11px; letter-spacing:0.15em; text-transform:uppercase; color:var(--gelo-texto-fraco);">POLARIS</div>
+    <div style="font-size:14px; color:var(--gelo-texto-suave); max-width:320px;">Não foi possível verificar seu acesso agora. Confere sua internet e tenta de novo.</div>
+    <button onclick="location.reload()" class="polaris-mono" style="margin-top:6px; padding:8px 16px; border-radius:8px; border:1px solid var(--gelo-borda); background:#fff; color:var(--gelo-acento-forte); font-size:12px; cursor:pointer;">Tentar de novo</button>
+  </div>
+
+  <!-- Guia de verdade — só fica visível depois que o script confirma o acesso -->
+  <div id="guia-conteudo">
+    <div class="topo">
+      <a class="voltar-link" href="/">‹ Voltar ao Polaris</a>
+      <div class="bear-header">
+        <img src="/guias/assets/familia-ursos-guia.png" alt="Família de ursos polares — StarsPolaris" width="320" height="243" style="width:320px; height:auto; max-width:100%;" />
+      </div>
+      <h1 class="guia-titulo">Histórico de conversas (Memória)</h1>
+      <p class="guia-subtitulo">Guia passo a passo — StarsPolaris</p>
+    </div>
+
+    <div class="passos">
+      <div class="passo">
+        <div class="passo-numero">1</div>
+        <div class="passo-corpo">
+          <div class="passo-titulo">Como usar</div>
+          <p class="passo-texto">O Polaris lembra do que vocês já conversaram entre uma sessão e outra, de forma criptografada.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="rodape polaris-mono">STARSPOLARIS · GUIA INTERNO</div>
+  </div>
+
+<script>
+(function () {
+  "use strict";
+  // Mesma chave de armazenamento do token usada no painel principal
+  // (index-integrado.html) — como o guia mora no mesmo domínio
+  // (starspolaris.com/guias/...), o localStorage já vem compartilhado,
+  // sem precisar logar de novo dentro da página do guia.
+  var TOKEN_STORAGE_KEY = "polaris_access_token";
+  var POLARIS_API_URL = "https://starspolaris.com/api/polaris.php";
+  var LOGIN_URL = "/";
+
+  function mostrar(id) {
+    ["guia-verificando", "guia-erro", "guia-conteudo"].forEach(function (elId) {
+      var el = document.getElementById(elId);
+      if (el) el.style.display = elId === id ? (id === "guia-conteudo" ? "block" : "flex") : "none";
+    });
+  }
+
+  function irParaLogin() {
+    window.location.replace(LOGIN_URL);
+  }
+
+  var token = null;
+  try {
+    token = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch (e) {
+    token = null; // navegador bloqueando localStorage (modo privado restrito) — trata como não logado
+  }
+
+  if (!token) {
+    irParaLogin();
+    return;
+  }
+
+  // Slug do guia = nome do próprio arquivo, sem ".html" — é o que casa
+  // com a chave em POLARIS_GUIAS no backend. Não precisa editar isso ao
+  // duplicar o template, ele se resolve sozinho pelo nome do arquivo.
+  var caminho = window.location.pathname;
+  var arquivo = caminho.substring(caminho.lastIndexOf("/") + 1);
+  var slugGuia = arquivo.replace(/\.html?$/i, "");
+
+  fetch(POLARIS_API_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+    body: JSON.stringify({ acao: "guia_verificar_acesso", guia: slugGuia }),
+  })
+    .then(function (resp) {
+      if (resp.status === 401) {
+        // Token inválido/expirado — mesmo tratamento de "não logado"
+        irParaLogin();
+        return null;
+      }
+      return resp.json();
+    })
+    .then(function (data) {
+      if (data === null) return; // já redirecionou acima
+      if (data && data.ok) {
+        mostrar("guia-conteudo");
+      } else {
+        // Sem permissão pra área deste guia — mesmo destino de quem não
+        // está logado, sem revelar se o motivo foi um ou outro.
+        irParaLogin();
+      }
+    })
+    .catch(function () {
+      mostrar("guia-erro");
+    });
+})();
+</script>
+</body>
+</html>
