@@ -635,7 +635,6 @@ if ($currentUserIsMasterAdmin && $acaoSolicitada === 'master_modo_definir') {
 $ACOES_NIVEL_MINIMO = [
     'ver_localizacoes' => 'admin',
     'ver_precadastros' => 'admin',
-    'gerar_convite' => 'admin',
     'admin_criar_acesso_direto' => 'admin',
     'aprovar_precadastro' => 'admin',
     'rejeitar_precadastro' => 'admin',
@@ -643,7 +642,6 @@ $ACOES_NIVEL_MINIMO = [
     'restaurar_precadastro' => 'admin',
     'ver_conectores_todos' => 'admin',
     'ver_metricas' => 'admin',
-    'ver_vendas_hotmart' => 'admin',
     'postar_rede_social' => 'admin',
     'ver_vendas_plataforma' => 'admin',
     'salvar_dashboard_dados' => 'admin',
@@ -674,6 +672,9 @@ $ACOES_NIVEL_MINIMO = [
     'diagnostico_conectores' => 'master',
     'historico_gastos' => 'master',
     'saldos_apis' => 'master',
+    'listar_perfis_secretos' => 'master',
+    'ver_perfil_secreto' => 'master',
+    'apagar_perfil_secreto' => 'master',
 ];
 $nivelExigidoAcao = $ACOES_NIVEL_MINIMO[$acaoSolicitada] ?? null;
 if ($nivelExigidoAcao === 'admin' && !$currentUserIsAdmin) {
@@ -1323,42 +1324,6 @@ if (($body['acao'] ?? '') === 'master_revogar_admin') {
     exit;
 }
 
-// --- Gerar convite direto: o admin cria o acesso na hora, com um token
-// pronto pra copiar e mandar (WhatsApp, etc) — sem a pessoa precisar
-// passar pelo cadastro público escolhendo senha. Bom pra fase de teste,
-// onde reenviar senha escolhida por outra pessoa é chato/arriscado. ---
-if (($body['acao'] ?? '') === 'gerar_convite') {
-    if (!$currentUserIsAdmin) {
-        echo json_encode(['ok' => false, 'erro' => 'Só o admin gera convite.']);
-        exit;
-    }
-    $nomeConvite = trim($body['nome'] ?? '');
-    if (mb_strlen($nomeConvite) < 2) {
-        echo json_encode(['ok' => false, 'erro' => 'Nome muito curto.']);
-        exit;
-    }
-    $todosConvites = polaris_ler_precadastros();
-    $slugConvite = polaris_slug_blog($nomeConvite); // reaproveita a função de slug já existente
-    $sufixoConvite = 2;
-    $slugBaseConvite = $slugConvite;
-    while (array_filter($todosConvites, fn($p) => $p['slug'] === $slugConvite)) {
-        $slugConvite = $slugBaseConvite . '-' . $sufixoConvite;
-        $sufixoConvite++;
-    }
-    $tokenConvite = rtrim(strtr(base64_encode(random_bytes(18)), '+/', '-_'), '=');
-    $todosConvites[] = [
-        'nome' => $nomeConvite,
-        'email' => $body['email'] ?? '',
-        'slug' => $slugConvite,
-        'token' => $tokenConvite,
-        'status' => 'aprovado', // já nasce aprovado — é o admin gerando, não pré-cadastro público
-        'ts' => time(),
-    ];
-    polaris_salvar_precadastros($todosConvites);
-    echo json_encode(['ok' => true, 'token' => $tokenConvite, 'nome' => $nomeConvite]);
-    exit;
-}
-
 // --- Admin gera acesso direto (pra vender ao vivo, sem pedir pra pessoa
 // preencher formulário) — já nasce aprovado, com token pronto pra copiar
 // e mandar por WhatsApp/e-mail na hora. ---
@@ -1624,20 +1589,6 @@ if (($body['acao'] ?? '') === 'ver_metricas') {
     exit;
 }
 
-// --- Vendas da Hotmart, direto pelo Polaris — admin only ---
-if (($body['acao'] ?? '') === 'ver_vendas_hotmart') {
-    if (!$currentUserIsAdmin) {
-        echo json_encode(['ok' => false, 'erro' => 'Só o admin vê isso.']);
-        exit;
-    }
-    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
-    require_once __DIR__ . '/conectores.php';
-    $dataInicioVendas = $body['data_inicio'] ?? date('Y-m-d', strtotime('-30 days'));
-    $dataFimVendas = $body['data_fim'] ?? date('Y-m-d');
-    echo json_encode(polaris_hotmart_vendas($dataInicioVendas, $dataFimVendas));
-    exit;
-}
-
 // --- Publicar nas redes sociais, direto pelo Polaris — admin only ---
 // Dispatch genérico por $body['rede'] pros 7 conectores de publicação em
 // conectores.php. Cada conector já checa sozinho se a credencial dele está
@@ -1686,7 +1637,6 @@ if (($body['acao'] ?? '') === 'postar_rede_social') {
 
 // --- Vendas por plataforma, direto pelo Polaris — admin only ---
 // Dispatch genérico por $body['plataforma'] pros 4 conectores de vendas.
-// (ver_vendas_hotmart continua existindo à parte, sem quebrar quem já usa.)
 if (($body['acao'] ?? '') === 'ver_vendas_plataforma') {
     if (!$currentUserIsAdmin) {
         echo json_encode(['ok' => false, 'erro' => 'Só o admin vê isso.']);
@@ -4818,6 +4768,72 @@ function polaris_append_profile($slug, $novaInfo) {
     $atualizado = $atual ? ($atual . "\n" . $linha) : $linha;
     $encoded = polaris_encrypt($atualizado);
     @file_put_contents(polaris_profile_path($slug), $encoded, LOCK_EX);
+}
+
+// --- Gestão de Perfis Secretos (Master-only) — até aqui, perfis só
+// existiam por voz ("Polaris, código [nome], anotar/consultar"), sem
+// NENHUMA ação de backend pra listar, ver ou apagar. Decisão explícita:
+// construir gestão completa (não só uma tela informativa apontando pro
+// mecanismo de voz). Reaproveita PROFILES_DIR/polaris_read_profile/
+// polaris_profile_path já existentes — nenhuma lógica de leitura/escrita
+// duplicada. Exclusivo do Master Admin, mesma regra do resto do sistema
+// pra esse tipo de dado (só ele acessa perfis confidenciais). ---
+if (($body['acao'] ?? '') === 'listar_perfis_secretos') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Restrito ao Master Admin.']);
+        exit;
+    }
+    $listaPerfisSecretos = [];
+    if (is_dir(PROFILES_DIR)) {
+        foreach (glob(PROFILES_DIR . '/perfil-*.enc') as $arquivoPerfilSecreto) {
+            $slugPerfilSecreto = preg_replace('/^perfil-/', '', basename($arquivoPerfilSecreto, '.enc'));
+            $conteudoPerfilSecreto = polaris_read_profile($slugPerfilSecreto);
+            $listaPerfisSecretos[] = [
+                'slug' => $slugPerfilSecreto,
+                'nome' => ucwords(str_replace('-', ' ', $slugPerfilSecreto)),
+                'tamanho_bytes' => filesize($arquivoPerfilSecreto),
+                'atualizado_em' => date('Y-m-d H:i:s', filemtime($arquivoPerfilSecreto)),
+                'previa' => mb_substr($conteudoPerfilSecreto, 0, 120),
+            ];
+        }
+        usort($listaPerfisSecretos, fn($a, $b) => strcmp($a['nome'], $b['nome']));
+    }
+    echo json_encode(['ok' => true, 'perfis' => $listaPerfisSecretos]);
+    exit;
+}
+if (($body['acao'] ?? '') === 'ver_perfil_secreto') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Restrito ao Master Admin.']);
+        exit;
+    }
+    $slugVerPerfilSecreto = trim($body['slug'] ?? '');
+    if ($slugVerPerfilSecreto === '' || !file_exists(polaris_profile_path($slugVerPerfilSecreto))) {
+        echo json_encode(['ok' => false, 'erro' => 'Perfil não encontrado.']);
+        exit;
+    }
+    echo json_encode([
+        'ok' => true,
+        'slug' => $slugVerPerfilSecreto,
+        'nome' => ucwords(str_replace('-', ' ', $slugVerPerfilSecreto)),
+        'conteudo' => polaris_read_profile($slugVerPerfilSecreto),
+    ]);
+    exit;
+}
+if (($body['acao'] ?? '') === 'apagar_perfil_secreto') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Restrito ao Master Admin.']);
+        exit;
+    }
+    $slugApagarPerfilSecreto = trim($body['slug'] ?? '');
+    $caminhoApagarPerfilSecreto = polaris_profile_path($slugApagarPerfilSecreto);
+    if ($slugApagarPerfilSecreto === '' || !file_exists($caminhoApagarPerfilSecreto)) {
+        echo json_encode(['ok' => false, 'erro' => 'Perfil não encontrado.']);
+        exit;
+    }
+    @unlink($caminhoApagarPerfilSecreto);
+    polaris_registrar_auditoria($currentUserSlug, 'apagar_perfil_secreto', "apagou perfil secreto: {$slugApagarPerfilSecreto}");
+    echo json_encode(['ok' => true]);
+    exit;
 }
 
 // Detecta o gatilho na última mensagem do usuário (só texto, ignora blocos de imagem)
