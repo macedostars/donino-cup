@@ -930,6 +930,27 @@ const IconBuscaWeb = ({ color = "#F3F1EC" }) => (
 const IconEditar = ({ color = "#F3F1EC" }) => (
   <svg width="14" height="14" viewBox="0 0 24 24"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"/></svg>
 );
+const IconLixeira = ({ color = "#F3F1EC" }) => (
+  <svg width="14" height="14" viewBox="0 0 24 24"><path d="M5 7h14M10 4h4M7 7l1 13h8l1-13" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+);
+const IconCopiar = ({ color = "#F3F1EC" }) => (
+  <svg width="14" height="14" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1.6" fill="none" stroke={color} strokeWidth="2"/><path d="M16 8V5.6A1.6 1.6 0 0 0 14.4 4H5.6A1.6 1.6 0 0 0 4 5.6v8.8A1.6 1.6 0 0 0 5.6 16H8" fill="none" stroke={color} strokeWidth="2"/></svg>
+);
+const IconRegenerar = ({ color = "#F3F1EC" }) => (
+  <svg width="14" height="14" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.4" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"/><path d="M20 5v6h-6" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+);
+const IconOuvirMensagem = ({ color = "#F3F1EC" }) => (
+  <svg width="14" height="14" viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10H4Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round"/><path d="M16.5 9a4 4 0 0 1 0 6" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"/></svg>
+);
+// Estilo comum dos botões da barra de ações por mensagem — em função (não
+// hook) porque só depende de T, chamado direto no JSX de cada botão.
+function estiloBotaoAcaoMensagem(T) {
+  return {
+    background: "none", border: `1px solid ${T.border}`, borderRadius: 6,
+    minWidth: 24, height: 24, display: "flex", alignItems: "center", justifyContent: "center",
+    cursor: "pointer", fontSize: 11, padding: "0 6px", color: T.muted,
+  };
+}
 const IconMais = ({ color = "#F3F1EC" }) => (
   <svg width="18" height="18" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19" stroke={color} strokeWidth="2.4" strokeLinecap="round"/><line x1="5" y1="12" x2="19" y2="12" stroke={color} strokeWidth="2.4" strokeLinecap="round"/></svg>
 );
@@ -2730,6 +2751,11 @@ function CaixaFeedbackView({ T, token }) {
               {f.de_nome}
               {f.tipo === "pedido_plano" && (
                 <span className="polaris-mono" style={{ fontSize: 8.5, fontWeight: 700, background: T.accent, color: T.onAccent, padding: "2px 6px", borderRadius: 999, letterSpacing: "0.04em" }}>PEDIDO DE PLANO</span>
+              )}
+              {f.tipo === "avaliacao_resposta" && (
+                <span className="polaris-mono" style={{ fontSize: 8.5, fontWeight: 700, background: f.avaliacao === "positiva" ? T.success : T.error, color: "#FFFFFF", padding: "2px 6px", borderRadius: 999, letterSpacing: "0.04em" }}>
+                  AVALIAÇÃO DE RESPOSTA
+                </span>
               )}
             </span>
             <span className="polaris-mono" style={{ fontSize: 9.5, color: T.faint, flexShrink: 0 }}>{new Date(f.ts * 1000).toLocaleString("pt-BR")}</span>
@@ -5889,6 +5915,15 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   // que ainda não gerou nenhuma troca. Continua a mesma conversa enquanto
   // não for resetado (abrir outra conversa salva, ou "+ Nova conversa").
   const [conversaIdAtual, setConversaIdAtual] = useState(null);
+  // Barra de ações por mensagem (apagar/editar/copiar/regenerar/ouvir/
+  // avaliar) — estado mínimo pra cada ação, indexado pelo índice da
+  // mensagem no array `messages` (só precisa durar enquanto a tela está
+  // aberta, não é persistido).
+  const [confirmandoApagarMsg, setConfirmandoApagarMsg] = useState(null);
+  const [apagandoMsg, setApagandoMsg] = useState(null);
+  const [regenerando, setRegenerando] = useState(false);
+  const [copiadoMsgIndex, setCopiadoMsgIndex] = useState(null);
+  const [avaliacoesEnviadas, setAvaliacoesEnviadas] = useState({});
   const [textInput, setTextInput] = useState("");
   const [supportsSpeech, setSupportsSpeech] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
@@ -6594,24 +6629,14 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     }, 15000);
   }, [token]);
 
-  const handleUserMessage = useCallback(async (text, image) => {
-    const hasText = text && text.trim();
-    if (!hasText && !image) return;
-    setErrorMsg("");
-    if (onActivity) onActivity();
-
-    const content = image
-      ? [
-          ...(hasText ? [{ type: "text", text: text.trim() }] : []),
-          { type: "image", source: { type: "base64", media_type: image.mediaType, data: image.data } },
-        ]
-      : text.trim();
-
-    const userMsg = { role: "user", content, _preview: image ? image.previewUrl : null, _label: hasText ? text.trim() : "[imagem enviada]" };
-    const nextMessages = [...messages, userMsg];
-    setMessages(nextMessages);
+  // Núcleo do envio, isolado de handleUserMessage pra poder ser reaproveitado
+  // por "Regenerar resposta" (barra de ações da mensagem) — que reenvia o
+  // MESMO histórico (terminando na mesma pergunta já persistida) sem
+  // acrescentar uma mensagem de usuário nova. `opcoes.regenerar` avisa o
+  // backend pra não duplicar a linha da pergunta na tabela de mensagens
+  // (ver polaris.php, ação padrão de envio).
+  const enviarAoPolaris = useCallback(async (mensagensParaEnviar, opcoes = {}) => {
     setStatus("thinking");
-
     let respostaHttpStatus = null;
     // Timeout explícito no cliente, um pouco abaixo do limite que o backend já
     // se dá pra chamar a Anthropic (60s — CURLOPT_TIMEOUT em polaris.php,
@@ -6626,7 +6651,13 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       const response = await fetch(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ messages: nextMessages.map((m) => ({ role: m.role, content: m.content })), agente: agenteAtivo || undefined, modelo_ia: modeloIaAtivo, conversa_id: conversaIdAtual || undefined }),
+        body: JSON.stringify({
+          messages: mensagensParaEnviar.map((m) => ({ role: m.role, content: m.content })),
+          agente: agenteAtivo || undefined,
+          modelo_ia: modeloIaAtivo,
+          conversa_id: conversaIdAtual || undefined,
+          regenerar: opcoes.regenerar || undefined,
+        }),
         signal: controleTimeout.signal,
       });
       clearTimeout(timeoutId);
@@ -6665,7 +6696,21 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         try { localStorage.setItem(conversaAtivaKey(token), data.conversa_id); } catch (e) {}
       }
       const sugestoes = Array.isArray(data.sugestoes) ? data.sugestoes : [];
-      setMessages((prev) => [...prev, { role: "assistant", content: replyText, _sugestoes: sugestoes }]);
+      // Anexa o id real (banco) tanto na pergunta que acabou de ser
+      // persistida (quando não é regeneração — nesse caso a pergunta já
+      // tinha id de antes) quanto na resposta nova — sem isso, apagar uma
+      // mensagem recém-enviada só funcionava depois de recarregar a
+      // conversa inteira via ver_conversa.
+      setMessages((prev) => {
+        let atualizado = prev;
+        if (!opcoes.regenerar && data.mensagem_id_usuario) {
+          const idxUltimoUser = atualizado.length - 1;
+          if (atualizado[idxUltimoUser] && atualizado[idxUltimoUser].role === "user" && !atualizado[idxUltimoUser]._id) {
+            atualizado = atualizado.map((m, idx) => (idx === idxUltimoUser ? { ...m, _id: data.mensagem_id_usuario } : m));
+          }
+        }
+        return [...atualizado, { role: "assistant", content: replyText, _sugestoes: sugestoes, _id: data.mensagem_id_assistente || null }];
+      });
       if (data.video_pendente) {
         monitorarVideo(data.video_pendente);
       }
@@ -6699,13 +6744,131 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       }
       restartIfContinuous();
     }
-  }, [messages, speak, restartIfContinuous, token, onAuthFailure, respostaAudio, monitorarVideo, agenteAtivo, modeloIaAtivo, conversaIdAtual, mostrarErroTransiente]);
+  }, [speak, restartIfContinuous, token, onAuthFailure, respostaAudio, monitorarVideo, agenteAtivo, modeloIaAtivo, conversaIdAtual, mostrarErroTransiente]);
+
+  const handleUserMessage = useCallback(async (text, image) => {
+    const hasText = text && text.trim();
+    if (!hasText && !image) return;
+    setErrorMsg("");
+    if (onActivity) onActivity();
+
+    const content = image
+      ? [
+          ...(hasText ? [{ type: "text", text: text.trim() }] : []),
+          { type: "image", source: { type: "base64", media_type: image.mediaType, data: image.data } },
+        ]
+      : text.trim();
+
+    const userMsg = { role: "user", content, _preview: image ? image.previewUrl : null, _label: hasText ? text.trim() : "[imagem enviada]" };
+    const nextMessages = [...messages, userMsg];
+    setMessages(nextMessages);
+    await enviarAoPolaris(nextMessages);
+  }, [messages, enviarAoPolaris, onActivity]);
+
+  // Regenerar resposta — só faz sentido na ÚLTIMA resposta do Polaris (é
+  // isso que a barra de ações só mostra o botão nela, ver messages.map).
+  // Apaga a resposta antiga do histórico persistido primeiro (mesma ação
+  // apagar_mensagem do botão de apagar), só reenvia se isso der certo —
+  // assim nunca fica com duas respostas pra mesma pergunta no banco.
+  const regenerarResposta = useCallback(async (indiceResposta) => {
+    const respostaAntiga = messages[indiceResposta];
+    if (!respostaAntiga || respostaAntiga.role !== "assistant") return;
+    setErrorMsg("");
+    if (respostaAntiga._id) {
+      try {
+        const resp = await fetch(POLARIS_API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+          body: JSON.stringify({ acao: "apagar_mensagem", mensagem_id: respostaAntiga._id }),
+        });
+        const data = await resp.json();
+        if (!data.ok) {
+          setErrorMsg(data.erro || "Não consegui regenerar a resposta.");
+          mostrarErroTransiente();
+          return;
+        }
+      } catch (e) {
+        setErrorMsg("Falha ao falar com o servidor.");
+        mostrarErroTransiente();
+        return;
+      }
+    }
+    const mensagensSemRespostaAntiga = messages.slice(0, indiceResposta);
+    setMessages(mensagensSemRespostaAntiga);
+    await enviarAoPolaris(mensagensSemRespostaAntiga, { regenerar: true });
+  }, [messages, token, enviarAoPolaris, mostrarErroTransiente]);
+
+  const regenerarUltimaResposta = useCallback(async () => {
+    setRegenerando(true);
+    await regenerarResposta(messages.length - 1);
+    setRegenerando(false);
+  }, [messages, regenerarResposta]);
+
+  // Apaga do banco de verdade (tabela mensagens), não só da tela — exige
+  // confirmação explícita antes (2 cliques: "Apagar" abre a confirmação
+  // inline, "Confirmar" executa), mesmo padrão já usado em Perfil secreto
+  // e Gestão de admins.
+  const apagarMensagem = useCallback(async (indice) => {
+    const msg = messages[indice];
+    if (!msg || !msg._id) return;
+    setApagandoMsg(indice);
+    try {
+      const resp = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify({ acao: "apagar_mensagem", mensagem_id: msg._id }),
+      });
+      const data = await resp.json();
+      if (data.ok) {
+        setMessages((prev) => prev.filter((_, idx) => idx !== indice));
+      } else {
+        setErrorMsg(data.erro || "Não consegui apagar a mensagem.");
+        mostrarErroTransiente();
+      }
+    } catch (e) {
+      setErrorMsg("Falha ao falar com o servidor.");
+      mostrarErroTransiente();
+    }
+    setApagandoMsg(null);
+    setConfirmandoApagarMsg(null);
+  }, [messages, token, mostrarErroTransiente]);
+
+  const copiarMensagem = useCallback((indice, texto) => {
+    if (!navigator.clipboard) {
+      setErrorMsg("Copiar não é suportado neste navegador.");
+      mostrarErroTransiente();
+      return;
+    }
+    navigator.clipboard.writeText(texto).then(() => {
+      setCopiadoMsgIndex(indice);
+      setTimeout(() => setCopiadoMsgIndex((atual) => (atual === indice ? null : atual)), 1500);
+    }).catch(() => {
+      setErrorMsg("Não consegui copiar.");
+      mostrarErroTransiente();
+    });
+  }, [mostrarErroTransiente]);
+
+  // Avaliação (👍/👎) — não é sistema de nota solto: cai direto na Caixa
+  // de feedback que o admin já usa pra tudo o mais. Otimista (marca a
+  // escolha na hora) porque é uma ação de baixo risco, não crítica — se a
+  // chamada falhar de verdade, tenta de novo silenciosamente não vale a
+  // pena incomodar a pessoa com um erro por causa disso.
+  const avaliarResposta = useCallback((indice, avaliacao) => {
+    const msg = messages[indice];
+    if (!msg) return;
+    setAvaliacoesEnviadas((prev) => ({ ...prev, [indice]: avaliacao }));
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "avaliar_resposta", avaliacao, resposta: msg.content }),
+    }).catch(() => {});
+  }, [messages, token]);
 
   // Parte 1: abre uma conversa salva do histórico navegável — carrega as
   // mensagens dela na tela e marca o conversa_id, pra continuar de onde
   // parou (a próxima mensagem enviada entra nessa mesma conversa).
   const abrirConversaSalva = useCallback((conversa) => {
-    const mensagensCarregadas = (conversa.mensagens || []).map((m) => ({ role: m.role, content: m.content }));
+    const mensagensCarregadas = (conversa.mensagens || []).map((m) => ({ role: m.role, content: m.content, _id: m.id || null }));
     setMessages(mensagensCarregadas);
     setConversaIdAtual(conversa.id);
     try { localStorage.setItem(conversaAtivaKey(token), conversa.id); } catch (e) {}
@@ -6747,7 +6910,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           try { localStorage.removeItem(conversaAtivaKey(token)); } catch (e) {}
           return;
         }
-        setMessages((data.conversa.mensagens || []).map((m) => ({ role: m.role, content: m.content })));
+        setMessages((data.conversa.mensagens || []).map((m) => ({ role: m.role, content: m.content, _id: m.id || null })));
         setConversaIdAtual(data.conversa.id);
       })
       .catch(() => {});
@@ -7587,38 +7750,90 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             {modo === "sol" && <FamiliaUrsosNaNeve />}
           </div>
         )}
-        {messages.map((m, i) => (
-          <div key={i} style={{
-            alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "82%",
-            background: m.role === "user" ? T.userBubble : T.panelAlt,
-            border: m.role === "user" ? `1px solid ${T.userBubbleBorder}` : `1px solid ${T.border2}`,
-            borderRadius: 14, padding: "9px 13px", fontSize: 14, lineHeight: 1.45, color: T.text,
-            position: "relative",
-          }}>
-            {m._preview && (
-              <span style={{ position: "relative", display: "block", marginBottom: 6 }}>
-                <img src={m._preview} alt="Imagem enviada" style={{ maxWidth: "100%", borderRadius: 8, display: "block" }} />
-                <a href={m._preview} download target="_blank" rel="noopener noreferrer" title="Baixar imagem"
-                   style={{ position: "absolute", top: 6, right: 6, background: "rgba(11,14,20,0.65)", borderRadius: 6, padding: 5, display: "flex" }}>
-                  <IconBaixar color="#FFFFFF" />
-                </a>
-              </span>
-            )}
-            {m._preview ? m._label : renderizarConteudo(m.content, T, token)}
-            {m.role === "user" && !m._preview && (
-              <button
-                onClick={() => setTextInput(m.content)}
-                title="Editar e reenviar"
-                style={{
-                  position: "absolute", bottom: -10, right: 6, background: T.panel, border: `1px solid ${T.border}`,
-                  borderRadius: 999, width: 22, height: 22, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
-                }}
-              >
-                <IconEditar color={T.muted} />
-              </button>
-            )}
-          </div>
-        ))}
+        {messages.map((m, i) => {
+          const isUser = m.role === "user";
+          const isUltimaResposta = !isUser && i === messages.length - 1;
+          const podeApagar = !!m._id && !m._preview;
+          const avaliacaoDesta = avaliacoesEnviadas[i];
+          const textoPlano = typeof m.content === "string" ? m.content : "";
+          const estiloBotao = estiloBotaoAcaoMensagem(T);
+          return (
+            <div key={i} style={{
+              alignSelf: isUser ? "flex-end" : "flex-start", maxWidth: "82%",
+              background: isUser ? T.userBubble : T.panelAlt,
+              border: isUser ? `1px solid ${T.userBubbleBorder}` : `1px solid ${T.border2}`,
+              borderRadius: 14, padding: "9px 13px", fontSize: 14, lineHeight: 1.45, color: T.text,
+              display: "flex", flexDirection: "column", gap: 6,
+            }}>
+              {m._preview && (
+                <span style={{ position: "relative", display: "block" }}>
+                  <img src={m._preview} alt="Imagem enviada" style={{ maxWidth: "100%", borderRadius: 8, display: "block" }} />
+                  <a href={m._preview} download target="_blank" rel="noopener noreferrer" title="Baixar imagem"
+                     style={{ position: "absolute", top: 6, right: 6, background: "rgba(11,14,20,0.65)", borderRadius: 6, padding: 5, display: "flex" }}>
+                    <IconBaixar color="#FFFFFF" />
+                  </a>
+                </span>
+              )}
+              {m._preview ? m._label : renderizarConteudo(m.content, T, token)}
+              {/* Barra de ações — dentro do fluxo normal da bolha (não mais um
+                  botão flutuando fora dela): a versão antiga usava
+                  position:absolute/bottom negativo, o que em telas estreitas
+                  podia ficar por baixo da bolha seguinte (bolhas ocupam até
+                  82% da largura dos dois lados) — provável causa real do
+                  clique "não fazer nada" que só aparecia em uso real no
+                  celular, não num teste isolado com uma mensagem só. */}
+              {!m._preview && (
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4, marginTop: 2 }}>
+                  {isUser && (
+                    <button onClick={() => setTextInput(m.content)} title="Editar e reenviar" data-testid={`msg-editar-${i}`} style={estiloBotao}>
+                      <IconEditar color={T.muted} />
+                    </button>
+                  )}
+                  <button onClick={() => copiarMensagem(i, textoPlano)} title="Copiar" data-testid={`msg-copiar-${i}`} style={estiloBotao}>
+                    {copiadoMsgIndex === i ? <span className="polaris-mono" style={{ fontSize: 9.5, color: T.success }}>Copiado</span> : <IconCopiar color={T.muted} />}
+                  </button>
+                  <button onClick={() => speak(textoPlano)} title="Ouvir em voz" data-testid={`msg-ouvir-${i}`} style={estiloBotao}>
+                    <IconOuvirMensagem color={T.muted} />
+                  </button>
+                  {isUltimaResposta && (
+                    <button onClick={regenerarUltimaResposta} disabled={regenerando} title="Regenerar resposta" data-testid="msg-regenerar" style={estiloBotao}>
+                      <IconRegenerar color={T.muted} />
+                    </button>
+                  )}
+                  {!isUser && (
+                    <>
+                      <button
+                        onClick={() => avaliarResposta(i, "positiva")} disabled={!!avaliacaoDesta} title="Resposta útil" data-testid={`msg-avaliar-positiva-${i}`}
+                        style={{ ...estiloBotao, opacity: avaliacaoDesta && avaliacaoDesta !== "positiva" ? 0.4 : 1, borderColor: avaliacaoDesta === "positiva" ? T.success : T.border }}
+                      >👍</button>
+                      <button
+                        onClick={() => avaliarResposta(i, "negativa")} disabled={!!avaliacaoDesta} title="Resposta não ajudou" data-testid={`msg-avaliar-negativa-${i}`}
+                        style={{ ...estiloBotao, opacity: avaliacaoDesta && avaliacaoDesta !== "negativa" ? 0.4 : 1, borderColor: avaliacaoDesta === "negativa" ? T.error : T.border }}
+                      >👎</button>
+                    </>
+                  )}
+                  {podeApagar && (
+                    confirmandoApagarMsg === i ? (
+                      <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                        <button
+                          onClick={() => apagarMensagem(i)} disabled={apagandoMsg === i} data-testid={`msg-confirmar-apagar-${i}`}
+                          style={{ ...estiloBotao, borderColor: T.error, color: T.error, minWidth: "auto", padding: "0 8px" }}
+                        >
+                          {apagandoMsg === i ? "Apagando…" : "Confirmar"}
+                        </button>
+                        <button onClick={() => setConfirmandoApagarMsg(null)} style={{ ...estiloBotao, border: "none", minWidth: "auto" }}>Cancelar</button>
+                      </span>
+                    ) : (
+                      <button onClick={() => setConfirmandoApagarMsg(i)} title="Apagar mensagem" data-testid={`msg-apagar-${i}`} style={estiloBotao}>
+                        <IconLixeira color={T.muted} />
+                      </button>
+                    )
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
 
         {messages.length > 0 && messages[messages.length - 1].role === "assistant" &&
          messages[messages.length - 1]._sugestoes && messages[messages.length - 1]._sugestoes.length > 0 && (

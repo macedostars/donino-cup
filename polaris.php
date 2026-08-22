@@ -2475,6 +2475,34 @@ if (($body['acao'] ?? '') === 'enviar_feedback_admin') {
     exit;
 }
 
+// Avaliação (👍/👎) de uma resposta do Polaris, na barra de ações da
+// mensagem — cai na MESMA Caixa de feedback que o admin já usa pra tudo
+// o mais (em vez de um sistema de nota solto, sem ninguém olhando).
+if (($body['acao'] ?? '') === 'avaliar_resposta') {
+    $avaliacao = ($body['avaliacao'] ?? '') === 'positiva' ? 'positiva' : (($body['avaliacao'] ?? '') === 'negativa' ? 'negativa' : null);
+    $respostaAvaliada = trim($body['resposta'] ?? '');
+    if (!$avaliacao || $respostaAvaliada === '') {
+        echo json_encode(['ok' => false, 'erro' => 'Dados incompletos.']);
+        exit;
+    }
+    $todosFeedbackAvaliacao = file_exists(FEEDBACK_ADMIN_FILE) ? (json_decode(@file_get_contents(FEEDBACK_ADMIN_FILE), true) ?: []) : [];
+    $emojiAvaliacao = $avaliacao === 'positiva' ? '👍' : '👎';
+    $todosFeedbackAvaliacao[] = [
+        'id' => uniqid(),
+        'tipo' => 'avaliacao_resposta',
+        'avaliacao' => $avaliacao,
+        'de_slug' => $currentUserSlug,
+        'de_nome' => $currentUser['nome'] ?? $currentUserSlug,
+        'mensagem' => $emojiAvaliacao . ' ' . mb_substr($respostaAvaliada, 0, 400),
+        'ts' => time(),
+        'lida' => false,
+    ];
+    $todosFeedbackAvaliacao = array_slice($todosFeedbackAvaliacao, -200);
+    @file_put_contents(FEEDBACK_ADMIN_FILE, json_encode($todosFeedbackAvaliacao), LOCK_EX);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
 if (($body['acao'] ?? '') === 'ver_feedback_admin') {
     if (!$currentUserIsAdmin) {
         echo json_encode(['feedback' => []]);
@@ -4539,7 +4567,7 @@ if (($body['acao'] ?? '') === 'ver_conversa') {
     }
 
     $stmtMsgsConversa = $pdoVerConversa->prepare(
-        'SELECT papel AS role, conteudo AS content, criado_em FROM mensagens WHERE conversa_id = :id ORDER BY id ASC'
+        'SELECT id, papel AS role, conteudo AS content, criado_em FROM mensagens WHERE conversa_id = :id ORDER BY id ASC'
     );
     $stmtMsgsConversa->execute(['id' => $idConversaAlvo]);
     $conversaEncontrada['mensagens'] = array_map(function ($m) use ($idConversaAlvo) {
@@ -4547,10 +4575,42 @@ if (($body['acao'] ?? '') === 'ver_conversa') {
         if ($decifrado === null) {
             polaris_log_error('Falha ao descriptografar mensagem da conversa ' . $idConversaAlvo . ' — chave incorreta ou dado corrompido.');
         }
-        return ['role' => $m['role'], 'content' => $decifrado ?? '[mensagem corrompida]', 'ts' => strtotime($m['criado_em'])];
+        // "id" aqui é o id real da tabela mensagens — o frontend precisa
+        // dele pra poder apagar uma mensagem específica depois (ação
+        // apagar_mensagem), coisa que antes não dava pra fazer porque o
+        // id nunca saía do banco.
+        return ['id' => (int) $m['id'], 'role' => $m['role'], 'content' => $decifrado ?? '[mensagem corrompida]', 'ts' => strtotime($m['criado_em'])];
     }, $stmtMsgsConversa->fetchAll());
 
     echo json_encode(['ok' => true, 'conversa' => $conversaEncontrada]);
+    exit;
+}
+
+// Apaga uma mensagem específica do histórico persistido (não só da tela)
+// — dono da conversa apaga a própria, sem exceção pra admin/master aqui:
+// é conversa pessoal de cada um, não dado de negócio. O JOIN com
+// "conversas" garante que a mensagem realmente pertence a uma conversa
+// desta pessoa antes de apagar, senão dava pra qualquer usuário logado
+// apagar mensagem de outro só sabendo o id numérico (sequencial, fácil
+// de adivinhar).
+if (($body['acao'] ?? '') === 'apagar_mensagem') {
+    $mensagemIdApagar = (int) ($body['mensagem_id'] ?? 0);
+    if ($mensagemIdApagar <= 0) {
+        echo json_encode(['ok' => false, 'erro' => 'mensagem_id inválido.']);
+        exit;
+    }
+    $pdoApagarMsg = polaris_db();
+    $stmtDonoMsg = $pdoApagarMsg->prepare(
+        'SELECT m.id FROM mensagens m INNER JOIN conversas c ON c.conversa_id = m.conversa_id
+         WHERE m.id = :id AND c.usuario_slug = :slug'
+    );
+    $stmtDonoMsg->execute(['id' => $mensagemIdApagar, 'slug' => $currentUserSlug]);
+    if (!$stmtDonoMsg->fetchColumn()) {
+        echo json_encode(['ok' => false, 'erro' => 'Mensagem não encontrada.']);
+        exit;
+    }
+    $pdoApagarMsg->prepare('DELETE FROM mensagens WHERE id = :id')->execute(['id' => $mensagemIdApagar]);
+    echo json_encode(['ok' => true]);
     exit;
 }
 
@@ -5948,8 +6008,19 @@ if ($conversaAtualExiste) {
         ]);
 }
 $stmtInserirMensagem = $pdoConversaChat->prepare('INSERT INTO mensagens (conversa_id, papel, conteudo) VALUES (:id, :papel, :conteudo)');
-$stmtInserirMensagem->execute(['id' => $conversaIdAtual, 'papel' => 'user', 'conteudo' => polaris_encrypt($storableUserContent)]);
+// "Regenerar resposta" reenvia pro mesmo endpoint com o histórico
+// terminando na MESMA pergunta que já está persistida — sem esta
+// flag, a pergunta entraria duplicada na tabela de mensagens a cada
+// regeneração (a resposta antiga já foi apagada antes, via
+// apagar_mensagem, pelo próprio frontend).
+$regenerandoResposta = !empty($body['regenerar']);
+$mensagemIdUsuario = null;
+if (!$regenerandoResposta) {
+    $stmtInserirMensagem->execute(['id' => $conversaIdAtual, 'papel' => 'user', 'conteudo' => polaris_encrypt($storableUserContent)]);
+    $mensagemIdUsuario = (int) $pdoConversaChat->lastInsertId();
+}
 $stmtInserirMensagem->execute(['id' => $conversaIdAtual, 'papel' => 'assistant', 'conteudo' => polaris_encrypt($replyText)]);
+$mensagemIdAssistente = (int) $pdoConversaChat->lastInsertId();
 
 // --- Custo: soma o gasto estimado do dia, devolve pro frontend mostrar ---
 $costToday = polaris_track_cost($data['usage'] ?? null, $currentUserSlug, $modeloEscolhido);
@@ -5970,4 +6041,10 @@ echo json_encode([
     'cost_today_total_usd' => $costTodayTotal,
     'sugestoes' => $sugestoesRapidas,
     'conversa_id' => $conversaIdAtual,
+    // Ids reais das duas linhas que acabaram de entrar em "mensagens" —
+    // sem isso o frontend não tinha como apagar uma mensagem específica
+    // depois (ação apagar_mensagem) sem antes recarregar a conversa
+    // inteira via ver_conversa só pra descobrir o id.
+    'mensagem_id_usuario' => $mensagemIdUsuario,
+    'mensagem_id_assistente' => $mensagemIdAssistente,
 ]);
