@@ -230,6 +230,15 @@ const PROXIMO_PLANO_UPGRADE = {
 };
 const POLARIS_API_URL = "https://starspolaris.com/api/polaris.php";
 const WAKE_WORD = "polaris";
+// BUG CORRIGIDO (Modo Contínuo travava em "Ouvindo…" pra sempre, sem
+// processar nem sair): com continuous=true + interimResults=true, alguns
+// navegadores/webviews (comum em Android WebView) entram numa sessão que
+// fica emitindo resultados INTERINOS sem nunca fechar (isFinal nunca vira
+// true) — nem onerror "no-speech" dispara (tem "fala" sendo captada o
+// tempo todo, só que nunca finaliza), nem onend (a sessão nunca encerra
+// sozinha). Sem isso, o Polaris ficava preso ouvindo pra sempre, sem
+// processar o comando nem se recuperar sozinho. Ver watchdog em onresult.
+const LIMITE_SEM_FRASE_FECHADA_MS = 12000;
 const TOKEN_STORAGE_KEY = "polaris_access_token";
 const BIOMETRIA_ID_KEY = "polaris_biometria_id";
 // BUG CORRIGIDO: conversaIdAtual só existia em estado React, nunca
@@ -6255,6 +6264,10 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     el.style.height = Math.min(el.scrollHeight, MAX_ALTURA_TEXTAREA) + "px";
   }, [textInput]);
   const continuousModeRef = useRef(false);
+  // Marca a última vez que a sessão contínua deu sinal de vida "de
+  // verdade" (uma frase fechada, ou acabou de (re)começar) — usado pelo
+  // watchdog do onresult pra detectar sessão travada em interino puro.
+  const ultimaFraseFechadaRef = useRef(0);
 
   useEffect(() => { continuousModeRef.current = continuousMode; }, [continuousMode]);
 
@@ -6378,7 +6391,11 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     if (!continuousModeRef.current) return;
     setTimeout(() => {
       if (continuousModeRef.current && recognitionRef.current) {
-        try { setStatus("listening"); recognitionRef.current.start(); } catch (e) {}
+        try {
+          setStatus("listening");
+          ultimaFraseFechadaRef.current = Date.now(); // baseline do watchdog (ver LIMITE_SEM_FRASE_FECHADA_MS)
+          recognitionRef.current.start();
+        } catch (e) {}
       }
     }, 400);
   }, []);
@@ -6769,14 +6786,29 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       // disparar várias vezes por frase — só processa quando o trecho
       // realmente terminou (isFinal), senão a mesma fala seria enviada
       // incompleta várias vezes.
+      let teveFraseFechada = false;
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const resultado = event.results[i];
         if (!resultado.isFinal) continue;
+        teveFraseFechada = true;
         const transcript = resultado[0].transcript;
         const lower = transcript.toLowerCase();
         if (!lower.includes(WAKE_WORD)) continue; // sem a palavra de ativação, ignora essa frase — a sessão continua ouvindo sozinha, sem precisar reiniciar
         const cleaned = transcript.replace(new RegExp(WAKE_WORD, "i"), "").trim();
         handleUserMessage(cleaned || transcript);
+      }
+      if (teveFraseFechada) {
+        ultimaFraseFechadaRef.current = Date.now();
+      } else if (Date.now() - ultimaFraseFechadaRef.current > LIMITE_SEM_FRASE_FECHADA_MS) {
+        // Watchdog: só resultado interino chegando, há tempo demais sem
+        // nenhuma frase fechar — sessão travada (bug real do navegador/
+        // webview, não erro de rede nem silêncio). Reinicia sozinho: pára
+        // a sessão presa (onend cuida de religar via restartIfContinuous,
+        // igual já acontece em qualquer outro fim de sessão contínua).
+        // Marca a reativação já aqui pra não chamar stop() de novo a cada
+        // resultado interino seguinte, antes do onend chegar a disparar.
+        ultimaFraseFechadaRef.current = Date.now();
+        try { recognition.stop(); } catch (e) {}
       }
     };
     recognition.onerror = (event) => {
@@ -6845,6 +6877,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     // sempre, sem mudança.
     recognitionRef.current.continuous = continuousModeRef.current;
     recognitionRef.current.interimResults = continuousModeRef.current;
+    ultimaFraseFechadaRef.current = Date.now(); // baseline do watchdog (ver LIMITE_SEM_FRASE_FECHADA_MS)
     try { recognitionRef.current.start(); } catch (e) {
       setErrorMsg("Não consegui iniciar o reconhecimento de voz.");
       setStatus("idle");
