@@ -1102,3 +1102,64 @@ seguem intocados; módulos Bank/Pay/Security/Rewards ainda sem backend
   MercadoPago, tokens de Sérgio/Daniela/Luiz/Bruno/Nilton) não foram
   tocados; validado com testes end-to-end desta sessão (acima) que o
   proxy preserva token e corpo sem alteração.
+
+Confirmado pelo dono do cPanel: `polaris-secrets/` em
+`/home2/serg6465/polaris-secrets/`, `polaris.php` em
+`starspolaris.com/api/polaris.php` — as duas suposições documentadas
+acima estavam certas, nenhum ajuste de `config.php` foi necessário.
+
+## 2026-08-23 — Fase 2, branch `3.0-ai` (a partir de `3.0-core-ecossistema`)
+
+Sub-branch por módulo, sem merge automático nas outras — só entra em
+`3.0-core-ecossistema` depois de aprovação individual. Também criadas
+(sem trabalho ainda) `3.0-store`, `3.0-security`, `3.0-rewards`,
+`3.0-pay`, todas a partir do mesmo ponto em `3.0-core-ecossistema`.
+
+**O que entrou:**
+- `api/core/router.php`: tráfego sem `modulo` explícito (a imensa
+  maioria — chat, voz, histórico, task_tracking, kill switch,
+  monitoramento, tudo que hoje fala com `polaris.php` sem se identificar
+  por módulo) agora cai no padrão `'ai'` em vez de dar 400 "módulo
+  desconhecido". Seguro porque `ai` aceita qualquer `acao` e encaminha
+  sem alterar nada pro mesmo `polaris.php`, com nível padrão `execucao`
+  pra todo mundo — mesmo acesso que já existe hoje.
+- `index-integrado.html`: `POLARIS_API_URL` trocado de
+  `https://starspolaris.com/api/polaris.php` pra
+  `https://starspolaris.com/api/core/router.php` — a ÚNICA linha que
+  precisa mudar (confirmado: é a única constante de URL da API em todo o
+  frontend, ~100 `fetch(POLARIS_API_URL, ...)` no arquivo todo apontando
+  pra ela). Com o fallback acima, todo esse tráfego passa a fluir pelo
+  router sem precisar tocar em nenhum dos ~100 call sites individualmente.
+
+**Bug real encontrado e corrigido durante o teste desta branch**: a
+primeira versão do fallback disparava o "seletor de módulo" sempre que
+`modulo` E `acao` vinham vazios — e o envio de chat principal
+(`enviarAoPolaris`, o coração do app) NUNCA manda `acao` nenhuma, só
+`{messages, agente, modelo_ia, conversa_id, regenerar}`. Isso
+interceptava literalmente toda mensagem de chat e devolvia a lista de
+módulos em vez de falar com a Anthropic — regressão grave, pega antes de
+qualquer merge porque o teste ponta a ponta usou o corpo real que o chat
+manda, não um `{}` artificial. Corrigido: o seletor só dispara por ação
+explícita (`core_modulos_listar`); corpo sem `acao` reconhecida cai no
+mesmo padrão `ai` de qualquer outro tráfego legado.
+
+**Testado** (mesma infra local desta sessão — MariaDB + PHP embutido +
+backend mockado, removida ao final): payload real de chat (sem
+acao/modulo) proxyado corretamente; corpo vazio `{}` também proxyado
+(não trava mais no seletor); seletor explícito via
+`core_modulos_listar` continua funcionando; ação legada sem módulo
+(`master_kill_switch_status`) cai em `ai` e proxyia; regressão completa
+da Fase 1 re-executada (token ausente, gate de permissão do Store,
+concessão de permissão pelo admin, bypass de admin, confirmação de
+risco alto, auditoria, módulo desconhecido, OPTIONS) — todas OK.
+
+**Critério de pronto do 3.0-ai:**
+- [x] AI conectado de ponta a ponta ao router (frontend real aponta pro
+  router, não só o backend aceitando a chamada)
+- [x] zero mudança de comportamento pra quem já usa hoje (nível padrão
+  `execucao` cobre todo mundo; admin já tinha bypass)
+- [x] regressão do chat principal testada explicitamente com o payload
+  real (não só com corpos sintéticos) — é onde o bug acima apareceu
+- [x] regressão completa da Fase 1 (Core) re-executada sem quebra
+
+Aguardando aprovação antes de merge em `3.0-core-ecossistema`.
