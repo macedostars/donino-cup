@@ -665,6 +665,10 @@ $ACOES_NIVEL_MINIMO = [
     'ver_mencoes' => 'admin',
     'aprovar_mudanca_plano' => 'admin',
     'mp_criar_link_pagamento' => 'admin',
+    'mp_listar_links_pagamento' => 'admin',
+    'mp_criar_pagamento_pix' => 'admin',
+    'mp_criar_pagamento_cartao' => 'admin',
+    'mp_criar_checkout_unico' => 'admin',
     'ver_midias' => 'admin',
     'diagnostico_configuracao' => 'master',
     'diagnostico_conexao' => 'master',
@@ -1666,6 +1670,24 @@ if (($body['acao'] ?? '') === 'ver_vendas_plataforma') {
     exit;
 }
 
+// --- Rastreabilidade de link/checkout gerado (Fase 2, 3.0-pay — "links
+// de pagamento avulsos... rastreável por vendedor"): quem gerou
+// (criado_por), quando, e os dados do pedido. Não é a fonte de verdade
+// do pagamento em si (isso é sempre a API da MercadoPago, via
+// preference_id/payment_id) — é só o registro de QUEM pediu esse link,
+// pra auditoria e pra listar depois. ---
+define('LINKS_PAGAMENTO_FILE', __DIR__ . '/../../polaris-secrets/links-pagamento.json');
+function polaris_ler_links_pagamento() {
+    if (!file_exists(LINKS_PAGAMENTO_FILE)) return [];
+    return json_decode(@file_get_contents(LINKS_PAGAMENTO_FILE), true) ?: [];
+}
+function polaris_registrar_link_pagamento($entrada) {
+    $links = polaris_ler_links_pagamento();
+    $links[] = $entrada;
+    $links = array_slice($links, -500); // histórico generoso sem crescer pra sempre, mesmo padrão da auditoria
+    @file_put_contents(LINKS_PAGAMENTO_FILE, json_encode($links), LOCK_EX);
+}
+
 // --- Gera um link de pagamento real (MercadoPago Checkout Pro) pra uma
 // pessoa e um plano. Sem 'valor' explícito no pedido, usa o preço
 // fechado em $PLANOS_PRECOS_BRL (R$39,90/84,90/139,90 — 3× o custo
@@ -1673,7 +1695,10 @@ if (($body['acao'] ?? '') === 'ver_vendas_plataforma') {
 // funciona, pra promoção/preço avulso, mas o padrão agora é o preço
 // oficial, não digitar de cabeça toda vez. O webhook em conectores.php
 // credita o saldo e atualiza o plano automaticamente quando o pagamento
-// for confirmado como aprovado. ---
+// for confirmado como aprovado.
+// Fase 2 (3.0-pay), aditivo: 'expira_dias' opcional (padrão 7 — usa o
+// suporte nativo de expiração da própria MercadoPago) e o link passa a
+// ficar registrado em LINKS_PAGAMENTO_FILE, rastreável por quem gerou. ---
 if (($body['acao'] ?? '') === 'mp_criar_link_pagamento') {
     if (!$currentUserIsAdmin) {
         echo json_encode(['ok' => false, 'erro' => 'Só o admin gera link de pagamento.']);
@@ -1688,15 +1713,166 @@ if (($body['acao'] ?? '') === 'mp_criar_link_pagamento') {
         echo json_encode(['ok' => false, 'erro' => 'Informe a pessoa, um plano válido e um valor maior que zero (ou um plano com preço já fechado).']);
         exit;
     }
+    // Sem 'expira_dias' explícito, o link continua SEM expiração — exatamente
+    // o comportamento de sempre. Expiração é opt-in de propósito (Fase 2 só
+    // adiciona a CAPACIDADE; mudar o padrão pra "expira em 7 dias" sozinho
+    // seria uma mudança de comportamento pra quem já usa esta ação hoje,
+    // o que a migração aditiva deste projeto proíbe).
+    $diasExpiracaoLink = isset($body['expira_dias']) && (int) $body['expira_dias'] > 0 ? (int) $body['expira_dias'] : null;
+    $dataExpiracaoLink = $diasExpiracaoLink !== null ? date('Y-m-d\TH:i:sP', strtotime("+{$diasExpiracaoLink} days")) : null;
     if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
     require_once __DIR__ . '/conectores.php';
     $resultadoLink = polaris_mp_criar_preferencia(
         $slugPagamentoLink . ':' . $planoPagamentoLink,
         $valorPagamentoLink,
-        'StarsPolaris — plano ' . $planoPagamentoLink
+        'StarsPolaris — plano ' . $planoPagamentoLink,
+        null,
+        null,
+        $dataExpiracaoLink
     );
-    polaris_registrar_auditoria($currentUserSlug, 'mp_criar_link_pagamento', "{$slugPagamentoLink} -> {$planoPagamentoLink} (R\${$valorPagamentoLink})");
+    if ($resultadoLink['ok'] ?? false) {
+        polaris_registrar_link_pagamento([
+            'tipo' => 'plano', 'usuario' => $slugPagamentoLink, 'plano' => $planoPagamentoLink,
+            'valor' => $valorPagamentoLink, 'expira_em' => $dataExpiracaoLink,
+            'criado_por' => $currentUserSlug, 'criado_em' => date('Y-m-d H:i:s'),
+            'preference_id' => $resultadoLink['preference_id'] ?? null,
+        ]);
+    }
+    $descExpiracaoLink = $diasExpiracaoLink !== null ? "expira em {$diasExpiracaoLink}d" : 'sem expiração';
+    polaris_registrar_auditoria($currentUserSlug, 'mp_criar_link_pagamento', "{$slugPagamentoLink} -> {$planoPagamentoLink} (R\${$valorPagamentoLink}, {$descExpiracaoLink})");
     echo json_encode($resultadoLink);
+    exit;
+}
+
+// --- Lista os links/checkouts gerados (Fase 2, 3.0-pay) — rastreável
+// por vendedor: quem gerou, pra quem, quando, e o prazo. Master-only faz
+// mais sentido aqui que admin comum (é visão financeira agregada de
+// todo mundo, mesma categoria de 'historico_gastos'/'saldos_apis'), mas
+// mantido 'admin' por consistência com o resto de Pay — mesmo padrão de
+// 'mp_criar_link_pagamento', sem criar uma exceção nova sozinha. ---
+if (($body['acao'] ?? '') === 'mp_listar_links_pagamento') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin lista links de pagamento.']);
+        exit;
+    }
+    echo json_encode(['ok' => true, 'links' => array_reverse(polaris_ler_links_pagamento())]);
+    exit;
+}
+
+// --- Pix dinâmico (Fase 2, 3.0-pay): cobrança direta, sem sair do app —
+// devolve QR code (imagem + copia-e-cola) na hora. Mesmo webhook de
+// sempre credita quando a MercadoPago confirmar o pagamento aprovado. ---
+if (($body['acao'] ?? '') === 'mp_criar_pagamento_pix') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin gera cobrança Pix.']);
+        exit;
+    }
+    $slugPix = trim($body['usuario'] ?? '');
+    $planoPix = trim($body['plano'] ?? '');
+    $emailPix = trim($body['email'] ?? '');
+    $valorPix = isset($body['valor']) && (float) $body['valor'] > 0
+        ? (float) $body['valor']
+        : (float) ($PLANOS_PRECOS_BRL[$planoPix] ?? 0);
+    if (!$slugPix || !$emailPix || $valorPix <= 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Informe a pessoa, um e-mail de cobrança e um valor maior que zero (ou um plano com preço já fechado).']);
+        exit;
+    }
+    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+    require_once __DIR__ . '/conectores.php';
+    $resultadoPix = polaris_mp_criar_pagamento_pix($slugPix, $planoPix, $valorPix, 'StarsPolaris — Pix' . ($planoPix ? " plano {$planoPix}" : ''), $emailPix);
+    polaris_registrar_auditoria($currentUserSlug, 'mp_criar_pagamento_pix', "{$slugPix} -> {$planoPix} (R\${$valorPix})");
+    echo json_encode($resultadoPix);
+    exit;
+}
+
+// --- Cartão via checkout transparente (Fase 2, 3.0-pay): 'token' vem
+// SEMPRE do SDK JS da MercadoPago no navegador — número de cartão nunca
+// passa por aqui. ---
+if (($body['acao'] ?? '') === 'mp_criar_pagamento_cartao') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin processa cobrança de cartão.']);
+        exit;
+    }
+    $slugCartao = trim($body['usuario'] ?? '');
+    $planoCartao = trim($body['plano'] ?? '');
+    $tokenCartao = trim($body['token'] ?? '');
+    $metodoCartao = trim($body['metodo_pagamento'] ?? '');
+    $emailCartao = trim($body['email'] ?? '');
+    $parcelasCartao = (int) ($body['parcelas'] ?? 1);
+    $valorCartao = isset($body['valor']) && (float) $body['valor'] > 0
+        ? (float) $body['valor']
+        : (float) ($PLANOS_PRECOS_BRL[$planoCartao] ?? 0);
+    if (!$slugCartao || !$tokenCartao || !$metodoCartao || !$emailCartao || $valorCartao <= 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Informe a pessoa, o token do cartão (gerado no navegador), o método de pagamento, o e-mail e um valor maior que zero.']);
+        exit;
+    }
+    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+    require_once __DIR__ . '/conectores.php';
+    $resultadoCartao = polaris_mp_criar_pagamento_cartao($slugCartao, $planoCartao, $valorCartao, 'StarsPolaris — cartão' . ($planoCartao ? " plano {$planoCartao}" : ''), $tokenCartao, $metodoCartao, $parcelasCartao, $emailCartao);
+    polaris_registrar_auditoria($currentUserSlug, 'mp_criar_pagamento_cartao', "{$slugCartao} -> {$planoCartao} (R\${$valorCartao}, {$parcelasCartao}x)");
+    echo json_encode($resultadoCartao);
+    exit;
+}
+
+// --- Checkout único (Fase 2, 3.0-pay — "Pix+Cartão+Boleto, vinculado ao
+// carrinho do Store"): mesma preferência Checkout Pro de sempre, só que
+// aceitando uma lista de itens (formato carrinho) em vez de um único
+// 'plano' fixo — a página hospedada da MercadoPago já oferece os 3
+// métodos juntos sem precisar de nada extra (ver comentário em
+// polaris_mp_criar_preferencia). O "vinculado ao carrinho do Store" de
+// verdade depende do Store ainda não ter carrinho nenhum — hoje
+// dashboard_executivo é só KPI, nenhuma integração WooCommerce/Bling
+// real existe (ver comentário logo abaixo, no bloco Dashboard Executivo).
+// Esta ação já aceita o formato que um carrinho real mandaria
+// ('itens': [{titulo, quantidade, valor_unitario}]), pronta pro dia que
+// o Store tiver um carrinho de verdade chamando ela. ---
+if (($body['acao'] ?? '') === 'mp_criar_checkout_unico') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin gera checkout.']);
+        exit;
+    }
+    $slugCheckout = trim($body['usuario'] ?? '');
+    $itensCheckout = is_array($body['itens'] ?? null) ? $body['itens'] : [];
+    $descricaoCheckout = trim($body['descricao'] ?? 'StarsPolaris — pedido');
+    if (!$slugCheckout || empty($itensCheckout)) {
+        echo json_encode(['ok' => false, 'erro' => "Informe a pessoa e ao menos um item ('itens': [{titulo, quantidade, valor_unitario}])."]);
+        exit;
+    }
+    $itensMp = [];
+    $valorTotalCheckout = 0.0;
+    foreach ($itensCheckout as $itemCheckout) {
+        $qtd = max(1, (int) ($itemCheckout['quantidade'] ?? 1));
+        $valorUnit = (float) ($itemCheckout['valor_unitario'] ?? 0);
+        if ($valorUnit <= 0) continue;
+        $itensMp[] = ['title' => (string) ($itemCheckout['titulo'] ?? 'Item'), 'quantity' => $qtd, 'unit_price' => $valorUnit, 'currency_id' => 'BRL'];
+        $valorTotalCheckout += $qtd * $valorUnit;
+    }
+    if (empty($itensMp)) {
+        echo json_encode(['ok' => false, 'erro' => 'Nenhum item com valor válido (valor_unitario deve ser maior que zero).']);
+        exit;
+    }
+    $diasExpiracaoCheckout = isset($body['expira_dias']) && (int) $body['expira_dias'] > 0 ? (int) $body['expira_dias'] : 7;
+    $dataExpiracaoCheckout = date('Y-m-d\TH:i:sP', strtotime("+{$diasExpiracaoCheckout} days"));
+    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+    require_once __DIR__ . '/conectores.php';
+    $resultadoCheckout = polaris_mp_criar_preferencia(
+        $slugCheckout . ':',
+        $valorTotalCheckout,
+        $descricaoCheckout,
+        null,
+        $itensMp,
+        $dataExpiracaoCheckout
+    );
+    if ($resultadoCheckout['ok'] ?? false) {
+        polaris_registrar_link_pagamento([
+            'tipo' => 'checkout_unico', 'usuario' => $slugCheckout, 'itens' => $itensCheckout,
+            'valor' => $valorTotalCheckout, 'expira_em' => $dataExpiracaoCheckout,
+            'criado_por' => $currentUserSlug, 'criado_em' => date('Y-m-d H:i:s'),
+            'preference_id' => $resultadoCheckout['preference_id'] ?? null,
+        ]);
+    }
+    polaris_registrar_auditoria($currentUserSlug, 'mp_criar_checkout_unico', "{$slugCheckout} -> " . count($itensMp) . " item(ns) (R\${$valorTotalCheckout})");
+    echo json_encode($resultadoCheckout);
     exit;
 }
 

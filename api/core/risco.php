@@ -28,6 +28,11 @@ define('POLARIS_CORE_ACOES_LEITURA_SEM_CONFIRMACAO', [
     'master_listar_admins',
     'ver_auditoria',
     'ver_quem_esta_online',
+    // 3.0-pay: só lista links já criados, não move dinheiro nenhum — sem
+    // isso aqui, herdaria o padrão 'alto' do módulo pay e exigiria
+    // confirmação só pra ABRIR a tela de listagem (mesmo bug já corrigido
+    // pro Security com master_kill_switch_status/master_listar_admins).
+    'mp_listar_links_pagamento',
 ]);
 
 function polaris_core_exige_confirmacao($moduloSlug, $acaoSolicitada) {
