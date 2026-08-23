@@ -3096,7 +3096,7 @@ function PainelHomeView({ T, token, souAdmin, irParaCaixaFeedback, irParaLeads }
     fetch(POLARIS_API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-      body: JSON.stringify({ acao: "ver_quem_esta_online" }),
+      body: JSON.stringify({ modulo: "security", acao: "ver_quem_esta_online" }),
     })
       .then((r) => r.json())
       .then((data) => setPessoas(Array.isArray(data.pessoas) ? data.pessoas : []))
@@ -3653,7 +3653,7 @@ function GestaoAdminsView({ T, token }) {
     fetch(POLARIS_API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-      body: JSON.stringify({ acao: "master_listar_admins" }),
+      body: JSON.stringify({ modulo: "security", acao: "master_listar_admins" }),
     })
       .then((r) => r.json())
       .then((data) => { if (data.ok) setAdmins(data.admins || []); else setErro(data.erro || "Não consegui carregar."); })
@@ -3670,7 +3670,7 @@ function GestaoAdminsView({ T, token }) {
       const resp = await fetch(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ acao: "master_criar_admin", nome: nome.trim(), validade_dias: Number(validadeDias) || 0 }),
+        body: JSON.stringify({ modulo: "security", acao: "master_criar_admin", nome: nome.trim(), validade_dias: Number(validadeDias) || 0 }),
       });
       const data = await resp.json();
       if (data.ok) {
@@ -3692,7 +3692,7 @@ function GestaoAdminsView({ T, token }) {
       await fetch(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ acao: "master_renovar_admin", slug, validade_dias: Number(dias) || 90 }),
+        body: JSON.stringify({ modulo: "security", acao: "master_renovar_admin", slug, validade_dias: Number(dias) || 90 }),
       });
     } catch (e) {}
     setProcessando(null);
@@ -3705,7 +3705,7 @@ function GestaoAdminsView({ T, token }) {
       await fetch(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ acao: "master_revogar_admin", slug }),
+        body: JSON.stringify({ modulo: "security", acao: "master_revogar_admin", slug }),
       });
     } catch (e) {}
     setConfirmandoRevogar(null);
@@ -3796,8 +3796,8 @@ function ControleSistemaView({ T, token, onStatusKillSwitchMudou }) {
 
   const carregar = () => {
     Promise.all([
-      fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "master_kill_switch_status" }) }).then((r) => r.json()),
-      fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "master_modo_status" }) }).then((r) => r.json()),
+      fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ modulo: "security", acao: "master_kill_switch_status" }) }).then((r) => r.json()),
+      fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ modulo: "security", acao: "master_modo_status" }) }).then((r) => r.json()),
     ]).then(([ks, m]) => {
       if (ks.ok) setStatusKs(ks);
       if (m.ok) setModo(m.modo);
@@ -3811,7 +3811,7 @@ function ControleSistemaView({ T, token, onStatusKillSwitchMudou }) {
     try {
       const resp = await fetch(POLARIS_API_URL, {
         method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ acao: "master_kill_switch_ativar", motivo: motivoAtivar.trim() || "sem motivo informado" }),
+        body: JSON.stringify({ modulo: "security", acao: "master_kill_switch_ativar", motivo: motivoAtivar.trim() || "sem motivo informado" }),
       });
       const data = await resp.json();
       if (data.ok) {
@@ -3830,7 +3830,7 @@ function ControleSistemaView({ T, token, onStatusKillSwitchMudou }) {
     try {
       await fetch(POLARIS_API_URL, {
         method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ acao: "master_kill_switch_desativar" }),
+        body: JSON.stringify({ modulo: "security", acao: "master_kill_switch_desativar" }),
       });
       carregar();
       if (onStatusKillSwitchMudou) onStatusKillSwitchMudou();
@@ -3844,7 +3844,7 @@ function ControleSistemaView({ T, token, onStatusKillSwitchMudou }) {
     try {
       const resp = await fetch(POLARIS_API_URL, {
         method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ acao: "master_modo_definir", modo: novoModo }),
+        body: JSON.stringify({ modulo: "security", acao: "master_modo_definir", modo: novoModo }),
       });
       const data = await resp.json();
       if (data.ok) setModo(data.modo);
@@ -4056,7 +4056,7 @@ function AuditoriaView({ T, token }) {
     fetch(POLARIS_API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-      body: JSON.stringify({ acao: "ver_auditoria" }),
+      body: JSON.stringify({ modulo: "security", acao: "ver_auditoria" }),
     })
       .then((r) => r.json())
       .then((data) => setLog(Array.isArray(data.log) ? data.log : []))
@@ -6140,7 +6140,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   const verificarKillSwitch = useCallback(() => {
     fetch(POLARIS_API_URL, {
       method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-      body: JSON.stringify({ acao: "master_kill_switch_status" }),
+      body: JSON.stringify({ modulo: "security", acao: "master_kill_switch_status" }),
     }).then((r) => r.json()).then((data) => { if (data.ok) setKillSwitchInfo(data); }).catch(() => {});
   }, [token]);
   useEffect(() => {
@@ -7284,7 +7284,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           <button
             onClick={async () => {
               try {
-                await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "master_kill_switch_desativar" }) });
+                await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ modulo: "security", acao: "master_kill_switch_desativar" }) });
               } catch (e) {}
               verificarKillSwitch();
             }}

@@ -1231,4 +1231,83 @@ Merge sem conflito em `index-integrado.html`/`api/core/router.php`
 marca 2 ações com `modulo: "store"`) — só `WORK_LOG.md` conflitou (as
 duas branches anexaram no mesmo fim de arquivo), resolvido mantendo as
 duas entradas em ordem. Regressão completa re-executada com as duas
-mudanças coexistindo pela primeira vez (ver resultado abaixo).
+mudanças coexistindo pela primeira vez — 10 cenários (chat real, token
+ausente, gate/bypass do Store, `ver_dashboard_dados`/`salvar_dashboard_
+dados` sem módulo preservando o acesso de sempre, kill switch legado,
+confirmação de risco alto, seletor explícito) — todos OK.
+
+## 2026-08-23 — Fase 2, branch `3.0-security` (atualizada a partir do `3.0-core-ecossistema` já com `3.0-ai`+`3.0-store` mergeadas)
+
+Rewards depende parcialmente de Security (regra antifraude do Member Get
+Member), então veio antes dela por pedido explícito.
+
+**Regressão real encontrada e corrigida ANTES de qualquer trabalho novo
+nesta branch**: desde a `3.0-ai`, praticamente todo tráfego do app passa
+pelo router antes de chegar no `polaris.php`. O mecanismo de força bruta
+(`polaris_detectar_ataque_login`/`polaris_ip_esta_bloqueado`,
+`polaris.php`) só roda pra requisição que CHEGA no `polaris.php` — e o
+router, ao dar 401 direto num token inválido, nunca deixava a tentativa
+chegar lá. Resultado prático: nem o alerta de ataque disparava, nem o
+bloqueio de IP depois de 5 falhas em 5 min funcionava mais pra ninguém
+passando pelo router (ou seja, quase todo mundo desde a `3.0-ai` foi
+mergeada). Corrigido em `api/core/antifraude.php` (novo): replica a
+MESMA lógica sobre o MESMO arquivo (`tentativas-login.json`) e o MESMO
+arquivo de notificações (`notificacoes.json`) que `polaris.php` já usa —
+estado compartilhado, não um contador paralelo. `router.php` agora
+checa IP bloqueado antes de resolver token (igual à ordem em
+`polaris.php`) e registra a falha quando o token não resolve.
+
+**Segundo problema encontrado durante o teste desta branch**: o gate de
+confirmação por risco alto (Fase 1) era por MÓDULO inteiro — marcar
+Security como módulo 'alto' faria toda ação dele exigir `confirmado:
+true`, incluindo `master_kill_switch_status`/`master_modo_status`/
+`master_listar_admins` (leituras que o painel admin chama sozinho ao
+carregar a tela, sem nunca mandar `confirmado`) — quebraria o
+carregamento do painel. Corrigido em `api/core/risco.php` (novo):
+confirmação decidida ação por ação
+(`POLARIS_CORE_ACOES_RISCO_ALTO`/`POLARIS_CORE_ACOES_LEITURA_SEM_
+CONFIRMACAO`), com o padrão do módulo como fallback só pra ação não
+classificada (relevante pra Pay, onde toda ação de fato é transação).
+
+**O que entrou:**
+- `api/core/antifraude.php`: bloqueio de IP por força bruta no router,
+  compartilhando arquivo com `polaris.php`.
+- `api/core/risco.php`: confirmação por ação, não por módulo.
+- `router.php`: `security` adicionado à lista de módulos com backend
+  real (mesmo `polaris.php`, igual AI/Store).
+- `index-integrado.html`: as 13 chamadas reais de controle de acesso/
+  monitoramento/auditoria (`ver_quem_esta_online`,
+  `master_listar_admins`/`criar_admin`/`renovar_admin`/`revogar_admin`,
+  `master_kill_switch_status`/`ativar`/`desativar`,
+  `master_modo_status`/`definir`, `ver_auditoria` — 2 delas com 2 call
+  sites cada) ganharam `modulo: "security"`. `monitoramento_status`/
+  `monitoramento_marcar` (checklist de câmeras/NVR) EXISTEM no backend
+  mas não têm call site no frontend hoje — nada pra marcar ainda, ficam
+  cobertas pelo padrão `ai` até ganharem tela.
+
+**Testado** (mesma infra local — MariaDB + PHP embutido + backend
+mockado, removida ao final): 5 tentativas com token inválido → 5º
+registra alerta em `notificacoes.json` com a mensagem esperada; 6ª
+tentativa, mesmo com token VÁLIDO, continua bloqueada (IP bloqueado,
+não o token — igual ao design original); ações de leitura marcadas
+`security` (status do kill switch, listar admins) passam sem exigir
+confirmação; ações de escrita (`ativar` kill switch, `revogar_admin`)
+exigem `confirmado: true`; usuário comum barrado em qualquer ação
+`security` (403); regressão completa de todas as fases anteriores
+re-executada sem quebra (bank ainda cai no padrão de módulo, chat/store
+inalterados, token ausente ainda 401).
+
+**Critério de pronto do 3.0-security:**
+- [x] antifraude (bloqueio de IP/força bruta) funcionando de novo
+  através do router — regressão real corrigida antes de seguir
+- [x] autenticação: sem mudança de comportamento (mesma resolução de
+  token, mesmo arquivo compartilhado)
+- [x] monitoramento: checklist existente coberto (sem tela ainda, então
+  sem ação de router pra fazer além de documentar)
+- [x] controle de acesso: as 13 chamadas reais de kill switch/modo/
+  gestão de admin/auditoria/quem-está-online marcadas `security`, gate
+  de permissão e confirmação por ação testados
+- [x] regressão completa (Fase 1 + 3.0-ai + 3.0-store) re-executada sem
+  quebra
+
+Aguardando aprovação antes de merge em `3.0-core-ecossistema`.
