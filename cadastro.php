@@ -230,6 +230,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     ];
     polaris_salvar_precadastros_pub($todos);
 
+    // --- Indicação (Fase 2, 3.0-rewards — Member Get Member): código
+    // opcional no cadastro. Silencioso de propósito se o código não
+    // existir/for inválido — nunca bloqueia o cadastro por causa disso,
+    // só não registra a indicação. A recompensa em pontos pro indicador
+    // fica pendente de confirmação manual do admin (rewards_marcar_
+    // indicacao_convertida), não creditada aqui — dedupe contra
+    // indicação repetida já vem de graça da checagem de e-mail duplicado
+    // acima (mesma pessoa não passa por aqui duas vezes). ---
+    $codigoIndicacaoCadastro = trim($body['codigo_indicacao'] ?? '');
+    if ($codigoIndicacaoCadastro !== '') {
+        $codigosIndicacaoCadastro = json_decode(@file_get_contents(__DIR__ . '/../polaris-secrets/codigos-indicacao.json'), true) ?: [];
+        $slugIndicador = $codigosIndicacaoCadastro[$codigoIndicacaoCadastro] ?? null;
+        if ($slugIndicador && $slugIndicador !== $slug) {
+            $arqIndicacoes = __DIR__ . '/../polaris-secrets/indicacoes.json';
+            $todasIndicacoesCadastro = file_exists($arqIndicacoes) ? (json_decode(@file_get_contents($arqIndicacoes), true) ?: []) : [];
+            $todasIndicacoesCadastro[] = [
+                'codigo' => $codigoIndicacaoCadastro,
+                'indicador_slug' => $slugIndicador,
+                'indicado_slug' => $slug,
+                'indicado_email' => $email,
+                'status' => 'cadastro_confirmado',
+                'criado_em' => date('Y-m-d H:i:s'),
+                'convertida_em' => null,
+                'recompensa_pontos' => null,
+            ];
+            @file_put_contents($arqIndicacoes, json_encode($todasIndicacoesCadastro), LOCK_EX);
+        }
+    }
+
     $emailFoiEnviado = polaris_enviar_token_email($nome, $email, $token);
     polaris_notificar_admin_novo_pedido($nome, $email);
 

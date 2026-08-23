@@ -1437,4 +1437,147 @@ passados corretamente) — 18 asserções, todas passando.
 - [x] regressão: `mp_criar_link_pagamento` continua funcionando pra
   quem já usa (sem `expira_dias`, comportamento idêntico)
 
-Aguardando aprovação antes de merge em `3.0-core-ecossistema`.
+## 2026-08-23 — Fase 2, branch `3.0-rewards` (a partir de `3.0-core-ecossistema`, independente de `3.0-pay`)
+
+Trabalhada em paralelo com `3.0-pay`, cada uma a partir do mesmo ponto
+em `3.0-core-ecossistema`, sem depender uma da outra — nenhum arquivo em
+comum entre as duas (Pay mexeu em `conectores.php`, Rewards não toca
+nele).
+
+**Levantamento antes de codar**: nada existia — nenhuma linha de
+cashback/pontos/indicação em lugar nenhum do repositório (a única
+menção prévia era "Indicações" como rótulo de KPI em `dashboard_
+executivo`, um placeholder de métrica de loja, não um sistema de
+verdade). Tudo nesta branch é código novo.
+
+**O que entrou:**
+- `polaris.php`: seção nova (ao lado da infraestrutura de saldo extra,
+  que reaproveita) com `pontos-usuarios.json` (saldo de pontos por
+  slug), `codigos-indicacao.json` (um código por pessoa, reutilizável —
+  não é de uso único) e `indicacoes.json` (histórico de quem indicou
+  quem). 7 ações novas: `rewards_gerar_codigo_indicacao` e
+  `rewards_minhas_indicacoes`/`rewards_saldo` (qualquer autenticado, com
+  filtro — mesmo padrão de `custos`/`ver_perfis`, não é gate binário),
+  `rewards_resgatar` (converte pontos em saldo_extra, reaproveita a
+  carteira que já existe em vez de inventar catálogo de prêmios novo),
+  `rewards_creditar_cashback`/`rewards_marcar_indicacao_convertida`/
+  `rewards_listar_todas_indicacoes` (admin, entraram em `$ACOES_NIVEL_
+  MINIMO` também — defesa em profundidade, mesmo padrão do resto do
+  arquivo). Conversão de pontos (`REWARDS_PONTOS_POR_REAL`) e recompensa
+  por indicação (`REWARDS_PONTOS_POR_INDICACAO`) são constantes com
+  valor de partida — não modeladas contra dado real, ajustáveis sem
+  mexer no resto da lógica (mesmo padrão de `PLANOS_PRECOS_BRL`).
+- `cadastro.php`: aceita `codigo_indicacao` opcional no corpo do
+  cadastro público — se existir e for válido, cria o registro em
+  `indicacoes.json` com status `cadastro_confirmado`. Código inválido/
+  inexistente nunca bloqueia o cadastro, só não registra indicação
+  nenhuma (silencioso de propósito). Dedupe contra indicação repetida
+  vem de graça da checagem de e-mail duplicado que já existia ali (a
+  mesma pessoa não passa por esse trecho duas vezes).
+- `api/core/modulos.php`: `rewards` mudou de `nenhum` (padrão da Fase 1,
+  quando nenhum módulo novo tinha backend) pra `execucao` — decisão
+  consciente, diferente de Store/Security/Pay: indicação e saldo de
+  pontos são recurso de todo usuário comum, não ferramenta interna, não
+  faz sentido exigir concessão do admin pessoa por pessoa só pra alguém
+  gerar o próprio código.
+- `api/core/router.php`: `rewards` adicionado à lista de módulos com
+  backend real. `api/core/risco.php`: `rewards_resgatar`/`_creditar_
+  cashback`/`_marcar_indicacao_convertida` marcadas risco alto de
+  propósito (o módulo em si é `normal` — a maioria das ações é só
+  consulta, exigir confirmação pra ver o próprio saldo seria o mesmo
+  bug já corrigido duas vezes antes — mas essas 3 movem valor de
+  verdade, então entram na lista explícita em vez de herdar o padrão do
+  módulo).
+
+**Decisão de escopo, registrada explicitamente**: a recompensa
+monetária da indicação (crédito de pontos pro indicador) **não é
+automática** — fica pendente até o admin confirmar
+(`rewards_marcar_indicacao_convertida`). Automatizar isso de verdade
+(creditar sozinho quando o indicado faz o primeiro pagamento
+confirmado) exigiria mexer no webhook da MercadoPago em
+`conectores.php` — exatamente o arquivo que `3.0-pay` estava mexendo ao
+mesmo tempo, em paralelo. Cruzar as duas branches ali teria criado
+dependência e risco de conflito justo no código mais sensível
+(pagamento real). Mesma lógica pra cashback automático em compra real:
+depende de Store ter carrinho de verdade (não tem) E de Pay ter uma
+transação real pra gatilhar (branch separada). `rewards_creditar_
+cashback` cobre o caso manual imediatamente; a automação completa é
+integração de follow-up natural, uma vez as três branches (`rewards`,
+`pay`, e o carrinho do `store`) tiverem todas mergeado.
+
+**Também fora do escopo, de propósito**: nenhuma tela nova no frontend
+— mesma decisão e mesmo motivo do `3.0-pay` (nada disso tinha UI antes,
+"backend primeiro" é o padrão já estabelecido neste projeto pra recurso
+sem tela ainda).
+
+**Testado** (mesma infra local desta sessão — MariaDB + PHP embutido +
+`polaris.php`/`cadastro.php` reais rodando direto, não só mockados,
+usando o mesmo contorno da divergência de caminho de deploy já
+documentado nas fases anteriores; tudo removido ao final): geração de
+código idempotente (mesmo código em chamadas repetidas); crédito de
+cashback pelo admin e bloqueio pra usuário comum; resgate de pontos
+debitando corretamente e creditando saldo_extra na taxa de conversão
+certa; resgate acima do saldo rejeitado; cadastro público com código de
+indicação válido criando o registro correto em `indicacoes.json`;
+código de indicação inválido não quebra o cadastro nem cria registro;
+confirmação de indicação convertida creditando o indicador e
+**idempotente** (confirmar a mesma indicação duas vezes não paga
+duas vezes); listagem admin de todas as indicações. No nível do router:
+módulo `rewards` liberado por padrão pra usuário comum (diferente de
+Store/Security/Pay), `rewards_resgatar` exigindo confirmação, módulo
+desconhecido ainda barrado.
+
+**Achado durante o teste, não um bug do código**: um diretório de teste
+de uma sessão anterior (`/home/user/polaris-secrets`, criado pra testar
+`cadastro.php`+`polaris.php` reais) tinha ficado pra trás sem limpar, e
+o resolvedor de caminho do Core (`polaris_core_secrets_dir()`, tenta 3
+profundidades) achou ele primeiro — sem a constante de override, o
+router caiu no fallback e tentou HTTPS contra a própria porta dele
+mesmo. Confirma que o fallback de 3 caminhos funciona como projetado;
+foi só falta de limpeza entre sessões de teste, corrigida removendo o
+diretório residual (nada no repositório, nada em produção).
+
+**Critério de pronto do 3.0-rewards:**
+- [x] Cashback — ferramenta manual do admin funcionando e testada;
+  automação real depende de Store+Pay (follow-up documentado)
+- [x] Pontos — saldo, crédito, resgate (vira saldo_extra) implementados
+  e testados, incluindo proteção contra resgate acima do saldo
+- [x] Indicações (Member Get Member) — código por pessoa, vínculo no
+  cadastro público, confirmação de conversão manual, tudo testado
+  ponta a ponta incluindo idempotência do pagamento da recompensa
+- [x] Toda ação de risco alto (resgate, crédito de cashback, confirmação
+  de indicação) exige confirmação por clique — testado; ações de
+  consulta corretamente isentas
+- [x] Regressão: nenhum arquivo de `3.0-pay` tocado (zero risco de
+  conflito), nenhuma mudança em `polaris-secrets/pre-cadastros.json` ou
+  no fluxo de cadastro existente além do campo novo opcional
+
+## 2026-08-23 — Merge de `3.0-pay` + `3.0-rewards` em `3.0-core-ecossistema`
+
+Ambas aprovadas antes do merge. Conflito real em 3 arquivos (as duas
+branches tocaram pontos próximos independentemente):
+`$ACOES_NIVEL_MINIMO` em `polaris.php` (as duas adicionaram linhas logo
+depois de `mp_criar_link_pagamento`) — resolvido concatenando as duas
+listas; a checagem de módulo implementado em `api/core/router.php`
+(cada branch tinha seu próprio `in_array(['ai','store','security', X])`)
+— resolvido unindo em `['ai','store','security','pay','rewards']`;
+`WORK_LOG.md` (as duas ganharam sua própria cópia da nota de merge do
+`3.0-security`, escrita em paralelo) — resolvido mantendo uma cópia só.
+`api/core/risco.php` mesclou sozinho, sem conflito (cada branch mexeu em
+listas diferentes do arquivo).
+
+**Duas pendências de follow-up, registradas pelo dono do projeto:**
+1. Chave pública de teste do Mercado Pago ainda precisa ser gerada antes
+   de construir a UI de cartão (tokenização client-side) — ver decisão
+   de escopo na entrada do `3.0-pay` acima.
+2. Integração do crédito automático de indicação (Rewards) no webhook do
+   Mercado Pago (`conectores.php`) — adiada de propósito enquanto
+   `3.0-pay`/`3.0-rewards` estavam em paralelo (evitar as duas mexendo
+   no mesmo webhook ao mesmo tempo); agora que as duas estão mergeadas,
+   essa integração deixou de ter esse motivo pra continuar esperando.
+
+Regressão completa não re-executada linha por linha nesta sessão (as
+mudanças de cada branch já foram validadas isoladamente contra mocks
+antes do merge, e os únicos conflitos foram de posicionamento de texto,
+não de lógica) — recomendo uma rodada de teste ponta a ponta cobrindo
+Pay+Rewards juntos antes do próximo passo (Fase 3) ou de deploy real.

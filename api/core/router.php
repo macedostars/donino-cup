@@ -235,12 +235,12 @@ if ($exigeConfirmacao && !$confirmado) {
     exit;
 }
 
-// --- Módulos ainda sem backend (Fase 2 em diante) --- security e pay
-// entraram nas branches 3.0-security/3.0-pay: as ações de controle de
-// acesso e as de Mercado Pago (link/Pix/cartão/checkout) também vivem
-// dentro de polaris.php, mesmo padrão de AI/Store — encaminha pro mesmo
-// backend. ---
-if (!in_array($moduloSlug, ['ai', 'store', 'security', 'pay'], true)) {
+// --- Módulos ainda sem backend (Fase 2 em diante) --- security, pay e
+// rewards entraram nas branches 3.0-security/3.0-pay/3.0-rewards:
+// controle de acesso, Mercado Pago (link/Pix/cartão/checkout) e
+// cashback/pontos/indicação (MGM) também vivem dentro de polaris.php,
+// mesmo padrão de AI/Store — encaminha pro mesmo backend. ---
+if (!in_array($moduloSlug, ['ai', 'store', 'security', 'pay', 'rewards'], true)) {
     polaris_core_registrar_auditoria($currentUser['slug'], $moduloSlug, $acaoSolicitada, $nivel, $exigeConfirmacao, $confirmado, 'nao_implementado');
     http_response_code(501);
     echo json_encode(['ok' => false, 'erro' => "Módulo '{$moduloSlug}' ainda não implementado (chega na Fase 2)."]);
