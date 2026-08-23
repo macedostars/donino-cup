@@ -1162,4 +1162,73 @@ risco alto, auditoria, módulo desconhecido, OPTIONS) — todas OK.
   real (não só com corpos sintéticos) — é onde o bug acima apareceu
 - [x] regressão completa da Fase 1 (Core) re-executada sem quebra
 
-Aguardando aprovação antes de merge em `3.0-core-ecossistema`.
+## 2026-08-23 — Fase 2, branch `3.0-store` (a partir de `3.0-core-ecossistema`, independente de `3.0-ai`)
+
+Sub-branch por módulo, sem merge automático nas outras — só entra em
+`3.0-core-ecossistema` depois de aprovação individual. Parte do mesmo
+ponto que `3.0-ai`, não da própria `3.0-ai` — as duas divergem e não
+dependem uma da outra.
+
+**O que "Store já existe, só plugar" significa na prática**: não há
+arquivo/endpoint separado de Store — as ações de venda (KPIs
+WooCommerce/Bling em `dashboard_executivo`, consulta de plataforma em
+`ver_vendas_plataforma`) já vivem dentro de `polaris.php`, admin-only
+(`$ACOES_NIVEL_MINIMO`), chamadas pelo mesmo `POLARIS_API_URL` que tudo
+mais no frontend. "Plugar no router" aqui é só marcar essas 2 chamadas
+com `modulo: "store"` no corpo — únicas 2 ações realmente de Store no
+frontend (confirmado por busca: as únicas outras próximas,
+`ver_dashboard_dados`/`salvar_dashboard_dados`, são o painel de
+custos/roadmap do PRÓPRIO projeto Polaris, não WooCommerce/Bling/vendas
+— não são Store, ficaram de fora de propósito).
+
+**O que entrou:**
+- `index-integrado.html`: `{ acao: "dashboard_executivo" }` (linha
+  ~1730) e `{ acao: "ver_vendas_plataforma", plataforma }` (linha
+  ~2418) ganharam `modulo: "store"` no corpo. Só isso — 2 linhas.
+
+**Por que é seguro mesmo sem `3.0-ai` mergeada ainda**: nesta branch
+`POLARIS_API_URL` continua apontando pro `polaris.php` direto (a troca
+de URL é só na branch `3.0-ai`) — então esses 2 corpos com `modulo`
+extra vão pro `polaris.php` como sempre foram, que ignora chave
+desconhecida no JSON (confirmado lendo os 2 handlers, `polaris.php:1640`
+e `:1802` — só leem `$body['acao']`, sem validar o conjunto de chaves).
+Zero efeito até `3.0-ai` (troca a URL) e `3.0-store` (marca o módulo)
+estarem as duas mergeadas em `3.0-core-ecossistema`.
+
+**Testado** (mesma infra local — MariaDB + PHP embutido + backend
+mockado, removida ao final, usando o `router.php` desta própria branch,
+sem os ajustes de `3.0-ai`): `dashboard_executivo` marcado `store` numa
+chamada de usuário comum → 403 (gate de permissão do módulo, correto,
+ninguém tem `store` por padrão); mesma chamada como admin → passa
+(bypass de admin já existente); `ver_vendas_plataforma` marcado `store`
+como admin → passa. O gate por módulo funciona independente do fallback
+de `3.0-ai`, porque `modulo` vem explícito no corpo (maior prioridade na
+resolução do router) — as duas branches não colidem quando mergeadas
+juntas.
+
+**Critério de pronto do 3.0-store:**
+- [x] as 2 ações reais de Store marcadas com `modulo: "store"`
+- [x] gate de permissão por módulo validado (bloqueia usuário comum,
+  libera admin, igual ao comportamento de hoje)
+- [x] zero efeito em produção até merge combinado com `3.0-ai` (URL só
+  muda lá) — confirmado que o campo extra é ignorado por `polaris.php`
+- [x] regressão: nenhuma outra linha do frontend ou do backend tocada
+
+## 2026-08-23 — Merge de `3.0-ai` + `3.0-store` em `3.0-core-ecossistema`
+
+Ambas aprovadas manualmente antes do merge. Confirmado explicitamente
+que `ver_dashboard_dados`/`salvar_dashboard_dados` ficarem sem `modulo`
+(caindo no padrão `ai`) é intencional e correto: `ver_dashboard_dados`
+(`polaris.php:1733`) já é aberto pra qualquer autenticado hoje, sem gate
+nenhum; `salvar_dashboard_dados` (`polaris.php:1738-1741`) tem checagem
+de admin própria embutida, independente do router — o padrão `ai` só
+decide se a chamada chega até o `polaris.php`, nunca substitui o gate
+que já existe lá dentro. Nenhuma das duas é Store de verdade (é o
+painel de custo/roadmap do próprio projeto).
+
+Merge sem conflito em `index-integrado.html`/`api/core/router.php`
+(regiões diferentes do arquivo, uma só troca a URL/fallback, a outra só
+marca 2 ações com `modulo: "store"`) — só `WORK_LOG.md` conflitou (as
+duas branches anexaram no mesmo fim de arquivo), resolvido mantendo as
+duas entradas em ordem. Regressão completa re-executada com as duas
+mudanças coexistindo pela primeira vez (ver resultado abaixo).
