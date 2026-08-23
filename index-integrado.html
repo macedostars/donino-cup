@@ -228,7 +228,15 @@ const PROXIMO_PLANO_UPGRADE = {
   pro: { id: "plus", nome: "Plus", preco: 84.90 },
   plus: { id: "premium", nome: "Premium", preco: 139.90 },
 };
-const POLARIS_API_URL = "https://starspolaris.com/api/polaris.php";
+// Stars Polaris 3.0 (Fase 2, 3.0-ai): antes apontava direto pro
+// polaris.php; agora passa pelo Core (api/core/router.php), que
+// encaminha pra este mesmo polaris.php sem mudar nada no comportamento
+// (módulo 'ai' aceita qualquer 'acao', nível padrão 'execucao' pra todo
+// mundo — mesmo acesso de sempre). Ganha registro em log_auditoria_core
+// e a base de permissão por módulo, sem exigir nenhuma outra mudança
+// aqui: chamadas que não marcam "modulo" no corpo (a maioria) caem no
+// padrão 'ai' dentro do próprio router.
+const POLARIS_API_URL = "https://starspolaris.com/api/core/router.php";
 const WAKE_WORD = "polaris";
 // BUG CORRIGIDO (Modo Contínuo travava em "Ouvindo…" pra sempre, sem
 // processar nem sair): com continuous=true + interimResults=true, alguns

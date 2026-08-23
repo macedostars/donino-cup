@@ -110,10 +110,15 @@ if (!empty($_SERVER['PATH_INFO'])) {
 $acaoSolicitada = (string)($body['acao'] ?? '');
 $usuarioId = polaris_core_sincronizar_usuario($currentUser);
 
-// --- Seletor de módulo (rota "/") — sem módulo pedido e sem ação própria
-// de outro módulo: devolve o catálogo com o nível de cada um pra esta
-// pessoa, pra montar a tela inicial "seletor de módulo". ---
-if ($moduloSlug === '' && ($acaoSolicitada === '' || $acaoSolicitada === 'core_modulos_listar')) {
+// --- Seletor de módulo (rota "/") — só por ação explícita
+// ('core_modulos_listar'), NUNCA por corpo "vazio" de 'acao': o envio de
+// chat principal (enviarAoPolaris, index-integrado.html) não manda
+// 'acao' nenhuma — só messages/agente/modelo_ia/conversa_id. Tratar
+// 'acao' vazia como pedido de seletor interceptava e quebrava o chat
+// (achado testando esta branch: corpo sem 'acao' voltava a lista de
+// módulos em vez da resposta da IA). Sem módulo E sem 'acao' reconhecida
+// cai no padrão 'ai' logo abaixo, como qualquer outro tráfego legado. ---
+if ($moduloSlug === '' && $acaoSolicitada === 'core_modulos_listar') {
     $catalogo = [];
     foreach (POLARIS_CORE_MODULOS as $slug => $info) {
         $catalogo[] = [
@@ -164,6 +169,18 @@ if (in_array($acaoSolicitada, ['core_permissao_definir', 'core_permissao_listar'
         )]);
         exit;
     }
+}
+
+// --- Fase 2 (3.0-ai): tráfego legado do app não rotula "modulo" no
+// corpo — é a MAIORIA das ações (chat, voz, histórico, task_tracking,
+// kill switch, monitoramento, tudo que hoje chama polaris.php direto).
+// Sem rótulo explícito, trata como AI: é o módulo que já aceita
+// qualquer 'acao' e encaminha sem alterar nada pro mesmo polaris.php de
+// sempre, com nível padrão 'execucao' pra todo mundo — mesmo acesso que
+// já existe hoje, sem exceção nova. Só quem rotula 'store' (ou outro
+// módulo) de propósito sai desse caminho padrão. ---
+if ($moduloSlug === '') {
+    $moduloSlug = 'ai';
 }
 
 if (!polaris_core_modulo_existe($moduloSlug)) {
