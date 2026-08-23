@@ -1727,7 +1727,7 @@ function DashboardExecutivoView({ T, token }) {
     fetch(POLARIS_API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-      body: JSON.stringify({ acao: "dashboard_executivo" }),
+      body: JSON.stringify({ modulo: "store", acao: "dashboard_executivo" }),
     })
       .then((r) => r.json())
       .then((data) => {
@@ -2415,7 +2415,7 @@ function VendasPlataformaView({ T, token }) {
       const resp = await fetch(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ acao: "ver_vendas_plataforma", plataforma }),
+        body: JSON.stringify({ modulo: "store", acao: "ver_vendas_plataforma", plataforma }),
       });
       const data = await resp.json();
       setResultado(data);
