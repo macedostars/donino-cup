@@ -2728,12 +2728,17 @@ function CaixaFeedbackView({ T, token }) {
 
   const gerarLinkPagamento = async (f, e) => {
     e.stopPropagation();
+    // Fase 2 (3.0-pay): ação de risco alto (movimenta dinheiro real) —
+    // o router exige confirmação explícita por clique antes de encaminhar
+    // pro Mercado Pago. Confirma aqui, na hora, em vez de um segundo
+    // round-trip só pra descobrir que precisa confirmar.
+    if (!confirm(`Gerar link de pagamento pra ${f.de_slug} (plano ${f.plano_desejado})?`)) return;
     setGerandoLink(f.id);
     try {
       const resp = await fetch(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ acao: "mp_criar_link_pagamento", usuario: f.de_slug, plano: f.plano_desejado }),
+        body: JSON.stringify({ modulo: "pay", acao: "mp_criar_link_pagamento", usuario: f.de_slug, plano: f.plano_desejado, confirmado: true }),
       });
       const data = await resp.json();
       setLinkGerado((prev) => ({ ...prev, [f.id]: data.ok ? data.url_pagamento : (data.erro || "Falha ao gerar o link.") }));

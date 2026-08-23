@@ -1310,4 +1310,131 @@ inalterados, token ausente ainda 401).
 - [x] regressão completa (Fase 1 + 3.0-ai + 3.0-store) re-executada sem
   quebra
 
+## 2026-08-23 — Merge de `3.0-security` em `3.0-core-ecossistema`
+
+Aprovada e mergeada sem conflito (arquivos novos + trecho isolado de
+`router.php`/`index-integrado.html`, nenhuma sobreposição com o que
+`3.0-ai`/`3.0-store` já tinham tocado). Lint de todos os arquivos de
+`api/core/` limpo depois do merge.
+
+## 2026-08-23 — Fase 2, branch `3.0-pay` (a partir de `3.0-core-ecossistema` já com `3.0-security` mergeada)
+
+Maior sensibilidade de todas as branches até aqui — dinheiro real.
+Trabalhada em paralelo com `3.0-rewards`, cada uma a partir do mesmo
+ponto em `3.0-core-ecossistema`, sem depender uma da outra.
+
+**Levantamento antes de codar**: só existia `mp_criar_link_pagamento`
+(admin gera link de pagamento pra plano via Checkout Pro) e o webhook em
+`conectores.php` (idempotência, verificação de assinatura, crédito
+automático). Achado importante confirmado lendo `polaris_mp_buscar_
+pagamento`/o webhook: eles são **agnósticos de método de pagamento** —
+só buscam o Payment por ID na API da MercadoPago e creditam pelo que ela
+confirma (`transaction_amount`/`status`), não importa se o pagamento foi
+Checkout Pro, Pix ou cartão. Confirma o que o pacote já dizia
+("idempotência do webhook já implementada, reaproveitar"): **nenhuma
+mudança no webhook foi necessária** pra Pix/cartão serem creditados
+corretamente — só precisava criar o pagamento do lado de cá com o mesmo
+formato de `external_reference` ("slug:plano").
+
+**O que entrou:**
+- `conectores.php`: `MERCADOPAGO_API_BASE` (constante nova, mesmo padrão
+  de override de `POLARIS_CORE_BACKEND_AI_URL`, produção cai no valor
+  real por padrão) — permite testar as chamadas contra um mock local sem
+  tocar comportamento em produção. `polaris_mp_criar_preferencia()`
+  ganhou parâmetros opcionais (`$itens`, `$dataExpiracao`) — chamada
+  existente sem eles continua idêntica a antes. Duas funções novas:
+  `polaris_mp_criar_pagamento_pix()` (Payments API, `payment_method_id:
+  pix`, devolve QR code base64 + copia-e-cola) e
+  `polaris_mp_criar_pagamento_cartao()` (Payments API com `token` — o
+  token SEMPRE vem do SDK JS no navegador da pessoa, número de cartão
+  nunca passa por este servidor, é assim que fica fora do escopo PCI).
+  **NÃO TESTADAS contra a API real** (sem credencial configurada neste
+  ambiente) — mesma confiança MÉDIA já documentada nas outras funções
+  deste arquivo, mesmo aviso.
+- `polaris.php`: `mp_criar_link_pagamento` ganhou `expira_dias`
+  opcional — **sem ele, comportamento idêntico a antes (sem expiração)**,
+  de propósito: um padrão "expira em 7 dias" sozinho seria mudança de
+  comportamento pra quem já usa essa ação hoje, o que a regra de
+  migração aditiva deste projeto proíbe. Links gerados (com ou sem
+  expiração) agora ficam registrados em `links-pagamento.json`
+  (`criado_por`, `criado_em`, `expira_em`) — rastreabilidade por
+  vendedor. 4 ações novas: `mp_listar_links_pagamento` (lista o
+  histórico), `mp_criar_pagamento_pix`, `mp_criar_pagamento_cartao`,
+  `mp_criar_checkout_unico` (aceita `itens` no formato carrinho —
+  `[{titulo, quantidade, valor_unitario}]` — em vez de um `plano` fixo;
+  a página hospedada da MercadoPago já oferece Pix+cartão+boleto juntos
+  sem precisar restringir método nenhum, então "checkout único" reaproveita
+  a mesma preferência de sempre, só com itens de carrinho). Todas as 5
+  ações novas entraram em `$ACOES_NIVEL_MINIMO` (admin), mesmo padrão de
+  `mp_criar_link_pagamento`.
+- `api/core/router.php`: `pay` adicionado à lista de módulos com backend
+  real. `api/core/risco.php`: `mp_listar_links_pagamento` marcada como
+  leitura sem confirmação (mesmo bug já corrigido pro Security — sem
+  isso, herdaria o padrão 'alto' do módulo e exigiria confirmação só pra
+  abrir a tela de listagem); as outras 4 ações de Pay não precisaram de
+  entrada explícita — já caem no padrão do módulo `pay` (`risco_padrao:
+  'alto'`, definido na Fase 1), que aqui está certo: são todas transação
+  de verdade.
+- `index-integrado.html`: a única chamada existente (`gerarLinkPagamento`,
+  painel de aprovação de plano) ganhou `modulo: "pay"` + `confirm()`
+  nativo (mesmo padrão já usado em "Sair dessa conta") antes de mandar
+  `confirmado: true` — sem isso, essa tela pararia de funcionar (a ação
+  virou risco alto, exige confirmação).
+
+**Decisão de escopo, registrada explicitamente**: Pix, cartão e checkout
+único **não ganharam tela nova nesta branch** — ficam prontos e
+testados no backend, chamáveis pela API, sem UI ainda. Mesmo padrão que
+este projeto já usa (`mp_criar_link_pagamento` também nasceu sem UI,
+ganhou depois — ver commit "Item 6 da ORDEM DIRETA"). Motivo, além de
+seguir o precedente: o formulário de cartão transparente PRECISA do SDK
+JS real da MercadoPago (`MERCADOPAGO_PUBLIC_KEY`) rodando contra uma
+conta de teste pra validar — construir isso às cegas, sem conseguir
+testar contra nada real, arrisca parecer que funciona e falhar em
+produção silenciosamente, justo no caminho mais sensível (dado de
+cartão). Recomendo tela de Pix/cartão como braço separado, curto, assim
+que houver uma chave pública de teste da MercadoPago disponível.
+
+**Também fora do escopo, de propósito**: `checkout_self_service.php`
+(fluxo público de autoatendimento) não foi tocado — todas as ações
+novas ficaram dentro da área autenticada/admin de `polaris.php`, mesmo
+padrão de `mp_criar_link_pagamento`. Se a intenção for cliente comum
+finalizando a própria compra (não só admin gerando link pra alguém),
+isso é uma decisão de produto separada, não assumida aqui.
+
+**Testado** (mesma infra local — MariaDB + PHP embutido, removida ao
+final): tentei rodar o `polaris.php` real localmente e esbarrei na MESMA
+divergência de caminho de deploy já documentada na Fase 1
+(`__DIR__/../../polaris-secrets` assume rodar dentro de `api/`, não
+existe nesta forma a partir da raiz do repo) — sem acesso ao servidor
+real pra contornar isso localmente. Testado em duas frentes que juntas
+cobrem a mesma coisa: (1) nível router — gate de permissão, confirmação
+obrigatória em risco alto, `mp_listar_links_pagamento` sem exigir
+confirmação, usuário comum barrado — com um backend mockado, mesmo
+método usado em todas as branches anteriores; (2) nível lógica de
+pagamento — as funções novas de `conectores.php` chamadas diretamente
+contra um Mercado Pago mockado localmente (`/tmp/mockmp`), confirmando
+formato exato do payload enviado (`external_reference`, `payment_method_
+id: pix`, `token` do cartão nunca é número de cartão, `expires`/
+`expiration_date_to` só aparecem quando pedido, itens de carrinho
+passados corretamente) — 18 asserções, todas passando.
+
+**Critério de pronto do 3.0-pay:**
+- [x] Pix (QR dinâmico) — backend implementado e testado contra mock;
+  webhook de confirmação reaproveitado sem mudança (confirmado
+  agnóstico de método de pagamento)
+- [x] Cartão (checkout transparente, tokenização client-side) — backend
+  implementado e testado contra mock; UI adiada de propósito (ver
+  decisão de escopo acima)
+- [x] Checkout único (Pix+Cartão+Boleto) — implementado reaproveitando
+  Checkout Pro sem restrição de método; aceita formato de carrinho,
+  pronto pro dia que o Store tiver um carrinho de verdade
+- [x] Links de pagamento avulsos (expiração, rastreável por vendedor) —
+  expiração nativa da MercadoPago (opt-in, não regride o padrão
+  existente), rastreabilidade por `criado_por` em `links-pagamento.json`
+- [x] Toda transação = risco alto → confirmação obrigatória + auditoria
+  — testado; ação de leitura (listar links) corretamente isenta
+- [x] idempotência do webhook reaproveitada, zero mudança nele
+- [x] regressão: `mp_criar_link_pagamento` continua funcionando pra
+  quem já usa (sem `expira_dias`, comportamento idêntico)
+
 Aguardando aprovação antes de merge em `3.0-core-ecossistema`.

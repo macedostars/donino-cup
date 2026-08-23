@@ -235,12 +235,12 @@ if ($exigeConfirmacao && !$confirmado) {
     exit;
 }
 
-// --- Módulos ainda sem backend (Fase 2 em diante) --- security entrou
-// nesta branch (3.0-security): as ações admin/master de controle de
-// acesso/monitoramento/antifraude já existentes em polaris.php (kill
-// switch, modo, gestão de admin, auditoria, quem-está-online) também
-// vivem lá, mesmo padrão de AI/Store — encaminha pro mesmo backend. ---
-if (!in_array($moduloSlug, ['ai', 'store', 'security'], true)) {
+// --- Módulos ainda sem backend (Fase 2 em diante) --- security e pay
+// entraram nas branches 3.0-security/3.0-pay: as ações de controle de
+// acesso e as de Mercado Pago (link/Pix/cartão/checkout) também vivem
+// dentro de polaris.php, mesmo padrão de AI/Store — encaminha pro mesmo
+// backend. ---
+if (!in_array($moduloSlug, ['ai', 'store', 'security', 'pay'], true)) {
     polaris_core_registrar_auditoria($currentUser['slug'], $moduloSlug, $acaoSolicitada, $nivel, $exigeConfirmacao, $confirmado, 'nao_implementado');
     http_response_code(501);
     echo json_encode(['ok' => false, 'erro' => "Módulo '{$moduloSlug}' ainda não implementado (chega na Fase 2)."]);

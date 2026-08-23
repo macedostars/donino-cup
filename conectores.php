@@ -634,6 +634,12 @@ function polaris_monetizze_vendas() {
 // MercadoPago simulada localmente — não contra a API real.
 // ------------------------------------------------------------
 
+// Base da API — sobrepõe definindo MERCADOPAGO_API_BASE em config.php se
+// precisar apontar pra um mock/sandbox em teste; produção nunca precisa
+// disso (cai no valor real por padrão). Mesmo padrão de override usado em
+// api/core/router.php (POLARIS_CORE_BACKEND_AI_URL).
+if (!defined('MERCADOPAGO_API_BASE')) { define('MERCADOPAGO_API_BASE', 'https://api.mercadopago.com'); }
+
 // Cria uma preferência de pagamento (Checkout Pro) — devolve a URL pra
 // redirecionar a pessoa. $externalReference é o que volta no webhook
 // depois do pagamento — formato usado neste projeto: "slug:plano".
@@ -642,26 +648,38 @@ function polaris_monetizze_vendas() {
 // upgrade de dentro do chat) pra devolver a pessoa pra uma tela que
 // sabe confirmar o pagamento, em vez da "/" genérica. Sem isso, mantém
 // o comportamento de sempre (usado por mp_criar_link_pagamento, admin).
-function polaris_mp_criar_preferencia($externalReference, $valorReais, $descricao, $backUrls = null) {
+// Sem restringir 'payment_methods', a página hospedada da MercadoPago já
+// oferece Pix + cartão + boleto igual, todos numa página só — é o que
+// vira "checkout único" (Fase 2, 3.0-pay, mp_criar_checkout_unico).
+function polaris_mp_criar_preferencia($externalReference, $valorReais, $descricao, $backUrls = null, $itens = null, $dataExpiracao = null) {
     if (!polaris_conector_configurado('MERCADOPAGO_ACCESS_TOKEN')) {
         return ['ok' => false, 'erro' => 'MercadoPago ainda não configurado — adicione MERCADOPAGO_ACCESS_TOKEN no config.php'];
     }
     $hostAtual = $_SERVER['HTTP_HOST'] ?? 'starspolaris.com';
-    $ch = curl_init('https://api.mercadopago.com/checkout/preferences');
+    $corpoPreferencia = [
+        'items' => $itens ?: [['title' => $descricao, 'quantity' => 1, 'unit_price' => (float) $valorReais, 'currency_id' => 'BRL']],
+        'external_reference' => $externalReference,
+        'notification_url' => 'https://' . $hostAtual . '/api/conectores.php',
+        'back_urls' => $backUrls ?: [
+            'success' => 'https://' . $hostAtual . '/',
+            'failure' => 'https://' . $hostAtual . '/',
+            'pending' => 'https://' . $hostAtual . '/',
+        ],
+        'auto_return' => 'approved',
+    ];
+    // Expiração (Fase 2, 3.0-pay — "links de pagamento avulsos... com
+    // expiração"): usa o suporte nativo da própria MercadoPago em vez de
+    // controlar isso na mão — depois desse prazo, a MercadoPago recusa o
+    // pagamento sozinha, sem depender de nada rodando do nosso lado.
+    if ($dataExpiracao !== null) {
+        $corpoPreferencia['expires'] = true;
+        $corpoPreferencia['expiration_date_to'] = $dataExpiracao;
+    }
+    $ch = curl_init(MERCADOPAGO_API_BASE . '/checkout/preferences');
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 20,
         CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . MERCADOPAGO_ACCESS_TOKEN],
-        CURLOPT_POSTFIELDS => json_encode([
-            'items' => [['title' => $descricao, 'quantity' => 1, 'unit_price' => (float) $valorReais, 'currency_id' => 'BRL']],
-            'external_reference' => $externalReference,
-            'notification_url' => 'https://' . $hostAtual . '/api/conectores.php',
-            'back_urls' => $backUrls ?: [
-                'success' => 'https://' . $hostAtual . '/',
-                'failure' => 'https://' . $hostAtual . '/',
-                'pending' => 'https://' . $hostAtual . '/',
-            ],
-            'auto_return' => 'approved',
-        ]),
+        CURLOPT_POSTFIELDS => json_encode($corpoPreferencia),
     ]);
     $resposta = curl_exec($ch);
     $codigoHttp = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -671,6 +689,106 @@ function polaris_mp_criar_preferencia($externalReference, $valorReais, $descrica
         return ['ok' => false, 'erro' => 'MercadoPago recusou a criação da preferência (HTTP ' . $codigoHttp . ')', 'detalhe' => $dados];
     }
     return ['ok' => true, 'url_pagamento' => $dados['init_point'], 'preference_id' => $dados['id'] ?? null];
+}
+
+// --- Pix dinâmico (Fase 2, 3.0-pay): cobrança direta via Payments API
+// (payment_method_id=pix), sem redirecionar pra fora do app — devolve o
+// QR code (imagem base64 + "copia e cola") pra mostrar na hora. Mesmo
+// $externalReference "slug:plano" que polaris_mp_criar_preferencia usa —
+// o webhook em conectores.php já credita qualquer pagamento aprovado
+// buscando o Payment pelo ID (polaris_mp_buscar_pagamento), sem se
+// importar com qual método pagou; nenhuma mudança de webhook precisou
+// pra isso funcionar. NÃO TESTADO contra a API real (sem credencial
+// configurada neste ambiente) — mesma confiança MÉDIA documentada nas
+// outras funções deste arquivo até alguém confirmar contra uma conta
+// real. $planoOuVazio pode ser '' pra um pagamento avulso que só credita
+// saldo, sem mudar plano nenhum (mesma regra do webhook).
+function polaris_mp_criar_pagamento_pix($slug, $planoOuVazio, $valorReais, $descricao, $emailPagador) {
+    if (!polaris_conector_configurado('MERCADOPAGO_ACCESS_TOKEN')) {
+        return ['ok' => false, 'erro' => 'MercadoPago ainda não configurado — adicione MERCADOPAGO_ACCESS_TOKEN no config.php'];
+    }
+    $hostAtual = $_SERVER['HTTP_HOST'] ?? 'starspolaris.com';
+    $ch = curl_init(MERCADOPAGO_API_BASE . '/v1/payments');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 20,
+        CURLOPT_HTTPHEADER => [
+            'Content-Type: application/json',
+            'Authorization: Bearer ' . MERCADOPAGO_ACCESS_TOKEN,
+            // Chave de idempotência do LADO DA CRIAÇÃO (evita cobrar 2x se
+            // a chamada for reenviada por retry de rede) — diferente da
+            // idempotência do webhook (polaris_mp_ja_processado_ou_marca),
+            // que é do lado da CONFIRMAÇÃO. As duas se complementam.
+            'X-Idempotency-Key: pix-' . $slug . '-' . $planoOuVazio . '-' . round($valorReais * 100),
+        ],
+        CURLOPT_POSTFIELDS => json_encode([
+            'transaction_amount' => (float) $valorReais,
+            'description' => $descricao,
+            'payment_method_id' => 'pix',
+            'external_reference' => $slug . ':' . $planoOuVazio,
+            'notification_url' => 'https://' . $hostAtual . '/api/conectores.php',
+            'payer' => ['email' => $emailPagador],
+        ]),
+    ]);
+    $resposta = curl_exec($ch);
+    $codigoHttp = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    $dados = json_decode($resposta, true);
+    $transacao = $dados['point_of_interaction']['transaction_data'] ?? null;
+    if ($codigoHttp !== 201 || empty($transacao['qr_code'])) {
+        return ['ok' => false, 'erro' => 'MercadoPago recusou a criação do Pix (HTTP ' . $codigoHttp . ')', 'detalhe' => $dados];
+    }
+    return [
+        'ok' => true,
+        'payment_id' => $dados['id'] ?? null,
+        'qr_code_copia_cola' => $transacao['qr_code'],
+        'qr_code_base64' => $transacao['qr_code_base64'] ?? null,
+        'expira_em' => $dados['date_of_expiration'] ?? null,
+    ];
+}
+
+// --- Cartão via checkout transparente (Fase 2, 3.0-pay): $tokenCartao
+// vem SEMPRE do SDK JS da MercadoPago rodando no navegador da pessoa —
+// o número/CVV do cartão nunca passa por este servidor, só o token
+// (é assim que fica fora do escopo PCI de quem hospeda o app). Mesma
+// observação de confiança do Pix acima: lógica segue a documentação
+// pública, nunca testada contra uma cobrança real.
+function polaris_mp_criar_pagamento_cartao($slug, $planoOuVazio, $valorReais, $descricao, $tokenCartao, $metodoPagamento, $parcelas, $emailPagador) {
+    if (!polaris_conector_configurado('MERCADOPAGO_ACCESS_TOKEN')) {
+        return ['ok' => false, 'erro' => 'MercadoPago ainda não configurado — adicione MERCADOPAGO_ACCESS_TOKEN no config.php'];
+    }
+    $hostAtual = $_SERVER['HTTP_HOST'] ?? 'starspolaris.com';
+    $ch = curl_init(MERCADOPAGO_API_BASE . '/v1/payments');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 20,
+        CURLOPT_HTTPHEADER => [
+            'Content-Type: application/json',
+            'Authorization: Bearer ' . MERCADOPAGO_ACCESS_TOKEN,
+            'X-Idempotency-Key: cartao-' . $slug . '-' . $tokenCartao,
+        ],
+        CURLOPT_POSTFIELDS => json_encode([
+            'transaction_amount' => (float) $valorReais,
+            'description' => $descricao,
+            'token' => $tokenCartao,
+            'installments' => max(1, (int) $parcelas),
+            'payment_method_id' => $metodoPagamento,
+            'external_reference' => $slug . ':' . $planoOuVazio,
+            'notification_url' => 'https://' . $hostAtual . '/api/conectores.php',
+            'payer' => ['email' => $emailPagador],
+        ]),
+    ]);
+    $resposta = curl_exec($ch);
+    $codigoHttp = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    $dados = json_decode($resposta, true);
+    if (!in_array($codigoHttp, [200, 201], true) || empty($dados['id'])) {
+        return ['ok' => false, 'erro' => 'MercadoPago recusou a cobrança (HTTP ' . $codigoHttp . ')', 'detalhe' => $dados];
+    }
+    // 'status' pode vir 'approved' (crédito à vista, comum) ou 'in_process'
+    // (alguns débito/análise antifraude da própria MercadoPago) — o
+    // webhook é sempre quem credita de verdade (só no 'approved' real),
+    // isso aqui só devolve o status pra tela mostrar "processando" ou
+    // "aprovado" na hora, nunca credita nada direto por conta própria.
+    return ['ok' => true, 'payment_id' => $dados['id'], 'status' => $dados['status'] ?? 'desconhecido'];
 }
 
 // Confere se uma notificação de webhook realmente veio da MercadoPago —
@@ -696,7 +814,7 @@ function polaris_mp_verificar_assinatura($xSignature, $xRequestId, $dataId) {
 // em si só avisa "algo mudou", nunca manda o valor/status, então sempre
 // precisa dessa segunda chamada pra confirmar o que aconteceu de verdade.
 function polaris_mp_buscar_pagamento($paymentId) {
-    $ch = curl_init('https://api.mercadopago.com/v1/payments/' . urlencode($paymentId));
+    $ch = curl_init(MERCADOPAGO_API_BASE . '/v1/payments/' . urlencode($paymentId));
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20,
         CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . MERCADOPAGO_ACCESS_TOKEN],
