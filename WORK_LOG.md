@@ -1591,3 +1591,110 @@ uma ação de cada branch (`rewards_gerar_codigo_indicacao`,
 combinado bloqueando corretamente usuário comum nas ações admin das
 duas branches (`rewards_creditar_cashback`, `mp_criar_pagamento_pix`).
 Tudo OK — nenhuma regressão encontrada no merge em si.
+
+## 2026-08-23 — Preparo de deploy: `starspolaris.com/3.0/`, pasta separada da raiz
+
+Pedido: subir o `3.0-core-ecossistema` numa pasta separada
+(`starspolaris.com/3.0/`) sem tocar na raiz (v2.5.0 continua intocado e
+no ar). Não achei o `LEIA-ANTES-DE-SUBIR.txt` nem o precedente do `/v2/`
+mencionados — busquei histórico completo (todas as branches) dos 4
+repositórios desta conta (`Polaris-backend-v2`, `Polaris-backend`,
+`Stars-Polaris`, `Polaris-live-location`) por esse nome de arquivo e por
+frases como "antes de subir"/"checklist de deploy" — nenhum resultado.
+Deve ter sido entregue direto numa sessão anterior, fora do controle de
+versão. Segui de primeiros princípios, com o mesmo cuidado — arquivo
+novo (`LEIA-ANTES-DE-SUBIR.txt`) entregue junto desta vez, pra não se
+perder de novo.
+
+**Caminho absoluto vs. relativo — a decisão central**: em vez de
+hardcodar `/3.0/` em cada URL (frágil — funcionaria só nessa pasta
+específica, quebraria de novo na próxima), troquei todo caminho que
+começava com `/` por um caminho RELATIVO. Um caminho relativo resolve
+sozinho pra raiz OU pra `/3.0/`, dependendo de onde a página/script está
+rodando de verdade — não precisa saber qual dos dois é, nem precisa ser
+editado de novo se um dia virar `/3.1/` ou substituir a raiz de vez.
+
+**O que mudou:**
+- `index-integrado.html`: `POLARIS_API_URL` (era absoluto com domínio
+  fixo) virou `"api/core/router.php"` (relativo). Ícones, manifest,
+  vídeos, mascote, registro do Service Worker — todos os 14 caminhos que
+  começavam com `/` perderam a barra inicial.
+- `manifest.json`: `start_url` e os 2 ícones viraram relativos (`.` e
+  `icone-*.png` sem barra) — por spec do PWA, resolvem relativos à
+  própria URL do manifest, então funcionam nos dois deploys sem
+  duplicar o arquivo.
+- `sw.js`: a lista de precache (só os 2 ícones) agora é calculada a
+  partir de `self.location` em vez de fixa em `/icone-*.png` — sem
+  isso, o precache simplesmente não encontraria os ícones certos
+  rodando de dentro de `/3.0/` (falha silenciosa, não quebraria nada,
+  só perderia o cache offline).
+- `api/core/router.php`: a URL do `polaris.php` que ele encaminha
+  requisição pra (`POLARIS_CORE_BACKEND_AI_URL`) agora é calculada a
+  partir do próprio `SCRIPT_NAME` da requisição (tira o sufixo
+  `/api/core/router.php` do caminho atual, sobra a base — vazio na
+  raiz, `/3.0` dentro da pasta de teste) em vez de fixa em `/api/`. Além
+  disso, a chamada interna do router pro `polaris.php` agora manda
+  `X-Forwarded-Proto: https` sempre — achado durante o teste: sem isso,
+  um cenário de hospedagem atrás de proxy/CDN que termina TLS antes do
+  PHP faria o `polaris.php` recusar a chamada interna do próprio router
+  com "HTTPS obrigatório".
+- `api/core/identidade.php`: `polaris_core_secrets_dir()` ganhou um 4º
+  candidato (4 níveis acima) pro caso de pasta separada — a lista virou
+  [3 acima (raiz, confirmado), 4 acima (`/3.0/`), 2 acima, 1 acima
+  (rede de segurança)].
+- `polaris.php`, `conectores.php`, `cadastro.php`: o `require_once` do
+  `config.php` (que antes só tentava UM caminho fixo, sem fallback
+  nenhum) virou um resolvedor com 2 candidatos (o de sempre + um nível a
+  mais), mesmo padrão de `identidade.php`. Cada arquivo ganhou uma
+  constante (`POLARIS_SECRETS_DIR`/`POLARIS_SECRETS_DIR_CADASTRO`) com a
+  pasta já resolvida, reaproveitada nas dezenas de outras constantes de
+  arquivo que cada um desses 3 arquivos já tinha — sem isso, só o
+  `config.php` teria funcionado em `/3.0/`, e cada JSON/log/arquivo
+  criptografado individual (auditoria, saldos, memória, pontos,
+  indicações, etc.) continuaria quebrado.
+
+**Por que mexer em `polaris.php`/`conectores.php`, depois de uma sessão
+inteira evitando isso**: é puramente resiliência de caminho, sem tocar
+em nenhuma lógica de negócio — o primeiro candidato testado em cada
+resolvedor é EXATAMENTE o caminho fixo de sempre, então o deploy que já
+está no ar na raiz não muda de comportamento em nenhum cenário (e nem
+seria afetado de qualquer forma, já que v2.5.0 é um deploy congelado,
+não atualizado por push nenhum). O que forçou a mudança é que o valor
+antigo é fixo SEM fallback nenhum — incompatível com uma segunda
+profundidade de deploy por definição, não dava pra contornar de fora.
+
+**Testado** (infra local desta sessão — MariaDB + PHP embutido,
+removida ao final): simulei a estrutura real do servidor
+(`home2/serg6465/starspolaris.com/3.0/...` com `polaris-secrets/` na
+posição real, fora do `public_html`) e rodei os 5 módulos com backend
+direto nela — `polaris.php` e `router.php` respondendo corretamente
+dentro de `/3.0/`; proxy completo do router pro `polaris.php` de dentro
+de `/3.0/` (não o da raiz) confirmado ponta a ponta; `cadastro.php`
+funcionando em `/3.0/`; `manifest.json`/ícone/`sw.js` servidos e
+corretos dentro de `/3.0/`. Repeti a mesma bateria na profundidade
+original (raiz) depois — mesmo resultado de sempre, zero regressão.
+
+**Fora do escopo desta rodada, de propósito**: `guias/*.html` (31
+páginas de ajuda estática), `termos/`, `planos.html` continuam com
+alguns links absolutos apontando pra raiz — decisão consciente, são
+conteúdo estático/institucional idêntico nas duas versões, não fazia
+sentido duplicar; o efeito prático é só que clicar num desses links de
+dentro de `/3.0/` leva pra fora do ambiente de teste, de volta pra raiz
+(sem quebrar nada, só sai do teste). `checkout_self_service.php`,
+`fases.php`, `backup.php`, `migrate-criptografar-mensagens.php` também
+não entraram — fora do critério de teste pedido (seletor + 5 módulos).
+
+**Critério de pronto:**
+- [x] Caminhos/URLs internas ajustados pra funcionar em `/3.0/` sem
+  quebrar a raiz — testado nos dois níveis
+- [x] `polaris-secrets/` compartilhado confirmado — nenhuma credencial
+  duplicada, resolução de caminho só aponta pro mesmo diretório real
+- [x] Banco `serg6465_Polaris` compartilhado — nenhuma mudança de
+  código necessária (config.php já é o mesmo arquivo pros dois
+  deploys); tabelas do Core continuam aditivas (Fase 1)
+- [x] Rota de teste validada localmente: seletor de módulo lista os 6
+  módulos, Bank ainda 501, AI/Store/Security/Pay/Rewards respondendo de
+  verdade
+- [ ] Upload físico pro servidor — fora do alcance desta sessão (sem
+  acesso SSH/cPanel); `LEIA-ANTES-DE-SUBIR.txt` cobre o passo a passo
+  pra quem for fazer isso

@@ -6,10 +6,10 @@
 <title>POLARIS — Central de Operações</title>
 
 <!-- PWA: permite instalar o Polaris na tela inicial -->
-<link rel="manifest" href="/manifest.json">
+<link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0B0E14">
-<link rel="icon" type="image/png" sizes="192x192" href="/icone-192.png">
-<link rel="apple-touch-icon" href="/icone-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icone-192.png">
+<link rel="apple-touch-icon" href="icone-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Polaris">
@@ -173,7 +173,7 @@
 <body>
 <div id="root">
   <div id="splash-abertura">
-    <img src="/urso-mascote.png" alt="Polaris" onerror="this.style.display='none'" />
+    <img src="urso-mascote.png" alt="Polaris" onerror="this.style.display='none'" />
     <div class="splash-titulo">POLARIS</div>
     <div class="splash-status">Carregando…</div>
   </div>
@@ -236,7 +236,14 @@ const PROXIMO_PLANO_UPGRADE = {
 // e a base de permissão por módulo, sem exigir nenhuma outra mudança
 // aqui: chamadas que não marcam "modulo" no corpo (a maioria) caem no
 // padrão 'ai' dentro do próprio router.
-const POLARIS_API_URL = "https://starspolaris.com/api/core/router.php";
+// Deploy de teste (3.0-core-ecossistema): caminho RELATIVO de propósito
+// (sem domínio, sem barra na frente) — resolve sozinho pra
+// starspolaris.com/api/core/router.php na raiz OU
+// starspolaris.com/3.0/api/core/router.php dentro de /3.0/, sem precisar
+// hardcodar qual dos dois é este deploy. Mesmo raciocínio nos ícones/
+// mascote/vídeos/manifest/sw.js logo abaixo — nenhum caminho começa com
+// "/" neste arquivo a partir de agora.
+const POLARIS_API_URL = "api/core/router.php";
 const WAKE_WORD = "polaris";
 // BUG CORRIGIDO (Modo Contínuo travava em "Ouvindo…" pra sempre, sem
 // processar nem sair): com continuous=true + interimResults=true, alguns
@@ -564,7 +571,7 @@ function LoginGate({ onUnlock, contasSalvas }) {
         }}>
           {imgUrsoOk && (
             <img
-              src="/urso-mascote.png"
+              src="urso-mascote.png"
               alt="Urso Polaris"
               style={{ width: 78, height: 78, objectFit: "contain" }}
               onError={() => setImgUrsoOk(false)}
@@ -4865,7 +4872,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
             }}
           >
             <div style={{ width: 46, height: 46, borderRadius: 999, background: T.panelAlt, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0, boxShadow: "0 0 16px rgba(184,147,90,0.25)" }}>
-              <img src="/urso-mascote.png" alt="Polaris" style={{ width: 40, height: 40, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; e.target.parentElement.textContent = "🐻"; }} />
+              <img src="urso-mascote.png" alt="Polaris" style={{ width: 40, height: 40, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; e.target.parentElement.textContent = "🐻"; }} />
             </div>
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: 14, fontWeight: 700, color: T.warn }}>Oi, eu sou o Polaris 👋</div>
@@ -5622,7 +5629,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         {vista === "seguranca" && (
           <div>
             <div style={{ display: "flex", justifyContent: "center", marginBottom: 18 }}>
-              <img src="/mascote/urso-real-seguranca.png" alt="Segurança" style={{ height: 150, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; }} />
+              <img src="mascote/urso-real-seguranca.png" alt="Segurança" style={{ height: 150, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; }} />
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12, padding: 14 }}>
@@ -5647,7 +5654,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         {vista === "suporte" && (
           <div>
             <div style={{ display: "flex", justifyContent: "center", marginBottom: 18 }}>
-              <img src="/mascote/urso-real-suporte.png" alt="Suporte" style={{ height: 150, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; }} />
+              <img src="mascote/urso-real-suporte.png" alt="Suporte" style={{ height: 150, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; }} />
             </div>
             <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12, padding: 16, marginBottom: 12, textAlign: "center" }}>
               <div style={{ fontSize: 14.5, fontWeight: 600, color: T.text, marginBottom: 6 }}>Precisa de ajuda?</div>
@@ -5751,7 +5758,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
             <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 18 }}>
               <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
                 <div style={{ width: 40, height: 40, borderRadius: 999, background: T.panelAlt, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0, boxShadow: "0 0 12px rgba(184,147,90,0.25)" }}>
-                  <img src="/urso-mascote.png" alt="Ursão" style={{ width: 34, height: 34, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; e.target.parentElement.textContent = "🐻"; }} />
+                  <img src="urso-mascote.png" alt="Ursão" style={{ width: 34, height: 34, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; e.target.parentElement.textContent = "🐻"; }} />
                 </div>
                 <div style={{ flex: 1, background: T.panelAlt, border: `1px solid ${T.borderSoft}`, borderRadius: "4px 14px 14px 14px", padding: "9px 12px" }}>
                   <div className="polaris-mono" style={{ fontSize: 9.5, color: T.accent, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 3 }}>Ursão</div>
@@ -5760,7 +5767,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
               </div>
               <div style={{ display: "flex", gap: 10, alignItems: "flex-start", flexDirection: "row-reverse" }}>
                 <div style={{ width: 32, height: 32, borderRadius: 999, background: T.panelAlt, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0, boxShadow: "0 0 12px rgba(184,147,90,0.2)" }}>
-                  <img src="/mascote/urso-mini-filhote1.png" alt="Ursinho" style={{ width: 26, height: 26, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; e.target.parentElement.textContent = "🐻"; }} />
+                  <img src="mascote/urso-mini-filhote1.png" alt="Ursinho" style={{ width: 26, height: 26, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; e.target.parentElement.textContent = "🐻"; }} />
                 </div>
                 <div style={{ flex: 1, background: "rgba(184,147,90,0.1)", border: "1px solid rgba(184,147,90,0.3)", borderRadius: "14px 4px 14px 14px", padding: "9px 12px" }}>
                   <div className="polaris-mono" style={{ fontSize: 9.5, color: T.accent, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 3, textAlign: "right" }}>Ursinho</div>
@@ -7140,7 +7147,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         <React.Fragment>
           <video
             autoPlay muted loop playsInline
-            src="/videos/starspolaris-chat-bg.mp4"
+            src="videos/starspolaris-chat-bg.mp4"
             style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", objectFit: "cover", zIndex: -1 }}
           />
           <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.15)", zIndex: -1 }} />
@@ -7348,7 +7355,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           }}
         >
           <div style={{ width: 44, height: 44, borderRadius: 999, background: "#101826", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0, boxShadow: "0 0 16px rgba(79,195,247,0.25)" }}>
-            <img src="/urso-mascote.png" alt="Polaris — abrir tour guiado" style={{ width: 38, height: 38, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; e.target.parentElement.textContent = "🐻"; }} />
+            <img src="urso-mascote.png" alt="Polaris — abrir tour guiado" style={{ width: 38, height: 38, objectFit: "contain" }} onError={(e) => { e.target.style.display = "none"; e.target.parentElement.textContent = "🐻"; }} />
           </div>
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: 13.5, fontWeight: 700, color: "#eaf4fb" }}>Oi, eu sou o Polaris 👋</div>
@@ -7576,7 +7583,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                 <video
                   ref={aberturaVideoRef}
                   data-testid="polaris-abertura-video"
-                  src="/mascote/nucleo-abertura-video.mp4"
+                  src="mascote/nucleo-abertura-video.mp4"
                   autoPlay
                   playsInline
                   preload="auto"
@@ -8211,7 +8218,7 @@ function App() {
             texto/CSS por cima, não cravados em vídeo nenhum. */}
         <video
           autoPlay muted loop playsInline aria-hidden="true"
-          src="/videos/starspolaris-chat-bg.mp4"
+          src="videos/starspolaris-chat-bg.mp4"
           style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
         />
         <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.25)" }} />
@@ -8254,7 +8261,11 @@ root.render(<App />);
 // Registra o service worker — necessário pro navegador oferecer "instalar app"
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
+    // Relativo de propósito (deploy de teste em /3.0/) — registrado assim,
+    // o escopo do Service Worker vira automaticamente a própria pasta
+    // deste deploy (/ na raiz, /3.0/ dentro da pasta de teste), nunca o
+    // escopo do outro. Evita um SW de uma versão controlar a outra.
+    navigator.serviceWorker.register("sw.js").catch(() => {});
   });
 }
 </script>

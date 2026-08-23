@@ -32,12 +32,19 @@
 
 const CACHE_VERSION = 'polaris-v2';
 
+// Deploy de teste (3.0-core-ecossistema, pasta /3.0/): caminho absoluto
+// fixo ('/icone-192.png') só funcionava servindo da raiz — calculado a
+// partir de self.location aqui, vira automaticamente '/icone-192.png'
+// na raiz ou '/3.0/icone-192.png' dentro de /3.0/, sem precisar hardcodar
+// qual dos dois é este deploy (mesmo raciocínio do index-integrado.html).
+const BASE_PATH = new URL('.', self.location).pathname;
+
 // Só ícones pequenos e estáveis entram no precache — nunca vídeo, nunca
 // a API (/api/*), nunca o HTML principal, nunca imagens de marca que
 // podem ser trocadas (mascote, etc.).
 const ARQUIVOS_PRECACHE = [
-  '/icone-192.png',
-  '/icone-180.png',
+  BASE_PATH + 'icone-192.png',
+  BASE_PATH + 'icone-180.png',
 ];
 
 self.addEventListener('install', (evento) => {

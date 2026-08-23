@@ -17,7 +17,32 @@
 //    se não existir, essa é uma etapa separada, não coberta por este arquivo.
 // ============================================================
 
-require_once __DIR__ . '/../../polaris-secrets/config.php';
+// Mesmo resolvedor de api/core/identidade.php e polaris.php — primeiro
+// candidato é o caminho de sempre (deploy na raiz), segundo cobre um
+// deploy em pasta separada (ex.: starspolaris.com/3.0/), que soma mais
+// 1 nível a essa mesma conta.
+$polarisConectoresConfigCandidatos = [
+    __DIR__ . '/../../polaris-secrets/config.php',
+    __DIR__ . '/../../../polaris-secrets/config.php',
+];
+$polarisConectoresConfigEncontrado = null;
+foreach ($polarisConectoresConfigCandidatos as $polarisConectoresConfigCandidato) {
+    if (file_exists($polarisConectoresConfigCandidato)) { $polarisConectoresConfigEncontrado = $polarisConectoresConfigCandidato; break; }
+}
+if ($polarisConectoresConfigEncontrado === null) {
+    http_response_code(500);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['error' => 'Configuração não encontrada.']);
+    exit;
+}
+require_once $polarisConectoresConfigEncontrado;
+// Guardado com !defined() porque este arquivo às vezes já roda incluído
+// de dentro do polaris.php (modo POLARIS_CONECTORES_SO_FUNCOES), que já
+// define essa mesma constante antes de incluir este arquivo — definir de
+// novo sem checar geraria aviso de "constante já definida".
+if (!defined('POLARIS_SECRETS_DIR')) {
+    define('POLARIS_SECRETS_DIR', dirname($polarisConectoresConfigEncontrado));
+}
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -40,20 +65,20 @@ if (!function_exists('polaris_ler_planos_usuarios')) {
         'free' => true, 'pro' => true, 'plus' => true, 'premium' => true,
     ]);
     function polaris_ler_planos_usuarios() {
-        $arq = __DIR__ . '/../../polaris-secrets/planos-usuarios.json';
+        $arq = POLARIS_SECRETS_DIR . '/planos-usuarios.json';
         if (!file_exists($arq)) return [];
         return json_decode(@file_get_contents($arq), true) ?: [];
     }
     function polaris_atualizar_plano_usuario($slug, $novoPlano) {
         if (!array_key_exists($novoPlano, PLANOS_DEFINICAO_WEBHOOK)) return false;
-        $arq = __DIR__ . '/../../polaris-secrets/planos-usuarios.json';
+        $arq = POLARIS_SECRETS_DIR . '/planos-usuarios.json';
         $planos = polaris_ler_planos_usuarios();
         $planos[$slug] = $novoPlano;
         @file_put_contents($arq, json_encode($planos), LOCK_EX);
         return true;
     }
     function polaris_adicionar_saldo_extra($slug, $valor) {
-        $arq = __DIR__ . '/../../polaris-secrets/saldos-extra.json';
+        $arq = POLARIS_SECRETS_DIR . '/saldos-extra.json';
         $saldos = file_exists($arq) ? (json_decode(@file_get_contents($arq), true) ?: []) : [];
         $saldos[$slug] = round(($saldos[$slug] ?? 0) + $valor, 4);
         @file_put_contents($arq, json_encode($saldos), LOCK_EX);
@@ -63,7 +88,7 @@ if (!function_exists('polaris_ler_planos_usuarios')) {
     // mesmo motivo das 3 funções acima. 'quemSlug' aqui nunca é uma
     // pessoa logada, é sempre 'webhook-mercadopago'.
     function polaris_registrar_auditoria($quemSlug, $acao, $detalhe = '', $nivelConfirmacao = 'token') {
-        $arq = __DIR__ . '/../../polaris-secrets/auditoria.json';
+        $arq = POLARIS_SECRETS_DIR . '/auditoria.json';
         $log = file_exists($arq) ? (json_decode(@file_get_contents($arq), true) ?: []) : [];
         $log[] = [
             'quem' => $quemSlug, 'acao' => $acao, 'detalhe' => $detalhe,
@@ -82,7 +107,7 @@ if (!function_exists('polaris_ler_planos_usuarios')) {
 // de Infra, dashboard_executivo); quem escreve é sempre este webhook.
 if (!defined('FUNDO_INFRA_PERCENTUAL')) { define('FUNDO_INFRA_PERCENTUAL', 0.30); }
 function polaris_fundo_infra_reservar($valorReservado) {
-    $arq = __DIR__ . '/../../polaris-secrets/fundo-infra.json';
+    $arq = POLARIS_SECRETS_DIR . '/fundo-infra.json';
     $fp = @fopen($arq, 'c+');
     if (!$fp) return null;
     if (!flock($fp, LOCK_EX)) { fclose($fp); return null; }
@@ -108,7 +133,7 @@ function polaris_fundo_infra_reservar($valorReservado) {
 // real já confirmou sucesso — nunca antes, nunca em caso de erro.
 // ------------------------------------------------------------
 function polaris_conector_registrar_sucesso($plataforma) {
-    $arq = __DIR__ . '/../../polaris-secrets/conectores-ultimo-sucesso.json';
+    $arq = POLARIS_SECRETS_DIR . '/conectores-ultimo-sucesso.json';
     $fp = @fopen($arq, 'c+');
     if (!$fp) return;
     if (!flock($fp, LOCK_EX)) { fclose($fp); return; }
@@ -124,7 +149,7 @@ function polaris_conector_registrar_sucesso($plataforma) {
     fclose($fp);
 }
 function polaris_conector_ultimo_sucesso($plataforma) {
-    $arq = __DIR__ . '/../../polaris-secrets/conectores-ultimo-sucesso.json';
+    $arq = POLARIS_SECRETS_DIR . '/conectores-ultimo-sucesso.json';
     if (!file_exists($arq)) return null;
     $dados = json_decode(@file_get_contents($arq), true) ?: [];
     return $dados[$plataforma] ?? null;
@@ -142,7 +167,7 @@ function polaris_conector_ultimo_sucesso($plataforma) {
 // segurança — trata como falha segura, NÃO credita).
 // ------------------------------------------------------------
 function polaris_mp_ja_processado_ou_marca($paymentId) {
-    $arq = __DIR__ . '/../../polaris-secrets/mp-pagamentos-processados.json';
+    $arq = POLARIS_SECRETS_DIR . '/mp-pagamentos-processados.json';
     $fp = @fopen($arq, 'c+');
     if (!$fp) return 'erro';
     if (!flock($fp, LOCK_EX)) { fclose($fp); return 'erro'; }
@@ -174,7 +199,7 @@ function polaris_mp_ja_processado_ou_marca($paymentId) {
 // polaris.php usa) quando um pagamento aprovado vem com valor fora do
 // esperado — trava automática, exige revisão manual antes de creditar.
 function polaris_mp_notificar_admin_revisao($slug, $valor, $paymentId) {
-    $arq = __DIR__ . '/../../polaris-secrets/notificacoes.json';
+    $arq = POLARIS_SECRETS_DIR . '/notificacoes.json';
     $todas = file_exists($arq) ? (json_decode(@file_get_contents($arq), true) ?: []) : [];
     $todas[] = [
         'id' => uniqid(),
@@ -886,14 +911,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
     // sempre registra a tentativa na auditoria (não só no log de
     // arquivo, que ninguém olha no dia a dia).
     if (!polaris_mp_verificar_assinatura($mpXSignature, $mpXRequestId, $mpDataId)) {
-        @file_put_contents(__DIR__ . '/../../polaris-secrets/webhook-recebido.log', date('c') . ' | MP assinatura inválida, ignorado | data_id=' . $mpDataId . "\n", FILE_APPEND);
+        @file_put_contents(POLARIS_SECRETS_DIR . '/webhook-recebido.log', date('c') . ' | MP assinatura inválida, ignorado | data_id=' . $mpDataId . "\n", FILE_APPEND);
         polaris_registrar_auditoria('webhook-mercadopago', 'mp_assinatura_invalida', "Notificação de pagamento com assinatura ausente ou inválida, data_id={$mpDataId} — NÃO creditado.", 'webhook');
         http_response_code(401);
         exit;
     }
 
     $pagamento = polaris_mp_buscar_pagamento($mpDataId);
-    @file_put_contents(__DIR__ . '/../../polaris-secrets/webhook-recebido.log', date('c') . ' | MP payment ' . $mpDataId . ' | status=' . ($pagamento['status'] ?? '?') . "\n", FILE_APPEND);
+    @file_put_contents(POLARIS_SECRETS_DIR . '/webhook-recebido.log', date('c') . ' | MP payment ' . $mpDataId . ' | status=' . ($pagamento['status'] ?? '?') . "\n", FILE_APPEND);
 
     // Falha segura #2: assinatura bateu, mas a API da MercadoPago não
     // devolveu um pagamento de verdade pra esse ID — nunca credita.
@@ -929,7 +954,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
         $limiteMaxAutomatico = (defined('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO') && MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO > 0)
             ? (float) MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO : 500.0;
         if ($valorPago > $limiteMaxAutomatico) {
-            $arqRevisao = __DIR__ . '/../../polaris-secrets/pagamentos-pendentes-revisao.json';
+            $arqRevisao = POLARIS_SECRETS_DIR . '/pagamentos-pendentes-revisao.json';
             $pendentes = file_exists($arqRevisao) ? (json_decode(@file_get_contents($arqRevisao), true) ?: []) : [];
             $pendentes[] = ['payment_id' => $paymentIdReal, 'slug' => $slugPagamento, 'plano' => $planoPagamento, 'valor' => $valorPago, 'ts' => time()];
             @file_put_contents($arqRevisao, json_encode($pendentes), LOCK_EX);
@@ -943,7 +968,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
         // de pagamento (confirmado pela própria MercadoPago) é visto.
         $statusIdempotencia = polaris_mp_ja_processado_ou_marca($paymentIdReal);
         if ($statusIdempotencia === 'duplicado') {
-            @file_put_contents(__DIR__ . '/../../polaris-secrets/webhook-recebido.log', date('c') . " | MP payment {$paymentIdReal} | reenvio, já processado antes — ignorado\n", FILE_APPEND);
+            @file_put_contents(POLARIS_SECRETS_DIR . '/webhook-recebido.log', date('c') . " | MP payment {$paymentIdReal} | reenvio, já processado antes — ignorado\n", FILE_APPEND);
             echo json_encode(['ok' => true]);
             exit;
         }
@@ -980,7 +1005,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['acao'])) {
     // registra por enquanto, processamento real entra quando a credencial
     // estiver configurada e o fluxo for ligado ao polaris.php.
     $corpoWebhook = file_get_contents('php://input');
-    @file_put_contents(__DIR__ . '/../../polaris-secrets/webhook-recebido.log', date('c') . ' | ' . $corpoWebhook . "\n", FILE_APPEND);
+    @file_put_contents(POLARIS_SECRETS_DIR . '/webhook-recebido.log', date('c') . ' | ' . $corpoWebhook . "\n", FILE_APPEND);
     echo json_encode(['ok' => true]);
     exit;
 }

@@ -11,15 +11,16 @@
 // polaris.php roda em produção dentro de uma pasta 'api/' (ver o
 // cabeçalho do próprio arquivo: "__DIR__ aqui = .../starspolaris.com/api",
 // 2 níveis acima até a pasta que contém 'polaris-secrets/'). Este arquivo
-// vive um nível mais fundo (api/core/), então a hipótese principal é 3
-// níveis acima. Sem acesso ao servidor real pra confirmar o deploy físico,
-// checa também os 2 vizinhos mais prováveis antes de desistir — evita um
-// 500 cru por causa só do nível errado; WORK_LOG.md documenta essa
-// suposição pra alguém com acesso ao cPanel confirmar.
+// vive um nível mais fundo (api/core/), então 3 níveis acima é a
+// hipótese principal — confirmada certa pelo dono do cPanel pro deploy
+// na raiz. Um deploy em pasta separada (ex.: starspolaris.com/3.0/) soma
+// mais 1 nível a essa mesma conta (4 acima), testado logo em seguida.
+// Os 2 últimos candidatos (2 e 1 acima) são só rede de segurança pra
+// layouts ainda não confirmados — nunca vieram a acontecer até agora.
 function polaris_core_secrets_dir() {
     static $dir = null;
     if ($dir !== null) return $dir;
-    foreach (['/../../../polaris-secrets', '/../../polaris-secrets', '/../polaris-secrets'] as $candidato) {
+    foreach (['/../../../polaris-secrets', '/../../../../polaris-secrets', '/../../polaris-secrets', '/../polaris-secrets'] as $candidato) {
         $caminho = __DIR__ . $candidato;
         if (is_dir($caminho)) { $dir = $caminho; return $dir; }
     }

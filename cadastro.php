@@ -12,7 +12,30 @@
 // qualquer entrada que ainda esteja 'pendente' por outro motivo.
 // ============================================================
 
-require_once __DIR__ . '/../polaris-secrets/config.php';
+// Mesmo resolvedor de polaris.php/conectores.php/api/core/identidade.php
+// — primeiro candidato é o caminho de sempre (deploy na raiz), segundo
+// cobre um deploy em pasta separada (ex.: starspolaris.com/3.0/), que
+// soma mais 1 nível a essa mesma conta.
+$polarisCadastroConfigCandidatos = [
+    __DIR__ . '/../polaris-secrets/config.php',
+    __DIR__ . '/../../polaris-secrets/config.php',
+];
+$polarisCadastroConfigEncontrado = null;
+foreach ($polarisCadastroConfigCandidatos as $polarisCadastroConfigCandidato) {
+    if (file_exists($polarisCadastroConfigCandidato)) { $polarisCadastroConfigEncontrado = $polarisCadastroConfigCandidato; break; }
+}
+if ($polarisCadastroConfigEncontrado === null) {
+    http_response_code(500);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['error' => 'Configuração não encontrada.']);
+    exit;
+}
+require_once $polarisCadastroConfigEncontrado;
+// Mesma pasta que config.php resolveu acima — usado por todo o resto
+// deste arquivo em vez de repetir '__DIR__ . /../polaris-secrets' com a
+// profundidade fixa de sempre (o mesmo problema de deploy em pasta
+// separada se aplicaria a cada uma dessas linhas individualmente).
+define('POLARIS_SECRETS_DIR_CADASTRO', dirname($polarisCadastroConfigEncontrado));
 
 header('Access-Control-Allow-Origin: ' . ALLOWED_ORIGIN);
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
@@ -20,7 +43,7 @@ header('Access-Control-Allow-Headers: Content-Type');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { exit; }
 
-define('PRECADASTROS_FILE', __DIR__ . '/../polaris-secrets/pre-cadastros.json');
+define('PRECADASTROS_FILE', POLARIS_SECRETS_DIR_CADASTRO . '/pre-cadastros.json');
 // Mesma versão de referência usada na Parte 3 (página /termos e checkbox
 // de aceite) — se o Termo mudar de versão, atualiza aqui também.
 define('TERMO_VERSAO', '2026-08-04');
@@ -42,8 +65,8 @@ function polaris_slug_pub($nome) {
 // --- Detecção de cadastro em massa (mesmo IP mandando muito pedido) —
 // avisa no mural de notificações do Polaris, com o IP pra rastrear.
 // Reaproveita o mesmo arquivo de notificações do polaris.php. ---
-define('NOTIFICACOES_FILE', __DIR__ . '/../polaris-secrets/notificacoes.json');
-define('TENTATIVAS_CADASTRO_FILE', __DIR__ . '/../polaris-secrets/tentativas-cadastro.json');
+define('NOTIFICACOES_FILE', POLARIS_SECRETS_DIR_CADASTRO . '/notificacoes.json');
+define('TENTATIVAS_CADASTRO_FILE', POLARIS_SECRETS_DIR_CADASTRO . '/tentativas-cadastro.json');
 function polaris_detectar_ataque_cadastro() {
     $ip = $_SERVER['REMOTE_ADDR'] ?? 'desconhecido';
     $agora = time();
@@ -91,7 +114,7 @@ function polaris_decrypt_local($encoded) {
 // Reaproveitada tanto pra avisar a pessoa (token) quanto pra avisar o
 // admin (novo pedido chegando).
 function polaris_smtp_enviar_generico($assunto, $corpoTexto, $emailDestino) {
-    $pastaSecrets = __DIR__ . '/../polaris-secrets';
+    $pastaSecrets = POLARIS_SECRETS_DIR_CADASTRO;
     $arquivoConectores = $pastaSecrets . '/conectores-pessoais.enc';
     if (!file_exists($arquivoConectores)) return false;
 
@@ -240,10 +263,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // acima (mesma pessoa não passa por aqui duas vezes). ---
     $codigoIndicacaoCadastro = trim($body['codigo_indicacao'] ?? '');
     if ($codigoIndicacaoCadastro !== '') {
-        $codigosIndicacaoCadastro = json_decode(@file_get_contents(__DIR__ . '/../polaris-secrets/codigos-indicacao.json'), true) ?: [];
+        $codigosIndicacaoCadastro = json_decode(@file_get_contents(POLARIS_SECRETS_DIR_CADASTRO . '/codigos-indicacao.json'), true) ?: [];
         $slugIndicador = $codigosIndicacaoCadastro[$codigoIndicacaoCadastro] ?? null;
         if ($slugIndicador && $slugIndicador !== $slug) {
-            $arqIndicacoes = __DIR__ . '/../polaris-secrets/indicacoes.json';
+            $arqIndicacoes = POLARIS_SECRETS_DIR_CADASTRO . '/indicacoes.json';
             $todasIndicacoesCadastro = file_exists($arqIndicacoes) ? (json_decode(@file_get_contents($arqIndicacoes), true) ?: []) : [];
             $todasIndicacoesCadastro[] = [
                 'codigo' => $codigoIndicacaoCadastro,

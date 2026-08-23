@@ -38,11 +38,20 @@ if (!polaris_core_config_carregado()) {
 }
 
 // URL real do polaris.php no servidor — mesma pasta 'api/' documentada no
-// cabeçalho de polaris.php. Sobrepõe definindo POLARIS_CORE_BACKEND_AI_URL
-// em config.php se o caminho real divergir, sem precisar tocar código.
+// cabeçalho de polaris.php, MAS calculada a partir de onde este próprio
+// router.php está rodando (SCRIPT_NAME), não fixada na raiz do domínio.
+// Isso é o que faz um deploy em pasta separada (ex.: starspolaris.com/3.0/)
+// funcionar sem editar nada aqui: SCRIPT_NAME vira
+// "/3.0/api/core/router.php" nesse caso, tira o sufixo conhecido
+// ("/api/core/router.php") e sobra "/3.0" como base — na raiz, o mesmo
+// cálculo sobra "" (vazio), voltando ao comportamento de sempre. Sobrepõe
+// definindo POLARIS_CORE_BACKEND_AI_URL em config.php se o caminho real
+// divergir mesmo assim, sem precisar tocar código.
 if (!defined('POLARIS_CORE_BACKEND_AI_URL')) {
     $hostAtual = $_SERVER['HTTP_HOST'] ?? 'starspolaris.com';
-    define('POLARIS_CORE_BACKEND_AI_URL', 'https://' . $hostAtual . '/api/polaris.php');
+    $scriptAtual = $_SERVER['SCRIPT_NAME'] ?? '/api/core/router.php';
+    $basePathAtual = preg_replace('#/api/core/router\.php$#', '', $scriptAtual);
+    define('POLARIS_CORE_BACKEND_AI_URL', 'https://' . $hostAtual . $basePathAtual . '/api/polaris.php');
 }
 
 $viaHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
@@ -254,7 +263,12 @@ $ch = curl_init(POLARIS_CORE_BACKEND_AI_URL);
 curl_setopt_array($ch, [
     CURLOPT_POST => true,
     CURLOPT_POSTFIELDS => $corpoBruto,
-    CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-Polaris-Token: ' . $sentToken],
+    // X-Forwarded-Proto: https sempre, mesmo quando a URL de destino já é
+    // https:// — defesa extra pro caso da hospedagem ficar atrás de um
+    // proxy/CDN que termina TLS antes do PHP (ex.: Cloudflare); sem isso,
+    // o polaris.php recusaria esta chamada interna com "HTTPS obrigatório"
+    // se $_SERVER['HTTPS'] não vier setado nesse cenário.
+    CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-Polaris-Token: ' . $sentToken, 'X-Forwarded-Proto: https'],
     CURLOPT_RETURNTRANSFER => true,
     CURLOPT_TIMEOUT => 120, // chamadas de IA/voz podem demorar
 ]);

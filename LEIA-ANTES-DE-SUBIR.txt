@@ -1,0 +1,168 @@
+===============================================================
+LEIA ANTES DE SUBIR — Stars Polaris 3.0 (branch 3.0-core-ecossistema)
+Deploy de teste em: starspolaris.com/3.0/
+Gerado em: 23/08/2026
+===============================================================
+
+O QUE É ISTO
+-------------
+Este pacote é o conteúdo INTEIRO da branch 3.0-core-ecossistema (Fase 1
+Core + Fase 2 completa: AI, Store, Security, Pay, Rewards). Ele sobe
+numa pasta separada, starspolaris.com/3.0/, ao lado do que já está no
+ar hoje — não substitui nada. A v2.5.0 na raiz (starspolaris.com/)
+continua funcionando exatamente como está, sem tocar em uma linha
+sequer dela.
+
+Todos os caminhos internos deste pacote (URLs de API, ícones, manifest,
+service worker) foram trocados de absolutos ("/algumacoisa") pra
+relativos ("algumacoisa") — isso é o que permite ele funcionar tanto na
+raiz quanto dentro de /3.0/ sem precisar editar nada a mais. Detalhes
+técnicos completos no WORK_LOG.md, entrada "Preparo de deploy".
+
+
+ANTES DE SUBIR — CHECKLIST
+----------------------------
+[ ] Confirmar que polaris-secrets/ (fora de public_html, mesmo lugar de
+    sempre) NÃO precisa de nenhuma cópia nova nem config.php novo — o
+    /3.0/ lê o MESMO config.php que a raiz já usa. Não duplicar
+    credencial nenhuma.
+
+[ ] Confirmar que o banco é o mesmo MySQL de sempre (serg6465_Polaris)
+    — nenhuma configuração nova de banco precisa ser feita. As 4
+    tabelas novas do Core (usuarios, permissoes, modulos,
+    log_auditoria_core) e as tabelas de Rewards/Pay usam arquivo JSON
+    (não banco), exceto as 4 do Core que são aditivas
+    (CREATE TABLE IF NOT EXISTS) — não conflitam com o que a v2.5.0 já
+    usa lá (conversas, mensagens, task_tracking).
+
+[ ] Rodar o schema.sql deste pacote uma vez contra o banco
+    serg6465_Polaris (via phpMyAdmin ou linha de comando), SE ainda não
+    tiver rodado a versão mais recente dele. Seguro rodar de novo
+    mesmo que já tenha rodado antes — todo CREATE TABLE tem
+    IF NOT EXISTS, não apaga nem duplica nada.
+
+[ ] NÃO apagar nem sobrescrever nada na raiz (starspolaris.com/,
+    fora da pasta 3.0/). A v2.5.0 continua lá, intocada.
+
+
+COMO SUBIR
+-----------
+1. Criar a pasta starspolaris.com/3.0/ (dentro de public_html, do lado
+   da raiz onde a v2.5.0 já está).
+
+2. Copiar TODO o conteúdo deste repositório (branch
+   3.0-core-ecossistema) pra dentro dessa pasta nova — a estrutura
+   inteira, incluindo a subpasta api/ com o Core (api/core/*.php),
+   index-integrado.html, manifest.json, sw.js, os ícones, mascote/,
+   videos/, guias/, termos/, tudo. É uma cópia completa e independente,
+   não um link simbólico pra raiz.
+
+3. Não precisa criar nem editar nenhum config.php dentro de 3.0/ — ele
+   vai buscar sozinho o mesmo polaris-secrets/config.php que a raiz já
+   usa (a resolução de caminho já foi ajustada pra isso, ver
+   WORK_LOG.md).
+
+4. Confirmar permissão de leitura/execução normal nos arquivos .php
+   (mesma permissão que a raiz já usa hoje, nada especial).
+
+
+DEPOIS DE SUBIR — TESTE POR MÓDULO
+-------------------------------------
+Abra starspolaris.com/3.0/ (ou starspolaris.com/3.0/index-integrado.html
+se não houver redirecionamento automático pro index) e faça login com
+um token que já funciona hoje na raiz (mesmo token, mesma pessoa — é o
+mesmo POLARIS_USERS).
+
+0. SELETOR DE MÓDULO (Core)
+   - A tela deve carregar normalmente, sem erro de rede/CORS.
+   - Abra o DevTools do navegador (F12) → aba Network → confirme que as
+     chamadas de API estão indo pra starspolaris.com/3.0/api/core/router.php
+     (NÃO pra starspolaris.com/api/core/router.php, sem o /3.0/ — se
+     estiver indo pra lá, os caminhos relativos não pegaram, avisa que
+     algo ficou pra trás na cópia).
+
+1. AI (chat)
+   - Manda uma mensagem qualquer no chat. Deve responder normalmente,
+     igual à raiz.
+   - Testa voz (falar e ouvir), se usar no dia a dia.
+   - Testa "Minhas Conversas" / histórico — deve carregar as conversas
+     de sempre (mesmo banco).
+
+2. STORE
+   - Só admin/master vê o Dashboard Executivo — confirma que uma conta
+     comum continua sem acesso (mensagem de "sem permissão", não erro).
+   - Como admin: abre o Dashboard Executivo, confirma que carrega
+     (os KPIs continuam marcados "aguardando conexão real" — isso é
+     esperado, WooCommerce/Bling ainda não estão integrados de verdade,
+     não é bug deste deploy).
+
+3. SECURITY
+   - Como master admin: abre o painel de Kill Switch / Modo Teste-
+     Produção — status deve carregar sem pedir confirmação (é leitura).
+   - Ativa o Kill Switch de propósito, uma vez, só pra confirmar que
+     PEDE confirmação (é ação de risco alto) — depois desativa de novo.
+   - Testa criar/listar admin extra, se usar essa função.
+   - Força um token errado 5 vezes seguidas (ex.: no DevTools, manda
+     uma chamada com X-Polaris-Token errado repetidas vezes) — na 5ª,
+     deve aparecer uma notificação de "possível ataque de força bruta"
+     no mural de notificações do admin, e a 6ª tentativa (mesmo com
+     token certo) deve ficar bloqueada por alguns minutos. Isso confirma
+     que a proteção contra força bruta está funcionando através do
+     router (é uma correção desta fase, vale confirmar).
+
+4. PAY
+   - Como admin: gera um link de pagamento pra alguém (mesmo fluxo de
+     sempre, no painel de aprovação de plano) — agora deve aparecer uma
+     caixa de confirmação do navegador antes de gerar (é ação de risco
+     alto). Confirma, e o link deve ser gerado normalmente.
+   - Pix, cartão transparente e checkout único NÃO têm tela ainda nesta
+     fase (decisão registrada no WORK_LOG.md — cartão depende de uma
+     chave pública de teste real da MercadoPago pra ser construído com
+     segurança). Só o link de pagamento tem UI hoje.
+
+5. REWARDS
+   - Qualquer pessoa (não precisa ser admin) consegue gerar seu próprio
+     código de indicação e ver seu saldo de pontos — não precisa de
+     tela ainda nesta fase, mas dá pra confirmar via um teste manual de
+     API se quiser (POST pra .../3.0/api/core/router.php com
+     {"modulo":"rewards","acao":"rewards_gerar_codigo_indicacao"} e o
+     header X-Polaris-Token de qualquer pessoa).
+   - Cadastro público (starspolaris.com/3.0/cadastro.php) aceita um
+     campo opcional "codigo_indicacao" no corpo — teste vinculando um
+     código válido, confirma que não quebra com um código inválido.
+
+6. BANK
+   - Deve continuar respondendo "ainda não implementado" (HTTP 501) —
+     isso é o esperado nesta fase, não uma falha.
+
+
+SE ALGO DER ERRADO
+--------------------
+Rollback é simples e sem risco: apague só a pasta starspolaris.com/3.0/.
+A raiz (v2.5.0) nunca foi tocada, continua no ar normalmente o tempo
+todo, independente do que acontecer dentro de /3.0/.
+
+Se aparecer erro "Configuração não encontrada" (HTTP 500) em qualquer
+chamada — significa que o resolvedor de caminho não achou o
+polaris-secrets/config.php na profundidade esperada. Confirma que a
+estrutura de pastas no servidor bate com o que este documento descreve
+(3.0/ dentro de public_html, polaris-secrets/ fora dele, no mesmo lugar
+de sempre). Detalhes técnicos de como esse resolvedor funciona: ver
+WORK_LOG.md, entrada "Preparo de deploy".
+
+
+FORA DO ESCOPO DESTE DEPLOY DE TESTE
+---------------------------------------
+- Páginas de guia (guias/*.html), Termos e planos.html continuam
+  apontando pra raiz de propósito (conteúdo estático idêntico nas duas
+  versões, não duplicado) — clicar nelas de dentro de /3.0/ sai do
+  ambiente de teste, não quebra nada.
+- UI de Pix/cartão/checkout único (Pay) — backend pronto, tela fica pra
+  quando houver chave pública de teste real da MercadoPago.
+- Crédito automático de indicação no webhook do Mercado Pago (Rewards)
+  — hoje é confirmação manual do admin; automação é o próximo passo já
+  registrado no WORK_LOG.md.
+- checkout_self_service.php, fases.php, backup.php,
+  migrate-criptografar-mensagens.php — não fizeram parte do critério de
+  teste pedido (seletor + 5 módulos), podem ter comportamento de
+  caminho não verificado dentro de /3.0/.
