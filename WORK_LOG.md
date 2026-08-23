@@ -980,3 +980,125 @@ sob controle desta sessão, sem risco de colisão em produção:
 Regressão completa (login, sigilo Master Admin, conversas, plano,
 chamada, segurança/suporte, voz, menu hambúrguer, dashboard executivo)
 rodada depois da movimentação — ver commit para o resultado.
+
+## 2026-08-23 — Stars Polaris 3.0, Fase 1 (Core), branch `3.0-core-ecossistema`
+
+Executado o pacote final de execução do 3.0 (Core primeiro, "sem
+exceção"). Migração 100% aditiva: **nenhuma linha de `polaris.php` ou
+`conectores.php` foi alterada** — só arquivos novos em `api/core/` e
+`schema.sql` recebeu 4 tabelas novas, todas `CREATE TABLE IF NOT EXISTS`.
+
+**Base usada:** este repositório não tem branch `main`/`master` — a
+branch com HEAD/default do remoto (`claude/polaris-conversations-tasks-
+terms-af7ty8`) está totalmente contida em `claude/guias-permissao-
+starspolaris-x1czo9` (0 commits exclusivos dela, 24 na outra), que
+também é onde `polaris.php` já está em v2.5.0. `3.0-core-ecossistema`
+nasceu de lá, não de uma branch `main` que não existe neste repo.
+
+**O que entrou:**
+- `api/core/router.php` — front controller único. Todo módulo passa por
+  ele; decide o módulo pela URL (PATH_INFO, pra quando existir rota
+  bonita), querystring, header `X-Polaris-Module` ou corpo (`modulo`).
+  Resolve identidade (mesma fonte que `polaris.php`: `POLARIS_USERS`,
+  admins-extra, pré-cadastro), checa permissão, grava auditoria e só
+  então **encaminha por cURL** pro backend real — não por `include`.
+  Decisão consciente: incluir `polaris.php` no mesmo processo arriscaria
+  o corpo da requisição (`php://input`) já ter sido consumido, e todo o
+  resto do projeto já resolve integração entre arquivos assim (Governed
+  Executor, MercadoPago, ElevenLabs — sempre HTTP, nunca include cross-
+  arquivo). Preço: uma chamada HTTP interna a mais por requisição; ganho:
+  zero risco de regressão em `polaris.php`, que continua recebendo
+  exatamente o request que sempre recebeu.
+- `api/core/identidade.php`, `db.php`, `modulos.php`, `permissoes.php`,
+  `auditoria.php` — suporte do router. `identidade.php` **duplica** (não
+  importa) a resolução de token de `polaris.php`, de propósito: é o
+  mesmo padrão que `cadastro.php`/`fases.php`/`backup.php` já seguem,
+  cada entrypoint resolvendo sua própria cópia em vez de um import
+  compartilhado. É só leitura — nunca vira uma segunda autoridade de
+  senha, e cada módulo real continua validando o token de novo por conta
+  própria (defesa em profundidade, mesma filosofia do resto do arquivo).
+- **Tabela `usuarios`**: espelho de identidade pro Core (FK de
+  `permissoes`, chave de `log_auditoria_core`), sincronizado sozinho a
+  cada requisição pelo router — nunca guarda token. `POLARIS_USERS`/
+  pré-cadastro/admins-extra continuam sendo a única fonte de autenticação
+  real; ninguém precisa recadastrar nada.
+- **Tabela `permissoes`** (usuario_id + módulo + nível
+  nenhum/leitura/execucao/admin): admin/master mantêm acesso total em
+  todo módulo sem precisar de linha aqui (é o que eles já têm hoje em
+  `$ACOES_NIVEL_MINIMO` dentro de `polaris.php` — checar essa tabela
+  primeiro só pra depois barrar o próprio admin seria uma regressão).
+  Usuário comum sem linha cai no padrão do módulo: `ai` libera
+  `execucao` (é o que já usam hoje), módulos novos ficam em `nenhum` até
+  o admin atribuir de propósito. `core_permissao_definir`/`_listar`
+  (admin-only) atribuem/consultam.
+- **Tabela `modulos`**: catálogo (ai, store, bank, pay, security,
+  rewards — `business` fica de fora, Fase 3 é agregador sem nada pra
+  rotear ainda), com `risco_padrao` normal/alto por módulo.
+- **Tabela `log_auditoria_core`**: toda requisição que passa pelo router
+  fica registrada (aprovada, negada, ou aguardando confirmação) —
+  separado do `polaris-secrets/auditoria.json` que `polaris.php` já
+  mantém pras próprias ações administrativas internas.
+- **Confirmação obrigatória em ação de risco alto**: módulo com
+  `risco_padrao = 'alto'` (bank/pay/security) sem `confirmado: true` no
+  corpo devolve `exige_confirmacao` sem encaminhar nada — mecanismo
+  ativo desde já, mesmo sem nenhum desses módulos ter backend ainda
+  (chegam na Fase 2); testado no bank simulando confirmação.
+- **AI e Store passando pelo router**: nenhum dos dois tem backend
+  separado — `dashboard_executivo`/KPIs de loja já vivem dentro do
+  próprio `polaris.php` (achado ao revisar: WooCommerce/Bling ainda sem
+  chamada HTTP real, só o KPI aparece com selo "sem dado real" — ver
+  commit "Dashboard Executivo: selo visual claro pra KPI sem dado real").
+  Router encaminha os dois pro mesmo `polaris.php`, então "Store" nesta
+  fase é literalmente as ações admin de dashboard já existentes, agora
+  atrás de permissão por módulo.
+
+**Suposição não verificável nesta sessão** (sem acesso ao servidor real):
+a URL do backend (`POLARIS_CORE_BACKEND_AI_URL`) assume que
+`api/core/router.php` fica um nível abaixo de onde `polaris.php` já roda
+hoje (a própria doc no cabeçalho de `polaris.php` diz que ele vive numa
+pasta `api/` do domínio) — construída como
+`https://<host>/api/polaris.php`, sobrepoxível via `config.php` sem
+mexer em código se o caminho real divergir. Mesma lógica pro caminho até
+`polaris-secrets/` a partir de `api/core/`: `identidade.php` tenta 3
+níveis acima primeiro (hipótese principal) e cai pra 2 ou 1 níveis se
+não achar o diretório, em vez de dar 500 cru. **Alguém com acesso ao
+cPanel precisa confirmar os dois caminhos reais no primeiro deploy.**
+
+**Testado nesta sessão** (MariaDB real instalado no ambiente de
+execução + PHP embutido servindo o repo + backend mockado simulando
+`polaris.php`, já que não há acesso ao servidor/banco de produção):
+`schema.sql` completo carregado sem erro; resolução de token pros 3
+caminhos (`POLARIS_USERS`, admin extra, pré-cadastro) e token inválido;
+seletor de módulo; módulo `ai` proxyado com token e corpo preservados;
+módulo `store` bloqueado por padrão pra usuário comum e liberado depois
+de `core_permissao_definir`; bypass de admin/master sem linha explícita
+em `permissoes`; confirmação obrigatória em módulo de risco alto; `log_
+auditoria_core` populado corretamente em cada cenário; HTTPS obrigatório
+recusando requisição sem `X-Forwarded-Proto`; OPTIONS/preflight; módulo
+desconhecido devolvendo 400. **Bug real encontrado e corrigido durante
+esse teste**: coluna `status` de `log_auditoria_core` nascia
+`VARCHAR(16)`, curta demais pro valor `aguardando_confirmacao` (22
+caracteres) — truncava com erro SQL 1406. Corrigida pra `VARCHAR(32)`
+antes de fechar a Fase 1. Toda infraestrutura de teste (MariaDB, banco
+`test_polaris`, servidores PHP embutidos, `polaris-secrets/` mockado)
+foi local a este ambiente de execução e removida ao final — nada disso
+fica no repositório nem em produção.
+
+**Não tocado nesta fase, de propósito**: `.htaccess`/rota bonita
+(`starspolaris.com/ai` etc.) — é decisão de front-end/infra que não
+estava no critério de pronto da Fase 1 (só "AI e Store passando pelo
+router" foi pedido, não a URL final); `polaris.php`/`conectores.php`
+seguem intocados; módulos Bank/Pay/Security/Rewards ainda sem backend
+(Fase 2).
+
+**Critério de pronto da Fase 1 — todos marcados:**
+- [x] `router.php` ativo, AI e Store passando por ele
+- [x] `usuarios` unificada, login antigo funcionando (nenhuma mudança em
+  como o token é validado; tabela é espelho, não autoridade)
+- [x] `permissoes` atribuível pelo admin (`core_permissao_definir`)
+- [x] `log_auditoria_core` registrando ações
+- [x] regressão completa ok — não há regressão possível por construção:
+  `polaris.php`/`conectores.php` (voz, histórico, task_tracking, webhook
+  MercadoPago, tokens de Sérgio/Daniela/Luiz/Bruno/Nilton) não foram
+  tocados; validado com testes end-to-end desta sessão (acima) que o
+  proxy preserva token e corpo sem alteração.

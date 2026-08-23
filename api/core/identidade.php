@@ -1,0 +1,151 @@
+<?php
+// api/core/identidade.php — resolve token -> identidade, lendo a MESMA
+// fonte de verdade que polaris.php já usa (POLARIS_USERS em config.php,
+// admins-extra.json, pre-cadastros.json). Isso NÃO é uma segunda
+// autoridade de login nem substitui a checagem de token de cada módulo —
+// é leitura, só pra alimentar permissão/auditoria/seletor aqui no Core.
+// Cada módulo real que o router encaminha a chamada continua validando o
+// próprio token de novo, defesa em profundidade igual ao resto do
+// projeto (nenhum módulo confia cegamente no que o router decidiu).
+
+// polaris.php roda em produção dentro de uma pasta 'api/' (ver o
+// cabeçalho do próprio arquivo: "__DIR__ aqui = .../starspolaris.com/api",
+// 2 níveis acima até a pasta que contém 'polaris-secrets/'). Este arquivo
+// vive um nível mais fundo (api/core/), então a hipótese principal é 3
+// níveis acima. Sem acesso ao servidor real pra confirmar o deploy físico,
+// checa também os 2 vizinhos mais prováveis antes de desistir — evita um
+// 500 cru por causa só do nível errado; WORK_LOG.md documenta essa
+// suposição pra alguém com acesso ao cPanel confirmar.
+function polaris_core_secrets_dir() {
+    static $dir = null;
+    if ($dir !== null) return $dir;
+    foreach (['/../../../polaris-secrets', '/../../polaris-secrets', '/../polaris-secrets'] as $candidato) {
+        $caminho = __DIR__ . $candidato;
+        if (is_dir($caminho)) { $dir = $caminho; return $dir; }
+    }
+    $dir = false;
+    return $dir;
+}
+
+function polaris_core_config_carregado() {
+    static $ok = null;
+    if ($ok !== null) return $ok;
+    $dir = polaris_core_secrets_dir();
+    if ($dir === false || !file_exists($dir . '/config.php')) { $ok = false; return $ok; }
+    require_once($dir . '/config.php');
+    $ok = true;
+    return $ok;
+}
+
+function polaris_core_ler_admins_extra() {
+    $dir = polaris_core_secrets_dir();
+    if ($dir === false) return [];
+    $f = $dir . '/admins-extra.json';
+    if (!file_exists($f)) return [];
+    return json_decode(@file_get_contents($f), true) ?: [];
+}
+
+function polaris_core_ler_precadastros() {
+    $dir = polaris_core_secrets_dir();
+    if ($dir === false) return [];
+    $f = $dir . '/pre-cadastros.json';
+    if (!file_exists($f)) return [];
+    return json_decode(@file_get_contents($f), true) ?: [];
+}
+
+// Devolve ['slug','nome','admin','master_admin','origem'] ou null se o
+// token não bater com nada — mesma ordem de prioridade de polaris.php:
+// POLARIS_USERS (sócios) > admin extra > pré-cadastro aprovado.
+function polaris_core_resolver_usuario($sentToken) {
+    if ($sentToken === '' || !polaris_core_config_carregado() || !defined('POLARIS_USERS')) return null;
+
+    foreach (POLARIS_USERS as $tok => $info) {
+        if (hash_equals((string)$tok, (string)$sentToken)) {
+            return [
+                'slug' => $info['slug'] ?? $tok,
+                'nome' => $info['nome'] ?? ($info['slug'] ?? $tok),
+                'admin' => !empty($info['admin']) || !empty($info['master_admin']),
+                'master_admin' => !empty($info['master_admin']),
+                'origem' => 'polaris_users',
+            ];
+        }
+    }
+
+    foreach (polaris_core_ler_admins_extra() as $ae) {
+        if (($ae['status'] ?? 'ativo') === 'ativo' && hash_equals((string)$ae['token'], (string)$sentToken)) {
+            if (!empty($ae['expira_em']) && strtotime($ae['expira_em']) < time()) return null;
+            return [
+                'slug' => $ae['slug'],
+                'nome' => $ae['nome'],
+                'admin' => true,
+                'master_admin' => false,
+                'origem' => 'admin_extra',
+            ];
+        }
+    }
+
+    foreach (polaris_core_ler_precadastros() as $pc) {
+        if (($pc['status'] ?? '') === 'aprovado' && hash_equals((string)$pc['token'], (string)$sentToken)) {
+            return [
+                'slug' => $pc['slug'],
+                'nome' => $pc['nome'],
+                'admin' => false,
+                'master_admin' => false,
+                'origem' => 'pre_cadastro',
+            ];
+        }
+    }
+
+    return null;
+}
+
+// Acha o usuário unificado por slug (sem token) — usado quando o admin
+// atribui permissão a alguém que ainda não passou pelo router nenhuma vez.
+function polaris_core_resolver_usuario_por_slug($slugAlvo) {
+    if (!polaris_core_config_carregado() || !defined('POLARIS_USERS')) return null;
+
+    foreach (POLARIS_USERS as $info) {
+        if (($info['slug'] ?? null) === $slugAlvo) {
+            return [
+                'slug' => $slugAlvo,
+                'nome' => $info['nome'] ?? $slugAlvo,
+                'admin' => !empty($info['admin']) || !empty($info['master_admin']),
+                'master_admin' => !empty($info['master_admin']),
+                'origem' => 'polaris_users',
+            ];
+        }
+    }
+    foreach (polaris_core_ler_admins_extra() as $ae) {
+        if (($ae['slug'] ?? null) === $slugAlvo && ($ae['status'] ?? 'ativo') === 'ativo') {
+            return ['slug' => $slugAlvo, 'nome' => $ae['nome'], 'admin' => true, 'master_admin' => false, 'origem' => 'admin_extra'];
+        }
+    }
+    foreach (polaris_core_ler_precadastros() as $pc) {
+        if (($pc['slug'] ?? null) === $slugAlvo && ($pc['status'] ?? '') === 'aprovado') {
+            return ['slug' => $slugAlvo, 'nome' => $pc['nome'], 'admin' => false, 'master_admin' => false, 'origem' => 'pre_cadastro'];
+        }
+    }
+    return null;
+}
+
+// Upsert em 'usuarios' (tabela espelho — NUNCA guarda token, só identidade
+// e papel). Isolamento por usuario_slug preservado: cada linha é uma
+// pessoa, igual às tabelas legadas (conversas/mensagens/task_tracking).
+function polaris_core_sincronizar_usuario($infoUsuario) {
+    $pdo = polaris_core_db();
+    $pdo->prepare(
+        "INSERT INTO usuarios (usuario_slug, nome, admin, master_admin, origem, ultimo_acesso_em)
+         VALUES (:slug, :nome, :admin, :master, :origem, NOW())
+         ON DUPLICATE KEY UPDATE nome = VALUES(nome), admin = VALUES(admin),
+             master_admin = VALUES(master_admin), origem = VALUES(origem), ultimo_acesso_em = NOW()"
+    )->execute([
+        'slug' => $infoUsuario['slug'],
+        'nome' => $infoUsuario['nome'],
+        'admin' => $infoUsuario['admin'] ? 1 : 0,
+        'master' => $infoUsuario['master_admin'] ? 1 : 0,
+        'origem' => $infoUsuario['origem'],
+    ]);
+    $stmt = $pdo->prepare('SELECT id FROM usuarios WHERE usuario_slug = :slug');
+    $stmt->execute(['slug' => $infoUsuario['slug']]);
+    return (int)$stmt->fetchColumn();
+}
