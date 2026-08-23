@@ -2,13 +2,12 @@
 // ============================================================
 // api/core/router.php — FRENTE ÚNICA do ecossistema Stars Polaris 3.0
 // ============================================================
-// Todo módulo (AI, Store, e futuramente Bank/Pay/Security/Rewards) passa
-// por aqui antes de chegar no backend real dele. Fase 1: só AI e Store
-// têm backend de verdade pra encaminhar (o próprio polaris.php — Store
-// hoje é o dashboard_executivo/KPIs QUE JÁ VIVEM dentro de polaris.php,
-// não um arquivo separado). Os módulos novos (bank/pay/security/rewards)
-// já aparecem no catálogo e já respeitam permissão, mas devolvem "ainda
-// não implementado" até a Fase 2 plugar um backend de verdade.
+// Todo módulo (AI, Store, Security, e futuramente Bank/Pay/Rewards) passa
+// por aqui antes de chegar no backend real dele. AI/Store/Security têm
+// backend de verdade pra encaminhar (o próprio polaris.php — nenhum dos
+// três tem arquivo separado ainda, todos vivem dentro dele). Bank/Pay/
+// Rewards já aparecem no catálogo e já respeitam permissão, mas devolvem
+// "ainda não implementado" até terem backend de verdade.
 //
 // DECISÃO DE ARQUITETURA: encaminha por HTTP (cURL), não por include/
 // require do polaris.php. Dois motivos: (1) é o mesmo padrão que o
@@ -28,6 +27,8 @@ require_once __DIR__ . '/identidade.php';
 require_once __DIR__ . '/modulos.php';
 require_once __DIR__ . '/permissoes.php';
 require_once __DIR__ . '/auditoria.php';
+require_once __DIR__ . '/antifraude.php';
+require_once __DIR__ . '/risco.php';
 
 if (!polaris_core_config_carregado()) {
     http_response_code(500);
@@ -83,9 +84,26 @@ if ($corpoBruto !== false && strlen($corpoBruto) > POLARIS_CORE_MAX_REQUEST_BYTE
 }
 $body = json_decode((string)$corpoBruto, true) ?: [];
 
+// --- Antifraude (3.0-security): checado ANTES de qualquer token, mesma
+// regra e mesmo arquivo compartilhado que polaris.php já usa — quem já
+// bateu o limite de falhas nem chega a comparar token de novo. Resposta
+// genérica de propósito (não diz "bloqueado por força bruta"), mesma
+// razão de sempre: não confirma pro atacante que foi detectado. ---
+if (polaris_core_ip_bloqueado()) {
+    http_response_code(401);
+    echo json_encode(['error' => 'Acesso não autorizado. Token inválido ou ausente.']);
+    exit;
+}
+
 $sentToken = $_SERVER['HTTP_X_POLARIS_TOKEN'] ?? '';
 $currentUser = polaris_core_resolver_usuario($sentToken);
 if ($currentUser === null) {
+    // Desde a 3.0-ai, praticamente todo tráfego do app passa por aqui
+    // primeiro — sem registrar a falha aqui, o bloqueio de força bruta
+    // de polaris.php nunca mais via tentativa nenhuma (ele só conta
+    // requisição que chega até ele). Mesmo arquivo/contador que
+    // polaris.php usa, então os dois lados ficam em sincronia.
+    polaris_core_registrar_falha_login();
     http_response_code(401);
     echo json_encode(['error' => 'Acesso não autorizado. Token inválido ou ausente.']);
     exit;
@@ -197,14 +215,15 @@ if ($nivel === 'nenhum') {
     exit;
 }
 
-// --- Confirmação obrigatória por clique em ação de risco alto. Fase 1:
-// só entra em vigor pra módulos marcados 'alto' no catálogo (bank/pay/
-// security) — nenhum deles tem backend ainda, então isso hoje só é
-// visível no teste do mecanismo em si; passa a valer de verdade quando a
-// Fase 2 plugar o Pay de verdade. AI/Store são 'normal', não entram
-// aqui. ---
-$riscoModulo = POLARIS_CORE_MODULOS[$moduloSlug]['risco_padrao'];
-$exigeConfirmacao = $riscoModulo === 'alto';
+// --- Confirmação obrigatória por clique em ação de risco alto — decidida
+// ação por ação (ver risco.php), não pelo módulo inteiro: dentro de
+// Security, ler status do kill switch ou listar admins não é risco
+// nenhum (o painel admin chama isso sozinho ao carregar a tela, sem
+// nunca mandar 'confirmado' — achado testando esta branch, o padrão
+// antigo por módulo quebrava exatamente essa tela), mas ativar o kill
+// switch ou revogar um admin é. Pay (Fase 2 seguinte) continua coberto
+// pelo padrão do módulo — lá sim toda ação é transação de verdade. ---
+$exigeConfirmacao = polaris_core_exige_confirmacao($moduloSlug, $acaoSolicitada);
 $confirmado = !empty($body['confirmado']);
 if ($exigeConfirmacao && !$confirmado) {
     polaris_core_registrar_auditoria($currentUser['slug'], $moduloSlug, $acaoSolicitada, $nivel, true, false, 'aguardando_confirmacao');
@@ -216,8 +235,12 @@ if ($exigeConfirmacao && !$confirmado) {
     exit;
 }
 
-// --- Módulos ainda sem backend (Fase 2 em diante) ---
-if (!in_array($moduloSlug, ['ai', 'store'], true)) {
+// --- Módulos ainda sem backend (Fase 2 em diante) --- security entrou
+// nesta branch (3.0-security): as ações admin/master de controle de
+// acesso/monitoramento/antifraude já existentes em polaris.php (kill
+// switch, modo, gestão de admin, auditoria, quem-está-online) também
+// vivem lá, mesmo padrão de AI/Store — encaminha pro mesmo backend. ---
+if (!in_array($moduloSlug, ['ai', 'store', 'security'], true)) {
     polaris_core_registrar_auditoria($currentUser['slug'], $moduloSlug, $acaoSolicitada, $nivel, $exigeConfirmacao, $confirmado, 'nao_implementado');
     http_response_code(501);
     echo json_encode(['ok' => false, 'erro' => "Módulo '{$moduloSlug}' ainda não implementado (chega na Fase 2)."]);
