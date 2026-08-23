@@ -1576,8 +1576,18 @@ listas diferentes do arquivo).
    no mesmo webhook ao mesmo tempo); agora que as duas estão mergeadas,
    essa integração deixou de ter esse motivo pra continuar esperando.
 
-Regressão completa não re-executada linha por linha nesta sessão (as
-mudanças de cada branch já foram validadas isoladamente contra mocks
-antes do merge, e os únicos conflitos foram de posicionamento de texto,
-não de lógica) — recomendo uma rodada de teste ponta a ponta cobrindo
-Pay+Rewards juntos antes do próximo passo (Fase 3) ou de deploy real.
+**Testado depois do merge** (mesma infra local — MariaDB + PHP embutido,
+removida ao final): os 3 conflitos foram só de posicionamento de texto
+(as duas listas concatenam sem colidir em lógica), confirmado rodando
+os 5 módulos com backend juntos pela primeira vez — seletor listando os
+6 módulos do catálogo; AI (chat real sem acao/modulo); Store (bloqueado
+pra usuário comum); Security (leitura sem exigir confirmação); Pay
+(`mp_criar_link_pagamento` exigindo confirmação, `mp_listar_links_
+pagamento` não); Rewards (liberado por padrão, `rewards_resgatar`
+exigindo confirmação); Bank (ainda 501, não afetado); token ausente
+(401). Também testado direto no `polaris.php` real (não só via router):
+uma ação de cada branch (`rewards_gerar_codigo_indicacao`,
+`mp_listar_links_pagamento`) funcionando, e o `$ACOES_NIVEL_MINIMO`
+combinado bloqueando corretamente usuário comum nas ações admin das
+duas branches (`rewards_creditar_cashback`, `mp_criar_pagamento_pix`).
+Tudo OK — nenhuma regressão encontrada no merge em si.
