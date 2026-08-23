@@ -9,7 +9,14 @@ define('POLARIS_CORE_MODULOS', [
     'bank'     => ['nome' => 'Polaris Bank',      'risco_padrao' => 'alto',   'nivel_padrao_sem_registro' => 'nenhum'],
     'pay'      => ['nome' => 'Polaris Pay',       'risco_padrao' => 'alto',   'nivel_padrao_sem_registro' => 'nenhum'],
     'security' => ['nome' => 'Polaris Security',  'risco_padrao' => 'alto',   'nivel_padrao_sem_registro' => 'nenhum'],
-    'rewards'  => ['nome' => 'Polaris Rewards',   'risco_padrao' => 'normal', 'nivel_padrao_sem_registro' => 'nenhum'],
+    // 3.0-rewards: diferente de store/security/pay (ferramentas internas,
+    // padrão 'nenhum' até o admin liberar pessoa a pessoa), Rewards é
+    // recurso de todo usuário comum — gerar o próprio código de indicação,
+    // ver o próprio saldo de pontos. Mesmo padrão de 'ai': 'execucao'
+    // liberado pra todo mundo autenticado, sem exigir concessão manual.
+    // As ações admin (creditar cashback, marcar indicação paga, listar
+    // todo mundo) continuam com o bypass de admin de sempre.
+    'rewards'  => ['nome' => 'Polaris Rewards',   'risco_padrao' => 'normal', 'nivel_padrao_sem_registro' => 'execucao'],
 ]);
 
 function polaris_core_modulo_existe($moduloSlug) {

@@ -665,6 +665,9 @@ $ACOES_NIVEL_MINIMO = [
     'ver_mencoes' => 'admin',
     'aprovar_mudanca_plano' => 'admin',
     'mp_criar_link_pagamento' => 'admin',
+    'rewards_creditar_cashback' => 'admin',
+    'rewards_marcar_indicacao_convertida' => 'admin',
+    'rewards_listar_todas_indicacoes' => 'admin',
     'ver_midias' => 'admin',
     'diagnostico_configuracao' => 'master',
     'diagnostico_conexao' => 'master',
@@ -1099,6 +1102,210 @@ function polaris_adicionar_saldo_extra($slug, $valor) {
     $saldos[$slug] = round(($saldos[$slug] ?? 0) + $valor, 4);
     polaris_salvar_saldos_extra($saldos);
     return $saldos[$slug];
+}
+
+// ============================================================
+// REWARDS — cashback, pontos, indicações (Member Get Member).
+// Fase 2, 3.0-rewards. Tudo novo, nada existia antes disso.
+// ============================================================
+// Pontos são uma moeda própria (não confundir com saldo_extra, que é
+// crédito de uso de IA em reais) — resgate converte pontos EM saldo_extra
+// (reaproveita a carteira que já existe, não inventa um catálogo de
+// prêmios novo). Cashback automático em compra real ainda depende do
+// Store ter carrinho de verdade (não tem hoje) — por ora,
+// rewards_creditar_cashback é uma ferramenta manual do admin; automação
+// fica pra quando Store+Pay tiverem os dois uma transação real pra
+// gatilhar isso. Indicação (MGM) também é rastreada aqui, mas a
+// recompensa em pontos pro indicador é confirmada manualmente pelo admin
+// (rewards_marcar_indicacao_convertida) — de propósito, não automática:
+// automatizar isso exigiria mexer no webhook do Mercado Pago (3.0-pay),
+// e as duas branches foram trabalhadas em paralelo sem depender uma da
+// outra; a automação completa é integração de follow-up, uma vez as duas
+// mergeadas.
+define('PONTOS_USUARIOS_FILE', __DIR__ . '/../../polaris-secrets/pontos-usuarios.json');
+define('CODIGOS_INDICACAO_FILE', __DIR__ . '/../../polaris-secrets/codigos-indicacao.json');
+define('INDICACOES_FILE', __DIR__ . '/../../polaris-secrets/indicacoes.json');
+// Conversão pontos -> saldo_extra (reais). Valor conservador de partida
+// (não modelado contra dado real de uso ainda) — ajustável aqui sem
+// mexer no resto da lógica.
+if (!defined('REWARDS_PONTOS_POR_REAL')) { define('REWARDS_PONTOS_POR_REAL', 100); }
+// Recompensa padrão por indicação convertida — mesma lógica de
+// PLANOS_PRECOS_BRL: valor fechado, ajustável aqui.
+if (!defined('REWARDS_PONTOS_POR_INDICACAO')) { define('REWARDS_PONTOS_POR_INDICACAO', 500); }
+
+function polaris_ler_pontos_usuarios() {
+    if (!file_exists(PONTOS_USUARIOS_FILE)) return [];
+    return json_decode(@file_get_contents(PONTOS_USUARIOS_FILE), true) ?: [];
+}
+function polaris_salvar_pontos_usuarios($dados) {
+    @file_put_contents(PONTOS_USUARIOS_FILE, json_encode($dados), LOCK_EX);
+}
+function polaris_pontos_saldo($slug) {
+    $pontos = polaris_ler_pontos_usuarios();
+    return (int) ($pontos[$slug] ?? 0);
+}
+function polaris_pontos_creditar($slug, $quantidade) {
+    $pontos = polaris_ler_pontos_usuarios();
+    $pontos[$slug] = (int) ($pontos[$slug] ?? 0) + (int) $quantidade;
+    polaris_salvar_pontos_usuarios($pontos);
+    return $pontos[$slug];
+}
+// Devolve false se não tiver saldo suficiente (nunca deixa negativo).
+function polaris_pontos_debitar($slug, $quantidade) {
+    $pontos = polaris_ler_pontos_usuarios();
+    $atual = (int) ($pontos[$slug] ?? 0);
+    if ($atual < $quantidade) return false;
+    $pontos[$slug] = $atual - (int) $quantidade;
+    polaris_salvar_pontos_usuarios($pontos);
+    return true;
+}
+
+function polaris_ler_codigos_indicacao() {
+    if (!file_exists(CODIGOS_INDICACAO_FILE)) return [];
+    return json_decode(@file_get_contents(CODIGOS_INDICACAO_FILE), true) ?: [];
+}
+function polaris_salvar_codigos_indicacao($dados) {
+    @file_put_contents(CODIGOS_INDICACAO_FILE, json_encode($dados), LOCK_EX);
+}
+// Um código por pessoa, reutilizável pra quantas indicações ela fizer —
+// não é de uso único. Gera na primeira vez que a pessoa pedir; chamadas
+// seguintes devolvem o mesmo código de sempre (idempotente).
+function polaris_pontos_codigo_indicacao_de($slug, $nome) {
+    $codigos = polaris_ler_codigos_indicacao(); // codigo => slug
+    foreach ($codigos as $cod => $slugDono) {
+        if ($slugDono === $slug) return $cod;
+    }
+    $base = strtoupper(preg_replace('/[^A-Z0-9]/', '', strtoupper($slug)));
+    $base = substr($base !== '' ? $base : 'POLARIS', 0, 8);
+    do {
+        $codigo = $base . '-' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 4));
+    } while (isset($codigos[$codigo]));
+    $codigos[$codigo] = $slug;
+    polaris_salvar_codigos_indicacao($codigos);
+    return $codigo;
+}
+
+function polaris_ler_indicacoes() {
+    if (!file_exists(INDICACOES_FILE)) return [];
+    return json_decode(@file_get_contents(INDICACOES_FILE), true) ?: [];
+}
+function polaris_salvar_indicacoes($dados) {
+    @file_put_contents(INDICACOES_FILE, json_encode($dados), LOCK_EX);
+}
+
+// --- Qualquer pessoa autenticada gera (ou recupera) seu próprio código
+// de indicação. ---
+if (($body['acao'] ?? '') === 'rewards_gerar_codigo_indicacao') {
+    $codigoGerado = polaris_pontos_codigo_indicacao_de($currentUserSlug, $currentUser['nome'] ?? $currentUserSlug);
+    echo json_encode(['ok' => true, 'codigo' => $codigoGerado]);
+    exit;
+}
+
+// --- Vê as próprias indicações feitas (quem usou meu código, status de
+// cada uma). Admin pode consultar de qualquer pessoa passando 'usuario' —
+// mesmo padrão de filtro de 'custos'/'ver_perfis', não é gate binário. ---
+if (($body['acao'] ?? '') === 'rewards_minhas_indicacoes') {
+    $slugAlvoIndic = ($currentUserIsAdmin && !empty($body['usuario'])) ? trim($body['usuario']) : $currentUserSlug;
+    $minhas = array_values(array_filter(polaris_ler_indicacoes(), fn($i) => ($i['indicador_slug'] ?? null) === $slugAlvoIndic));
+    echo json_encode(['ok' => true, 'indicacoes' => $minhas]);
+    exit;
+}
+
+// --- Saldo de pontos — mesmo padrão de filtro acima. ---
+if (($body['acao'] ?? '') === 'rewards_saldo') {
+    $slugAlvoSaldo = ($currentUserIsAdmin && !empty($body['usuario'])) ? trim($body['usuario']) : $currentUserSlug;
+    echo json_encode(['ok' => true, 'usuario' => $slugAlvoSaldo, 'pontos' => polaris_pontos_saldo($slugAlvoSaldo)]);
+    exit;
+}
+
+// --- Resgata pontos por saldo_extra (crédito de uso de IA em reais).
+// Risco alto (movimenta valor de verdade) — router exige confirmação. ---
+if (($body['acao'] ?? '') === 'rewards_resgatar') {
+    $pontosResgatar = (int) ($body['pontos'] ?? 0);
+    if ($pontosResgatar <= 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Informe uma quantidade de pontos maior que zero.']);
+        exit;
+    }
+    if (!polaris_pontos_debitar($currentUserSlug, $pontosResgatar)) {
+        echo json_encode(['ok' => false, 'erro' => 'Saldo de pontos insuficiente.']);
+        exit;
+    }
+    $valorCreditado = round($pontosResgatar / REWARDS_PONTOS_POR_REAL, 2);
+    $novoSaldoExtra = polaris_adicionar_saldo_extra($currentUserSlug, $valorCreditado);
+    polaris_registrar_auditoria($currentUserSlug, 'rewards_resgatar', "{$pontosResgatar} pontos -> R\${$valorCreditado} de saldo extra");
+    echo json_encode(['ok' => true, 'pontos_resgatados' => $pontosResgatar, 'valor_creditado' => $valorCreditado, 'saldo_extra_atual' => $novoSaldoExtra]);
+    exit;
+}
+
+// --- Admin credita cashback manualmente (compra fora do fluxo
+// automático, promoção, compensação). Risco alto. ---
+if (($body['acao'] ?? '') === 'rewards_creditar_cashback') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin credita cashback.']);
+        exit;
+    }
+    $slugCashback = trim($body['usuario'] ?? '');
+    $pontosCashback = (int) ($body['pontos'] ?? 0);
+    $motivoCashback = trim($body['motivo'] ?? '');
+    if (!$slugCashback || $pontosCashback <= 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Informe a pessoa e uma quantidade de pontos maior que zero.']);
+        exit;
+    }
+    $novoSaldoPontos = polaris_pontos_creditar($slugCashback, $pontosCashback);
+    polaris_registrar_auditoria($currentUserSlug, 'rewards_creditar_cashback', "{$slugCashback} +{$pontosCashback} pontos ({$motivoCashback})");
+    echo json_encode(['ok' => true, 'usuario' => $slugCashback, 'pontos_creditados' => $pontosCashback, 'saldo_atual' => $novoSaldoPontos]);
+    exit;
+}
+
+// --- Admin confirma indicação convertida (pessoa indicada virou
+// assinante de verdade) e credita os pontos pro indicador. Idempotente —
+// não paga duas vezes a mesma indicação. Risco alto. ---
+if (($body['acao'] ?? '') === 'rewards_marcar_indicacao_convertida') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin confirma indicação.']);
+        exit;
+    }
+    $codigoConversao = trim($body['codigo'] ?? '');
+    $indicadoSlugConversao = trim($body['indicado_slug'] ?? '');
+    $todasIndicacoes = polaris_ler_indicacoes();
+    $achouIndicacao = false;
+    $jaConvertida = false;
+    $indicadorPremiado = null;
+    foreach ($todasIndicacoes as &$indic) {
+        if (($indic['codigo'] ?? '') === $codigoConversao && ($indic['indicado_slug'] ?? '') === $indicadoSlugConversao) {
+            $achouIndicacao = true;
+            if (($indic['status'] ?? '') === 'convertida') { $jaConvertida = true; break; }
+            $indic['status'] = 'convertida';
+            $indic['convertida_em'] = date('Y-m-d H:i:s');
+            $indic['recompensa_pontos'] = REWARDS_PONTOS_POR_INDICACAO;
+            $indicadorPremiado = $indic['indicador_slug'] ?? null;
+            break;
+        }
+    }
+    unset($indic);
+    if (!$achouIndicacao) {
+        echo json_encode(['ok' => false, 'erro' => 'Indicação não encontrada.']);
+        exit;
+    }
+    if ($jaConvertida) {
+        echo json_encode(['ok' => false, 'erro' => 'Essa indicação já tinha sido confirmada antes — não paga de novo.']);
+        exit;
+    }
+    polaris_salvar_indicacoes($todasIndicacoes);
+    $novoSaldoIndicador = $indicadorPremiado ? polaris_pontos_creditar($indicadorPremiado, REWARDS_PONTOS_POR_INDICACAO) : null;
+    polaris_registrar_auditoria($currentUserSlug, 'rewards_marcar_indicacao_convertida', "{$codigoConversao} ({$indicadoSlugConversao}) -> {$indicadorPremiado} +" . REWARDS_PONTOS_POR_INDICACAO . ' pontos');
+    echo json_encode(['ok' => true, 'indicador' => $indicadorPremiado, 'pontos_creditados' => REWARDS_PONTOS_POR_INDICACAO, 'saldo_atual_indicador' => $novoSaldoIndicador]);
+    exit;
+}
+
+// --- Visão admin de todas as indicações (auditoria/acompanhamento). ---
+if (($body['acao'] ?? '') === 'rewards_listar_todas_indicacoes') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin lista todas as indicações.']);
+        exit;
+    }
+    echo json_encode(['ok' => true, 'indicacoes' => array_reverse(polaris_ler_indicacoes())]);
+    exit;
 }
 
 

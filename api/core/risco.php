@@ -20,6 +20,14 @@ define('POLARIS_CORE_ACOES_RISCO_ALTO', [
     'master_criar_admin',
     'master_renovar_admin',
     'master_revogar_admin',
+    // 3.0-rewards: 'rewards' é módulo 'normal' (a maioria das ações é só
+    // consulta/geração de código — não faria sentido todo mundo confirmar
+    // só pra ver o próprio saldo), mas resgate e crédito de pontos movem
+    // valor de verdade — listadas aqui de propósito, não herdam o padrão
+    // do módulo.
+    'rewards_resgatar',
+    'rewards_creditar_cashback',
+    'rewards_marcar_indicacao_convertida',
 ]);
 
 define('POLARIS_CORE_ACOES_LEITURA_SEM_CONFIRMACAO', [
