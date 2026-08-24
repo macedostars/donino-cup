@@ -12,8 +12,33 @@
 // Ajuste este caminho conforme a estrutura real da sua conta HostGator.
 // __DIR__ aqui = /home2/serg6465/starspolaris.com/api
 // então "/../../polaris-secrets/config.php" sobe até /home2/serg6465
-// e entra na pasta secreta.
-require_once(__DIR__ . '/../../polaris-secrets/config.php');
+// e entra na pasta secreta — confirmado certo pelo dono do cPanel pro
+// deploy na raiz. Um deploy em pasta separada (ex.:
+// starspolaris.com/3.0/) soma mais 1 nível a essa mesma conta; testa os
+// dois antes de desistir, mesmo raciocínio de api/core/identidade.php —
+// primeiro candidato é EXATAMENTE o caminho de sempre, então o deploy na
+// raiz nunca muda de comportamento.
+$polarisConfigCandidatos = [
+    __DIR__ . '/../../polaris-secrets/config.php',
+    __DIR__ . '/../../../polaris-secrets/config.php',
+];
+$polarisConfigEncontrado = null;
+foreach ($polarisConfigCandidatos as $polarisConfigCandidato) {
+    if (file_exists($polarisConfigCandidato)) { $polarisConfigEncontrado = $polarisConfigCandidato; break; }
+}
+if ($polarisConfigEncontrado === null) {
+    http_response_code(500);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['error' => 'Configuração não encontrada.']);
+    exit;
+}
+require_once($polarisConfigEncontrado);
+// Mesma pasta que acabou de resolver acima — usado pelo resto do
+// arquivo em vez de repetir '__DIR__ . /../../polaris-secrets' com a
+// profundidade fixa de sempre em cada uma das dezenas de constantes de
+// arquivo abaixo (o mesmo problema de deploy em pasta separada se
+// aplicaria a cada uma individualmente).
+define('POLARIS_SECRETS_DIR', dirname($polarisConfigEncontrado));
 
 // --- Nunca mostrar erro PHP na tela, mesmo que o php.ini do servidor
 // esteja com display_errors ligado — um erro exposto pode vazar caminho
@@ -36,7 +61,7 @@ register_shutdown_function(function () {
     $err = error_get_last();
     if ($err && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR])) {
         $line = '[' . date('Y-m-d H:i:s') . '] ERRO FATAL: ' . $err['message'] . ' em ' . $err['file'] . ':' . $err['line'] . PHP_EOL;
-        @file_put_contents(__DIR__ . '/../../polaris-secrets/error.log', $line, FILE_APPEND | LOCK_EX);
+        @file_put_contents(POLARIS_SECRETS_DIR . '/error.log', $line, FILE_APPEND | LOCK_EX);
     }
 });
 
@@ -116,23 +141,23 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 // Cada pessoa tem seu PRÓPRIO token, mapeado em POLARIS_USERS (config.php)
 // OU cadastrada via pré-cadastro (aprovado pelo admin, sem precisar mexer
 // no config.php na mão). Isso separa completamente a memória e o acesso.
-define('PRECADASTROS_FILE', __DIR__ . '/../../polaris-secrets/pre-cadastros.json');
-define('CONECTORES_PESSOAIS_FILE', __DIR__ . '/../../polaris-secrets/conectores-pessoais.enc');
-define('TENTATIVAS_LOGIN_FILE', __DIR__ . '/../../polaris-secrets/tentativas-login.json');
-define('NOTIFICACOES_FILE', __DIR__ . '/../../polaris-secrets/notificacoes.json');
+define('PRECADASTROS_FILE', POLARIS_SECRETS_DIR . '/pre-cadastros.json');
+define('CONECTORES_PESSOAIS_FILE', POLARIS_SECRETS_DIR . '/conectores-pessoais.enc');
+define('TENTATIVAS_LOGIN_FILE', POLARIS_SECRETS_DIR . '/tentativas-login.json');
+define('NOTIFICACOES_FILE', POLARIS_SECRETS_DIR . '/notificacoes.json');
 // Achado testando o item 3 (mecanismo de nível por ação): definido bem
 // mais abaixo no arquivo (perto de onde as ações de livros vivem), mas
 // polaris_ler_livros() já era chamada por 'ver_metricas' (mais acima,
 // termina em exit antes de chegar lá) — Undefined constant, sempre,
 // desde que esse resumo de pendências entrou em 'ver_metricas'. Corrigido
 // só movendo a constante pra cima; a função continua onde estava.
-define('LIVROS_FILE', __DIR__ . '/../../polaris-secrets/pedidos-livros.json');
+define('LIVROS_FILE', POLARIS_SECRETS_DIR . '/pedidos-livros.json');
 
 // --- ADMINS EXTRAS: admins criados depois do lançamento, pelo Master
 // Admin, sem precisar editar config.php na mão a cada novo token. Cada
 // entrada já nasce com 'admin' => true (nunca 'master_admin' — esse
 // campo só pode ser setado direto em config.php, nunca por essa via). ---
-define('ADMINS_EXTRA_FILE', __DIR__ . '/../../polaris-secrets/admins-extra.json');
+define('ADMINS_EXTRA_FILE', POLARIS_SECRETS_DIR . '/admins-extra.json');
 function polaris_ler_admins_extra() {
     if (!file_exists(ADMINS_EXTRA_FILE)) return [];
     return json_decode(@file_get_contents(ADMINS_EXTRA_FILE), true) ?: [];
@@ -148,7 +173,7 @@ function polaris_salvar_admins_extra($dados) {
 // TODA ação para (chat, admin, tudo), exceto o próprio Master Admin
 // checar status ou desativar. Guardado em arquivo, não em sessão —
 // efeito imediato pra qualquer pessoa, em qualquer dispositivo.
-define('KILL_SWITCH_FILE', __DIR__ . '/../../polaris-secrets/kill-switch.json');
+define('KILL_SWITCH_FILE', POLARIS_SECRETS_DIR . '/kill-switch.json');
 function polaris_kill_switch_status() {
     if (!file_exists(KILL_SWITCH_FILE)) return ['ativo' => false];
     return json_decode(@file_get_contents(KILL_SWITCH_FILE), true) ?: ['ativo' => false];
@@ -169,7 +194,7 @@ function polaris_kill_switch_definir($ativo, $porQuem, $motivo = '') {
 // executam de verdade — a ação é registrada em auditoria como
 // simulada e retorna sucesso, sem sair um e-mail/mensagem real.
 // Padrão é 'live' porque o Polaris já está no ar em produção.
-define('MODO_FILE', __DIR__ . '/../../polaris-secrets/modo.json');
+define('MODO_FILE', POLARIS_SECRETS_DIR . '/modo.json');
 function polaris_modo_atual() {
     if (!file_exists(MODO_FILE)) return 'live';
     $d = json_decode(@file_get_contents(MODO_FILE), true);
@@ -264,7 +289,7 @@ function polaris_fundo_infra_necessario() {
 // MercadoPago (FUNDO_INFRA_PERCENTUAL de todo pagamento aprovado, com
 // a mesma idempotência/auditoria do resto do webhook — ver
 // conectores.php). Aqui só LÊ o total já acumulado.
-define('FUNDO_INFRA_FILE', __DIR__ . '/../../polaris-secrets/fundo-infra.json');
+define('FUNDO_INFRA_FILE', POLARIS_SECRETS_DIR . '/fundo-infra.json');
 function polaris_fundo_infra_disponivel() {
     if (!file_exists(FUNDO_INFRA_FILE)) return 0.0;
     $dados = json_decode(@file_get_contents(FUNDO_INFRA_FILE), true) ?: [];
@@ -292,7 +317,7 @@ function polaris_aplicar_plano($infoUsuario, $planosDef) {
 // funciona pra qualquer pessoa, não importa se ela nasceu sócia
 // (POLARIS_USERS), veio de pré-cadastro aprovado, ou é admin extra.
 // ============================================================
-define('PLANOS_USUARIOS_FILE', __DIR__ . '/../../polaris-secrets/planos-usuarios.json');
+define('PLANOS_USUARIOS_FILE', POLARIS_SECRETS_DIR . '/planos-usuarios.json');
 function polaris_ler_planos_usuarios() {
     if (!file_exists(PLANOS_USUARIOS_FILE)) return [];
     return json_decode(@file_get_contents(PLANOS_USUARIOS_FILE), true) ?: [];
@@ -635,7 +660,6 @@ if ($currentUserIsMasterAdmin && $acaoSolicitada === 'master_modo_definir') {
 $ACOES_NIVEL_MINIMO = [
     'ver_localizacoes' => 'admin',
     'ver_precadastros' => 'admin',
-    'gerar_convite' => 'admin',
     'admin_criar_acesso_direto' => 'admin',
     'aprovar_precadastro' => 'admin',
     'rejeitar_precadastro' => 'admin',
@@ -643,7 +667,6 @@ $ACOES_NIVEL_MINIMO = [
     'restaurar_precadastro' => 'admin',
     'ver_conectores_todos' => 'admin',
     'ver_metricas' => 'admin',
-    'ver_vendas_hotmart' => 'admin',
     'postar_rede_social' => 'admin',
     'ver_vendas_plataforma' => 'admin',
     'salvar_dashboard_dados' => 'admin',
@@ -667,11 +690,23 @@ $ACOES_NIVEL_MINIMO = [
     'ver_mencoes' => 'admin',
     'aprovar_mudanca_plano' => 'admin',
     'mp_criar_link_pagamento' => 'admin',
+    'mp_listar_links_pagamento' => 'admin',
+    'mp_criar_pagamento_pix' => 'admin',
+    'mp_criar_pagamento_cartao' => 'admin',
+    'mp_criar_checkout_unico' => 'admin',
+    'rewards_creditar_cashback' => 'admin',
+    'rewards_marcar_indicacao_convertida' => 'admin',
+    'rewards_listar_todas_indicacoes' => 'admin',
     'ver_midias' => 'admin',
     'diagnostico_configuracao' => 'master',
     'diagnostico_conexao' => 'master',
     'diagnostico_saude' => 'master',
     'diagnostico_conectores' => 'master',
+    'historico_gastos' => 'master',
+    'saldos_apis' => 'master',
+    'listar_perfis_secretos' => 'master',
+    'ver_perfil_secreto' => 'master',
+    'apagar_perfil_secreto' => 'master',
 ];
 $nivelExigidoAcao = $ACOES_NIVEL_MINIMO[$acaoSolicitada] ?? null;
 if ($nivelExigidoAcao === 'admin' && !$currentUserIsAdmin) {
@@ -807,7 +842,7 @@ function polaris_monitoramento_checklist() {
     ];
 }
 
-define('MONITORAMENTO_FILE', __DIR__ . '/../../polaris-secrets/monitoramento-status.json');
+define('MONITORAMENTO_FILE', POLARIS_SECRETS_DIR . '/monitoramento-status.json');
 function polaris_monitoramento_ler_status() {
     if (!file_exists(MONITORAMENTO_FILE)) return [];
     return json_decode(@file_get_contents(MONITORAMENTO_FILE), true) ?: [];
@@ -889,7 +924,7 @@ $currentUserResponsavelDe = $currentUser['responsavel_de'] ?? []; // lista de sl
 // --- Registro de acessos: uma linha por chamada autenticada ---
 // Não é notificação em tempo real, mas dá pra conferir quando cada
 // pessoa usou o Polaris, olhando o arquivo direto no servidor.
-$acessoLog = __DIR__ . '/../../polaris-secrets/acessos.log';
+$acessoLog = POLARIS_SECRETS_DIR . '/acessos.log';
 $linhaAcesso = date('Y-m-d H:i:s') . ' | ' . $currentUserSlug . ' | ' . ($_SERVER['REMOTE_ADDR'] ?? '?') . "\n";
 @file_put_contents($acessoLog, $linhaAcesso, FILE_APPEND | LOCK_EX);
 // Mantém só as últimas ~500 linhas pra não crescer sem limite
@@ -902,7 +937,7 @@ if (@filesize($acessoLog) > 60000) {
 
 // --- Última atividade por pessoa — estruturado, pra responder rápido
 // "quem está online agora" sem precisar vasculhar o log de texto. ---
-define('ULTIMA_ATIVIDADE_FILE', __DIR__ . '/../../polaris-secrets/ultima-atividade.json');
+define('ULTIMA_ATIVIDADE_FILE', POLARIS_SECRETS_DIR . '/ultima-atividade.json');
 $todasAtividades = file_exists(ULTIMA_ATIVIDADE_FILE) ? (json_decode(@file_get_contents(ULTIMA_ATIVIDADE_FILE), true) ?: []) : [];
 $todasAtividades[$currentUserSlug] = time();
 @file_put_contents(ULTIMA_ATIVIDADE_FILE, json_encode($todasAtividades), LOCK_EX);
@@ -920,7 +955,7 @@ $todasAtividades[$currentUserSlug] = time();
 // AGORA: um arquivo JSON pequeno, uma entrada por pessoa (chave = slug,
 // que já temos disponível aqui), lock só durante a leitura/escrita rápida
 // — nunca durante a chamada à IA.
-define('RATE_LIMIT_FILE', __DIR__ . '/../../polaris-secrets/rate-limit.json');
+define('RATE_LIMIT_FILE', POLARIS_SECRETS_DIR . '/rate-limit.json');
 function polaris_checar_rate_limit($slug, $maxRequests = 20, $window = 60) {
     $now = time();
     $fp = @fopen(RATE_LIMIT_FILE, 'c+');
@@ -962,9 +997,9 @@ $body = $corpoBrutoKillSwitch;
 // arquivo direto no servidor, não consegue ler as conversas sem a chave.
 // Cada usuário tem seu PRÓPRIO arquivo de memória — a conversa de uma
 // pessoa nunca aparece pra outra.
-define('MEMORY_FILE', __DIR__ . '/../../polaris-secrets/memory-' . $currentUserSlug . '.enc');
-define('ERROR_LOG_FILE', __DIR__ . '/../../polaris-secrets/error.log');
-define('COST_FILE', __DIR__ . '/../../polaris-secrets/cost.json');
+define('MEMORY_FILE', POLARIS_SECRETS_DIR . '/memory-' . $currentUserSlug . '.enc');
+define('ERROR_LOG_FILE', POLARIS_SECRETS_DIR . '/error.log');
+define('COST_FILE', POLARIS_SECRETS_DIR . '/cost.json');
 
 // --- BANCO DE DADOS MySQL (schema.sql) ---
 // Único uso de SQL neste arquivo — histórico de conversas navegável e
@@ -989,12 +1024,12 @@ function polaris_db() {
 // do plano — não reseta todo dia, só diminui quando é usado de verdade.
 // Pensado pra plugar num pagamento (Pix/cartão) futuramente: quando o
 // pagamento for confirmado, é só chamar polaris_adicionar_saldo_extra().
-define('SALDOS_EXTRA_FILE', __DIR__ . '/../../polaris-secrets/saldos-extra.json');
+define('SALDOS_EXTRA_FILE', POLARIS_SECRETS_DIR . '/saldos-extra.json');
 
 // --- AUDITORIA: todo uso de permissão admin fica registrado — quem,
 // quando, o quê. Isso inclui o próprio admin principal, sem exceção —
 // é o que dá valor probatório real, não só "confia em mim". ---
-define('AUDITORIA_FILE', __DIR__ . '/../../polaris-secrets/auditoria.json');
+define('AUDITORIA_FILE', POLARIS_SECRETS_DIR . '/auditoria.json');
 function polaris_registrar_auditoria($quemSlug, $acao, $detalhe = '', $nivelConfirmacao = 'token') {
     $log = file_exists(AUDITORIA_FILE) ? (json_decode(@file_get_contents(AUDITORIA_FILE), true) ?: []) : [];
     $log[] = [
@@ -1098,6 +1133,210 @@ function polaris_adicionar_saldo_extra($slug, $valor) {
     return $saldos[$slug];
 }
 
+// ============================================================
+// REWARDS — cashback, pontos, indicações (Member Get Member).
+// Fase 2, 3.0-rewards. Tudo novo, nada existia antes disso.
+// ============================================================
+// Pontos são uma moeda própria (não confundir com saldo_extra, que é
+// crédito de uso de IA em reais) — resgate converte pontos EM saldo_extra
+// (reaproveita a carteira que já existe, não inventa um catálogo de
+// prêmios novo). Cashback automático em compra real ainda depende do
+// Store ter carrinho de verdade (não tem hoje) — por ora,
+// rewards_creditar_cashback é uma ferramenta manual do admin; automação
+// fica pra quando Store+Pay tiverem os dois uma transação real pra
+// gatilhar isso. Indicação (MGM) também é rastreada aqui, mas a
+// recompensa em pontos pro indicador é confirmada manualmente pelo admin
+// (rewards_marcar_indicacao_convertida) — de propósito, não automática:
+// automatizar isso exigiria mexer no webhook do Mercado Pago (3.0-pay),
+// e as duas branches foram trabalhadas em paralelo sem depender uma da
+// outra; a automação completa é integração de follow-up, uma vez as duas
+// mergeadas.
+define('PONTOS_USUARIOS_FILE', POLARIS_SECRETS_DIR . '/pontos-usuarios.json');
+define('CODIGOS_INDICACAO_FILE', POLARIS_SECRETS_DIR . '/codigos-indicacao.json');
+define('INDICACOES_FILE', POLARIS_SECRETS_DIR . '/indicacoes.json');
+// Conversão pontos -> saldo_extra (reais). Valor conservador de partida
+// (não modelado contra dado real de uso ainda) — ajustável aqui sem
+// mexer no resto da lógica.
+if (!defined('REWARDS_PONTOS_POR_REAL')) { define('REWARDS_PONTOS_POR_REAL', 100); }
+// Recompensa padrão por indicação convertida — mesma lógica de
+// PLANOS_PRECOS_BRL: valor fechado, ajustável aqui.
+if (!defined('REWARDS_PONTOS_POR_INDICACAO')) { define('REWARDS_PONTOS_POR_INDICACAO', 500); }
+
+function polaris_ler_pontos_usuarios() {
+    if (!file_exists(PONTOS_USUARIOS_FILE)) return [];
+    return json_decode(@file_get_contents(PONTOS_USUARIOS_FILE), true) ?: [];
+}
+function polaris_salvar_pontos_usuarios($dados) {
+    @file_put_contents(PONTOS_USUARIOS_FILE, json_encode($dados), LOCK_EX);
+}
+function polaris_pontos_saldo($slug) {
+    $pontos = polaris_ler_pontos_usuarios();
+    return (int) ($pontos[$slug] ?? 0);
+}
+function polaris_pontos_creditar($slug, $quantidade) {
+    $pontos = polaris_ler_pontos_usuarios();
+    $pontos[$slug] = (int) ($pontos[$slug] ?? 0) + (int) $quantidade;
+    polaris_salvar_pontos_usuarios($pontos);
+    return $pontos[$slug];
+}
+// Devolve false se não tiver saldo suficiente (nunca deixa negativo).
+function polaris_pontos_debitar($slug, $quantidade) {
+    $pontos = polaris_ler_pontos_usuarios();
+    $atual = (int) ($pontos[$slug] ?? 0);
+    if ($atual < $quantidade) return false;
+    $pontos[$slug] = $atual - (int) $quantidade;
+    polaris_salvar_pontos_usuarios($pontos);
+    return true;
+}
+
+function polaris_ler_codigos_indicacao() {
+    if (!file_exists(CODIGOS_INDICACAO_FILE)) return [];
+    return json_decode(@file_get_contents(CODIGOS_INDICACAO_FILE), true) ?: [];
+}
+function polaris_salvar_codigos_indicacao($dados) {
+    @file_put_contents(CODIGOS_INDICACAO_FILE, json_encode($dados), LOCK_EX);
+}
+// Um código por pessoa, reutilizável pra quantas indicações ela fizer —
+// não é de uso único. Gera na primeira vez que a pessoa pedir; chamadas
+// seguintes devolvem o mesmo código de sempre (idempotente).
+function polaris_pontos_codigo_indicacao_de($slug, $nome) {
+    $codigos = polaris_ler_codigos_indicacao(); // codigo => slug
+    foreach ($codigos as $cod => $slugDono) {
+        if ($slugDono === $slug) return $cod;
+    }
+    $base = strtoupper(preg_replace('/[^A-Z0-9]/', '', strtoupper($slug)));
+    $base = substr($base !== '' ? $base : 'POLARIS', 0, 8);
+    do {
+        $codigo = $base . '-' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 4));
+    } while (isset($codigos[$codigo]));
+    $codigos[$codigo] = $slug;
+    polaris_salvar_codigos_indicacao($codigos);
+    return $codigo;
+}
+
+function polaris_ler_indicacoes() {
+    if (!file_exists(INDICACOES_FILE)) return [];
+    return json_decode(@file_get_contents(INDICACOES_FILE), true) ?: [];
+}
+function polaris_salvar_indicacoes($dados) {
+    @file_put_contents(INDICACOES_FILE, json_encode($dados), LOCK_EX);
+}
+
+// --- Qualquer pessoa autenticada gera (ou recupera) seu próprio código
+// de indicação. ---
+if (($body['acao'] ?? '') === 'rewards_gerar_codigo_indicacao') {
+    $codigoGerado = polaris_pontos_codigo_indicacao_de($currentUserSlug, $currentUser['nome'] ?? $currentUserSlug);
+    echo json_encode(['ok' => true, 'codigo' => $codigoGerado]);
+    exit;
+}
+
+// --- Vê as próprias indicações feitas (quem usou meu código, status de
+// cada uma). Admin pode consultar de qualquer pessoa passando 'usuario' —
+// mesmo padrão de filtro de 'custos'/'ver_perfis', não é gate binário. ---
+if (($body['acao'] ?? '') === 'rewards_minhas_indicacoes') {
+    $slugAlvoIndic = ($currentUserIsAdmin && !empty($body['usuario'])) ? trim($body['usuario']) : $currentUserSlug;
+    $minhas = array_values(array_filter(polaris_ler_indicacoes(), fn($i) => ($i['indicador_slug'] ?? null) === $slugAlvoIndic));
+    echo json_encode(['ok' => true, 'indicacoes' => $minhas]);
+    exit;
+}
+
+// --- Saldo de pontos — mesmo padrão de filtro acima. ---
+if (($body['acao'] ?? '') === 'rewards_saldo') {
+    $slugAlvoSaldo = ($currentUserIsAdmin && !empty($body['usuario'])) ? trim($body['usuario']) : $currentUserSlug;
+    echo json_encode(['ok' => true, 'usuario' => $slugAlvoSaldo, 'pontos' => polaris_pontos_saldo($slugAlvoSaldo)]);
+    exit;
+}
+
+// --- Resgata pontos por saldo_extra (crédito de uso de IA em reais).
+// Risco alto (movimenta valor de verdade) — router exige confirmação. ---
+if (($body['acao'] ?? '') === 'rewards_resgatar') {
+    $pontosResgatar = (int) ($body['pontos'] ?? 0);
+    if ($pontosResgatar <= 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Informe uma quantidade de pontos maior que zero.']);
+        exit;
+    }
+    if (!polaris_pontos_debitar($currentUserSlug, $pontosResgatar)) {
+        echo json_encode(['ok' => false, 'erro' => 'Saldo de pontos insuficiente.']);
+        exit;
+    }
+    $valorCreditado = round($pontosResgatar / REWARDS_PONTOS_POR_REAL, 2);
+    $novoSaldoExtra = polaris_adicionar_saldo_extra($currentUserSlug, $valorCreditado);
+    polaris_registrar_auditoria($currentUserSlug, 'rewards_resgatar', "{$pontosResgatar} pontos -> R\${$valorCreditado} de saldo extra");
+    echo json_encode(['ok' => true, 'pontos_resgatados' => $pontosResgatar, 'valor_creditado' => $valorCreditado, 'saldo_extra_atual' => $novoSaldoExtra]);
+    exit;
+}
+
+// --- Admin credita cashback manualmente (compra fora do fluxo
+// automático, promoção, compensação). Risco alto. ---
+if (($body['acao'] ?? '') === 'rewards_creditar_cashback') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin credita cashback.']);
+        exit;
+    }
+    $slugCashback = trim($body['usuario'] ?? '');
+    $pontosCashback = (int) ($body['pontos'] ?? 0);
+    $motivoCashback = trim($body['motivo'] ?? '');
+    if (!$slugCashback || $pontosCashback <= 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Informe a pessoa e uma quantidade de pontos maior que zero.']);
+        exit;
+    }
+    $novoSaldoPontos = polaris_pontos_creditar($slugCashback, $pontosCashback);
+    polaris_registrar_auditoria($currentUserSlug, 'rewards_creditar_cashback', "{$slugCashback} +{$pontosCashback} pontos ({$motivoCashback})");
+    echo json_encode(['ok' => true, 'usuario' => $slugCashback, 'pontos_creditados' => $pontosCashback, 'saldo_atual' => $novoSaldoPontos]);
+    exit;
+}
+
+// --- Admin confirma indicação convertida (pessoa indicada virou
+// assinante de verdade) e credita os pontos pro indicador. Idempotente —
+// não paga duas vezes a mesma indicação. Risco alto. ---
+if (($body['acao'] ?? '') === 'rewards_marcar_indicacao_convertida') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin confirma indicação.']);
+        exit;
+    }
+    $codigoConversao = trim($body['codigo'] ?? '');
+    $indicadoSlugConversao = trim($body['indicado_slug'] ?? '');
+    $todasIndicacoes = polaris_ler_indicacoes();
+    $achouIndicacao = false;
+    $jaConvertida = false;
+    $indicadorPremiado = null;
+    foreach ($todasIndicacoes as &$indic) {
+        if (($indic['codigo'] ?? '') === $codigoConversao && ($indic['indicado_slug'] ?? '') === $indicadoSlugConversao) {
+            $achouIndicacao = true;
+            if (($indic['status'] ?? '') === 'convertida') { $jaConvertida = true; break; }
+            $indic['status'] = 'convertida';
+            $indic['convertida_em'] = date('Y-m-d H:i:s');
+            $indic['recompensa_pontos'] = REWARDS_PONTOS_POR_INDICACAO;
+            $indicadorPremiado = $indic['indicador_slug'] ?? null;
+            break;
+        }
+    }
+    unset($indic);
+    if (!$achouIndicacao) {
+        echo json_encode(['ok' => false, 'erro' => 'Indicação não encontrada.']);
+        exit;
+    }
+    if ($jaConvertida) {
+        echo json_encode(['ok' => false, 'erro' => 'Essa indicação já tinha sido confirmada antes — não paga de novo.']);
+        exit;
+    }
+    polaris_salvar_indicacoes($todasIndicacoes);
+    $novoSaldoIndicador = $indicadorPremiado ? polaris_pontos_creditar($indicadorPremiado, REWARDS_PONTOS_POR_INDICACAO) : null;
+    polaris_registrar_auditoria($currentUserSlug, 'rewards_marcar_indicacao_convertida', "{$codigoConversao} ({$indicadoSlugConversao}) -> {$indicadorPremiado} +" . REWARDS_PONTOS_POR_INDICACAO . ' pontos');
+    echo json_encode(['ok' => true, 'indicador' => $indicadorPremiado, 'pontos_creditados' => REWARDS_PONTOS_POR_INDICACAO, 'saldo_atual_indicador' => $novoSaldoIndicador]);
+    exit;
+}
+
+// --- Visão admin de todas as indicações (auditoria/acompanhamento). ---
+if (($body['acao'] ?? '') === 'rewards_listar_todas_indicacoes') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin lista todas as indicações.']);
+        exit;
+    }
+    echo json_encode(['ok' => true, 'indicacoes' => array_reverse(polaris_ler_indicacoes())]);
+    exit;
+}
+
 
 function polaris_read_memory_arquivo($caminho) {
     if (!file_exists($caminho)) return [];
@@ -1124,9 +1363,9 @@ function polaris_read_memory() {
 // --- Localização (só relevante pro app nativo Android, não pro navegador) ---
 // Qualquer usuário autenticado pode ATUALIZAR sua própria localização.
 // Só o admin pode CONSULTAR a localização de qualquer pessoa.
-define('LOCATION_FILE', __DIR__ . '/../../polaris-secrets/localizacoes.json');
-define('MENCOES_FILE', __DIR__ . '/../../polaris-secrets/mencoes.json');
-define('MIDIAS_FILE', __DIR__ . '/../../polaris-secrets/midias.json');
+define('LOCATION_FILE', POLARIS_SECRETS_DIR . '/localizacoes.json');
+define('MENCOES_FILE', POLARIS_SECRETS_DIR . '/mencoes.json');
+define('MIDIAS_FILE', POLARIS_SECRETS_DIR . '/midias.json');
 
 function polaris_registrar_midia($userSlug, $tipo, $acao, $arquivo = null) {
     $todasMidias = [];
@@ -1318,42 +1557,6 @@ if (($body['acao'] ?? '') === 'master_revogar_admin') {
     polaris_salvar_admins_extra($todosAdminsExtra);
     polaris_registrar_auditoria($currentUserSlug, 'master_revogar_admin', "revogou admin: {$slugRevogar}");
     echo json_encode(['ok' => true]);
-    exit;
-}
-
-// --- Gerar convite direto: o admin cria o acesso na hora, com um token
-// pronto pra copiar e mandar (WhatsApp, etc) — sem a pessoa precisar
-// passar pelo cadastro público escolhendo senha. Bom pra fase de teste,
-// onde reenviar senha escolhida por outra pessoa é chato/arriscado. ---
-if (($body['acao'] ?? '') === 'gerar_convite') {
-    if (!$currentUserIsAdmin) {
-        echo json_encode(['ok' => false, 'erro' => 'Só o admin gera convite.']);
-        exit;
-    }
-    $nomeConvite = trim($body['nome'] ?? '');
-    if (mb_strlen($nomeConvite) < 2) {
-        echo json_encode(['ok' => false, 'erro' => 'Nome muito curto.']);
-        exit;
-    }
-    $todosConvites = polaris_ler_precadastros();
-    $slugConvite = polaris_slug_blog($nomeConvite); // reaproveita a função de slug já existente
-    $sufixoConvite = 2;
-    $slugBaseConvite = $slugConvite;
-    while (array_filter($todosConvites, fn($p) => $p['slug'] === $slugConvite)) {
-        $slugConvite = $slugBaseConvite . '-' . $sufixoConvite;
-        $sufixoConvite++;
-    }
-    $tokenConvite = rtrim(strtr(base64_encode(random_bytes(18)), '+/', '-_'), '=');
-    $todosConvites[] = [
-        'nome' => $nomeConvite,
-        'email' => $body['email'] ?? '',
-        'slug' => $slugConvite,
-        'token' => $tokenConvite,
-        'status' => 'aprovado', // já nasce aprovado — é o admin gerando, não pré-cadastro público
-        'ts' => time(),
-    ];
-    polaris_salvar_precadastros($todosConvites);
-    echo json_encode(['ok' => true, 'token' => $tokenConvite, 'nome' => $nomeConvite]);
     exit;
 }
 
@@ -1598,7 +1801,7 @@ if (($body['acao'] ?? '') === 'ver_metricas') {
 
     $totalMensagensHoje = 0;
     foreach ($todosOsUsuarios as $u) {
-        $hist = polaris_read_memory_arquivo(__DIR__ . '/../../polaris-secrets/memory-' . $u['slug'] . '.enc');
+        $hist = polaris_read_memory_arquivo(POLARIS_SECRETS_DIR . '/memory-' . $u['slug'] . '.enc');
         $totalMensagensHoje += count(array_filter($hist, fn($m) => isset($m['ts']) && date('Y-m-d', $m['ts']) === $hoje));
     }
 
@@ -1619,20 +1822,6 @@ if (($body['acao'] ?? '') === 'ver_metricas') {
         'precadastros_pendentes' => $precadastrosPendentes,
         'livros_pendentes' => $livrosPendentes,
     ]]);
-    exit;
-}
-
-// --- Vendas da Hotmart, direto pelo Polaris — admin only ---
-if (($body['acao'] ?? '') === 'ver_vendas_hotmart') {
-    if (!$currentUserIsAdmin) {
-        echo json_encode(['ok' => false, 'erro' => 'Só o admin vê isso.']);
-        exit;
-    }
-    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
-    require_once __DIR__ . '/conectores.php';
-    $dataInicioVendas = $body['data_inicio'] ?? date('Y-m-d', strtotime('-30 days'));
-    $dataFimVendas = $body['data_fim'] ?? date('Y-m-d');
-    echo json_encode(polaris_hotmart_vendas($dataInicioVendas, $dataFimVendas));
     exit;
 }
 
@@ -1684,7 +1873,6 @@ if (($body['acao'] ?? '') === 'postar_rede_social') {
 
 // --- Vendas por plataforma, direto pelo Polaris — admin only ---
 // Dispatch genérico por $body['plataforma'] pros 4 conectores de vendas.
-// (ver_vendas_hotmart continua existindo à parte, sem quebrar quem já usa.)
 if (($body['acao'] ?? '') === 'ver_vendas_plataforma') {
     if (!$currentUserIsAdmin) {
         echo json_encode(['ok' => false, 'erro' => 'Só o admin vê isso.']);
@@ -1714,6 +1902,24 @@ if (($body['acao'] ?? '') === 'ver_vendas_plataforma') {
     exit;
 }
 
+// --- Rastreabilidade de link/checkout gerado (Fase 2, 3.0-pay — "links
+// de pagamento avulsos... rastreável por vendedor"): quem gerou
+// (criado_por), quando, e os dados do pedido. Não é a fonte de verdade
+// do pagamento em si (isso é sempre a API da MercadoPago, via
+// preference_id/payment_id) — é só o registro de QUEM pediu esse link,
+// pra auditoria e pra listar depois. ---
+define('LINKS_PAGAMENTO_FILE', POLARIS_SECRETS_DIR . '/links-pagamento.json');
+function polaris_ler_links_pagamento() {
+    if (!file_exists(LINKS_PAGAMENTO_FILE)) return [];
+    return json_decode(@file_get_contents(LINKS_PAGAMENTO_FILE), true) ?: [];
+}
+function polaris_registrar_link_pagamento($entrada) {
+    $links = polaris_ler_links_pagamento();
+    $links[] = $entrada;
+    $links = array_slice($links, -500); // histórico generoso sem crescer pra sempre, mesmo padrão da auditoria
+    @file_put_contents(LINKS_PAGAMENTO_FILE, json_encode($links), LOCK_EX);
+}
+
 // --- Gera um link de pagamento real (MercadoPago Checkout Pro) pra uma
 // pessoa e um plano. Sem 'valor' explícito no pedido, usa o preço
 // fechado em $PLANOS_PRECOS_BRL (R$39,90/84,90/139,90 — 3× o custo
@@ -1721,7 +1927,10 @@ if (($body['acao'] ?? '') === 'ver_vendas_plataforma') {
 // funciona, pra promoção/preço avulso, mas o padrão agora é o preço
 // oficial, não digitar de cabeça toda vez. O webhook em conectores.php
 // credita o saldo e atualiza o plano automaticamente quando o pagamento
-// for confirmado como aprovado. ---
+// for confirmado como aprovado.
+// Fase 2 (3.0-pay), aditivo: 'expira_dias' opcional (padrão 7 — usa o
+// suporte nativo de expiração da própria MercadoPago) e o link passa a
+// ficar registrado em LINKS_PAGAMENTO_FILE, rastreável por quem gerou. ---
 if (($body['acao'] ?? '') === 'mp_criar_link_pagamento') {
     if (!$currentUserIsAdmin) {
         echo json_encode(['ok' => false, 'erro' => 'Só o admin gera link de pagamento.']);
@@ -1736,15 +1945,166 @@ if (($body['acao'] ?? '') === 'mp_criar_link_pagamento') {
         echo json_encode(['ok' => false, 'erro' => 'Informe a pessoa, um plano válido e um valor maior que zero (ou um plano com preço já fechado).']);
         exit;
     }
+    // Sem 'expira_dias' explícito, o link continua SEM expiração — exatamente
+    // o comportamento de sempre. Expiração é opt-in de propósito (Fase 2 só
+    // adiciona a CAPACIDADE; mudar o padrão pra "expira em 7 dias" sozinho
+    // seria uma mudança de comportamento pra quem já usa esta ação hoje,
+    // o que a migração aditiva deste projeto proíbe).
+    $diasExpiracaoLink = isset($body['expira_dias']) && (int) $body['expira_dias'] > 0 ? (int) $body['expira_dias'] : null;
+    $dataExpiracaoLink = $diasExpiracaoLink !== null ? date('Y-m-d\TH:i:sP', strtotime("+{$diasExpiracaoLink} days")) : null;
     if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
     require_once __DIR__ . '/conectores.php';
     $resultadoLink = polaris_mp_criar_preferencia(
         $slugPagamentoLink . ':' . $planoPagamentoLink,
         $valorPagamentoLink,
-        'StarsPolaris — plano ' . $planoPagamentoLink
+        'StarsPolaris — plano ' . $planoPagamentoLink,
+        null,
+        null,
+        $dataExpiracaoLink
     );
-    polaris_registrar_auditoria($currentUserSlug, 'mp_criar_link_pagamento', "{$slugPagamentoLink} -> {$planoPagamentoLink} (R\${$valorPagamentoLink})");
+    if ($resultadoLink['ok'] ?? false) {
+        polaris_registrar_link_pagamento([
+            'tipo' => 'plano', 'usuario' => $slugPagamentoLink, 'plano' => $planoPagamentoLink,
+            'valor' => $valorPagamentoLink, 'expira_em' => $dataExpiracaoLink,
+            'criado_por' => $currentUserSlug, 'criado_em' => date('Y-m-d H:i:s'),
+            'preference_id' => $resultadoLink['preference_id'] ?? null,
+        ]);
+    }
+    $descExpiracaoLink = $diasExpiracaoLink !== null ? "expira em {$diasExpiracaoLink}d" : 'sem expiração';
+    polaris_registrar_auditoria($currentUserSlug, 'mp_criar_link_pagamento', "{$slugPagamentoLink} -> {$planoPagamentoLink} (R\${$valorPagamentoLink}, {$descExpiracaoLink})");
     echo json_encode($resultadoLink);
+    exit;
+}
+
+// --- Lista os links/checkouts gerados (Fase 2, 3.0-pay) — rastreável
+// por vendedor: quem gerou, pra quem, quando, e o prazo. Master-only faz
+// mais sentido aqui que admin comum (é visão financeira agregada de
+// todo mundo, mesma categoria de 'historico_gastos'/'saldos_apis'), mas
+// mantido 'admin' por consistência com o resto de Pay — mesmo padrão de
+// 'mp_criar_link_pagamento', sem criar uma exceção nova sozinha. ---
+if (($body['acao'] ?? '') === 'mp_listar_links_pagamento') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin lista links de pagamento.']);
+        exit;
+    }
+    echo json_encode(['ok' => true, 'links' => array_reverse(polaris_ler_links_pagamento())]);
+    exit;
+}
+
+// --- Pix dinâmico (Fase 2, 3.0-pay): cobrança direta, sem sair do app —
+// devolve QR code (imagem + copia-e-cola) na hora. Mesmo webhook de
+// sempre credita quando a MercadoPago confirmar o pagamento aprovado. ---
+if (($body['acao'] ?? '') === 'mp_criar_pagamento_pix') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin gera cobrança Pix.']);
+        exit;
+    }
+    $slugPix = trim($body['usuario'] ?? '');
+    $planoPix = trim($body['plano'] ?? '');
+    $emailPix = trim($body['email'] ?? '');
+    $valorPix = isset($body['valor']) && (float) $body['valor'] > 0
+        ? (float) $body['valor']
+        : (float) ($PLANOS_PRECOS_BRL[$planoPix] ?? 0);
+    if (!$slugPix || !$emailPix || $valorPix <= 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Informe a pessoa, um e-mail de cobrança e um valor maior que zero (ou um plano com preço já fechado).']);
+        exit;
+    }
+    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+    require_once __DIR__ . '/conectores.php';
+    $resultadoPix = polaris_mp_criar_pagamento_pix($slugPix, $planoPix, $valorPix, 'StarsPolaris — Pix' . ($planoPix ? " plano {$planoPix}" : ''), $emailPix);
+    polaris_registrar_auditoria($currentUserSlug, 'mp_criar_pagamento_pix', "{$slugPix} -> {$planoPix} (R\${$valorPix})");
+    echo json_encode($resultadoPix);
+    exit;
+}
+
+// --- Cartão via checkout transparente (Fase 2, 3.0-pay): 'token' vem
+// SEMPRE do SDK JS da MercadoPago no navegador — número de cartão nunca
+// passa por aqui. ---
+if (($body['acao'] ?? '') === 'mp_criar_pagamento_cartao') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin processa cobrança de cartão.']);
+        exit;
+    }
+    $slugCartao = trim($body['usuario'] ?? '');
+    $planoCartao = trim($body['plano'] ?? '');
+    $tokenCartao = trim($body['token'] ?? '');
+    $metodoCartao = trim($body['metodo_pagamento'] ?? '');
+    $emailCartao = trim($body['email'] ?? '');
+    $parcelasCartao = (int) ($body['parcelas'] ?? 1);
+    $valorCartao = isset($body['valor']) && (float) $body['valor'] > 0
+        ? (float) $body['valor']
+        : (float) ($PLANOS_PRECOS_BRL[$planoCartao] ?? 0);
+    if (!$slugCartao || !$tokenCartao || !$metodoCartao || !$emailCartao || $valorCartao <= 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Informe a pessoa, o token do cartão (gerado no navegador), o método de pagamento, o e-mail e um valor maior que zero.']);
+        exit;
+    }
+    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+    require_once __DIR__ . '/conectores.php';
+    $resultadoCartao = polaris_mp_criar_pagamento_cartao($slugCartao, $planoCartao, $valorCartao, 'StarsPolaris — cartão' . ($planoCartao ? " plano {$planoCartao}" : ''), $tokenCartao, $metodoCartao, $parcelasCartao, $emailCartao);
+    polaris_registrar_auditoria($currentUserSlug, 'mp_criar_pagamento_cartao', "{$slugCartao} -> {$planoCartao} (R\${$valorCartao}, {$parcelasCartao}x)");
+    echo json_encode($resultadoCartao);
+    exit;
+}
+
+// --- Checkout único (Fase 2, 3.0-pay — "Pix+Cartão+Boleto, vinculado ao
+// carrinho do Store"): mesma preferência Checkout Pro de sempre, só que
+// aceitando uma lista de itens (formato carrinho) em vez de um único
+// 'plano' fixo — a página hospedada da MercadoPago já oferece os 3
+// métodos juntos sem precisar de nada extra (ver comentário em
+// polaris_mp_criar_preferencia). O "vinculado ao carrinho do Store" de
+// verdade depende do Store ainda não ter carrinho nenhum — hoje
+// dashboard_executivo é só KPI, nenhuma integração WooCommerce/Bling
+// real existe (ver comentário logo abaixo, no bloco Dashboard Executivo).
+// Esta ação já aceita o formato que um carrinho real mandaria
+// ('itens': [{titulo, quantidade, valor_unitario}]), pronta pro dia que
+// o Store tiver um carrinho de verdade chamando ela. ---
+if (($body['acao'] ?? '') === 'mp_criar_checkout_unico') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin gera checkout.']);
+        exit;
+    }
+    $slugCheckout = trim($body['usuario'] ?? '');
+    $itensCheckout = is_array($body['itens'] ?? null) ? $body['itens'] : [];
+    $descricaoCheckout = trim($body['descricao'] ?? 'StarsPolaris — pedido');
+    if (!$slugCheckout || empty($itensCheckout)) {
+        echo json_encode(['ok' => false, 'erro' => "Informe a pessoa e ao menos um item ('itens': [{titulo, quantidade, valor_unitario}])."]);
+        exit;
+    }
+    $itensMp = [];
+    $valorTotalCheckout = 0.0;
+    foreach ($itensCheckout as $itemCheckout) {
+        $qtd = max(1, (int) ($itemCheckout['quantidade'] ?? 1));
+        $valorUnit = (float) ($itemCheckout['valor_unitario'] ?? 0);
+        if ($valorUnit <= 0) continue;
+        $itensMp[] = ['title' => (string) ($itemCheckout['titulo'] ?? 'Item'), 'quantity' => $qtd, 'unit_price' => $valorUnit, 'currency_id' => 'BRL'];
+        $valorTotalCheckout += $qtd * $valorUnit;
+    }
+    if (empty($itensMp)) {
+        echo json_encode(['ok' => false, 'erro' => 'Nenhum item com valor válido (valor_unitario deve ser maior que zero).']);
+        exit;
+    }
+    $diasExpiracaoCheckout = isset($body['expira_dias']) && (int) $body['expira_dias'] > 0 ? (int) $body['expira_dias'] : 7;
+    $dataExpiracaoCheckout = date('Y-m-d\TH:i:sP', strtotime("+{$diasExpiracaoCheckout} days"));
+    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+    require_once __DIR__ . '/conectores.php';
+    $resultadoCheckout = polaris_mp_criar_preferencia(
+        $slugCheckout . ':',
+        $valorTotalCheckout,
+        $descricaoCheckout,
+        null,
+        $itensMp,
+        $dataExpiracaoCheckout
+    );
+    if ($resultadoCheckout['ok'] ?? false) {
+        polaris_registrar_link_pagamento([
+            'tipo' => 'checkout_unico', 'usuario' => $slugCheckout, 'itens' => $itensCheckout,
+            'valor' => $valorTotalCheckout, 'expira_em' => $dataExpiracaoCheckout,
+            'criado_por' => $currentUserSlug, 'criado_em' => date('Y-m-d H:i:s'),
+            'preference_id' => $resultadoCheckout['preference_id'] ?? null,
+        ]);
+    }
+    polaris_registrar_auditoria($currentUserSlug, 'mp_criar_checkout_unico', "{$slugCheckout} -> " . count($itensMp) . " item(ns) (R\${$valorTotalCheckout})");
+    echo json_encode($resultadoCheckout);
     exit;
 }
 
@@ -1752,7 +2112,7 @@ if (($body['acao'] ?? '') === 'mp_criar_link_pagamento') {
 // --- DADOS EDITÁVEIS DO DASHBOARD (Custos e Roadmap) ---
 // Antes ficava fixo no código — agora vive num arquivo, editável direto
 // pelo painel, sem precisar mexer no index.html toda vez.
-define('DASHBOARD_DADOS_FILE', __DIR__ . '/../../polaris-secrets/dashboard-dados.json');
+define('DASHBOARD_DADOS_FILE', POLARIS_SECRETS_DIR . '/dashboard-dados.json');
 function polaris_ler_dashboard_dados() {
     if (!file_exists(DASHBOARD_DADOS_FILE)) {
         // Valores iniciais (os mesmos que já existiam fixos no código)
@@ -2238,14 +2598,150 @@ if (($body['acao'] ?? '') === 'diagnostico_conectores') {
     exit;
 }
 
+// --- Histórico de gastos (Master-only) — Tarefa 2 da ORDEM DIRETA de
+// 2026-08-21: visão contínua de gasto por dia (não só "Custo hoje" nem só
+// o resumo dentro do Dashboard Executivo). Reaproveita polaris_registrar_custo()
+// / COST_FILE já existente — nenhum log paralelo novo. ---
+if (($body['acao'] ?? '') === 'historico_gastos') {
+    $diasSolicitados = (int) ($body['dias'] ?? 30);
+    if ($diasSolicitados < 1) $diasSolicitados = 1;
+    if ($diasSolicitados > 90) $diasSolicitados = 90; // COST_FILE só guarda os últimos 90 dias
+    $provedorFiltro = $body['provedor'] ?? null;
+    if ($provedorFiltro === '') $provedorFiltro = null;
+
+    $historico = polaris_historico_gastos($diasSolicitados, $provedorFiltro);
+    echo json_encode([
+        'ok' => true,
+        'dias' => $diasSolicitados,
+        'provedor_filtro' => $provedorFiltro,
+        'serie' => $historico['serie'],
+        'provedores_disponiveis' => $historico['provedores_disponiveis'],
+        'total_periodo_usd' => $historico['total_periodo_usd'],
+        // Transparência (instrução dura: não inventar dado) — o que cada
+        // provedor representa em precisão hoje, pro Master decidir com
+        // informação real, não um gráfico que parece mais preciso do que é.
+        'metodologia' => [
+            'anthropic' => 'Majoritariamente real (por token, chat principal via Claude); uma fração é estimativa fixa (documento R$0,01 e ação de conector R$0,005 por chamada).',
+            'openai' => 'Estimativa fixa por chamada — provedor compartilhado entre "gerar imagem" e "chat com modelo alternativo", não dá pra separar os dois no dado salvo hoje.',
+            'google' => 'Estimativa fixa por chamada — provedor compartilhado entre "gerar vídeo" e "chat com modelo alternativo", mesma limitação do openai acima.',
+            'elevenlabs_voz' => 'Estimativa por caractere convertido, não o custo real devolvido pela API da ElevenLabs (ela não expõe custo por chamada).',
+        ],
+    ]);
+    exit;
+}
+
+// --- Saldos reais de API por provedor (Master-only) — Tarefa 3 da ORDEM
+// DIRETA de 2026-08-21. Investigado provedor por provedor: só 2 dos 5
+// (ElevenLabs, MercadoPago) expõem endpoint real de saldo/crédito
+// acessível pela credencial já configurada aqui. Os outros 3 (Anthropic,
+// OpenAI, Gemini/Google AI) NÃO têm — reportado como indisponível, com o
+// motivo real, NUNCA simulado/aproximado (instrução dura da tarefa). ---
+if (($body['acao'] ?? '') === 'saldos_apis') {
+    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+    require_once __DIR__ . '/conectores.php';
+
+    $saldos = [];
+
+    // Anthropic: sem endpoint público de saldo/crédito restante. Existe
+    // uma Admin API separada (exige "Admin API Key", diferente da chave
+    // usada pelo chat) com relatório de USO e CUSTO — não de saldo.
+    $saldos['anthropic'] = [
+        'disponivel' => false,
+        'motivo' => 'A API da Anthropic não expõe endpoint de saldo/crédito restante. Existe uma Admin API separada (exige uma "Admin API Key" diferente da chave usada pelo chat) com relatório de uso e custo — não de saldo disponível.',
+    ];
+
+    // OpenAI: os endpoints antigos de billing (/dashboard/billing/*)
+    // eram não-documentados, ligados à sessão do painel (não à API key),
+    // e foram descontinuados — não existe mais endpoint oficial de saldo
+    // acessível pela chave de API comum.
+    $saldos['openai'] = [
+        'disponivel' => false,
+        'motivo' => 'A OpenAI não tem mais um endpoint oficial de saldo acessível pela API key comum — os endpoints antigos de billing eram não-documentados (ligados à sessão do painel, não à chave de API) e foram descontinuados.',
+    ];
+
+    // Gemini: a chave usada aqui (GEMINI_API_KEY) é da Generative
+    // Language API / AI Studio, que não expõe saldo. Só a API de Cloud
+    // Billing do Google Cloud mostraria isso, e exige credencial de
+    // projeto GCP + permissão de billing — diferente da chave usada aqui.
+    $saldos['google'] = [
+        'disponivel' => false,
+        'motivo' => 'A chave usada (Generative Language API / AI Studio) não expõe saldo. Só a API de Cloud Billing do Google Cloud mostraria isso, e exige credencial de projeto GCP + permissão de billing — diferente da chave de API usada aqui.',
+    ];
+
+    // ElevenLabs: endpoint real de cota (GET /v1/user/subscription) —
+    // devolve caracteres usados/limite do período (não em dinheiro), mas
+    // é o dado real de "quanto ainda dá pra usar" que a API expõe.
+    if (polaris_conector_configurado('ELEVENLABS_API_KEY')) {
+        $chSaldoEl = curl_init('https://api.elevenlabs.io/v1/user/subscription');
+        curl_setopt_array($chSaldoEl, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => ['xi-api-key: ' . trim(ELEVENLABS_API_KEY)],
+            CURLOPT_TIMEOUT => 8,
+        ]);
+        $respSaldoEl = curl_exec($chSaldoEl);
+        $codigoSaldoEl = curl_getinfo($chSaldoEl, CURLINFO_HTTP_CODE);
+        curl_close($chSaldoEl);
+        $dadosSaldoEl = json_decode($respSaldoEl, true);
+        if ($codigoSaldoEl >= 200 && $codigoSaldoEl < 300 && is_array($dadosSaldoEl)) {
+            $usadosEl = $dadosSaldoEl['character_count'] ?? null;
+            $limiteEl = $dadosSaldoEl['character_limit'] ?? null;
+            $saldos['elevenlabs'] = [
+                'disponivel' => true,
+                'tipo' => 'cota_caracteres',
+                'caracteres_usados' => $usadosEl,
+                'caracteres_limite' => $limiteEl,
+                'caracteres_restantes' => ($usadosEl !== null && $limiteEl !== null) ? max(0, $limiteEl - $usadosEl) : null,
+                'proxima_renovacao' => isset($dadosSaldoEl['next_character_count_reset_unix'])
+                    ? date('Y-m-d H:i:s', $dadosSaldoEl['next_character_count_reset_unix']) : null,
+                'plano' => $dadosSaldoEl['tier'] ?? null,
+            ];
+        } else {
+            $saldos['elevenlabs'] = ['disponivel' => false, 'motivo' => 'Chamada real à API falhou.', 'http_code' => $codigoSaldoEl ?: null];
+        }
+    } else {
+        $saldos['elevenlabs'] = ['disponivel' => false, 'motivo' => 'ELEVENLABS_API_KEY não configurada.'];
+    }
+
+    // MercadoPago: endpoint real de saldo em conta — não é "crédito de
+    // API", é o próprio dinheiro disponível na conta MP conectada.
+    if (polaris_conector_configurado('MERCADOPAGO_ACCESS_TOKEN')) {
+        $chSaldoMp = curl_init('https://api.mercadopago.com/v1/account/balance');
+        curl_setopt_array($chSaldoMp, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . MERCADOPAGO_ACCESS_TOKEN],
+            CURLOPT_TIMEOUT => 8,
+        ]);
+        $respSaldoMp = curl_exec($chSaldoMp);
+        $codigoSaldoMp = curl_getinfo($chSaldoMp, CURLINFO_HTTP_CODE);
+        curl_close($chSaldoMp);
+        $dadosSaldoMp = json_decode($respSaldoMp, true);
+        if ($codigoSaldoMp >= 200 && $codigoSaldoMp < 300 && is_array($dadosSaldoMp)) {
+            $saldos['mercadopago'] = [
+                'disponivel' => true,
+                'tipo' => 'saldo_conta',
+                'saldo_disponivel' => $dadosSaldoMp['available_balance'] ?? null,
+                'saldo_indisponivel' => $dadosSaldoMp['unavailable_balance'] ?? null,
+                'moeda' => $dadosSaldoMp['currency_id'] ?? null,
+            ];
+        } else {
+            $saldos['mercadopago'] = ['disponivel' => false, 'motivo' => 'Chamada real à API falhou (endpoint pode exigir permissão extra do token).', 'http_code' => $codigoSaldoMp ?: null];
+        }
+    } else {
+        $saldos['mercadopago'] = ['disponivel' => false, 'motivo' => 'MERCADOPAGO_ACCESS_TOKEN não configurado.'];
+    }
+
+    echo json_encode(['ok' => true, 'saldos' => $saldos]);
+    exit;
+}
+
 // --- Ver leads capturados (Polaris e produto, sempre separados) ---
 if (($body['acao'] ?? '') === 'ver_leads') {
     if (!$currentUserIsAdmin) {
         echo json_encode(['leads_polaris' => [], 'leads_produto' => []]);
         exit;
     }
-    $arqPolaris = __DIR__ . '/../../polaris-secrets/leads-polaris.json';
-    $arqProduto = __DIR__ . '/../../polaris-secrets/leads-produto.json';
+    $arqPolaris = POLARIS_SECRETS_DIR . '/leads-polaris.json';
+    $arqProduto = POLARIS_SECRETS_DIR . '/leads-produto.json';
     $leadsPolaris = file_exists($arqPolaris) ? (json_decode(@file_get_contents($arqPolaris), true) ?: []) : [];
     $leadsProduto = file_exists($arqProduto) ? (json_decode(@file_get_contents($arqProduto), true) ?: []) : [];
     echo json_encode(['leads_polaris' => array_reverse($leadsPolaris), 'leads_produto' => array_reverse($leadsProduto)]);
@@ -2281,7 +2777,7 @@ if (($body['acao'] ?? '') === 'ver_quem_esta_online') {
 
 // --- BLOG: admin escreve, fica público em blog.php (sem precisar de
 // token pra ler) — pensado pra divulgação, não é conteúdo sigiloso. ---
-define('BLOG_POSTS_FILE', __DIR__ . '/../../polaris-secrets/blog-posts.json');
+define('BLOG_POSTS_FILE', POLARIS_SECRETS_DIR . '/blog-posts.json');
 function polaris_ler_blog_posts() {
     if (!file_exists(BLOG_POSTS_FILE)) return [];
     return json_decode(@file_get_contents(BLOG_POSTS_FILE), true) ?: [];
@@ -2365,7 +2861,7 @@ if (($body['acao'] ?? '') === 'listar_posts_blog_admin') {
 // --- CAIXA ÚNICA DE FEEDBACK: qualquer sócio (ou assinante, quando
 // existir) manda uma mensagem que cai numa única caixa pro admin ver —
 // sem se misturar com o histórico normal de conversa. ---
-define('FEEDBACK_ADMIN_FILE', __DIR__ . '/../../polaris-secrets/feedback-admin.json');
+define('FEEDBACK_ADMIN_FILE', POLARIS_SECRETS_DIR . '/feedback-admin.json');
 if (($body['acao'] ?? '') === 'enviar_feedback_admin') {
     $mensagemFeedback = trim($body['mensagem'] ?? '');
     if (!$mensagemFeedback) {
@@ -2383,6 +2879,34 @@ if (($body['acao'] ?? '') === 'enviar_feedback_admin') {
     ];
     $todosFeedback = array_slice($todosFeedback, -200);
     @file_put_contents(FEEDBACK_ADMIN_FILE, json_encode($todosFeedback), LOCK_EX);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// Avaliação (👍/👎) de uma resposta do Polaris, na barra de ações da
+// mensagem — cai na MESMA Caixa de feedback que o admin já usa pra tudo
+// o mais (em vez de um sistema de nota solto, sem ninguém olhando).
+if (($body['acao'] ?? '') === 'avaliar_resposta') {
+    $avaliacao = ($body['avaliacao'] ?? '') === 'positiva' ? 'positiva' : (($body['avaliacao'] ?? '') === 'negativa' ? 'negativa' : null);
+    $respostaAvaliada = trim($body['resposta'] ?? '');
+    if (!$avaliacao || $respostaAvaliada === '') {
+        echo json_encode(['ok' => false, 'erro' => 'Dados incompletos.']);
+        exit;
+    }
+    $todosFeedbackAvaliacao = file_exists(FEEDBACK_ADMIN_FILE) ? (json_decode(@file_get_contents(FEEDBACK_ADMIN_FILE), true) ?: []) : [];
+    $emojiAvaliacao = $avaliacao === 'positiva' ? '👍' : '👎';
+    $todosFeedbackAvaliacao[] = [
+        'id' => uniqid(),
+        'tipo' => 'avaliacao_resposta',
+        'avaliacao' => $avaliacao,
+        'de_slug' => $currentUserSlug,
+        'de_nome' => $currentUser['nome'] ?? $currentUserSlug,
+        'mensagem' => $emojiAvaliacao . ' ' . mb_substr($respostaAvaliada, 0, 400),
+        'ts' => time(),
+        'lida' => false,
+    ];
+    $todosFeedbackAvaliacao = array_slice($todosFeedbackAvaliacao, -200);
+    @file_put_contents(FEEDBACK_ADMIN_FILE, json_encode($todosFeedbackAvaliacao), LOCK_EX);
     echo json_encode(['ok' => true]);
     exit;
 }
@@ -2430,7 +2954,7 @@ if (($body['acao'] ?? '') === 'enviar_mensagem_todos') {
     $enviadoPara = [];
     foreach (polaris_todos_usuarios() as $infoUsuarioDestino) {
         if (!empty($infoUsuarioDestino['admin'])) continue; // não manda pro próprio admin
-        $arquivoDestino = __DIR__ . '/../../polaris-secrets/memory-' . $infoUsuarioDestino['slug'] . '.enc';
+        $arquivoDestino = POLARIS_SECRETS_DIR . '/memory-' . $infoUsuarioDestino['slug'] . '.enc';
         $historicoDestino = polaris_read_memory_arquivo($arquivoDestino);
         $historicoDestino[] = ['role' => 'assistant', 'content' => $textoFormatado, 'ts' => time()];
         $historicoDestino = array_slice($historicoDestino, -60);
@@ -2576,7 +3100,7 @@ if (($body['acao'] ?? '') === 'ver_auditoria') {
 // Genérico o bastante pra servir qualquer "projeto player" (mapa de jogo,
 // canal, conteúdo) — cada pessoa registra o próprio progresso, com data
 // automática. O admin pode ver o de qualquer um, pra acompanhar evolução.
-define('RANKING_FILE', __DIR__ . '/../../polaris-secrets/ranking-desempenho.json');
+define('RANKING_FILE', POLARIS_SECRETS_DIR . '/ranking-desempenho.json');
 
 function polaris_ler_ranking() {
     if (!file_exists(RANKING_FILE)) return [];
@@ -3151,7 +3675,7 @@ if (($body['acao'] ?? '') === 'ver_steam_perfil') {
 // --- MEUS CONTATOS: agenda pessoal dentro do Polaris — cada pessoa só
 // vê a própria. Pode vir do celular (app nativo, com permissão) ou ser
 // adicionado na mão. Fica criptografado, igual conector pessoal. ---
-define('CONTATOS_FILE', __DIR__ . '/../../polaris-secrets/contatos-pessoais.enc');
+define('CONTATOS_FILE', POLARIS_SECRETS_DIR . '/contatos-pessoais.enc');
 function polaris_ler_contatos_pessoais() {
     if (!file_exists(CONTATOS_FILE)) return [];
     $encoded = @file_get_contents(CONTATOS_FILE);
@@ -3216,7 +3740,7 @@ if (($body['acao'] ?? '') === 'remover_contato') {
 // --- PERFIL: bio + foto, visível pra quem for autorizado (diferente do
 // "Sobre mim", que é privado). Foto vira arquivo real numa pasta própria. ---
 define('AVATARES_DIR', __DIR__ . '/../avatares');
-define('PERFIS_PUBLICOS_FILE', __DIR__ . '/../../polaris-secrets/perfis-publicos.json');
+define('PERFIS_PUBLICOS_FILE', POLARIS_SECRETS_DIR . '/perfis-publicos.json');
 function polaris_ler_perfis_publicos() {
     if (!file_exists(PERFIS_PUBLICOS_FILE)) return [];
     return json_decode(@file_get_contents(PERFIS_PUBLICOS_FILE), true) ?: [];
@@ -3290,7 +3814,7 @@ if (($body['acao'] ?? '') === 'ver_perfis') {
 // dela usar nas respostas. Fica criptografado e só entra no contexto da
 // própria pessoa — nem o admin vê isso por aqui, propositalmente, pra
 // continuar sendo genuinamente voluntário. ---
-define('SOBRE_MIM_FILE', __DIR__ . '/../../polaris-secrets/sobre-mim.enc');
+define('SOBRE_MIM_FILE', POLARIS_SECRETS_DIR . '/sobre-mim.enc');
 
 function polaris_ler_sobre_mim_todos() {
     if (!file_exists(SOBRE_MIM_FILE)) return [];
@@ -3329,7 +3853,7 @@ if (($body['acao'] ?? '') === 'ver_sobre_mim') {
 // Usa a API pública "A Bíblia Digital" (abibliadigital.com.br), tradução
 // ACF (Almeida Corrigida Fiel — domínio público). Guarda em cache o
 // versículo do dia, pra não bater na API toda vez que alguém abrir.
-define('VERSICULO_CACHE_FILE', __DIR__ . '/../../polaris-secrets/versiculo-do-dia.json');
+define('VERSICULO_CACHE_FILE', POLARIS_SECRETS_DIR . '/versiculo-do-dia.json');
 
 // Banco próprio de devocionais — não depende de nenhuma API externa,
 // então nunca fica fora do ar. Versículos em domínio público (ACF),
@@ -3471,7 +3995,7 @@ if (($body['acao'] ?? '') === 'ver_biblioteca') {
 // Cada pessoa sobe o PRÓPRIO arquivo (que ela já comprou/possui
 // legalmente) — fica guardado só pra ela, fora de public_html, e só ela
 // consegue baixar/assistir/ler. Não é uma biblioteca compartilhada.
-define('ARQUIVOS_PESSOAIS_DIR', __DIR__ . '/../../polaris-secrets/arquivos-pessoais');
+define('ARQUIVOS_PESSOAIS_DIR', POLARIS_SECRETS_DIR . '/arquivos-pessoais');
 define('TAMANHO_MAX_ARQUIVO_PESSOAL', 20 * 1024 * 1024); // 20MB por arquivo
 
 function polaris_pasta_usuario($slug) {
@@ -3563,7 +4087,7 @@ if (($body['acao'] ?? '') === 'ver_mencoes') {
 
 // --- Modo "registrar_download": o frontend chama isso sempre que alguém
 // baixa uma foto ou vídeo, pra ficar visível pro admin. ---
-define('VIDEOS_FILE', __DIR__ . '/../../polaris-secrets/videos.json');
+define('VIDEOS_FILE', POLARIS_SECRETS_DIR . '/videos.json');
 
 function polaris_ler_videos() {
     if (!file_exists(VIDEOS_FILE)) return [];
@@ -3993,8 +4517,37 @@ if (($body['acao'] ?? '') === 'checkout_self_service') {
 function polaris_catalogo_guias() {
     return defined('POLARIS_GUIAS') ? POLARIS_GUIAS : [];
 }
+
+// --- Manual de funcionalidades pro Assistente de Dúvidas do próprio app
+// (Tarefa 2 da ORDEM DIRETA de 2026-08-21) — reaproveita o MESMO
+// catálogo POLARIS_GUIAS, sem criar um segundo sistema de conteúdo. Só
+// os itens SEM 'area' entram aqui (recursos gerais do Polaris, abertos a
+// todo mundo); guias de área (processos de negócio como Bling, produção
+// etc.) ficam de fora de propósito — são específicos de quem tem aquela
+// área, não fariam sentido virar contexto solto na conversa de qualquer
+// pessoa. Cada entrada usa um campo novo, 'resumo' (texto curto pro
+// chat responder direto), que convive com 'titulo'/'area'/'url' já
+// existentes sem mudar o formato deles. ---
+function polaris_manual_app_contexto() {
+    $itensGerais = [];
+    foreach (polaris_catalogo_guias() as $slugGuia => $infoGuia) {
+        $area = $infoGuia['area'] ?? '';
+        if ($area === '' || $area === null) {
+            $resumo = trim($infoGuia['resumo'] ?? '');
+            if ($resumo === '') continue;
+            $titulo = $infoGuia['titulo'] ?? $slugGuia;
+            $itensGerais[] = "- {$titulo}: {$resumo}";
+        }
+    }
+    return $itensGerais ? implode("\n", $itensGerais) : '';
+}
 function polaris_usuario_tem_area($infoUsuario, $area) {
     if (!empty($infoUsuario['admin'])) return true;
+    // Guia sem 'area' definida (string vazia ou null) = recurso geral,
+    // aberto a todo mundo — não deve ficar escondido atrás de uma área
+    // que ninguém tem. Só entra na checagem de área quando o guia
+    // realmente declarar uma.
+    if ($area === '' || $area === null) return true;
     return in_array($area, $infoUsuario['areas'] ?? [], true);
 }
 
@@ -4081,7 +4634,7 @@ if (($body['acao'] ?? '') === 'jogo_verificar_acesso') {
 // chamar a ElevenLabs de novo pra sempre a mesma frase. Não é conteúdo
 // sensível (é só o áudio de mensagens de sistema, iguais pra todo mundo),
 // mas fica fora de public_html mesmo assim, mais simples de não expor.
-define('VOZ_CACHE_DIR', __DIR__ . '/../../polaris-secrets/voz-cache');
+define('VOZ_CACHE_DIR', POLARIS_SECRETS_DIR . '/voz-cache');
 
 // --- Voz premium (ElevenLabs) — devolve o áudio (audio/mpeg) da resposta
 // da IA já dita em voz alta, com fallback silencioso: se
@@ -4289,7 +4842,7 @@ function polaris_slug_historico_permitido($usuarioSolicitado, $currentUserSlug, 
 
 if (($body['acao'] ?? '') === 'historico') {
     $slugAlvo = polaris_slug_historico_permitido($body['usuario'] ?? null, $currentUserSlug, $currentUserIsAdmin);
-    $arquivoAlvo = __DIR__ . '/../../polaris-secrets/memory-' . $slugAlvo . '.enc';
+    $arquivoAlvo = POLARIS_SECRETS_DIR . '/memory-' . $slugAlvo . '.enc';
     $historicoCompleto = polaris_read_memory_arquivo($arquivoAlvo);
 
     // Lixeira: mensagem excluída há mais de 30 dias é apagada de vez,
@@ -4321,7 +4874,7 @@ if (($body['acao'] ?? '') === 'historico') {
 // desarquivar, fixar com cor de prioridade. Identificada pelo "ts". ---
 if (in_array($body['acao'] ?? '', ['excluir_mensagem_historico', 'restaurar_mensagem_historico', 'arquivar_mensagem_historico', 'desarquivar_mensagem_historico', 'fixar_mensagem_historico'])) {
     $slugAlvo = polaris_slug_historico_permitido($body['usuario'] ?? null, $currentUserSlug, $currentUserIsAdmin);
-    $arquivoAlvo = __DIR__ . '/../../polaris-secrets/memory-' . $slugAlvo . '.enc';
+    $arquivoAlvo = POLARIS_SECRETS_DIR . '/memory-' . $slugAlvo . '.enc';
     $historicoAcao = polaris_read_memory_arquivo($arquivoAlvo);
     $tsAlvo = $body['ts'] ?? null;
 
@@ -4422,7 +4975,7 @@ if (($body['acao'] ?? '') === 'ver_conversa') {
     }
 
     $stmtMsgsConversa = $pdoVerConversa->prepare(
-        'SELECT papel AS role, conteudo AS content, criado_em FROM mensagens WHERE conversa_id = :id ORDER BY id ASC'
+        'SELECT id, papel AS role, conteudo AS content, criado_em FROM mensagens WHERE conversa_id = :id ORDER BY id ASC'
     );
     $stmtMsgsConversa->execute(['id' => $idConversaAlvo]);
     $conversaEncontrada['mensagens'] = array_map(function ($m) use ($idConversaAlvo) {
@@ -4430,10 +4983,42 @@ if (($body['acao'] ?? '') === 'ver_conversa') {
         if ($decifrado === null) {
             polaris_log_error('Falha ao descriptografar mensagem da conversa ' . $idConversaAlvo . ' — chave incorreta ou dado corrompido.');
         }
-        return ['role' => $m['role'], 'content' => $decifrado ?? '[mensagem corrompida]', 'ts' => strtotime($m['criado_em'])];
+        // "id" aqui é o id real da tabela mensagens — o frontend precisa
+        // dele pra poder apagar uma mensagem específica depois (ação
+        // apagar_mensagem), coisa que antes não dava pra fazer porque o
+        // id nunca saía do banco.
+        return ['id' => (int) $m['id'], 'role' => $m['role'], 'content' => $decifrado ?? '[mensagem corrompida]', 'ts' => strtotime($m['criado_em'])];
     }, $stmtMsgsConversa->fetchAll());
 
     echo json_encode(['ok' => true, 'conversa' => $conversaEncontrada]);
+    exit;
+}
+
+// Apaga uma mensagem específica do histórico persistido (não só da tela)
+// — dono da conversa apaga a própria, sem exceção pra admin/master aqui:
+// é conversa pessoal de cada um, não dado de negócio. O JOIN com
+// "conversas" garante que a mensagem realmente pertence a uma conversa
+// desta pessoa antes de apagar, senão dava pra qualquer usuário logado
+// apagar mensagem de outro só sabendo o id numérico (sequencial, fácil
+// de adivinhar).
+if (($body['acao'] ?? '') === 'apagar_mensagem') {
+    $mensagemIdApagar = (int) ($body['mensagem_id'] ?? 0);
+    if ($mensagemIdApagar <= 0) {
+        echo json_encode(['ok' => false, 'erro' => 'mensagem_id inválido.']);
+        exit;
+    }
+    $pdoApagarMsg = polaris_db();
+    $stmtDonoMsg = $pdoApagarMsg->prepare(
+        'SELECT m.id FROM mensagens m INNER JOIN conversas c ON c.conversa_id = m.conversa_id
+         WHERE m.id = :id AND c.usuario_slug = :slug'
+    );
+    $stmtDonoMsg->execute(['id' => $mensagemIdApagar, 'slug' => $currentUserSlug]);
+    if (!$stmtDonoMsg->fetchColumn()) {
+        echo json_encode(['ok' => false, 'erro' => 'Mensagem não encontrada.']);
+        exit;
+    }
+    $pdoApagarMsg->prepare('DELETE FROM mensagens WHERE id = :id')->execute(['id' => $mensagemIdApagar]);
+    echo json_encode(['ok' => true]);
     exit;
 }
 
@@ -4563,6 +5148,53 @@ function polaris_gasto_hoje_provedor($userSlug, $provedor) {
     return $hoje['por_usuario_provedor'][$userSlug][$provedor] ?? 0;
 }
 
+// --- Histórico de gastos (Master-only, Tarefa 2 da ORDEM DIRETA de
+// 2026-08-21): série diária a partir do MESMO COST_FILE que já alimenta
+// "Custo hoje" e o Fundo de Infra — sem log paralelo novo. O filtro por
+// 'provedor' é o nível de detalhe real que existe hoje (anthropic/openai/
+// google/elevenlabs_voz); NÃO existe uma categoria por tipo de uso
+// (chat/imagem/vídeo) separada de provedor — 'openai' é compartilhado
+// entre "gerar imagem" e "chat com modelo alternativo", e 'google' entre
+// "gerar vídeo" e o mesmo chat alternativo — então filtrar por provedor
+// não equivale a filtrar por categoria de uso (ver 'metodologia' na
+// resposta da ação, que documenta isso pro Master, não esconde). ---
+function polaris_historico_gastos($dias, $provedor = null) {
+    $costs = [];
+    if (file_exists(COST_FILE)) {
+        $costs = json_decode(@file_get_contents(COST_FILE), true) ?: [];
+    }
+    ksort($costs);
+    $datasRecentes = array_slice(array_keys($costs), -$dias, null, true);
+
+    $provedoresVistos = [];
+    $serie = [];
+    foreach ($datasRecentes as $data) {
+        $porUsuarioProvedor = $costs[$data]['por_usuario_provedor'] ?? [];
+        $totalDoDia = 0;
+        $porProvedorDoDia = [];
+        foreach ($porUsuarioProvedor as $porProvedor) {
+            foreach ($porProvedor as $nomeProvedor => $valor) {
+                $provedoresVistos[$nomeProvedor] = true;
+                $porProvedorDoDia[$nomeProvedor] = ($porProvedorDoDia[$nomeProvedor] ?? 0) + $valor;
+                if ($provedor === null || $provedor === $nomeProvedor) {
+                    $totalDoDia += $valor;
+                }
+            }
+        }
+        $serie[] = [
+            'data' => $data,
+            'total_usd' => round($totalDoDia, 4),
+            'por_provedor_usd' => array_map(function ($v) { return round($v, 4); }, $porProvedorDoDia),
+        ];
+    }
+
+    return [
+        'serie' => $serie,
+        'provedores_disponiveis' => array_keys($provedoresVistos),
+        'total_periodo_usd' => round(array_sum(array_column($serie, 'total_usd')), 4),
+    ];
+}
+
 // ============================================================
 // PERFIS SECRETOS ("PESSOAS SECRETAS")
 // ============================================================
@@ -4572,7 +5204,7 @@ function polaris_gasto_hoje_provedor($userSlug, $provedor) {
 //
 // Cada pessoa fica num arquivo .enc separado, fora de public_html,
 // criptografado com a mesma chave AES-256 do resto do sistema.
-define('PROFILES_DIR', __DIR__ . '/../../polaris-secrets/perfis');
+define('PROFILES_DIR', POLARIS_SECRETS_DIR . '/perfis');
 
 function polaris_slug($name) {
     $name = trim($name);
@@ -4604,6 +5236,72 @@ function polaris_append_profile($slug, $novaInfo) {
     $atualizado = $atual ? ($atual . "\n" . $linha) : $linha;
     $encoded = polaris_encrypt($atualizado);
     @file_put_contents(polaris_profile_path($slug), $encoded, LOCK_EX);
+}
+
+// --- Gestão de Perfis Secretos (Master-only) — até aqui, perfis só
+// existiam por voz ("Polaris, código [nome], anotar/consultar"), sem
+// NENHUMA ação de backend pra listar, ver ou apagar. Decisão explícita:
+// construir gestão completa (não só uma tela informativa apontando pro
+// mecanismo de voz). Reaproveita PROFILES_DIR/polaris_read_profile/
+// polaris_profile_path já existentes — nenhuma lógica de leitura/escrita
+// duplicada. Exclusivo do Master Admin, mesma regra do resto do sistema
+// pra esse tipo de dado (só ele acessa perfis confidenciais). ---
+if (($body['acao'] ?? '') === 'listar_perfis_secretos') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Restrito ao Master Admin.']);
+        exit;
+    }
+    $listaPerfisSecretos = [];
+    if (is_dir(PROFILES_DIR)) {
+        foreach (glob(PROFILES_DIR . '/perfil-*.enc') as $arquivoPerfilSecreto) {
+            $slugPerfilSecreto = preg_replace('/^perfil-/', '', basename($arquivoPerfilSecreto, '.enc'));
+            $conteudoPerfilSecreto = polaris_read_profile($slugPerfilSecreto);
+            $listaPerfisSecretos[] = [
+                'slug' => $slugPerfilSecreto,
+                'nome' => ucwords(str_replace('-', ' ', $slugPerfilSecreto)),
+                'tamanho_bytes' => filesize($arquivoPerfilSecreto),
+                'atualizado_em' => date('Y-m-d H:i:s', filemtime($arquivoPerfilSecreto)),
+                'previa' => mb_substr($conteudoPerfilSecreto, 0, 120),
+            ];
+        }
+        usort($listaPerfisSecretos, fn($a, $b) => strcmp($a['nome'], $b['nome']));
+    }
+    echo json_encode(['ok' => true, 'perfis' => $listaPerfisSecretos]);
+    exit;
+}
+if (($body['acao'] ?? '') === 'ver_perfil_secreto') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Restrito ao Master Admin.']);
+        exit;
+    }
+    $slugVerPerfilSecreto = trim($body['slug'] ?? '');
+    if ($slugVerPerfilSecreto === '' || !file_exists(polaris_profile_path($slugVerPerfilSecreto))) {
+        echo json_encode(['ok' => false, 'erro' => 'Perfil não encontrado.']);
+        exit;
+    }
+    echo json_encode([
+        'ok' => true,
+        'slug' => $slugVerPerfilSecreto,
+        'nome' => ucwords(str_replace('-', ' ', $slugVerPerfilSecreto)),
+        'conteudo' => polaris_read_profile($slugVerPerfilSecreto),
+    ]);
+    exit;
+}
+if (($body['acao'] ?? '') === 'apagar_perfil_secreto') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Restrito ao Master Admin.']);
+        exit;
+    }
+    $slugApagarPerfilSecreto = trim($body['slug'] ?? '');
+    $caminhoApagarPerfilSecreto = polaris_profile_path($slugApagarPerfilSecreto);
+    if ($slugApagarPerfilSecreto === '' || !file_exists($caminhoApagarPerfilSecreto)) {
+        echo json_encode(['ok' => false, 'erro' => 'Perfil não encontrado.']);
+        exit;
+    }
+    @unlink($caminhoApagarPerfilSecreto);
+    polaris_registrar_auditoria($currentUserSlug, 'apagar_perfil_secreto', "apagou perfil secreto: {$slugApagarPerfilSecreto}");
+    echo json_encode(['ok' => true]);
+    exit;
 }
 
 // Detecta o gatilho na última mensagem do usuário (só texto, ignora blocos de imagem)
@@ -4787,6 +5485,18 @@ $linhaSentinelConfidencial = ($currentUserIsMasterAdmin || $currentUserSlug === 
     ? " Também existe uma quinta linha, DNL Luxury — informação sigilosa, não mencione isso a mais ninguém além de Sérgio e Daniela."
     : "";
 
+// Assistente de dúvidas sobre o próprio app (Tarefa 2 da ORDEM DIRETA de
+// 2026-08-21) — escopo bem separado do CONTEXTO DO NEGÓCIO acima, de
+// propósito: uma pergunta sobre "como eu vejo minhas conversas" nunca
+// deve tocar em dado de Macedo Stars/Sentinel, e vice-versa. Some por
+// completo do prompt (string vazia) enquanto não houver nenhum item
+// geral com 'resumo' cadastrado em POLARIS_GUIAS — não força uma seção
+// vazia na conversa.
+$manualAppTexto = polaris_manual_app_contexto();
+$linhaManualApp = $manualAppTexto !== ''
+    ? "\n\nDÚVIDAS SOBRE COMO USAR O PRÓPRIO APP POLARIS (diferente do negócio acima — nunca confunda os dois):\nSe a pergunta for sobre como usar um recurso do próprio Polaris (o app em si, não a Macedo Stars/Sentinel) — por exemplo \"como eu vejo X\", \"pra que serve Y\", \"onde eu acho Z\" — responda direto usando SÓ o que está listado abaixo. Nunca invente um recurso que não está nessa lista; se a dúvida da pessoa não estiver coberta aqui, diga com honestidade que não tem certeza e sugira falar com o admin, em vez de arriscar uma resposta errada.\n{$manualAppTexto}"
+    : "";
+
 // Free tem um pouco mais de moderação na profundidade (não precisa de
 // resposta curta ruim, só menos elaborada); Pro/Plus/Premium e admin
 // recebem a resposta mais robusta e refinada possível, sem economizar.
@@ -4851,6 +5561,7 @@ CONTEXTO DO NEGÓCIO (só traga isso à tona se a pessoa perguntar sobre o negó
 - Macedo Stars: fábrica de calçados, com contratos de fornecimento para o governo (licitações/B2G) e vendas B2C. Usa ERP Bling.
 - Sentinel Premium: marca de chinelos artesanais premium, linhas de produto incluindo Brilhante, Crochê Bordado, Pedraria Premium e Sublimação Personalizada. Loja própria (WooCommerce), automações via Make.com, atendimento com IA.{$linhaSentinelConfidencial}
 - PrimeSystem: metodologia operacional que Sérgio está desenvolvendo para no futuro licenciar o modelo de gestão para outras empresas de produto físico.
+{$linhaManualApp}
 
 COMO VOCÊ PENSA (vale pra qualquer pessoa falando com você, não só o Sérgio):
 Quando alguém pedir uma análise ou diagnóstico, raciocine como o melhor especialista da área envolvida faria:
@@ -5705,8 +6416,19 @@ if ($conversaAtualExiste) {
         ]);
 }
 $stmtInserirMensagem = $pdoConversaChat->prepare('INSERT INTO mensagens (conversa_id, papel, conteudo) VALUES (:id, :papel, :conteudo)');
-$stmtInserirMensagem->execute(['id' => $conversaIdAtual, 'papel' => 'user', 'conteudo' => polaris_encrypt($storableUserContent)]);
+// "Regenerar resposta" reenvia pro mesmo endpoint com o histórico
+// terminando na MESMA pergunta que já está persistida — sem esta
+// flag, a pergunta entraria duplicada na tabela de mensagens a cada
+// regeneração (a resposta antiga já foi apagada antes, via
+// apagar_mensagem, pelo próprio frontend).
+$regenerandoResposta = !empty($body['regenerar']);
+$mensagemIdUsuario = null;
+if (!$regenerandoResposta) {
+    $stmtInserirMensagem->execute(['id' => $conversaIdAtual, 'papel' => 'user', 'conteudo' => polaris_encrypt($storableUserContent)]);
+    $mensagemIdUsuario = (int) $pdoConversaChat->lastInsertId();
+}
 $stmtInserirMensagem->execute(['id' => $conversaIdAtual, 'papel' => 'assistant', 'conteudo' => polaris_encrypt($replyText)]);
+$mensagemIdAssistente = (int) $pdoConversaChat->lastInsertId();
 
 // --- Custo: soma o gasto estimado do dia, devolve pro frontend mostrar ---
 $costToday = polaris_track_cost($data['usage'] ?? null, $currentUserSlug, $modeloEscolhido);
@@ -5727,4 +6449,10 @@ echo json_encode([
     'cost_today_total_usd' => $costTodayTotal,
     'sugestoes' => $sugestoesRapidas,
     'conversa_id' => $conversaIdAtual,
+    // Ids reais das duas linhas que acabaram de entrar em "mensagens" —
+    // sem isso o frontend não tinha como apagar uma mensagem específica
+    // depois (ação apagar_mensagem) sem antes recarregar a conversa
+    // inteira via ver_conversa só pra descobrir o id.
+    'mensagem_id_usuario' => $mensagemIdUsuario,
+    'mensagem_id_assistente' => $mensagemIdAssistente,
 ]);

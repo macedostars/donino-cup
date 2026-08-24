@@ -67,9 +67,27 @@ define('POLARIS_USERS', [
 // do arquivo em /guias/, sem ".html" — é o que a própria página do
 // guia manda pro backend pra se identificar (ver
 // /guias/paleta-1-gelo-polar.html, o template base).
+//
+// 'area': OPCIONAL — deixa de fora (ou 'area' => null) pra um guia/
+// recurso GERAL, aberto a todo mundo (não fica escondido atrás de uma
+// área que ninguém tem). Só declara 'area' quando o guia for mesmo
+// específico de um processo de negócio (Bling, produção, etc).
+//
+// 'resumo': OPCIONAL — texto curto (1-3 frases, linguagem simples) usado
+// pelo Assistente de Dúvidas do próprio app dentro do chat (ver
+// polaris_manual_app_contexto() no polaris.php): só entra no contexto
+// da conversa quando o item NÃO tem 'area' (recurso geral) — guias de
+// área ficam de fora desse contexto de propósito, pra não vazar
+// processo de negócio pra qualquer pessoa. Sem 'resumo', o item
+// continua funcionando normalmente como guia passo a passo, só não
+// alimenta o assistente de dúvidas.
 define('POLARIS_GUIAS', [
     'bling-nota-fiscal' => ['titulo' => 'Emitir nota fiscal no Bling', 'area' => 'bling', 'url' => '/guias/bling-nota-fiscal.html'],
     'producao-corte'    => ['titulo' => 'Processo de corte na produção', 'area' => 'producao', 'url' => '/guias/producao-corte.html'],
+    // Exemplo de recurso GERAL (sem 'area'), com 'resumo' alimentando o
+    // Assistente de Dúvidas — placeholder só de formato, aguardando a
+    // lista real da Tarefa 1 ser aprovada antes de publicar:
+    // 'app-historico-conversas' => ['titulo' => 'Ver o histórico de conversas', 'url' => '/guias/app-historico-conversas.html', 'resumo' => 'Explicação curta de como usar, em linguagem simples.'],
     // adiciona uma linha nova aqui pra cada guia novo publicado em /guias/
 ]);
 

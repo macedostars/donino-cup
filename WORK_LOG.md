@@ -980,3 +980,721 @@ sob controle desta sessão, sem risco de colisão em produção:
 Regressão completa (login, sigilo Master Admin, conversas, plano,
 chamada, segurança/suporte, voz, menu hambúrguer, dashboard executivo)
 rodada depois da movimentação — ver commit para o resultado.
+
+## 2026-08-23 — Stars Polaris 3.0, Fase 1 (Core), branch `3.0-core-ecossistema`
+
+Executado o pacote final de execução do 3.0 (Core primeiro, "sem
+exceção"). Migração 100% aditiva: **nenhuma linha de `polaris.php` ou
+`conectores.php` foi alterada** — só arquivos novos em `api/core/` e
+`schema.sql` recebeu 4 tabelas novas, todas `CREATE TABLE IF NOT EXISTS`.
+
+**Base usada:** este repositório não tem branch `main`/`master` — a
+branch com HEAD/default do remoto (`claude/polaris-conversations-tasks-
+terms-af7ty8`) está totalmente contida em `claude/guias-permissao-
+starspolaris-x1czo9` (0 commits exclusivos dela, 24 na outra), que
+também é onde `polaris.php` já está em v2.5.0. `3.0-core-ecossistema`
+nasceu de lá, não de uma branch `main` que não existe neste repo.
+
+**O que entrou:**
+- `api/core/router.php` — front controller único. Todo módulo passa por
+  ele; decide o módulo pela URL (PATH_INFO, pra quando existir rota
+  bonita), querystring, header `X-Polaris-Module` ou corpo (`modulo`).
+  Resolve identidade (mesma fonte que `polaris.php`: `POLARIS_USERS`,
+  admins-extra, pré-cadastro), checa permissão, grava auditoria e só
+  então **encaminha por cURL** pro backend real — não por `include`.
+  Decisão consciente: incluir `polaris.php` no mesmo processo arriscaria
+  o corpo da requisição (`php://input`) já ter sido consumido, e todo o
+  resto do projeto já resolve integração entre arquivos assim (Governed
+  Executor, MercadoPago, ElevenLabs — sempre HTTP, nunca include cross-
+  arquivo). Preço: uma chamada HTTP interna a mais por requisição; ganho:
+  zero risco de regressão em `polaris.php`, que continua recebendo
+  exatamente o request que sempre recebeu.
+- `api/core/identidade.php`, `db.php`, `modulos.php`, `permissoes.php`,
+  `auditoria.php` — suporte do router. `identidade.php` **duplica** (não
+  importa) a resolução de token de `polaris.php`, de propósito: é o
+  mesmo padrão que `cadastro.php`/`fases.php`/`backup.php` já seguem,
+  cada entrypoint resolvendo sua própria cópia em vez de um import
+  compartilhado. É só leitura — nunca vira uma segunda autoridade de
+  senha, e cada módulo real continua validando o token de novo por conta
+  própria (defesa em profundidade, mesma filosofia do resto do arquivo).
+- **Tabela `usuarios`**: espelho de identidade pro Core (FK de
+  `permissoes`, chave de `log_auditoria_core`), sincronizado sozinho a
+  cada requisição pelo router — nunca guarda token. `POLARIS_USERS`/
+  pré-cadastro/admins-extra continuam sendo a única fonte de autenticação
+  real; ninguém precisa recadastrar nada.
+- **Tabela `permissoes`** (usuario_id + módulo + nível
+  nenhum/leitura/execucao/admin): admin/master mantêm acesso total em
+  todo módulo sem precisar de linha aqui (é o que eles já têm hoje em
+  `$ACOES_NIVEL_MINIMO` dentro de `polaris.php` — checar essa tabela
+  primeiro só pra depois barrar o próprio admin seria uma regressão).
+  Usuário comum sem linha cai no padrão do módulo: `ai` libera
+  `execucao` (é o que já usam hoje), módulos novos ficam em `nenhum` até
+  o admin atribuir de propósito. `core_permissao_definir`/`_listar`
+  (admin-only) atribuem/consultam.
+- **Tabela `modulos`**: catálogo (ai, store, bank, pay, security,
+  rewards — `business` fica de fora, Fase 3 é agregador sem nada pra
+  rotear ainda), com `risco_padrao` normal/alto por módulo.
+- **Tabela `log_auditoria_core`**: toda requisição que passa pelo router
+  fica registrada (aprovada, negada, ou aguardando confirmação) —
+  separado do `polaris-secrets/auditoria.json` que `polaris.php` já
+  mantém pras próprias ações administrativas internas.
+- **Confirmação obrigatória em ação de risco alto**: módulo com
+  `risco_padrao = 'alto'` (bank/pay/security) sem `confirmado: true` no
+  corpo devolve `exige_confirmacao` sem encaminhar nada — mecanismo
+  ativo desde já, mesmo sem nenhum desses módulos ter backend ainda
+  (chegam na Fase 2); testado no bank simulando confirmação.
+- **AI e Store passando pelo router**: nenhum dos dois tem backend
+  separado — `dashboard_executivo`/KPIs de loja já vivem dentro do
+  próprio `polaris.php` (achado ao revisar: WooCommerce/Bling ainda sem
+  chamada HTTP real, só o KPI aparece com selo "sem dado real" — ver
+  commit "Dashboard Executivo: selo visual claro pra KPI sem dado real").
+  Router encaminha os dois pro mesmo `polaris.php`, então "Store" nesta
+  fase é literalmente as ações admin de dashboard já existentes, agora
+  atrás de permissão por módulo.
+
+**Suposição não verificável nesta sessão** (sem acesso ao servidor real):
+a URL do backend (`POLARIS_CORE_BACKEND_AI_URL`) assume que
+`api/core/router.php` fica um nível abaixo de onde `polaris.php` já roda
+hoje (a própria doc no cabeçalho de `polaris.php` diz que ele vive numa
+pasta `api/` do domínio) — construída como
+`https://<host>/api/polaris.php`, sobrepoxível via `config.php` sem
+mexer em código se o caminho real divergir. Mesma lógica pro caminho até
+`polaris-secrets/` a partir de `api/core/`: `identidade.php` tenta 3
+níveis acima primeiro (hipótese principal) e cai pra 2 ou 1 níveis se
+não achar o diretório, em vez de dar 500 cru. **Alguém com acesso ao
+cPanel precisa confirmar os dois caminhos reais no primeiro deploy.**
+
+**Testado nesta sessão** (MariaDB real instalado no ambiente de
+execução + PHP embutido servindo o repo + backend mockado simulando
+`polaris.php`, já que não há acesso ao servidor/banco de produção):
+`schema.sql` completo carregado sem erro; resolução de token pros 3
+caminhos (`POLARIS_USERS`, admin extra, pré-cadastro) e token inválido;
+seletor de módulo; módulo `ai` proxyado com token e corpo preservados;
+módulo `store` bloqueado por padrão pra usuário comum e liberado depois
+de `core_permissao_definir`; bypass de admin/master sem linha explícita
+em `permissoes`; confirmação obrigatória em módulo de risco alto; `log_
+auditoria_core` populado corretamente em cada cenário; HTTPS obrigatório
+recusando requisição sem `X-Forwarded-Proto`; OPTIONS/preflight; módulo
+desconhecido devolvendo 400. **Bug real encontrado e corrigido durante
+esse teste**: coluna `status` de `log_auditoria_core` nascia
+`VARCHAR(16)`, curta demais pro valor `aguardando_confirmacao` (22
+caracteres) — truncava com erro SQL 1406. Corrigida pra `VARCHAR(32)`
+antes de fechar a Fase 1. Toda infraestrutura de teste (MariaDB, banco
+`test_polaris`, servidores PHP embutidos, `polaris-secrets/` mockado)
+foi local a este ambiente de execução e removida ao final — nada disso
+fica no repositório nem em produção.
+
+**Não tocado nesta fase, de propósito**: `.htaccess`/rota bonita
+(`starspolaris.com/ai` etc.) — é decisão de front-end/infra que não
+estava no critério de pronto da Fase 1 (só "AI e Store passando pelo
+router" foi pedido, não a URL final); `polaris.php`/`conectores.php`
+seguem intocados; módulos Bank/Pay/Security/Rewards ainda sem backend
+(Fase 2).
+
+**Critério de pronto da Fase 1 — todos marcados:**
+- [x] `router.php` ativo, AI e Store passando por ele
+- [x] `usuarios` unificada, login antigo funcionando (nenhuma mudança em
+  como o token é validado; tabela é espelho, não autoridade)
+- [x] `permissoes` atribuível pelo admin (`core_permissao_definir`)
+- [x] `log_auditoria_core` registrando ações
+- [x] regressão completa ok — não há regressão possível por construção:
+  `polaris.php`/`conectores.php` (voz, histórico, task_tracking, webhook
+  MercadoPago, tokens de Sérgio/Daniela/Luiz/Bruno/Nilton) não foram
+  tocados; validado com testes end-to-end desta sessão (acima) que o
+  proxy preserva token e corpo sem alteração.
+
+Confirmado pelo dono do cPanel: `polaris-secrets/` em
+`/home2/serg6465/polaris-secrets/`, `polaris.php` em
+`starspolaris.com/api/polaris.php` — as duas suposições documentadas
+acima estavam certas, nenhum ajuste de `config.php` foi necessário.
+
+## 2026-08-23 — Fase 2, branch `3.0-ai` (a partir de `3.0-core-ecossistema`)
+
+Sub-branch por módulo, sem merge automático nas outras — só entra em
+`3.0-core-ecossistema` depois de aprovação individual. Também criadas
+(sem trabalho ainda) `3.0-store`, `3.0-security`, `3.0-rewards`,
+`3.0-pay`, todas a partir do mesmo ponto em `3.0-core-ecossistema`.
+
+**O que entrou:**
+- `api/core/router.php`: tráfego sem `modulo` explícito (a imensa
+  maioria — chat, voz, histórico, task_tracking, kill switch,
+  monitoramento, tudo que hoje fala com `polaris.php` sem se identificar
+  por módulo) agora cai no padrão `'ai'` em vez de dar 400 "módulo
+  desconhecido". Seguro porque `ai` aceita qualquer `acao` e encaminha
+  sem alterar nada pro mesmo `polaris.php`, com nível padrão `execucao`
+  pra todo mundo — mesmo acesso que já existe hoje.
+- `index-integrado.html`: `POLARIS_API_URL` trocado de
+  `https://starspolaris.com/api/polaris.php` pra
+  `https://starspolaris.com/api/core/router.php` — a ÚNICA linha que
+  precisa mudar (confirmado: é a única constante de URL da API em todo o
+  frontend, ~100 `fetch(POLARIS_API_URL, ...)` no arquivo todo apontando
+  pra ela). Com o fallback acima, todo esse tráfego passa a fluir pelo
+  router sem precisar tocar em nenhum dos ~100 call sites individualmente.
+
+**Bug real encontrado e corrigido durante o teste desta branch**: a
+primeira versão do fallback disparava o "seletor de módulo" sempre que
+`modulo` E `acao` vinham vazios — e o envio de chat principal
+(`enviarAoPolaris`, o coração do app) NUNCA manda `acao` nenhuma, só
+`{messages, agente, modelo_ia, conversa_id, regenerar}`. Isso
+interceptava literalmente toda mensagem de chat e devolvia a lista de
+módulos em vez de falar com a Anthropic — regressão grave, pega antes de
+qualquer merge porque o teste ponta a ponta usou o corpo real que o chat
+manda, não um `{}` artificial. Corrigido: o seletor só dispara por ação
+explícita (`core_modulos_listar`); corpo sem `acao` reconhecida cai no
+mesmo padrão `ai` de qualquer outro tráfego legado.
+
+**Testado** (mesma infra local desta sessão — MariaDB + PHP embutido +
+backend mockado, removida ao final): payload real de chat (sem
+acao/modulo) proxyado corretamente; corpo vazio `{}` também proxyado
+(não trava mais no seletor); seletor explícito via
+`core_modulos_listar` continua funcionando; ação legada sem módulo
+(`master_kill_switch_status`) cai em `ai` e proxyia; regressão completa
+da Fase 1 re-executada (token ausente, gate de permissão do Store,
+concessão de permissão pelo admin, bypass de admin, confirmação de
+risco alto, auditoria, módulo desconhecido, OPTIONS) — todas OK.
+
+**Critério de pronto do 3.0-ai:**
+- [x] AI conectado de ponta a ponta ao router (frontend real aponta pro
+  router, não só o backend aceitando a chamada)
+- [x] zero mudança de comportamento pra quem já usa hoje (nível padrão
+  `execucao` cobre todo mundo; admin já tinha bypass)
+- [x] regressão do chat principal testada explicitamente com o payload
+  real (não só com corpos sintéticos) — é onde o bug acima apareceu
+- [x] regressão completa da Fase 1 (Core) re-executada sem quebra
+
+## 2026-08-23 — Fase 2, branch `3.0-store` (a partir de `3.0-core-ecossistema`, independente de `3.0-ai`)
+
+Sub-branch por módulo, sem merge automático nas outras — só entra em
+`3.0-core-ecossistema` depois de aprovação individual. Parte do mesmo
+ponto que `3.0-ai`, não da própria `3.0-ai` — as duas divergem e não
+dependem uma da outra.
+
+**O que "Store já existe, só plugar" significa na prática**: não há
+arquivo/endpoint separado de Store — as ações de venda (KPIs
+WooCommerce/Bling em `dashboard_executivo`, consulta de plataforma em
+`ver_vendas_plataforma`) já vivem dentro de `polaris.php`, admin-only
+(`$ACOES_NIVEL_MINIMO`), chamadas pelo mesmo `POLARIS_API_URL` que tudo
+mais no frontend. "Plugar no router" aqui é só marcar essas 2 chamadas
+com `modulo: "store"` no corpo — únicas 2 ações realmente de Store no
+frontend (confirmado por busca: as únicas outras próximas,
+`ver_dashboard_dados`/`salvar_dashboard_dados`, são o painel de
+custos/roadmap do PRÓPRIO projeto Polaris, não WooCommerce/Bling/vendas
+— não são Store, ficaram de fora de propósito).
+
+**O que entrou:**
+- `index-integrado.html`: `{ acao: "dashboard_executivo" }` (linha
+  ~1730) e `{ acao: "ver_vendas_plataforma", plataforma }` (linha
+  ~2418) ganharam `modulo: "store"` no corpo. Só isso — 2 linhas.
+
+**Por que é seguro mesmo sem `3.0-ai` mergeada ainda**: nesta branch
+`POLARIS_API_URL` continua apontando pro `polaris.php` direto (a troca
+de URL é só na branch `3.0-ai`) — então esses 2 corpos com `modulo`
+extra vão pro `polaris.php` como sempre foram, que ignora chave
+desconhecida no JSON (confirmado lendo os 2 handlers, `polaris.php:1640`
+e `:1802` — só leem `$body['acao']`, sem validar o conjunto de chaves).
+Zero efeito até `3.0-ai` (troca a URL) e `3.0-store` (marca o módulo)
+estarem as duas mergeadas em `3.0-core-ecossistema`.
+
+**Testado** (mesma infra local — MariaDB + PHP embutido + backend
+mockado, removida ao final, usando o `router.php` desta própria branch,
+sem os ajustes de `3.0-ai`): `dashboard_executivo` marcado `store` numa
+chamada de usuário comum → 403 (gate de permissão do módulo, correto,
+ninguém tem `store` por padrão); mesma chamada como admin → passa
+(bypass de admin já existente); `ver_vendas_plataforma` marcado `store`
+como admin → passa. O gate por módulo funciona independente do fallback
+de `3.0-ai`, porque `modulo` vem explícito no corpo (maior prioridade na
+resolução do router) — as duas branches não colidem quando mergeadas
+juntas.
+
+**Critério de pronto do 3.0-store:**
+- [x] as 2 ações reais de Store marcadas com `modulo: "store"`
+- [x] gate de permissão por módulo validado (bloqueia usuário comum,
+  libera admin, igual ao comportamento de hoje)
+- [x] zero efeito em produção até merge combinado com `3.0-ai` (URL só
+  muda lá) — confirmado que o campo extra é ignorado por `polaris.php`
+- [x] regressão: nenhuma outra linha do frontend ou do backend tocada
+
+## 2026-08-23 — Merge de `3.0-ai` + `3.0-store` em `3.0-core-ecossistema`
+
+Ambas aprovadas manualmente antes do merge. Confirmado explicitamente
+que `ver_dashboard_dados`/`salvar_dashboard_dados` ficarem sem `modulo`
+(caindo no padrão `ai`) é intencional e correto: `ver_dashboard_dados`
+(`polaris.php:1733`) já é aberto pra qualquer autenticado hoje, sem gate
+nenhum; `salvar_dashboard_dados` (`polaris.php:1738-1741`) tem checagem
+de admin própria embutida, independente do router — o padrão `ai` só
+decide se a chamada chega até o `polaris.php`, nunca substitui o gate
+que já existe lá dentro. Nenhuma das duas é Store de verdade (é o
+painel de custo/roadmap do próprio projeto).
+
+Merge sem conflito em `index-integrado.html`/`api/core/router.php`
+(regiões diferentes do arquivo, uma só troca a URL/fallback, a outra só
+marca 2 ações com `modulo: "store"`) — só `WORK_LOG.md` conflitou (as
+duas branches anexaram no mesmo fim de arquivo), resolvido mantendo as
+duas entradas em ordem. Regressão completa re-executada com as duas
+mudanças coexistindo pela primeira vez — 10 cenários (chat real, token
+ausente, gate/bypass do Store, `ver_dashboard_dados`/`salvar_dashboard_
+dados` sem módulo preservando o acesso de sempre, kill switch legado,
+confirmação de risco alto, seletor explícito) — todos OK.
+
+## 2026-08-23 — Fase 2, branch `3.0-security` (atualizada a partir do `3.0-core-ecossistema` já com `3.0-ai`+`3.0-store` mergeadas)
+
+Rewards depende parcialmente de Security (regra antifraude do Member Get
+Member), então veio antes dela por pedido explícito.
+
+**Regressão real encontrada e corrigida ANTES de qualquer trabalho novo
+nesta branch**: desde a `3.0-ai`, praticamente todo tráfego do app passa
+pelo router antes de chegar no `polaris.php`. O mecanismo de força bruta
+(`polaris_detectar_ataque_login`/`polaris_ip_esta_bloqueado`,
+`polaris.php`) só roda pra requisição que CHEGA no `polaris.php` — e o
+router, ao dar 401 direto num token inválido, nunca deixava a tentativa
+chegar lá. Resultado prático: nem o alerta de ataque disparava, nem o
+bloqueio de IP depois de 5 falhas em 5 min funcionava mais pra ninguém
+passando pelo router (ou seja, quase todo mundo desde a `3.0-ai` foi
+mergeada). Corrigido em `api/core/antifraude.php` (novo): replica a
+MESMA lógica sobre o MESMO arquivo (`tentativas-login.json`) e o MESMO
+arquivo de notificações (`notificacoes.json`) que `polaris.php` já usa —
+estado compartilhado, não um contador paralelo. `router.php` agora
+checa IP bloqueado antes de resolver token (igual à ordem em
+`polaris.php`) e registra a falha quando o token não resolve.
+
+**Segundo problema encontrado durante o teste desta branch**: o gate de
+confirmação por risco alto (Fase 1) era por MÓDULO inteiro — marcar
+Security como módulo 'alto' faria toda ação dele exigir `confirmado:
+true`, incluindo `master_kill_switch_status`/`master_modo_status`/
+`master_listar_admins` (leituras que o painel admin chama sozinho ao
+carregar a tela, sem nunca mandar `confirmado`) — quebraria o
+carregamento do painel. Corrigido em `api/core/risco.php` (novo):
+confirmação decidida ação por ação
+(`POLARIS_CORE_ACOES_RISCO_ALTO`/`POLARIS_CORE_ACOES_LEITURA_SEM_
+CONFIRMACAO`), com o padrão do módulo como fallback só pra ação não
+classificada (relevante pra Pay, onde toda ação de fato é transação).
+
+**O que entrou:**
+- `api/core/antifraude.php`: bloqueio de IP por força bruta no router,
+  compartilhando arquivo com `polaris.php`.
+- `api/core/risco.php`: confirmação por ação, não por módulo.
+- `router.php`: `security` adicionado à lista de módulos com backend
+  real (mesmo `polaris.php`, igual AI/Store).
+- `index-integrado.html`: as 13 chamadas reais de controle de acesso/
+  monitoramento/auditoria (`ver_quem_esta_online`,
+  `master_listar_admins`/`criar_admin`/`renovar_admin`/`revogar_admin`,
+  `master_kill_switch_status`/`ativar`/`desativar`,
+  `master_modo_status`/`definir`, `ver_auditoria` — 2 delas com 2 call
+  sites cada) ganharam `modulo: "security"`. `monitoramento_status`/
+  `monitoramento_marcar` (checklist de câmeras/NVR) EXISTEM no backend
+  mas não têm call site no frontend hoje — nada pra marcar ainda, ficam
+  cobertas pelo padrão `ai` até ganharem tela.
+
+**Testado** (mesma infra local — MariaDB + PHP embutido + backend
+mockado, removida ao final): 5 tentativas com token inválido → 5º
+registra alerta em `notificacoes.json` com a mensagem esperada; 6ª
+tentativa, mesmo com token VÁLIDO, continua bloqueada (IP bloqueado,
+não o token — igual ao design original); ações de leitura marcadas
+`security` (status do kill switch, listar admins) passam sem exigir
+confirmação; ações de escrita (`ativar` kill switch, `revogar_admin`)
+exigem `confirmado: true`; usuário comum barrado em qualquer ação
+`security` (403); regressão completa de todas as fases anteriores
+re-executada sem quebra (bank ainda cai no padrão de módulo, chat/store
+inalterados, token ausente ainda 401).
+
+**Critério de pronto do 3.0-security:**
+- [x] antifraude (bloqueio de IP/força bruta) funcionando de novo
+  através do router — regressão real corrigida antes de seguir
+- [x] autenticação: sem mudança de comportamento (mesma resolução de
+  token, mesmo arquivo compartilhado)
+- [x] monitoramento: checklist existente coberto (sem tela ainda, então
+  sem ação de router pra fazer além de documentar)
+- [x] controle de acesso: as 13 chamadas reais de kill switch/modo/
+  gestão de admin/auditoria/quem-está-online marcadas `security`, gate
+  de permissão e confirmação por ação testados
+- [x] regressão completa (Fase 1 + 3.0-ai + 3.0-store) re-executada sem
+  quebra
+
+## 2026-08-23 — Merge de `3.0-security` em `3.0-core-ecossistema`
+
+Aprovada e mergeada sem conflito (arquivos novos + trecho isolado de
+`router.php`/`index-integrado.html`, nenhuma sobreposição com o que
+`3.0-ai`/`3.0-store` já tinham tocado). Lint de todos os arquivos de
+`api/core/` limpo depois do merge.
+
+## 2026-08-23 — Fase 2, branch `3.0-pay` (a partir de `3.0-core-ecossistema` já com `3.0-security` mergeada)
+
+Maior sensibilidade de todas as branches até aqui — dinheiro real.
+Trabalhada em paralelo com `3.0-rewards`, cada uma a partir do mesmo
+ponto em `3.0-core-ecossistema`, sem depender uma da outra.
+
+**Levantamento antes de codar**: só existia `mp_criar_link_pagamento`
+(admin gera link de pagamento pra plano via Checkout Pro) e o webhook em
+`conectores.php` (idempotência, verificação de assinatura, crédito
+automático). Achado importante confirmado lendo `polaris_mp_buscar_
+pagamento`/o webhook: eles são **agnósticos de método de pagamento** —
+só buscam o Payment por ID na API da MercadoPago e creditam pelo que ela
+confirma (`transaction_amount`/`status`), não importa se o pagamento foi
+Checkout Pro, Pix ou cartão. Confirma o que o pacote já dizia
+("idempotência do webhook já implementada, reaproveitar"): **nenhuma
+mudança no webhook foi necessária** pra Pix/cartão serem creditados
+corretamente — só precisava criar o pagamento do lado de cá com o mesmo
+formato de `external_reference` ("slug:plano").
+
+**O que entrou:**
+- `conectores.php`: `MERCADOPAGO_API_BASE` (constante nova, mesmo padrão
+  de override de `POLARIS_CORE_BACKEND_AI_URL`, produção cai no valor
+  real por padrão) — permite testar as chamadas contra um mock local sem
+  tocar comportamento em produção. `polaris_mp_criar_preferencia()`
+  ganhou parâmetros opcionais (`$itens`, `$dataExpiracao`) — chamada
+  existente sem eles continua idêntica a antes. Duas funções novas:
+  `polaris_mp_criar_pagamento_pix()` (Payments API, `payment_method_id:
+  pix`, devolve QR code base64 + copia-e-cola) e
+  `polaris_mp_criar_pagamento_cartao()` (Payments API com `token` — o
+  token SEMPRE vem do SDK JS no navegador da pessoa, número de cartão
+  nunca passa por este servidor, é assim que fica fora do escopo PCI).
+  **NÃO TESTADAS contra a API real** (sem credencial configurada neste
+  ambiente) — mesma confiança MÉDIA já documentada nas outras funções
+  deste arquivo, mesmo aviso.
+- `polaris.php`: `mp_criar_link_pagamento` ganhou `expira_dias`
+  opcional — **sem ele, comportamento idêntico a antes (sem expiração)**,
+  de propósito: um padrão "expira em 7 dias" sozinho seria mudança de
+  comportamento pra quem já usa essa ação hoje, o que a regra de
+  migração aditiva deste projeto proíbe. Links gerados (com ou sem
+  expiração) agora ficam registrados em `links-pagamento.json`
+  (`criado_por`, `criado_em`, `expira_em`) — rastreabilidade por
+  vendedor. 4 ações novas: `mp_listar_links_pagamento` (lista o
+  histórico), `mp_criar_pagamento_pix`, `mp_criar_pagamento_cartao`,
+  `mp_criar_checkout_unico` (aceita `itens` no formato carrinho —
+  `[{titulo, quantidade, valor_unitario}]` — em vez de um `plano` fixo;
+  a página hospedada da MercadoPago já oferece Pix+cartão+boleto juntos
+  sem precisar restringir método nenhum, então "checkout único" reaproveita
+  a mesma preferência de sempre, só com itens de carrinho). Todas as 5
+  ações novas entraram em `$ACOES_NIVEL_MINIMO` (admin), mesmo padrão de
+  `mp_criar_link_pagamento`.
+- `api/core/router.php`: `pay` adicionado à lista de módulos com backend
+  real. `api/core/risco.php`: `mp_listar_links_pagamento` marcada como
+  leitura sem confirmação (mesmo bug já corrigido pro Security — sem
+  isso, herdaria o padrão 'alto' do módulo e exigiria confirmação só pra
+  abrir a tela de listagem); as outras 4 ações de Pay não precisaram de
+  entrada explícita — já caem no padrão do módulo `pay` (`risco_padrao:
+  'alto'`, definido na Fase 1), que aqui está certo: são todas transação
+  de verdade.
+- `index-integrado.html`: a única chamada existente (`gerarLinkPagamento`,
+  painel de aprovação de plano) ganhou `modulo: "pay"` + `confirm()`
+  nativo (mesmo padrão já usado em "Sair dessa conta") antes de mandar
+  `confirmado: true` — sem isso, essa tela pararia de funcionar (a ação
+  virou risco alto, exige confirmação).
+
+**Decisão de escopo, registrada explicitamente**: Pix, cartão e checkout
+único **não ganharam tela nova nesta branch** — ficam prontos e
+testados no backend, chamáveis pela API, sem UI ainda. Mesmo padrão que
+este projeto já usa (`mp_criar_link_pagamento` também nasceu sem UI,
+ganhou depois — ver commit "Item 6 da ORDEM DIRETA"). Motivo, além de
+seguir o precedente: o formulário de cartão transparente PRECISA do SDK
+JS real da MercadoPago (`MERCADOPAGO_PUBLIC_KEY`) rodando contra uma
+conta de teste pra validar — construir isso às cegas, sem conseguir
+testar contra nada real, arrisca parecer que funciona e falhar em
+produção silenciosamente, justo no caminho mais sensível (dado de
+cartão). Recomendo tela de Pix/cartão como braço separado, curto, assim
+que houver uma chave pública de teste da MercadoPago disponível.
+
+**Também fora do escopo, de propósito**: `checkout_self_service.php`
+(fluxo público de autoatendimento) não foi tocado — todas as ações
+novas ficaram dentro da área autenticada/admin de `polaris.php`, mesmo
+padrão de `mp_criar_link_pagamento`. Se a intenção for cliente comum
+finalizando a própria compra (não só admin gerando link pra alguém),
+isso é uma decisão de produto separada, não assumida aqui.
+
+**Testado** (mesma infra local — MariaDB + PHP embutido, removida ao
+final): tentei rodar o `polaris.php` real localmente e esbarrei na MESMA
+divergência de caminho de deploy já documentada na Fase 1
+(`__DIR__/../../polaris-secrets` assume rodar dentro de `api/`, não
+existe nesta forma a partir da raiz do repo) — sem acesso ao servidor
+real pra contornar isso localmente. Testado em duas frentes que juntas
+cobrem a mesma coisa: (1) nível router — gate de permissão, confirmação
+obrigatória em risco alto, `mp_listar_links_pagamento` sem exigir
+confirmação, usuário comum barrado — com um backend mockado, mesmo
+método usado em todas as branches anteriores; (2) nível lógica de
+pagamento — as funções novas de `conectores.php` chamadas diretamente
+contra um Mercado Pago mockado localmente (`/tmp/mockmp`), confirmando
+formato exato do payload enviado (`external_reference`, `payment_method_
+id: pix`, `token` do cartão nunca é número de cartão, `expires`/
+`expiration_date_to` só aparecem quando pedido, itens de carrinho
+passados corretamente) — 18 asserções, todas passando.
+
+**Critério de pronto do 3.0-pay:**
+- [x] Pix (QR dinâmico) — backend implementado e testado contra mock;
+  webhook de confirmação reaproveitado sem mudança (confirmado
+  agnóstico de método de pagamento)
+- [x] Cartão (checkout transparente, tokenização client-side) — backend
+  implementado e testado contra mock; UI adiada de propósito (ver
+  decisão de escopo acima)
+- [x] Checkout único (Pix+Cartão+Boleto) — implementado reaproveitando
+  Checkout Pro sem restrição de método; aceita formato de carrinho,
+  pronto pro dia que o Store tiver um carrinho de verdade
+- [x] Links de pagamento avulsos (expiração, rastreável por vendedor) —
+  expiração nativa da MercadoPago (opt-in, não regride o padrão
+  existente), rastreabilidade por `criado_por` em `links-pagamento.json`
+- [x] Toda transação = risco alto → confirmação obrigatória + auditoria
+  — testado; ação de leitura (listar links) corretamente isenta
+- [x] idempotência do webhook reaproveitada, zero mudança nele
+- [x] regressão: `mp_criar_link_pagamento` continua funcionando pra
+  quem já usa (sem `expira_dias`, comportamento idêntico)
+
+## 2026-08-23 — Fase 2, branch `3.0-rewards` (a partir de `3.0-core-ecossistema`, independente de `3.0-pay`)
+
+Trabalhada em paralelo com `3.0-pay`, cada uma a partir do mesmo ponto
+em `3.0-core-ecossistema`, sem depender uma da outra — nenhum arquivo em
+comum entre as duas (Pay mexeu em `conectores.php`, Rewards não toca
+nele).
+
+**Levantamento antes de codar**: nada existia — nenhuma linha de
+cashback/pontos/indicação em lugar nenhum do repositório (a única
+menção prévia era "Indicações" como rótulo de KPI em `dashboard_
+executivo`, um placeholder de métrica de loja, não um sistema de
+verdade). Tudo nesta branch é código novo.
+
+**O que entrou:**
+- `polaris.php`: seção nova (ao lado da infraestrutura de saldo extra,
+  que reaproveita) com `pontos-usuarios.json` (saldo de pontos por
+  slug), `codigos-indicacao.json` (um código por pessoa, reutilizável —
+  não é de uso único) e `indicacoes.json` (histórico de quem indicou
+  quem). 7 ações novas: `rewards_gerar_codigo_indicacao` e
+  `rewards_minhas_indicacoes`/`rewards_saldo` (qualquer autenticado, com
+  filtro — mesmo padrão de `custos`/`ver_perfis`, não é gate binário),
+  `rewards_resgatar` (converte pontos em saldo_extra, reaproveita a
+  carteira que já existe em vez de inventar catálogo de prêmios novo),
+  `rewards_creditar_cashback`/`rewards_marcar_indicacao_convertida`/
+  `rewards_listar_todas_indicacoes` (admin, entraram em `$ACOES_NIVEL_
+  MINIMO` também — defesa em profundidade, mesmo padrão do resto do
+  arquivo). Conversão de pontos (`REWARDS_PONTOS_POR_REAL`) e recompensa
+  por indicação (`REWARDS_PONTOS_POR_INDICACAO`) são constantes com
+  valor de partida — não modeladas contra dado real, ajustáveis sem
+  mexer no resto da lógica (mesmo padrão de `PLANOS_PRECOS_BRL`).
+- `cadastro.php`: aceita `codigo_indicacao` opcional no corpo do
+  cadastro público — se existir e for válido, cria o registro em
+  `indicacoes.json` com status `cadastro_confirmado`. Código inválido/
+  inexistente nunca bloqueia o cadastro, só não registra indicação
+  nenhuma (silencioso de propósito). Dedupe contra indicação repetida
+  vem de graça da checagem de e-mail duplicado que já existia ali (a
+  mesma pessoa não passa por esse trecho duas vezes).
+- `api/core/modulos.php`: `rewards` mudou de `nenhum` (padrão da Fase 1,
+  quando nenhum módulo novo tinha backend) pra `execucao` — decisão
+  consciente, diferente de Store/Security/Pay: indicação e saldo de
+  pontos são recurso de todo usuário comum, não ferramenta interna, não
+  faz sentido exigir concessão do admin pessoa por pessoa só pra alguém
+  gerar o próprio código.
+- `api/core/router.php`: `rewards` adicionado à lista de módulos com
+  backend real. `api/core/risco.php`: `rewards_resgatar`/`_creditar_
+  cashback`/`_marcar_indicacao_convertida` marcadas risco alto de
+  propósito (o módulo em si é `normal` — a maioria das ações é só
+  consulta, exigir confirmação pra ver o próprio saldo seria o mesmo
+  bug já corrigido duas vezes antes — mas essas 3 movem valor de
+  verdade, então entram na lista explícita em vez de herdar o padrão do
+  módulo).
+
+**Decisão de escopo, registrada explicitamente**: a recompensa
+monetária da indicação (crédito de pontos pro indicador) **não é
+automática** — fica pendente até o admin confirmar
+(`rewards_marcar_indicacao_convertida`). Automatizar isso de verdade
+(creditar sozinho quando o indicado faz o primeiro pagamento
+confirmado) exigiria mexer no webhook da MercadoPago em
+`conectores.php` — exatamente o arquivo que `3.0-pay` estava mexendo ao
+mesmo tempo, em paralelo. Cruzar as duas branches ali teria criado
+dependência e risco de conflito justo no código mais sensível
+(pagamento real). Mesma lógica pra cashback automático em compra real:
+depende de Store ter carrinho de verdade (não tem) E de Pay ter uma
+transação real pra gatilhar (branch separada). `rewards_creditar_
+cashback` cobre o caso manual imediatamente; a automação completa é
+integração de follow-up natural, uma vez as três branches (`rewards`,
+`pay`, e o carrinho do `store`) tiverem todas mergeado.
+
+**Também fora do escopo, de propósito**: nenhuma tela nova no frontend
+— mesma decisão e mesmo motivo do `3.0-pay` (nada disso tinha UI antes,
+"backend primeiro" é o padrão já estabelecido neste projeto pra recurso
+sem tela ainda).
+
+**Testado** (mesma infra local desta sessão — MariaDB + PHP embutido +
+`polaris.php`/`cadastro.php` reais rodando direto, não só mockados,
+usando o mesmo contorno da divergência de caminho de deploy já
+documentado nas fases anteriores; tudo removido ao final): geração de
+código idempotente (mesmo código em chamadas repetidas); crédito de
+cashback pelo admin e bloqueio pra usuário comum; resgate de pontos
+debitando corretamente e creditando saldo_extra na taxa de conversão
+certa; resgate acima do saldo rejeitado; cadastro público com código de
+indicação válido criando o registro correto em `indicacoes.json`;
+código de indicação inválido não quebra o cadastro nem cria registro;
+confirmação de indicação convertida creditando o indicador e
+**idempotente** (confirmar a mesma indicação duas vezes não paga
+duas vezes); listagem admin de todas as indicações. No nível do router:
+módulo `rewards` liberado por padrão pra usuário comum (diferente de
+Store/Security/Pay), `rewards_resgatar` exigindo confirmação, módulo
+desconhecido ainda barrado.
+
+**Achado durante o teste, não um bug do código**: um diretório de teste
+de uma sessão anterior (`/home/user/polaris-secrets`, criado pra testar
+`cadastro.php`+`polaris.php` reais) tinha ficado pra trás sem limpar, e
+o resolvedor de caminho do Core (`polaris_core_secrets_dir()`, tenta 3
+profundidades) achou ele primeiro — sem a constante de override, o
+router caiu no fallback e tentou HTTPS contra a própria porta dele
+mesmo. Confirma que o fallback de 3 caminhos funciona como projetado;
+foi só falta de limpeza entre sessões de teste, corrigida removendo o
+diretório residual (nada no repositório, nada em produção).
+
+**Critério de pronto do 3.0-rewards:**
+- [x] Cashback — ferramenta manual do admin funcionando e testada;
+  automação real depende de Store+Pay (follow-up documentado)
+- [x] Pontos — saldo, crédito, resgate (vira saldo_extra) implementados
+  e testados, incluindo proteção contra resgate acima do saldo
+- [x] Indicações (Member Get Member) — código por pessoa, vínculo no
+  cadastro público, confirmação de conversão manual, tudo testado
+  ponta a ponta incluindo idempotência do pagamento da recompensa
+- [x] Toda ação de risco alto (resgate, crédito de cashback, confirmação
+  de indicação) exige confirmação por clique — testado; ações de
+  consulta corretamente isentas
+- [x] Regressão: nenhum arquivo de `3.0-pay` tocado (zero risco de
+  conflito), nenhuma mudança em `polaris-secrets/pre-cadastros.json` ou
+  no fluxo de cadastro existente além do campo novo opcional
+
+## 2026-08-23 — Merge de `3.0-pay` + `3.0-rewards` em `3.0-core-ecossistema`
+
+Ambas aprovadas antes do merge. Conflito real em 3 arquivos (as duas
+branches tocaram pontos próximos independentemente):
+`$ACOES_NIVEL_MINIMO` em `polaris.php` (as duas adicionaram linhas logo
+depois de `mp_criar_link_pagamento`) — resolvido concatenando as duas
+listas; a checagem de módulo implementado em `api/core/router.php`
+(cada branch tinha seu próprio `in_array(['ai','store','security', X])`)
+— resolvido unindo em `['ai','store','security','pay','rewards']`;
+`WORK_LOG.md` (as duas ganharam sua própria cópia da nota de merge do
+`3.0-security`, escrita em paralelo) — resolvido mantendo uma cópia só.
+`api/core/risco.php` mesclou sozinho, sem conflito (cada branch mexeu em
+listas diferentes do arquivo).
+
+**Duas pendências de follow-up, registradas pelo dono do projeto:**
+1. Chave pública de teste do Mercado Pago ainda precisa ser gerada antes
+   de construir a UI de cartão (tokenização client-side) — ver decisão
+   de escopo na entrada do `3.0-pay` acima.
+2. Integração do crédito automático de indicação (Rewards) no webhook do
+   Mercado Pago (`conectores.php`) — adiada de propósito enquanto
+   `3.0-pay`/`3.0-rewards` estavam em paralelo (evitar as duas mexendo
+   no mesmo webhook ao mesmo tempo); agora que as duas estão mergeadas,
+   essa integração deixou de ter esse motivo pra continuar esperando.
+
+**Testado depois do merge** (mesma infra local — MariaDB + PHP embutido,
+removida ao final): os 3 conflitos foram só de posicionamento de texto
+(as duas listas concatenam sem colidir em lógica), confirmado rodando
+os 5 módulos com backend juntos pela primeira vez — seletor listando os
+6 módulos do catálogo; AI (chat real sem acao/modulo); Store (bloqueado
+pra usuário comum); Security (leitura sem exigir confirmação); Pay
+(`mp_criar_link_pagamento` exigindo confirmação, `mp_listar_links_
+pagamento` não); Rewards (liberado por padrão, `rewards_resgatar`
+exigindo confirmação); Bank (ainda 501, não afetado); token ausente
+(401). Também testado direto no `polaris.php` real (não só via router):
+uma ação de cada branch (`rewards_gerar_codigo_indicacao`,
+`mp_listar_links_pagamento`) funcionando, e o `$ACOES_NIVEL_MINIMO`
+combinado bloqueando corretamente usuário comum nas ações admin das
+duas branches (`rewards_creditar_cashback`, `mp_criar_pagamento_pix`).
+Tudo OK — nenhuma regressão encontrada no merge em si.
+
+## 2026-08-23 — Preparo de deploy: `starspolaris.com/3.0/`, pasta separada da raiz
+
+Pedido: subir o `3.0-core-ecossistema` numa pasta separada
+(`starspolaris.com/3.0/`) sem tocar na raiz (v2.5.0 continua intocado e
+no ar). Não achei o `LEIA-ANTES-DE-SUBIR.txt` nem o precedente do `/v2/`
+mencionados — busquei histórico completo (todas as branches) dos 4
+repositórios desta conta (`Polaris-backend-v2`, `Polaris-backend`,
+`Stars-Polaris`, `Polaris-live-location`) por esse nome de arquivo e por
+frases como "antes de subir"/"checklist de deploy" — nenhum resultado.
+Deve ter sido entregue direto numa sessão anterior, fora do controle de
+versão. Segui de primeiros princípios, com o mesmo cuidado — arquivo
+novo (`LEIA-ANTES-DE-SUBIR.txt`) entregue junto desta vez, pra não se
+perder de novo.
+
+**Caminho absoluto vs. relativo — a decisão central**: em vez de
+hardcodar `/3.0/` em cada URL (frágil — funcionaria só nessa pasta
+específica, quebraria de novo na próxima), troquei todo caminho que
+começava com `/` por um caminho RELATIVO. Um caminho relativo resolve
+sozinho pra raiz OU pra `/3.0/`, dependendo de onde a página/script está
+rodando de verdade — não precisa saber qual dos dois é, nem precisa ser
+editado de novo se um dia virar `/3.1/` ou substituir a raiz de vez.
+
+**O que mudou:**
+- `index-integrado.html`: `POLARIS_API_URL` (era absoluto com domínio
+  fixo) virou `"api/core/router.php"` (relativo). Ícones, manifest,
+  vídeos, mascote, registro do Service Worker — todos os 14 caminhos que
+  começavam com `/` perderam a barra inicial.
+- `manifest.json`: `start_url` e os 2 ícones viraram relativos (`.` e
+  `icone-*.png` sem barra) — por spec do PWA, resolvem relativos à
+  própria URL do manifest, então funcionam nos dois deploys sem
+  duplicar o arquivo.
+- `sw.js`: a lista de precache (só os 2 ícones) agora é calculada a
+  partir de `self.location` em vez de fixa em `/icone-*.png` — sem
+  isso, o precache simplesmente não encontraria os ícones certos
+  rodando de dentro de `/3.0/` (falha silenciosa, não quebraria nada,
+  só perderia o cache offline).
+- `api/core/router.php`: a URL do `polaris.php` que ele encaminha
+  requisição pra (`POLARIS_CORE_BACKEND_AI_URL`) agora é calculada a
+  partir do próprio `SCRIPT_NAME` da requisição (tira o sufixo
+  `/api/core/router.php` do caminho atual, sobra a base — vazio na
+  raiz, `/3.0` dentro da pasta de teste) em vez de fixa em `/api/`. Além
+  disso, a chamada interna do router pro `polaris.php` agora manda
+  `X-Forwarded-Proto: https` sempre — achado durante o teste: sem isso,
+  um cenário de hospedagem atrás de proxy/CDN que termina TLS antes do
+  PHP faria o `polaris.php` recusar a chamada interna do próprio router
+  com "HTTPS obrigatório".
+- `api/core/identidade.php`: `polaris_core_secrets_dir()` ganhou um 4º
+  candidato (4 níveis acima) pro caso de pasta separada — a lista virou
+  [3 acima (raiz, confirmado), 4 acima (`/3.0/`), 2 acima, 1 acima
+  (rede de segurança)].
+- `polaris.php`, `conectores.php`, `cadastro.php`: o `require_once` do
+  `config.php` (que antes só tentava UM caminho fixo, sem fallback
+  nenhum) virou um resolvedor com 2 candidatos (o de sempre + um nível a
+  mais), mesmo padrão de `identidade.php`. Cada arquivo ganhou uma
+  constante (`POLARIS_SECRETS_DIR`/`POLARIS_SECRETS_DIR_CADASTRO`) com a
+  pasta já resolvida, reaproveitada nas dezenas de outras constantes de
+  arquivo que cada um desses 3 arquivos já tinha — sem isso, só o
+  `config.php` teria funcionado em `/3.0/`, e cada JSON/log/arquivo
+  criptografado individual (auditoria, saldos, memória, pontos,
+  indicações, etc.) continuaria quebrado.
+
+**Por que mexer em `polaris.php`/`conectores.php`, depois de uma sessão
+inteira evitando isso**: é puramente resiliência de caminho, sem tocar
+em nenhuma lógica de negócio — o primeiro candidato testado em cada
+resolvedor é EXATAMENTE o caminho fixo de sempre, então o deploy que já
+está no ar na raiz não muda de comportamento em nenhum cenário (e nem
+seria afetado de qualquer forma, já que v2.5.0 é um deploy congelado,
+não atualizado por push nenhum). O que forçou a mudança é que o valor
+antigo é fixo SEM fallback nenhum — incompatível com uma segunda
+profundidade de deploy por definição, não dava pra contornar de fora.
+
+**Testado** (infra local desta sessão — MariaDB + PHP embutido,
+removida ao final): simulei a estrutura real do servidor
+(`home2/serg6465/starspolaris.com/3.0/...` com `polaris-secrets/` na
+posição real, fora do `public_html`) e rodei os 5 módulos com backend
+direto nela — `polaris.php` e `router.php` respondendo corretamente
+dentro de `/3.0/`; proxy completo do router pro `polaris.php` de dentro
+de `/3.0/` (não o da raiz) confirmado ponta a ponta; `cadastro.php`
+funcionando em `/3.0/`; `manifest.json`/ícone/`sw.js` servidos e
+corretos dentro de `/3.0/`. Repeti a mesma bateria na profundidade
+original (raiz) depois — mesmo resultado de sempre, zero regressão.
+
+**Fora do escopo desta rodada, de propósito**: `guias/*.html` (31
+páginas de ajuda estática), `termos/`, `planos.html` continuam com
+alguns links absolutos apontando pra raiz — decisão consciente, são
+conteúdo estático/institucional idêntico nas duas versões, não fazia
+sentido duplicar; o efeito prático é só que clicar num desses links de
+dentro de `/3.0/` leva pra fora do ambiente de teste, de volta pra raiz
+(sem quebrar nada, só sai do teste). `checkout_self_service.php`,
+`fases.php`, `backup.php`, `migrate-criptografar-mensagens.php` também
+não entraram — fora do critério de teste pedido (seletor + 5 módulos).
+
+**Critério de pronto:**
+- [x] Caminhos/URLs internas ajustados pra funcionar em `/3.0/` sem
+  quebrar a raiz — testado nos dois níveis
+- [x] `polaris-secrets/` compartilhado confirmado — nenhuma credencial
+  duplicada, resolução de caminho só aponta pro mesmo diretório real
+- [x] Banco `serg6465_Polaris` compartilhado — nenhuma mudança de
+  código necessária (config.php já é o mesmo arquivo pros dois
+  deploys); tabelas do Core continuam aditivas (Fase 1)
+- [x] Rota de teste validada localmente: seletor de módulo lista os 6
+  módulos, Bank ainda 501, AI/Store/Security/Pay/Rewards respondendo de
+  verdade
+- [ ] Upload físico pro servidor — fora do alcance desta sessão (sem
+  acesso SSH/cPanel); `LEIA-ANTES-DE-SUBIR.txt` cobre o passo a passo
+  pra quem for fazer isso
