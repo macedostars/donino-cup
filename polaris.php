@@ -172,11 +172,10 @@ if (!defined('AUDITORIA_FILE')) define('AUDITORIA_FILE', POLARIS_SECRETS_DIR . '
 // campo só pode ser setado direto em config.php, nunca por essa via). ---
 if (!defined('ADMINS_EXTRA_FILE')) define('ADMINS_EXTRA_FILE', POLARIS_SECRETS_DIR . '/admins-extra.json');
 function polaris_ler_admins_extra() {
-    if (!file_exists(ADMINS_EXTRA_FILE)) return [];
-    return json_decode(@file_get_contents(ADMINS_EXTRA_FILE), true) ?: [];
+    return polaris_json_ler(ADMINS_EXTRA_FILE);
 }
 function polaris_salvar_admins_extra($dados) {
-    @file_put_contents(ADMINS_EXTRA_FILE, json_encode($dados, JSON_PRETTY_PRINT), LOCK_EX);
+    return polaris_json_escrever(ADMINS_EXTRA_FILE, $dados, JSON_PRETTY_PRINT);
 }
 
 // ============================================================
@@ -188,16 +187,15 @@ function polaris_salvar_admins_extra($dados) {
 // efeito imediato pra qualquer pessoa, em qualquer dispositivo.
 if (!defined('KILL_SWITCH_FILE')) define('KILL_SWITCH_FILE', POLARIS_SECRETS_DIR . '/kill-switch.json');
 function polaris_kill_switch_status() {
-    if (!file_exists(KILL_SWITCH_FILE)) return ['ativo' => false];
-    return json_decode(@file_get_contents(KILL_SWITCH_FILE), true) ?: ['ativo' => false];
+    return polaris_json_ler(KILL_SWITCH_FILE) ?: ['ativo' => false];
 }
 function polaris_kill_switch_definir($ativo, $porQuem, $motivo = '') {
-    @file_put_contents(KILL_SWITCH_FILE, json_encode([
+    return polaris_json_escrever(KILL_SWITCH_FILE, [
         'ativo' => $ativo,
         'por' => $porQuem,
         'motivo' => $motivo,
         'em' => date('Y-m-d H:i:s'),
-    ], JSON_PRETTY_PRINT), LOCK_EX);
+    ], JSON_PRETTY_PRINT);
 }
 
 // ============================================================
@@ -209,24 +207,22 @@ function polaris_kill_switch_definir($ativo, $porQuem, $motivo = '') {
 // Padrão é 'live' porque o Polaris já está no ar em produção.
 if (!defined('MODO_FILE')) define('MODO_FILE', POLARIS_SECRETS_DIR . '/modo.json');
 function polaris_modo_atual() {
-    if (!file_exists(MODO_FILE)) return 'live';
-    $d = json_decode(@file_get_contents(MODO_FILE), true);
+    $d = polaris_json_ler(MODO_FILE);
     return ($d['modo'] ?? 'live') === 'test' ? 'test' : 'live';
 }
 function polaris_modo_definir($modo, $porQuem) {
-    @file_put_contents(MODO_FILE, json_encode([
+    return polaris_json_escrever(MODO_FILE, [
         'modo' => $modo === 'test' ? 'test' : 'live',
         'por' => $porQuem,
         'em' => date('Y-m-d H:i:s'),
-    ], JSON_PRETTY_PRINT), LOCK_EX);
+    ], JSON_PRETTY_PRINT);
 }
 
 function polaris_ler_precadastros() {
-    if (!file_exists(PRECADASTROS_FILE)) return [];
-    return json_decode(@file_get_contents(PRECADASTROS_FILE), true) ?: [];
+    return polaris_json_ler(PRECADASTROS_FILE);
 }
 function polaris_salvar_precadastros($dados) {
-    @file_put_contents(PRECADASTROS_FILE, json_encode($dados), LOCK_EX);
+    return polaris_json_escrever(PRECADASTROS_FILE, $dados);
 }
 
 // --- PLANOS: Free / Pro / Plus / Premium ---
@@ -305,7 +301,7 @@ function polaris_fundo_infra_necessario() {
 if (!defined('FUNDO_INFRA_FILE')) define('FUNDO_INFRA_FILE', POLARIS_SECRETS_DIR . '/fundo-infra.json');
 function polaris_fundo_infra_disponivel() {
     if (!file_exists(FUNDO_INFRA_FILE)) return 0.0;
-    $dados = json_decode(@file_get_contents(FUNDO_INFRA_FILE), true) ?: [];
+    $dados = polaris_json_ler(FUNDO_INFRA_FILE);
     return round($dados['disponivel'] ?? 0, 2);
 }
 
@@ -332,11 +328,10 @@ function polaris_aplicar_plano($infoUsuario, $planosDef) {
 // ============================================================
 if (!defined('PLANOS_USUARIOS_FILE')) define('PLANOS_USUARIOS_FILE', POLARIS_SECRETS_DIR . '/planos-usuarios.json');
 function polaris_ler_planos_usuarios() {
-    if (!file_exists(PLANOS_USUARIOS_FILE)) return [];
-    return json_decode(@file_get_contents(PLANOS_USUARIOS_FILE), true) ?: [];
+    return polaris_json_ler(PLANOS_USUARIOS_FILE);
 }
 function polaris_salvar_planos_usuarios($dados) {
-    @file_put_contents(PLANOS_USUARIOS_FILE, json_encode($dados), LOCK_EX);
+    return polaris_json_escrever(PLANOS_USUARIOS_FILE, $dados);
 }
 // Devolve true/false — false só quando o plano pedido não existe em
 // $PLANOS_DEFINICAO (nunca grava um plano inválido).
@@ -857,11 +852,10 @@ function polaris_monitoramento_checklist() {
 
 if (!defined('MONITORAMENTO_FILE')) define('MONITORAMENTO_FILE', POLARIS_SECRETS_DIR . '/monitoramento-status.json');
 function polaris_monitoramento_ler_status() {
-    if (!file_exists(MONITORAMENTO_FILE)) return [];
-    return json_decode(@file_get_contents(MONITORAMENTO_FILE), true) ?: [];
+    return polaris_json_ler(MONITORAMENTO_FILE);
 }
 function polaris_monitoramento_salvar_status($dados) {
-    @file_put_contents(MONITORAMENTO_FILE, json_encode($dados, JSON_PRETTY_PRINT), LOCK_EX);
+    return polaris_json_escrever(MONITORAMENTO_FILE, $dados, JSON_PRETTY_PRINT);
 }
 
 // --- Ver o checklist inteiro com status atual + percentual concluído
@@ -951,9 +945,9 @@ if (@filesize($acessoLog) > 60000) {
 // --- Última atividade por pessoa — estruturado, pra responder rápido
 // "quem está online agora" sem precisar vasculhar o log de texto. ---
 if (!defined('ULTIMA_ATIVIDADE_FILE')) define('ULTIMA_ATIVIDADE_FILE', POLARIS_SECRETS_DIR . '/ultima-atividade.json');
-$todasAtividades = file_exists(ULTIMA_ATIVIDADE_FILE) ? (json_decode(@file_get_contents(ULTIMA_ATIVIDADE_FILE), true) ?: []) : [];
+$todasAtividades = polaris_json_ler(ULTIMA_ATIVIDADE_FILE);
 $todasAtividades[$currentUserSlug] = time();
-@file_put_contents(ULTIMA_ATIVIDADE_FILE, json_encode($todasAtividades), LOCK_EX);
+polaris_json_escrever(ULTIMA_ATIVIDADE_FILE, $todasAtividades);
 
 // --- Limite simples de requisições por pessoa (proteção básica) ---
 // ANTES: usava $_SESSION, que no PHP por padrão segura um lock de ARQUIVO
@@ -971,28 +965,23 @@ $todasAtividades[$currentUserSlug] = time();
 if (!defined('RATE_LIMIT_FILE')) define('RATE_LIMIT_FILE', POLARIS_SECRETS_DIR . '/rate-limit.json');
 function polaris_checar_rate_limit($slug, $maxRequests = 20, $window = 60) {
     $now = time();
-    $fp = @fopen(RATE_LIMIT_FILE, 'c+');
-    if (!$fp) return true; // se não conseguir nem abrir o arquivo, não bloqueia por causa disso
-    flock($fp, LOCK_EX);
-    $conteudo = stream_get_contents($fp);
-    $todos = json_decode($conteudo, true) ?: [];
-    $recentes = array_filter($todos[$slug] ?? [], fn($t) => $t > $now - $window);
-    $liberado = count($recentes) < $maxRequests;
-    if ($liberado) {
-        $recentes[] = $now;
-    }
-    $todos[$slug] = array_values($recentes);
-    // Poda: remove pessoas inativas há mais de 1h, pra o arquivo não crescer sem limite
-    foreach ($todos as $s => $ts) {
-        $tsFiltrado = array_filter($ts, fn($t) => $t > $now - 3600);
-        if (empty($tsFiltrado)) unset($todos[$s]); else $todos[$s] = array_values($tsFiltrado);
-    }
-    ftruncate($fp, 0);
-    rewind($fp);
-    fwrite($fp, json_encode($todos));
-    fflush($fp);
-    flock($fp, LOCK_UN);
-    fclose($fp);
+    // Este já estava certo à mão: segurava o flock durante o ciclo inteiro,
+    // não só no instante da escrita. Passa pela porta pelo mesmo motivo dos
+    // outros — no dia de trocar arquivo por banco, é um a menos pra lembrar.
+    [, $liberado] = polaris_json_transacao(RATE_LIMIT_FILE, function ($todos) use ($slug, $now, $maxRequests, $window) {
+        $recentes = array_filter($todos[$slug] ?? [], fn($t) => $t > $now - $window);
+        $liberado = count($recentes) < $maxRequests;
+        if ($liberado) {
+            $recentes[] = $now;
+        }
+        $todos[$slug] = array_values($recentes);
+        // Poda: remove pessoas inativas há mais de 1h, pra o arquivo não crescer sem limite
+        foreach ($todos as $s => $ts) {
+            $tsFiltrado = array_filter($ts, fn($t) => $t > $now - 3600);
+            if (empty($tsFiltrado)) unset($todos[$s]); else $todos[$s] = array_values($tsFiltrado);
+        }
+        return [$todos, $liberado];
+    }, true); // se não conseguir nem abrir/travar o arquivo, não bloqueia por causa disso
     return $liberado;
 }
 if (!polaris_checar_rate_limit($currentUserSlug)) {
@@ -1045,8 +1034,7 @@ if (!defined('SALDOS_EXTRA_FILE')) define('SALDOS_EXTRA_FILE', POLARIS_SECRETS_D
 // chamam polaris_registrar_auditoria() bem antes desta linha, e a
 // constante ainda não existia quando chegavam. A função continua aqui. ---
 function polaris_registrar_auditoria($quemSlug, $acao, $detalhe = '', $nivelConfirmacao = 'token') {
-    $log = file_exists(AUDITORIA_FILE) ? (json_decode(@file_get_contents(AUDITORIA_FILE), true) ?: []) : [];
-    $log[] = [
+    $entrada = [
         'quem' => $quemSlug,
         'acao' => $acao,
         'detalhe' => $detalhe,
@@ -1054,8 +1042,14 @@ function polaris_registrar_auditoria($quemSlug, $acao, $detalhe = '', $nivelConf
         'ts' => time(),
         'ip' => $_SERVER['REMOTE_ADDR'] ?? 'desconhecido',
     ];
-    $log = array_slice($log, -1000); // mantém histórico generoso sem crescer pra sempre
-    @file_put_contents(AUDITORIA_FILE, json_encode($log), LOCK_EX);
+    // Sob a mesma trava: duas ações simultâneas liam o mesmo log e gravavam
+    // uma por cima da outra, e quem perdia a corrida sumia do registro. Um
+    // log de auditoria que perde linha justamente quando há movimento é o
+    // que menos serve.
+    polaris_json_transacao(AUDITORIA_FILE, function ($log) use ($entrada) {
+        $log[] = $entrada;
+        return [array_slice($log, -1000), null]; // histórico generoso sem crescer pra sempre
+    });
 }
 
 
@@ -1063,33 +1057,42 @@ function polaris_registrar_auditoria($quemSlug, $acao, $detalhe = '', $nivelConf
 // admin publica (upgrade de versão, aviso importante), todo mundo vê.
 // Guarda também quem já leu, pra mostrar contador de não lidas. ---
 function polaris_ler_notificacoes() {
-    if (!file_exists(NOTIFICACOES_FILE)) return [];
-    return json_decode(@file_get_contents(NOTIFICACOES_FILE), true) ?: [];
+    return polaris_json_ler(NOTIFICACOES_FILE);
 }
 function polaris_salvar_notificacoes($dados) {
-    @file_put_contents(NOTIFICACOES_FILE, json_encode($dados), LOCK_EX);
+    return polaris_json_escrever(NOTIFICACOES_FILE, $dados);
 }
 
 // --- Detecção de força bruta no login: registra toda tentativa de token
 // inválido por IP. Se um mesmo IP errar demais num intervalo curto, gera
 // um alerta automático no mural de notificações (tipo urgente), com o IP
-// pra rastrear. Não bloqueia nada sozinho — só avisa, decisão é sua. ---
+// pra rastrear. O bloqueio de fato é de polaris_ip_esta_bloqueado(), logo
+// abaixo — este comentário dizia que nada era bloqueado, o que deixou de
+// ser verdade quando o bloqueio entrou. ---
 function polaris_detectar_ataque_login() {
     $ip = $_SERVER['REMOTE_ADDR'] ?? 'desconhecido';
     $agora = time();
     $janela = 300; // 5 minutos
     $limiteFalhas = 5;
 
-    $tentativas = file_exists(TENTATIVAS_LOGIN_FILE) ? (json_decode(@file_get_contents(TENTATIVAS_LOGIN_FILE), true) ?: []) : [];
-    // Limpa tentativas antigas (fora da janela), de qualquer IP, pra não crescer pra sempre
-    foreach ($tentativas as $ipSalvo => $lista) {
-        $tentativas[$ipSalvo] = array_values(array_filter($lista, fn($ts) => $agora - $ts < $janela));
-        if (empty($tentativas[$ipSalvo])) unset($tentativas[$ipSalvo]);
-    }
-    $tentativas[$ip][] = $agora;
-    @file_put_contents(TENTATIVAS_LOGIN_FILE, json_encode($tentativas), LOCK_EX);
+    // Contar tentativa falha sob a mesma trava não é preciosismo: num ataque
+    // de força bruta as requisições são simultâneas POR DEFINIÇÃO — é o único
+    // cenário para o qual este contador existe. Solto, duas tentativas liam o
+    // mesmo "3" e as duas gravavam "4": o contador andava mais devagar que o
+    // ataque, e o bloqueio dos 5 erros demorava ou não chegava. O disparo do
+    // aviso ainda testa igualdade exata com o limite, então um pulo de 4 para
+    // 6 passava batido e o alerta nunca saía.
+    [, $falhasDoIp] = polaris_json_transacao(TENTATIVAS_LOGIN_FILE, function ($tentativas) use ($ip, $agora, $janela) {
+        // Limpa tentativas antigas (fora da janela), de qualquer IP, pra não crescer pra sempre
+        foreach ($tentativas as $ipSalvo => $lista) {
+            $tentativas[$ipSalvo] = array_values(array_filter($lista, fn($ts) => $agora - $ts < $janela));
+            if (empty($tentativas[$ipSalvo])) unset($tentativas[$ipSalvo]);
+        }
+        $tentativas[$ip][] = $agora;
+        return [$tentativas, count($tentativas[$ip])];
+    }, 0);
 
-    if (count($tentativas[$ip]) === $limiteFalhas) {
+    if ($falhasDoIp === $limiteFalhas) {
         // Dispara só uma vez por sequência (na hora exata que bate o limite,
         // não fica repetindo notificação a cada tentativa extra depois)
         $todasNotifAlerta = polaris_ler_notificacoes();
@@ -1114,21 +1117,77 @@ function polaris_ip_esta_bloqueado() {
     $agora = time();
     $janela = 300;
     $limiteFalhas = 5;
-    $tentativas = file_exists(TENTATIVAS_LOGIN_FILE) ? (json_decode(@file_get_contents(TENTATIVAS_LOGIN_FILE), true) ?: []) : [];
+    $tentativas = polaris_json_ler(TENTATIVAS_LOGIN_FILE);
     $recentes = array_filter($tentativas[$ip] ?? [], fn($ts) => $agora - $ts < $janela);
     return count($recentes) >= $limiteFalhas;
 }
 
 function polaris_ler_saldos_extra() {
-    if (!file_exists(SALDOS_EXTRA_FILE)) return [];
-    return json_decode(@file_get_contents(SALDOS_EXTRA_FILE), true) ?: [];
+    return polaris_json_ler(SALDOS_EXTRA_FILE);
 }
 function polaris_salvar_saldos_extra($dados) {
-    @file_put_contents(SALDOS_EXTRA_FILE, json_encode($dados), LOCK_EX);
+    return polaris_json_escrever(SALDOS_EXTRA_FILE, $dados);
 }
 function polaris_saldo_extra_de($slug) {
     $saldos = polaris_ler_saldos_extra();
     return $saldos[$slug] ?? 0;
+}
+
+// ============================================================
+// PORTA ÚNICA DE ESTADO EM ARQUIVO
+// ============================================================
+// Todo o estado do Polaris mora em arquivo JSON — 33 domínios. Até aqui
+// cada um abria e gravava o seu por conta própria: dezoito pares de
+// ler_/salvar_ mais umas quarenta aberturas soltas no meio dos
+// tratadores, repetindo as mesmas quatro linhas, cada uma com a sua
+// variação (com PRETTY_PRINT ou sem, cifrada ou não).
+//
+// Não é questão de estilo. É o que torna cara qualquer troca do
+// armazenamento: levar esses arquivos para banco significaria mexer em
+// dezoito lugares, e esquecer um seria fácil. Com as portas abaixo, a
+// mesma troca é alteração em três funções, e todos os domínios herdam.
+//
+// São três, e só três:
+//   polaris_json_ler()       leitura
+//   polaris_json_escrever()  escrita
+//   polaris_json_transacao() ciclo ler-conferir-gravar sob a mesma trava
+//
+// Os 33 domínios entram por aqui — 101 chamadas. Fora das portas ficaram
+// só três lugares, e por bom motivo: o error.log e o log de acesso, que
+// são texto puro com FILE_APPEND, e a gravação de avatar, que é binário.
+// Nenhum dos três é estado JSON, nenhum vai pro banco.
+//
+// O detalhe todo está em MIGRACAO-ESTADO.md. O teste
+// tests/porta_unica_test.sh guarda o que foi conquistado: se alguma
+// função de domínio voltar a abrir arquivo por conta própria, ele acusa.
+
+function polaris_json_ler($caminho, $cripto = false) {
+    if (!file_exists($caminho)) return [];
+    $conteudo = @file_get_contents($caminho);
+    if ($conteudo === false || $conteudo === '') return [];
+    if ($cripto) {
+        $texto = polaris_decrypt($conteudo);
+        if ($texto === null || $texto === false) {
+            polaris_log_error('polaris_json_ler: falha ao descriptografar — chave incorreta ou arquivo corrompido: ' . $caminho);
+            return [];
+        }
+        $conteudo = $texto;
+    }
+    $dados = json_decode($conteudo, true);
+    // Antes cada leitura fazia `?: []`, que devolveria a string crua se o
+    // arquivo tivesse um JSON válido mas que não fosse array. Aqui não
+    // passa: estado é sempre array, ou é array vazio.
+    return is_array($dados) ? $dados : [];
+}
+
+function polaris_json_escrever($caminho, $dados, $flags = 0, $cripto = false) {
+    $conteudo = json_encode($dados, $flags);
+    if ($conteudo === false) {
+        polaris_log_error('polaris_json_escrever: json_encode falhou em ' . $caminho);
+        return false;
+    }
+    if ($cripto) $conteudo = polaris_encrypt($conteudo);
+    return @file_put_contents($caminho, $conteudo, LOCK_EX) !== false;
 }
 
 // ============================================================
@@ -1153,7 +1212,7 @@ function polaris_saldo_extra_de($slug) {
 // Falha ao abrir/travar devolve [null, $seFalhar], que cada chamador
 // escolhe pra falhar no lado seguro: quem GASTA recebe false (não gasta e
 // não libera), quem CREDITA registra erro em vez de sumir com o crédito.
-function polaris_json_transacao($caminho, callable $mutador, $seFalhar = null) {
+function polaris_json_transacao($caminho, callable $mutador, $seFalhar = null, $flags = 0, $cripto = false) {
     $fp = @fopen($caminho, 'c+');
     if (!$fp) {
         polaris_log_error('polaris_json_transacao: não consegui abrir ' . $caminho);
@@ -1165,15 +1224,27 @@ function polaris_json_transacao($caminho, callable $mutador, $seFalhar = null) {
         return [null, $seFalhar];
     }
     $conteudo = stream_get_contents($fp);
+    if ($cripto && $conteudo !== '') {
+        $conteudo = polaris_decrypt($conteudo);
+        if ($conteudo === null || $conteudo === false) $conteudo = '';
+    }
     $dados = $conteudo !== '' ? (json_decode($conteudo, true) ?: []) : [];
     if (!is_array($dados)) $dados = [];
 
     [$novos, $retorno] = $mutador($dados);
 
     if ($novos !== null) {
+        $saida = json_encode($novos, $flags);
+        if ($saida === false) {
+            polaris_log_error('polaris_json_transacao: json_encode falhou em ' . $caminho);
+            flock($fp, LOCK_UN);
+            fclose($fp);
+            return [null, $seFalhar];
+        }
+        if ($cripto) $saida = polaris_encrypt($saida);
         ftruncate($fp, 0);
         rewind($fp);
-        fwrite($fp, json_encode($novos));
+        fwrite($fp, $saida);
         fflush($fp);
     }
     flock($fp, LOCK_UN);
@@ -1232,11 +1303,10 @@ if (!defined('REWARDS_PONTOS_POR_REAL')) { define('REWARDS_PONTOS_POR_REAL', 100
 if (!defined('REWARDS_PONTOS_POR_INDICACAO')) { define('REWARDS_PONTOS_POR_INDICACAO', 500); }
 
 function polaris_ler_pontos_usuarios() {
-    if (!file_exists(PONTOS_USUARIOS_FILE)) return [];
-    return json_decode(@file_get_contents(PONTOS_USUARIOS_FILE), true) ?: [];
+    return polaris_json_ler(PONTOS_USUARIOS_FILE);
 }
 function polaris_salvar_pontos_usuarios($dados) {
-    @file_put_contents(PONTOS_USUARIOS_FILE, json_encode($dados), LOCK_EX);
+    return polaris_json_escrever(PONTOS_USUARIOS_FILE, $dados);
 }
 function polaris_pontos_saldo($slug) {
     $pontos = polaris_ler_pontos_usuarios();
@@ -1265,11 +1335,10 @@ function polaris_pontos_debitar($slug, $quantidade) {
 }
 
 function polaris_ler_codigos_indicacao() {
-    if (!file_exists(CODIGOS_INDICACAO_FILE)) return [];
-    return json_decode(@file_get_contents(CODIGOS_INDICACAO_FILE), true) ?: [];
+    return polaris_json_ler(CODIGOS_INDICACAO_FILE);
 }
 function polaris_salvar_codigos_indicacao($dados) {
-    @file_put_contents(CODIGOS_INDICACAO_FILE, json_encode($dados), LOCK_EX);
+    return polaris_json_escrever(CODIGOS_INDICACAO_FILE, $dados);
 }
 // Um código por pessoa, reutilizável pra quantas indicações ela fizer —
 // não é de uso único. Gera na primeira vez que a pessoa pedir; chamadas
@@ -1290,11 +1359,10 @@ function polaris_pontos_codigo_indicacao_de($slug, $nome) {
 }
 
 function polaris_ler_indicacoes() {
-    if (!file_exists(INDICACOES_FILE)) return [];
-    return json_decode(@file_get_contents(INDICACOES_FILE), true) ?: [];
+    return polaris_json_ler(INDICACOES_FILE);
 }
 function polaris_salvar_indicacoes($dados) {
-    @file_put_contents(INDICACOES_FILE, json_encode($dados), LOCK_EX);
+    return polaris_json_escrever(INDICACOES_FILE, $dados);
 }
 
 // --- Qualquer pessoa autenticada gera (ou recupera) seu próprio código
@@ -1414,21 +1482,11 @@ if (($body['acao'] ?? '') === 'rewards_listar_todas_indicacoes') {
 
 
 function polaris_read_memory_arquivo($caminho) {
-    if (!file_exists($caminho)) return [];
-    $encoded = @file_get_contents($caminho);
-    if (!$encoded) return [];
-    $raw = polaris_decrypt($encoded);
-    if ($raw === null) {
-        polaris_log_error('Falha ao descriptografar memória — chave incorreta ou arquivo corrompido: ' . $caminho);
-        return [];
-    }
-    $data = json_decode($raw, true);
-    return is_array($data) ? $data : [];
+    return polaris_json_ler($caminho, true);
 }
 
 function polaris_write_memory_arquivo($caminho, $history) {
-    $encoded = polaris_encrypt(json_encode($history));
-    @file_put_contents($caminho, $encoded, LOCK_EX);
+    return polaris_json_escrever($caminho, $history, 0, true);
 }
 
 function polaris_read_memory() {
@@ -1445,13 +1503,13 @@ if (!defined('MIDIAS_FILE')) define('MIDIAS_FILE', POLARIS_SECRETS_DIR . '/midia
 function polaris_registrar_midia($userSlug, $tipo, $acao, $arquivo = null) {
     $todasMidias = [];
     if (file_exists(MIDIAS_FILE)) {
-        $todasMidias = json_decode(@file_get_contents(MIDIAS_FILE), true) ?: [];
+        $todasMidias = polaris_json_ler(MIDIAS_FILE);
     }
     $entrada = ['usuario' => $userSlug, 'tipo' => $tipo, 'acao' => $acao, 'ts' => time()];
     if ($arquivo) $entrada['arquivo'] = $arquivo;
     $todasMidias[] = $entrada;
     $todasMidias = array_slice($todasMidias, -300); // mantém só as últimas 300
-    @file_put_contents(MIDIAS_FILE, json_encode($todasMidias), LOCK_EX);
+    polaris_json_escrever(MIDIAS_FILE, $todasMidias);
 }
 
 if (($body['acao'] ?? '') === 'atualizar_localizacao') {
@@ -1463,14 +1521,14 @@ if (($body['acao'] ?? '') === 'atualizar_localizacao') {
     }
     $todasLocalizacoes = [];
     if (file_exists(LOCATION_FILE)) {
-        $todasLocalizacoes = json_decode(@file_get_contents(LOCATION_FILE), true) ?: [];
+        $todasLocalizacoes = polaris_json_ler(LOCATION_FILE);
     }
     $todasLocalizacoes[$currentUserSlug] = [
         'lat' => (float) $lat,
         'lng' => (float) $lng,
         'ts' => time(),
     ];
-    @file_put_contents(LOCATION_FILE, json_encode($todasLocalizacoes), LOCK_EX);
+    polaris_json_escrever(LOCATION_FILE, $todasLocalizacoes);
     echo json_encode(['ok' => true]);
     exit;
 }
@@ -1482,7 +1540,7 @@ if (($body['acao'] ?? '') === 'ver_localizacoes') {
     }
     $todasLocalizacoes = [];
     if (file_exists(LOCATION_FILE)) {
-        $todasLocalizacoes = json_decode(@file_get_contents(LOCATION_FILE), true) ?: [];
+        $todasLocalizacoes = polaris_json_ler(LOCATION_FILE);
     }
     $resultado = [];
     foreach (polaris_todos_usuarios() as $infoUsuario) {
@@ -1781,17 +1839,10 @@ if (($body['acao'] ?? '') === 'restaurar_precadastro') {
 // ler direto (só descriptografando o arquivo manualmente no servidor). ---
 
 function polaris_ler_conectores_pessoais() {
-    if (!file_exists(CONECTORES_PESSOAIS_FILE)) return [];
-    $encoded = @file_get_contents(CONECTORES_PESSOAIS_FILE);
-    if (!$encoded) return [];
-    $raw = polaris_decrypt($encoded);
-    if ($raw === null) return [];
-    $data = json_decode($raw, true);
-    return is_array($data) ? $data : [];
+    return polaris_json_ler(CONECTORES_PESSOAIS_FILE, true);
 }
 function polaris_salvar_conectores_pessoais($dados) {
-    $encoded = polaris_encrypt(json_encode($dados));
-    @file_put_contents(CONECTORES_PESSOAIS_FILE, $encoded, LOCK_EX);
+    return polaris_json_escrever(CONECTORES_PESSOAIS_FILE, $dados, 0, true);
 }
 
 if (($body['acao'] ?? '') === 'salvar_conector_pessoal') {
@@ -1871,7 +1922,7 @@ if (($body['acao'] ?? '') === 'ver_metricas') {
 
     $hoje = date('Y-m-d');
     $custosHoje = [];
-    if (file_exists(COST_FILE)) { $custosHoje = json_decode(@file_get_contents(COST_FILE), true) ?: []; }
+    if (file_exists(COST_FILE)) { $custosHoje = polaris_json_ler(COST_FILE); }
     $totalGastoHoje = $custosHoje[$hoje]['total'] ?? 0;
 
     $totalMensagensHoje = 0;
@@ -1881,7 +1932,7 @@ if (($body['acao'] ?? '') === 'ver_metricas') {
     }
 
     $todasMidiasMetricas = [];
-    if (file_exists(MIDIAS_FILE)) { $todasMidiasMetricas = json_decode(@file_get_contents(MIDIAS_FILE), true) ?: []; }
+    if (file_exists(MIDIAS_FILE)) { $todasMidiasMetricas = polaris_json_ler(MIDIAS_FILE); }
     $midiasHoje = count(array_filter($todasMidiasMetricas, fn($m) => isset($m['ts']) && date('Y-m-d', $m['ts']) === $hoje));
 
     $precadastrosPendentes = count(array_filter(polaris_ler_precadastros(), fn($p) => $p['status'] === 'pendente'));
@@ -1985,14 +2036,13 @@ if (($body['acao'] ?? '') === 'ver_vendas_plataforma') {
 // pra auditoria e pra listar depois. ---
 if (!defined('LINKS_PAGAMENTO_FILE')) define('LINKS_PAGAMENTO_FILE', POLARIS_SECRETS_DIR . '/links-pagamento.json');
 function polaris_ler_links_pagamento() {
-    if (!file_exists(LINKS_PAGAMENTO_FILE)) return [];
-    return json_decode(@file_get_contents(LINKS_PAGAMENTO_FILE), true) ?: [];
+    return polaris_json_ler(LINKS_PAGAMENTO_FILE);
 }
 function polaris_registrar_link_pagamento($entrada) {
-    $links = polaris_ler_links_pagamento();
-    $links[] = $entrada;
-    $links = array_slice($links, -500); // histórico generoso sem crescer pra sempre, mesmo padrão da auditoria
-    @file_put_contents(LINKS_PAGAMENTO_FILE, json_encode($links), LOCK_EX);
+    polaris_json_transacao(LINKS_PAGAMENTO_FILE, function ($links) use ($entrada) {
+        $links[] = $entrada;
+        return [array_slice($links, -500), null]; // histórico generoso sem crescer pra sempre, mesmo padrão da auditoria
+    });
 }
 
 // --- Gera um link de pagamento real (MercadoPago Checkout Pro) pra uma
@@ -2207,10 +2257,11 @@ function polaris_ler_dashboard_dados() {
             ],
         ];
     }
-    return json_decode(@file_get_contents(DASHBOARD_DADOS_FILE), true) ?: ['custos' => [], 'roadmap' => []];
+    $dados = polaris_json_ler(DASHBOARD_DADOS_FILE);
+    return $dados ?: ['custos' => [], 'roadmap' => []];
 }
 function polaris_salvar_dashboard_dados($dados) {
-    @file_put_contents(DASHBOARD_DADOS_FILE, json_encode($dados), LOCK_EX);
+    return polaris_json_escrever(DASHBOARD_DADOS_FILE, $dados);
 }
 
 if (($body['acao'] ?? '') === 'ver_dashboard_dados') {
@@ -2832,7 +2883,7 @@ if (($body['acao'] ?? '') === 'ver_quem_esta_online') {
         echo json_encode(['pessoas' => []]);
         exit;
     }
-    $todasAtividadesConsulta = file_exists(ULTIMA_ATIVIDADE_FILE) ? (json_decode(@file_get_contents(ULTIMA_ATIVIDADE_FILE), true) ?: []) : [];
+    $todasAtividadesConsulta = polaris_json_ler(ULTIMA_ATIVIDADE_FILE);
     $limiteOnline = time() - 300; // 5 minutos
     $resultadoOnline = [];
     foreach (polaris_todos_usuarios() as $infoUsuarioOnline) {
@@ -2854,11 +2905,10 @@ if (($body['acao'] ?? '') === 'ver_quem_esta_online') {
 // token pra ler) — pensado pra divulgação, não é conteúdo sigiloso. ---
 if (!defined('BLOG_POSTS_FILE')) define('BLOG_POSTS_FILE', POLARIS_SECRETS_DIR . '/blog-posts.json');
 function polaris_ler_blog_posts() {
-    if (!file_exists(BLOG_POSTS_FILE)) return [];
-    return json_decode(@file_get_contents(BLOG_POSTS_FILE), true) ?: [];
+    return polaris_json_ler(BLOG_POSTS_FILE);
 }
 function polaris_salvar_blog_posts($dados) {
-    @file_put_contents(BLOG_POSTS_FILE, json_encode($dados), LOCK_EX);
+    return polaris_json_escrever(BLOG_POSTS_FILE, $dados);
 }
 function polaris_slug_blog($titulo) {
     $map = ['á'=>'a','à'=>'a','ã'=>'a','â'=>'a','é'=>'e','ê'=>'e','í'=>'i','ó'=>'o','ô'=>'o','õ'=>'o','ú'=>'u','ç'=>'c'];
@@ -2943,7 +2993,7 @@ if (($body['acao'] ?? '') === 'enviar_feedback_admin') {
         echo json_encode(['ok' => false, 'erro' => 'Mensagem vazia.']);
         exit;
     }
-    $todosFeedback = file_exists(FEEDBACK_ADMIN_FILE) ? (json_decode(@file_get_contents(FEEDBACK_ADMIN_FILE), true) ?: []) : [];
+    $todosFeedback = polaris_json_ler(FEEDBACK_ADMIN_FILE);
     $todosFeedback[] = [
         'id' => uniqid(),
         'de_slug' => $currentUserSlug,
@@ -2953,7 +3003,7 @@ if (($body['acao'] ?? '') === 'enviar_feedback_admin') {
         'lida' => false,
     ];
     $todosFeedback = array_slice($todosFeedback, -200);
-    @file_put_contents(FEEDBACK_ADMIN_FILE, json_encode($todosFeedback), LOCK_EX);
+    polaris_json_escrever(FEEDBACK_ADMIN_FILE, $todosFeedback);
     echo json_encode(['ok' => true]);
     exit;
 }
@@ -2968,7 +3018,7 @@ if (($body['acao'] ?? '') === 'avaliar_resposta') {
         echo json_encode(['ok' => false, 'erro' => 'Dados incompletos.']);
         exit;
     }
-    $todosFeedbackAvaliacao = file_exists(FEEDBACK_ADMIN_FILE) ? (json_decode(@file_get_contents(FEEDBACK_ADMIN_FILE), true) ?: []) : [];
+    $todosFeedbackAvaliacao = polaris_json_ler(FEEDBACK_ADMIN_FILE);
     $emojiAvaliacao = $avaliacao === 'positiva' ? '👍' : '👎';
     $todosFeedbackAvaliacao[] = [
         'id' => uniqid(),
@@ -2981,7 +3031,7 @@ if (($body['acao'] ?? '') === 'avaliar_resposta') {
         'lida' => false,
     ];
     $todosFeedbackAvaliacao = array_slice($todosFeedbackAvaliacao, -200);
-    @file_put_contents(FEEDBACK_ADMIN_FILE, json_encode($todosFeedbackAvaliacao), LOCK_EX);
+    polaris_json_escrever(FEEDBACK_ADMIN_FILE, $todosFeedbackAvaliacao);
     echo json_encode(['ok' => true]);
     exit;
 }
@@ -2991,19 +3041,19 @@ if (($body['acao'] ?? '') === 'ver_feedback_admin') {
         echo json_encode(['feedback' => []]);
         exit;
     }
-    $todosFeedback = file_exists(FEEDBACK_ADMIN_FILE) ? (json_decode(@file_get_contents(FEEDBACK_ADMIN_FILE), true) ?: []) : [];
+    $todosFeedback = polaris_json_ler(FEEDBACK_ADMIN_FILE);
     echo json_encode(['feedback' => array_reverse($todosFeedback), 'nao_lidas' => count(array_filter($todosFeedback, fn($f) => empty($f['lida'])))]);
     exit;
 }
 
 if (($body['acao'] ?? '') === 'marcar_feedback_lido') {
     if (!$currentUserIsAdmin) { echo json_encode(['ok' => false]); exit; }
-    $todosFeedback = file_exists(FEEDBACK_ADMIN_FILE) ? (json_decode(@file_get_contents(FEEDBACK_ADMIN_FILE), true) ?: []) : [];
+    $todosFeedback = polaris_json_ler(FEEDBACK_ADMIN_FILE);
     foreach ($todosFeedback as &$f) {
         if ($f['id'] === ($body['id'] ?? '')) { $f['lida'] = true; break; }
     }
     unset($f);
-    @file_put_contents(FEEDBACK_ADMIN_FILE, json_encode($todosFeedback), LOCK_EX);
+    polaris_json_escrever(FEEDBACK_ADMIN_FILE, $todosFeedback);
     echo json_encode(['ok' => true]);
     exit;
 }
@@ -3107,7 +3157,7 @@ if (($body['acao'] ?? '') === 'ver_status_uso') {
         echo json_encode(['status' => []]);
         exit;
     }
-    $todosCustosStatus = file_exists(COST_FILE) ? (json_decode(@file_get_contents(COST_FILE), true) ?: []) : [];
+    $todosCustosStatus = polaris_json_ler(COST_FILE);
     $hojeDataStatus = $todosCustosStatus[date('Y-m-d')] ?? [];
     $porUsuarioStatus = is_array($hojeDataStatus) ? ($hojeDataStatus['por_usuario'] ?? []) : [];
     $saldosExtraStatus = polaris_ler_saldos_extra();
@@ -3160,7 +3210,7 @@ if (($body['acao'] ?? '') === 'ver_auditoria') {
         echo json_encode(['log' => []]);
         exit;
     }
-    $logAud = file_exists(AUDITORIA_FILE) ? (json_decode(@file_get_contents(AUDITORIA_FILE), true) ?: []) : [];
+    $logAud = polaris_json_ler(AUDITORIA_FILE);
     $nomesPorSlugAud = [];
     foreach (polaris_todos_usuarios() as $u) { $nomesPorSlugAud[$u['slug']] = $u['nome'] ?? $u['slug']; }
     $logComNome = array_map(function ($l) use ($nomesPorSlugAud) {
@@ -3178,11 +3228,10 @@ if (($body['acao'] ?? '') === 'ver_auditoria') {
 if (!defined('RANKING_FILE')) define('RANKING_FILE', POLARIS_SECRETS_DIR . '/ranking-desempenho.json');
 
 function polaris_ler_ranking() {
-    if (!file_exists(RANKING_FILE)) return [];
-    return json_decode(@file_get_contents(RANKING_FILE), true) ?: [];
+    return polaris_json_ler(RANKING_FILE);
 }
 function polaris_salvar_ranking($dados) {
-    @file_put_contents(RANKING_FILE, json_encode($dados), LOCK_EX);
+    return polaris_json_escrever(RANKING_FILE, $dados);
 }
 
 if (($body['acao'] ?? '') === 'salvar_ranking') {
@@ -3772,15 +3821,10 @@ if (($body['acao'] ?? '') === 'ver_steam_perfil') {
 // adicionado na mão. Fica criptografado, igual conector pessoal. ---
 if (!defined('CONTATOS_FILE')) define('CONTATOS_FILE', POLARIS_SECRETS_DIR . '/contatos-pessoais.enc');
 function polaris_ler_contatos_pessoais() {
-    if (!file_exists(CONTATOS_FILE)) return [];
-    $encoded = @file_get_contents(CONTATOS_FILE);
-    if (!$encoded) return [];
-    $raw = polaris_decrypt($encoded);
-    return $raw ? (json_decode($raw, true) ?: []) : [];
+    return polaris_json_ler(CONTATOS_FILE, true);
 }
 function polaris_salvar_contatos_pessoais($dados) {
-    $encoded = polaris_encrypt(json_encode($dados));
-    @file_put_contents(CONTATOS_FILE, $encoded, LOCK_EX);
+    return polaris_json_escrever(CONTATOS_FILE, $dados, 0, true);
 }
 
 if (($body['acao'] ?? '') === 'adicionar_contato') {
@@ -3837,11 +3881,10 @@ if (($body['acao'] ?? '') === 'remover_contato') {
 if (!defined('AVATARES_DIR')) define('AVATARES_DIR', __DIR__ . '/../avatares');
 if (!defined('PERFIS_PUBLICOS_FILE')) define('PERFIS_PUBLICOS_FILE', POLARIS_SECRETS_DIR . '/perfis-publicos.json');
 function polaris_ler_perfis_publicos() {
-    if (!file_exists(PERFIS_PUBLICOS_FILE)) return [];
-    return json_decode(@file_get_contents(PERFIS_PUBLICOS_FILE), true) ?: [];
+    return polaris_json_ler(PERFIS_PUBLICOS_FILE);
 }
 function polaris_salvar_perfis_publicos($dados) {
-    @file_put_contents(PERFIS_PUBLICOS_FILE, json_encode($dados), LOCK_EX);
+    return polaris_json_escrever(PERFIS_PUBLICOS_FILE, $dados);
 }
 
 if (($body['acao'] ?? '') === 'salvar_meu_perfil') {
@@ -3912,17 +3955,10 @@ if (($body['acao'] ?? '') === 'ver_perfis') {
 if (!defined('SOBRE_MIM_FILE')) define('SOBRE_MIM_FILE', POLARIS_SECRETS_DIR . '/sobre-mim.enc');
 
 function polaris_ler_sobre_mim_todos() {
-    if (!file_exists(SOBRE_MIM_FILE)) return [];
-    $encoded = @file_get_contents(SOBRE_MIM_FILE);
-    if (!$encoded) return [];
-    $raw = polaris_decrypt($encoded);
-    if ($raw === null) return [];
-    $data = json_decode($raw, true);
-    return is_array($data) ? $data : [];
+    return polaris_json_ler(SOBRE_MIM_FILE, true);
 }
 function polaris_salvar_sobre_mim_todos($dados) {
-    $encoded = polaris_encrypt(json_encode($dados));
-    @file_put_contents(SOBRE_MIM_FILE, $encoded, LOCK_EX);
+    return polaris_json_escrever(SOBRE_MIM_FILE, $dados, 0, true);
 }
 
 if (($body['acao'] ?? '') === 'salvar_sobre_mim') {
@@ -3990,7 +4026,7 @@ if (($body['acao'] ?? '') === 'versiculo_do_dia') {
     $hoje = date('Y-m-d');
     $cache = [];
     if (file_exists(VERSICULO_CACHE_FILE)) {
-        $cache = json_decode(@file_get_contents(VERSICULO_CACHE_FILE), true) ?: [];
+        $cache = polaris_json_ler(VERSICULO_CACHE_FILE);
     }
     if (($cache['data'] ?? '') === $hoje && !empty($cache['versiculo'])) {
         echo json_encode(['ok' => true, 'versiculo' => $cache['versiculo']]);
@@ -4005,7 +4041,7 @@ if (($body['acao'] ?? '') === 'versiculo_do_dia') {
         'texto' => $escolhido['texto'],
         'devocional' => $escolhido['reflexao'],
     ];
-    @file_put_contents(VERSICULO_CACHE_FILE, json_encode(['data' => $hoje, 'versiculo' => $versiculo]), LOCK_EX);
+    polaris_json_escrever(VERSICULO_CACHE_FILE, ['data' => $hoje, 'versiculo' => $versiculo]);
     echo json_encode(['ok' => true, 'versiculo' => $versiculo]);
     exit;
 }
@@ -4019,11 +4055,10 @@ if (($body['acao'] ?? '') === 'versiculo_do_dia') {
 // precisa existir antes de 'ver_metricas', que chama polaris_ler_livros())
 
 function polaris_ler_livros() {
-    if (!file_exists(LIVROS_FILE)) return [];
-    return json_decode(@file_get_contents(LIVROS_FILE), true) ?: [];
+    return polaris_json_ler(LIVROS_FILE);
 }
 function polaris_salvar_livros($dados) {
-    @file_put_contents(LIVROS_FILE, json_encode($dados), LOCK_EX);
+    return polaris_json_escrever(LIVROS_FILE, $dados);
 }
 
 if (($body['acao'] ?? '') === 'solicitar_livro') {
@@ -4165,7 +4200,7 @@ if (($body['acao'] ?? '') === 'ver_mencoes') {
     }
     $todasMencoesConsulta = [];
     if (file_exists(MENCOES_FILE)) {
-        $todasMencoesConsulta = json_decode(@file_get_contents(MENCOES_FILE), true) ?: [];
+        $todasMencoesConsulta = polaris_json_ler(MENCOES_FILE);
     }
     $nomesPorSlug = [];
     foreach (polaris_todos_usuarios() as $infoUsuario) { $nomesPorSlug[$infoUsuario['slug']] = $infoUsuario['nome'] ?? $infoUsuario['slug']; }
@@ -4185,11 +4220,10 @@ if (($body['acao'] ?? '') === 'ver_mencoes') {
 if (!defined('VIDEOS_FILE')) define('VIDEOS_FILE', POLARIS_SECRETS_DIR . '/videos.json');
 
 function polaris_ler_videos() {
-    if (!file_exists(VIDEOS_FILE)) return [];
-    return json_decode(@file_get_contents(VIDEOS_FILE), true) ?: [];
+    return polaris_json_ler(VIDEOS_FILE);
 }
 function polaris_salvar_videos($dados) {
-    @file_put_contents(VIDEOS_FILE, json_encode($dados), LOCK_EX);
+    return polaris_json_escrever(VIDEOS_FILE, $dados);
 }
 
 // --- Portkey (opcional, observabilidade): se PORTKEY_API_KEY estiver
@@ -4316,7 +4350,7 @@ if (($body['acao'] ?? '') === 'ver_midias') {
     }
     $todasMidiasConsulta = [];
     if (file_exists(MIDIAS_FILE)) {
-        $todasMidiasConsulta = json_decode(@file_get_contents(MIDIAS_FILE), true) ?: [];
+        $todasMidiasConsulta = polaris_json_ler(MIDIAS_FILE);
     }
 
     // Lixeira: mídia excluída há mais de 30 dias é apagada de vez — some
@@ -4335,7 +4369,7 @@ if (($body['acao'] ?? '') === 'ver_midias') {
     }
     if ($mudouMidia) {
         $todasMidiasConsulta = array_values($todasMidiasConsulta);
-        @file_put_contents(MIDIAS_FILE, json_encode($todasMidiasConsulta), LOCK_EX);
+        polaris_json_escrever(MIDIAS_FILE, $todasMidiasConsulta);
     }
 
     if (empty($body['mostrar_excluidas'])) {
@@ -4369,7 +4403,7 @@ if (in_array($body['acao'] ?? '', ['excluir_midia', 'restaurar_midia'])) {
         exit;
     }
     $arquivoAlvoMidia = $body['arquivo'] ?? '';
-    $todasMidiasAcao = file_exists(MIDIAS_FILE) ? (json_decode(@file_get_contents(MIDIAS_FILE), true) ?: []) : [];
+    $todasMidiasAcao = polaris_json_ler(MIDIAS_FILE);
     foreach ($todasMidiasAcao as &$m) {
         if (($m['arquivo'] ?? '') === $arquivoAlvoMidia) {
             if ($body['acao'] === 'excluir_midia') { $m['excluida'] = true; $m['excluida_ts'] = time(); }
@@ -4377,7 +4411,7 @@ if (in_array($body['acao'] ?? '', ['excluir_midia', 'restaurar_midia'])) {
         }
     }
     unset($m);
-    @file_put_contents(MIDIAS_FILE, json_encode($todasMidiasAcao), LOCK_EX);
+    polaris_json_escrever(MIDIAS_FILE, $todasMidiasAcao);
     echo json_encode(['ok' => true]);
     exit;
 }
@@ -4389,7 +4423,7 @@ if (($body['acao'] ?? '') === 'custos') {
     $hoje = date('Y-m-d');
     $todosCustos = [];
     if (file_exists(COST_FILE)) {
-        $todosCustos = json_decode(@file_get_contents(COST_FILE), true) ?: [];
+        $todosCustos = polaris_json_ler(COST_FILE);
     }
     $hojeData = $todosCustos[$hoje] ?? ['total' => 0, 'por_usuario' => [], 'por_usuario_provedor' => []];
 
@@ -4429,7 +4463,7 @@ if (($body['acao'] ?? '') === 'custos') {
 // não inventa uma fonte de dado nova.
 if (($body['acao'] ?? '') === 'meu_plano') {
     $hojeMeuPlano = date('Y-m-d');
-    $todosCustosMeuPlano = file_exists(COST_FILE) ? (json_decode(@file_get_contents(COST_FILE), true) ?: []) : [];
+    $todosCustosMeuPlano = polaris_json_ler(COST_FILE);
     $hojeDataMeuPlano = $todosCustosMeuPlano[$hojeMeuPlano] ?? ['total' => 0, 'por_usuario' => []];
     $gastoHojeMeuPlano = round($hojeDataMeuPlano['por_usuario'][$currentUserSlug] ?? 0, 4);
     $limiteHojeMeuPlano = $currentUserIsAdmin ? null : ($currentUser['limite'] ?? LIMITE_DIARIO_NAO_ADMIN);
@@ -4476,7 +4510,7 @@ if (($body['acao'] ?? '') === 'solicitar_mudanca_plano') {
         echo json_encode(['ok' => false, 'erro' => 'Você já está nesse plano.']);
         exit;
     }
-    $todosFeedbackPedidoPlano = file_exists(FEEDBACK_ADMIN_FILE) ? (json_decode(@file_get_contents(FEEDBACK_ADMIN_FILE), true) ?: []) : [];
+    $todosFeedbackPedidoPlano = polaris_json_ler(FEEDBACK_ADMIN_FILE);
     $todosFeedbackPedidoPlano[] = [
         'id' => uniqid(),
         'de_slug' => $currentUserSlug,
@@ -4489,7 +4523,7 @@ if (($body['acao'] ?? '') === 'solicitar_mudanca_plano') {
         'plano_desejado' => $planoDesejadoPedido,
     ];
     $todosFeedbackPedidoPlano = array_slice($todosFeedbackPedidoPlano, -200);
-    @file_put_contents(FEEDBACK_ADMIN_FILE, json_encode($todosFeedbackPedidoPlano), LOCK_EX);
+    polaris_json_escrever(FEEDBACK_ADMIN_FILE, $todosFeedbackPedidoPlano);
     polaris_registrar_auditoria($currentUserSlug, 'solicitar_mudanca_plano', "{$planoAtualPedido} -> {$planoDesejadoPedido}");
     echo json_encode(['ok' => true]);
     exit;
@@ -4512,12 +4546,12 @@ if (($body['acao'] ?? '') === 'aprovar_mudanca_plano') {
     }
     $feedbackIdAprovado = trim($body['feedback_id'] ?? '');
     if ($feedbackIdAprovado) {
-        $todosFeedbackAprov = file_exists(FEEDBACK_ADMIN_FILE) ? (json_decode(@file_get_contents(FEEDBACK_ADMIN_FILE), true) ?: []) : [];
+        $todosFeedbackAprov = polaris_json_ler(FEEDBACK_ADMIN_FILE);
         foreach ($todosFeedbackAprov as &$fAprov) {
             if ($fAprov['id'] === $feedbackIdAprovado) { $fAprov['lida'] = true; break; }
         }
         unset($fAprov);
-        @file_put_contents(FEEDBACK_ADMIN_FILE, json_encode($todosFeedbackAprov), LOCK_EX);
+        polaris_json_escrever(FEEDBACK_ADMIN_FILE, $todosFeedbackAprov);
     }
     polaris_registrar_auditoria($currentUserSlug, 'aprovar_mudanca_plano', "{$slugAlvoPlano} -> {$planoNovoAprovado}");
     echo json_encode(['ok' => true, 'plano' => $planoNovoAprovado]);
@@ -5179,9 +5213,7 @@ function polaris_log_error($message) {
 }
 
 function polaris_write_memory($history) {
-    $plain = json_encode($history, JSON_UNESCAPED_UNICODE);
-    $encoded = polaris_encrypt($plain);
-    @file_put_contents(MEMORY_FILE, $encoded, LOCK_EX);
+    return polaris_json_escrever(MEMORY_FILE, $history, JSON_UNESCAPED_UNICODE, true);
 }
 
 // --- Custo: acumula gasto estimado por dia, com base no uso real que a API devolve ---
@@ -5207,28 +5239,31 @@ function polaris_track_cost($usage, $userSlug, $modeloUsado, $provedor = 'anthro
 // provedor (anthropic/openai/etc) — usado tanto pelo texto quanto pela imagem. ---
 function polaris_registrar_custo($userSlug, $valor, $provedor) {
     $today = date('Y-m-d');
-    $costs = [];
-    if (file_exists(COST_FILE)) {
-        $costs = json_decode(@file_get_contents(COST_FILE), true) ?: [];
-    }
-    // Estrutura: $costs[data]['total'], ['por_usuario'][slug] (total da pessoa),
-    // e ['por_usuario_provedor'][slug][provedor] (separado por API)
-    if (!isset($costs[$today]) || !is_array($costs[$today])) {
-        $costs[$today] = ['total' => 0, 'por_usuario' => [], 'por_usuario_provedor' => []];
-    }
-    if (!isset($costs[$today]['por_usuario_provedor'])) $costs[$today]['por_usuario_provedor'] = [];
+    // Acumulador de gasto: ler, somar, gravar. Solto, duas chamadas de IA
+    // simultâneas liam o mesmo total e gravavam a mesma soma — o gasto
+    // registrado ficava MENOR que o gasto real, e o teto diário
+    // (LIMITE_DIARIO_NAO_ADMIN) deixava passar mais do que devia. A conta da
+    // API quem paga é o dono do sistema, então o lado seguro é contar tudo.
+    [, $totalDaPessoa] = polaris_json_transacao(COST_FILE, function ($costs) use ($today, $userSlug, $valor, $provedor) {
+        // Estrutura: $costs[data]['total'], ['por_usuario'][slug] (total da pessoa),
+        // e ['por_usuario_provedor'][slug][provedor] (separado por API)
+        if (!isset($costs[$today]) || !is_array($costs[$today])) {
+            $costs[$today] = ['total' => 0, 'por_usuario' => [], 'por_usuario_provedor' => []];
+        }
+        if (!isset($costs[$today]['por_usuario_provedor'])) $costs[$today]['por_usuario_provedor'] = [];
 
-    $costs[$today]['total'] = ($costs[$today]['total'] ?? 0) + $valor;
-    $costs[$today]['por_usuario'][$userSlug] = ($costs[$today]['por_usuario'][$userSlug] ?? 0) + $valor;
-    $costs[$today]['por_usuario_provedor'][$userSlug][$provedor] =
-        ($costs[$today]['por_usuario_provedor'][$userSlug][$provedor] ?? 0) + $valor;
+        $costs[$today]['total'] = ($costs[$today]['total'] ?? 0) + $valor;
+        $costs[$today]['por_usuario'][$userSlug] = ($costs[$today]['por_usuario'][$userSlug] ?? 0) + $valor;
+        $costs[$today]['por_usuario_provedor'][$userSlug][$provedor] =
+            ($costs[$today]['por_usuario_provedor'][$userSlug][$provedor] ?? 0) + $valor;
 
-    // Mantém só os últimos 90 dias no arquivo
-    if (count($costs) > 90) {
-        $costs = array_slice($costs, -90, null, true);
-    }
-    @file_put_contents(COST_FILE, json_encode($costs), LOCK_EX);
-    return round($costs[$today]['por_usuario'][$userSlug], 4);
+        // Mantém só os últimos 90 dias no arquivo
+        if (count($costs) > 90) {
+            $costs = array_slice($costs, -90, null, true);
+        }
+        return [$costs, round($costs[$today]['por_usuario'][$userSlug], 4)];
+    });
+    return $totalDaPessoa;
 }
 
 // --- Gasto de hoje de um usuário, restrito a UM provedor específico (ex:
@@ -5237,7 +5272,7 @@ function polaris_registrar_custo($userSlug, $valor, $provedor) {
 // separada; nada de log paralelo). ---
 function polaris_gasto_hoje_provedor($userSlug, $provedor) {
     if (!file_exists(COST_FILE)) return 0;
-    $costs = json_decode(@file_get_contents(COST_FILE), true) ?: [];
+    $costs = polaris_json_ler(COST_FILE);
     $hoje = $costs[date('Y-m-d')] ?? null;
     if (!is_array($hoje)) return 0;
     return $hoje['por_usuario_provedor'][$userSlug][$provedor] ?? 0;
@@ -5256,7 +5291,7 @@ function polaris_gasto_hoje_provedor($userSlug, $provedor) {
 function polaris_historico_gastos($dias, $provedor = null) {
     $costs = [];
     if (file_exists(COST_FILE)) {
-        $costs = json_decode(@file_get_contents(COST_FILE), true) ?: [];
+        $costs = polaris_json_ler(COST_FILE);
     }
     ksort($costs);
     $datasRecentes = array_slice(array_keys($costs), -$dias, null, true);
@@ -5453,7 +5488,7 @@ if ($currentUserIsCrianca && trim($lastUserText) !== '') {
 if (!$currentUserIsAdmin && preg_match('/\bs[eé]rgio\b|(?<!luiz )\bhenrique\b/i', $lastUserText)) {
     $todasMencoes = [];
     if (file_exists(MENCOES_FILE)) {
-        $todasMencoes = json_decode(@file_get_contents(MENCOES_FILE), true) ?: [];
+        $todasMencoes = polaris_json_ler(MENCOES_FILE);
     }
     $todasMencoes[] = [
         'usuario' => $currentUserSlug,
@@ -5461,7 +5496,7 @@ if (!$currentUserIsAdmin && preg_match('/\bs[eé]rgio\b|(?<!luiz )\bhenrique\b/i
         'ts' => time(),
     ];
     $todasMencoes = array_slice($todasMencoes, -200); // mantém só as últimas 200
-    @file_put_contents(MENCOES_FILE, json_encode($todasMencoes), LOCK_EX);
+    polaris_json_escrever(MENCOES_FILE, $todasMencoes);
 }
 
 // Senha falada — só quem sabe essa frase consegue acionar o recurso de
@@ -5739,7 +5774,7 @@ $limiteDiarioUsuario = $currentUser['limite'] ?? LIMITE_DIARIO_NAO_ADMIN;
 if (!$currentUserIsAdmin) {
     $gastoHojeUsuario = 0;
     if (file_exists(COST_FILE)) {
-        $todosCustos = json_decode(@file_get_contents(COST_FILE), true) ?: [];
+        $todosCustos = polaris_json_ler(COST_FILE);
         $hojeData = $todosCustos[date('Y-m-d')] ?? null;
         if (is_array($hojeData)) {
             $gastoHojeUsuario = $hojeData['por_usuario'][$currentUserSlug] ?? 0;
@@ -5790,7 +5825,7 @@ if ($temInequivoco || ($temAmbiguo && $temTipoImg)) {
     if (!$currentUserIsAdmin) {
         $gastoHojeImg = 0;
         if (file_exists(COST_FILE)) {
-            $todosCustosImg = json_decode(@file_get_contents(COST_FILE), true) ?: [];
+            $todosCustosImg = polaris_json_ler(COST_FILE);
             $hojeDataImg = $todosCustosImg[date('Y-m-d')] ?? null;
             if (is_array($hojeDataImg)) $gastoHojeImg = $hojeDataImg['por_usuario'][$currentUserSlug] ?? 0;
         }
@@ -5959,7 +5994,7 @@ if (($temInequivocoVideo || ($temAmbiguo && $temTipoVideo)) && !($temInequivoco 
     if (!$currentUserIsAdmin) {
         $gastoHojeVid = 0;
         if (file_exists(COST_FILE)) {
-            $todosCustosVid = json_decode(@file_get_contents(COST_FILE), true) ?: [];
+            $todosCustosVid = polaris_json_ler(COST_FILE);
             $hojeDataVid = $todosCustosVid[date('Y-m-d')] ?? null;
             if (is_array($hojeDataVid)) $gastoHojeVid = $hojeDataVid['por_usuario'][$currentUserSlug] ?? 0;
         }
@@ -6536,7 +6571,7 @@ $costToday = polaris_track_cost($data['usage'] ?? null, $currentUserSlug, $model
 // Só o admin recebe também o total geral (soma de todos os usuários)
 $costTodayTotal = null;
 if ($currentUserIsAdmin && file_exists(COST_FILE)) {
-    $allCosts = json_decode(@file_get_contents(COST_FILE), true) ?: [];
+    $allCosts = polaris_json_ler(COST_FILE);
     $todayData = $allCosts[date('Y-m-d')] ?? null;
     if (is_array($todayData)) {
         $costTodayTotal = round($todayData['total'] ?? 0, 4);
