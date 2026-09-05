@@ -1383,7 +1383,7 @@ const MATURIDADE_DATA = [
   { camada: "3 · Proatividade", desc: "Alertas automáticos + briefing executivo diário", pct: 0, status: "Não iniciado" },
   { camada: "4 · Automação de Fluxo", desc: "Make.com, app Android nativo, IoT (Tuya/câmeras)", pct: 15, status: "App Android com código pronto, não compilado" },
   { camada: "5 · Moat", desc: "Radar de licitações B2G, log de auditoria, aprovação financeira por voz", pct: 0, status: "Não iniciado" },
-  { camada: "6 · Produto/Licenciamento", desc: "Sentinel OS multi-tenant, planos, landing page, Stripe", pct: 25, status: "Planos e landing prontos; billing e multi-tenant real faltam" },
+  { camada: "6 · Produto/Licenciamento", desc: "Stars Polaris multi-tenant, planos, landing page, Stripe", pct: 25, status: "Planos e landing prontos; billing e multi-tenant real faltam" },
 ];
 
 const CHANGELOG_DATA = [
@@ -1728,7 +1728,7 @@ function PolarisDashboard({ T, token, souAdmin }) {
   );
 }
 
-// --- Dashboard Executivo: KPIs de Macedo Stars / Sentinel Premium.
+// --- Dashboard Executivo: KPIs do negócio Macedo Stars.
 // Cada card nasce em "aguardando conexão" enquanto Bling/WooCommerce/
 // Make.com não estiverem plugados de verdade no backend — nunca mostra
 // número de exemplo passando por dado real (regra dura do pedido). ---
@@ -4714,7 +4714,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     { grupo: "conversar", Icon: IconPerfilSecreto, nome: "Segurança", detalhe: "Como seu acesso e suas conversas são protegidos", acao: () => setVista("seguranca"), acaoLabel: "Ver segurança" },
     { grupo: "conversar", Icon: IconMultiusuario, nome: "Suporte", detalhe: "Precisa de ajuda? Fale direto com o time StarsPolaris", acao: () => setVista("suporte"), acaoLabel: "Ver suporte" },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Financeiro", detalhe: "Custos atuais e o que falta pra concluir o roadmap do projeto", acao: () => setVista("financeiro"), acaoLabel: "Ver financeiro", apenasAdmin: true },
-    { grupo: "negocio", Icon: IconFinanceiro, nome: "Dashboard Executivo", detalhe: "KPIs de Macedo Stars / Sentinel Premium — conversão, CAC, produção, estoque e mais", acao: () => setVista("dashboardExecutivo"), acaoLabel: "Ver dashboard", apenasAdmin: true },
+    { grupo: "negocio", Icon: IconFinanceiro, nome: "Dashboard Executivo", detalhe: "KPIs do negócio Macedo Stars — conversão, CAC, produção, estoque e mais", acao: () => setVista("dashboardExecutivo"), acaoLabel: "Ver dashboard", apenasAdmin: true },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Publicar nas redes sociais", detalhe: "Posta direto no WhatsApp, Instagram, TikTok, YouTube, Facebook, LinkedIn ou X", acao: () => setVista("publicarRedes"), acaoLabel: "Publicar", apenasAdmin: true },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Vendas por plataforma", detalhe: "Consulta vendas na Hotmart, Eduzz, Kiwify ou Monetizze", acao: () => setVista("vendasPlataforma"), acaoLabel: "Ver vendas", apenasAdmin: true },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Conectores de risco (Governed Executor)", detalhe: "Bling ERP, Mercado Pago, Z-API WhatsApp, WooCommerce — só via kernel de governança", acao: () => setVista("conectoresRisco"), acaoLabel: "Abrir", apenasAdmin: true },

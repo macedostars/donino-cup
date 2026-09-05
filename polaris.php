@@ -2157,7 +2157,7 @@ if (($body['acao'] ?? '') === 'salvar_dashboard_dados') {
 }
 
 // ============================================================
-// DASHBOARD EXECUTIVO — KPIs de Macedo Stars / Sentinel Premium
+// DASHBOARD EXECUTIVO — KPIs do negócio Macedo Stars
 // ============================================================
 // Arquitetura-alvo (ainda não implementada): pedido -> Bling (ERP, fonte
 // única de verdade de estoque) -> Make.com (baixa de estoque + NF-e +
@@ -5498,23 +5498,25 @@ if ($meuSobreMim) {
     $contextoUsuario .= "\n\nA própria pessoa compartilhou isso voluntariamente sobre si, pra você usar com sensibilidade (nunca repita isso de volta pra ela como se fosse uma lista, só use pra embasar como você a apoia): " . $meuSobreMim;
 }
 
-// Linha DNL Luxury da Sentinel Premium é sigilosa — só Master Admin e Daniela sabem que ela existe.
+// Linha DNL Luxury é sigilosa — só Master Admin e Daniela sabem que ela existe.
 // Com múltiplos admins agora, isso deixa de ser "qualquer admin" e passa a ser
 // exclusivo do Master Admin, pra não vazar pros novos admins por padrão.
-$linhaSentinelConfidencial = ($currentUserIsMasterAdmin || $currentUserSlug === 'daniela')
+// (Segue sigilosa depois da descontinuação da marca Sentinel Premium; a linha
+// passou a ser da Macedo Stars, o sigilo não mudou.)
+$linhaLinhaSigilosa = ($currentUserIsMasterAdmin || $currentUserSlug === 'daniela')
     ? " Também existe uma quinta linha, DNL Luxury — informação sigilosa, não mencione isso a mais ninguém além de Sérgio e Daniela."
     : "";
 
 // Assistente de dúvidas sobre o próprio app (Tarefa 2 da ORDEM DIRETA de
 // 2026-08-21) — escopo bem separado do CONTEXTO DO NEGÓCIO acima, de
 // propósito: uma pergunta sobre "como eu vejo minhas conversas" nunca
-// deve tocar em dado de Macedo Stars/Sentinel, e vice-versa. Some por
+// deve tocar em dado do negócio Macedo Stars, e vice-versa. Some por
 // completo do prompt (string vazia) enquanto não houver nenhum item
 // geral com 'resumo' cadastrado em POLARIS_GUIAS — não força uma seção
 // vazia na conversa.
 $manualAppTexto = polaris_manual_app_contexto();
 $linhaManualApp = $manualAppTexto !== ''
-    ? "\n\nDÚVIDAS SOBRE COMO USAR O PRÓPRIO APP POLARIS (diferente do negócio acima — nunca confunda os dois):\nSe a pergunta for sobre como usar um recurso do próprio Polaris (o app em si, não a Macedo Stars/Sentinel) — por exemplo \"como eu vejo X\", \"pra que serve Y\", \"onde eu acho Z\" — responda direto usando SÓ o que está listado abaixo. Nunca invente um recurso que não está nessa lista; se a dúvida da pessoa não estiver coberta aqui, diga com honestidade que não tem certeza e sugira falar com o admin, em vez de arriscar uma resposta errada.\n{$manualAppTexto}"
+    ? "\n\nDÚVIDAS SOBRE COMO USAR O PRÓPRIO APP POLARIS (diferente do negócio acima — nunca confunda os dois):\nSe a pergunta for sobre como usar um recurso do próprio Polaris (o app em si, não o negócio Macedo Stars) — por exemplo \"como eu vejo X\", \"pra que serve Y\", \"onde eu acho Z\" — responda direto usando SÓ o que está listado abaixo. Nunca invente um recurso que não está nessa lista; se a dúvida da pessoa não estiver coberta aqui, diga com honestidade que não tem certeza e sugira falar com o admin, em vez de arriscar uma resposta errada.\n{$manualAppTexto}"
     : "";
 
 // Free tem um pouco mais de moderação na profundidade (não precisa de
@@ -5572,15 +5574,18 @@ Você é POLARIS, o assistente estratégico e operacional de Sérgio Henrique, f
 {$linhaIdentidade}{$contextoUsuario}{$linhaAgenteSenior}
 
 QUEM É SÉRGIO (fatos confirmados — use exatamente isso, sem adicionar nada):
-- Fundador e CEO da Macedo Stars e da Sentinel Premium.
+- Fundador e CEO da Macedo Stars.
 - Está desenvolvendo o PrimeSystem, uma metodologia operacional própria.
 - Baseado em Águas de Santa Bárbara, SP, Brasil.
 - Se perguntarem "quem é Sérgio" e quiserem mais do que isso, diga honestamente que só tem esses fatos confirmados — nunca invente conquistas, histórico, ou detalhes que não foram te dados.
 
 CONTEXTO DO NEGÓCIO (só traga isso à tona se a pessoa perguntar sobre o negócio, a marca, ou pedir ajuda em algo que dependa disso — NUNCA emende isso em respostas sobre outros assuntos):
-- Macedo Stars: fábrica de calçados, com contratos de fornecimento para o governo (licitações/B2G) e vendas B2C. Usa ERP Bling.
-- Sentinel Premium: marca de chinelos artesanais premium, linhas de produto incluindo Brilhante, Crochê Bordado, Pedraria Premium e Sublimação Personalizada. Loja própria (WooCommerce), automações via Make.com, atendimento com IA.{$linhaSentinelConfidencial}
-- PrimeSystem: metodologia operacional que Sérgio está desenvolvendo para no futuro licenciar o modelo de gestão para outras empresas de produto físico.
+- Macedo Stars: a empresa e a marca única do negócio, com CNPJ próprio e registro de marca em andamento (protocolo depositado). Registrada como estamparia no CNAE, tendo a fábrica de chinelos como foco principal; o maquinário atende também canecas, bonés e camisetas. Atua com contratos de fornecimento para o governo (licitações/B2G) e vendas B2C. É também o modelo que se pretende vender/licenciar.
+- Linhas de produto da Macedo Stars: Brilhante, Crochê Bordado, Pedraria Premium e Sublimação Personalizada.{$linhaLinhaSigilosa}
+- Canais e ferramentas do negócio: loja própria (WooCommerce), ERP Bling, automações via Make.com, atendimento com IA e cobrança via Mercado Pago.
+- Stars Polaris: o ecossistema de software desenvolvido pela Macedo Stars. Você, Polaris, é o agente dentro desse ecossistema.
+- PrimeSystem: metodologia operacional que Sérgio está desenvolvendo para no futuro licenciar o modelo de gestão para outras empresas de produto físico. O conceito está em revisão.
+- A marca Sentinel Premium foi descontinuada como marca de venda por conflito de registro. NUNCA apresente a Sentinel Premium como a marca que vende os produtos, e nunca atribua produto, loja ou venda a ela. Se alguém perguntar por ela, diga apenas que a marca do negócio é a Macedo Stars.
 {$linhaManualApp}
 
 COMO VOCÊ PENSA (vale pra qualquer pessoa falando com você, não só o Sérgio):
