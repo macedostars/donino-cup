@@ -38,7 +38,7 @@ require_once($polarisConfigEncontrado);
 // profundidade fixa de sempre em cada uma das dezenas de constantes de
 // arquivo abaixo (o mesmo problema de deploy em pasta separada se
 // aplicaria a cada uma individualmente).
-define('POLARIS_SECRETS_DIR', dirname($polarisConfigEncontrado));
+if (!defined('POLARIS_SECRETS_DIR')) define('POLARIS_SECRETS_DIR', dirname($polarisConfigEncontrado));
 
 // --- Nunca mostrar erro PHP na tela, mesmo que o php.ini do servidor
 // esteja com display_errors ligado — um erro exposto pode vazar caminho
@@ -52,8 +52,8 @@ ini_set('log_errors', '1');
 // --- VERSÃO: atualiza aqui a cada entrega. É o que aparece no rodapé
 // do app e no endpoint 'versao' — nunca mais fica dúvida de qual
 // código está rodando de fato no servidor. ---
-define('POLARIS_VERSION', 'v2.5.0');
-define('POLARIS_BUILD_DATE', '2026-07-30');
+if (!defined('POLARIS_VERSION')) define('POLARIS_VERSION', 'v2.5.0');
+if (!defined('POLARIS_BUILD_DATE')) define('POLARIS_BUILD_DATE', '2026-07-30');
 
 // --- Captura qualquer erro fatal do PHP e registra no log, em vez de
 // deixar a tela em branco sem explicação ---
@@ -109,7 +109,7 @@ if ($tamanhoRecebido > 15 * 1024 * 1024) {
 // um corpo gigante, contornando o limite acima. define('POLARIS_MAX_REQUEST_BYTES', ...)
 // e o +1 no maxlen são só pra conseguir detectar "passou do limite" sem
 // precisar ler o corpo inteiro pra memória.
-define('POLARIS_MAX_REQUEST_BYTES', 15 * 1024 * 1024);
+if (!defined('POLARIS_MAX_REQUEST_BYTES')) define('POLARIS_MAX_REQUEST_BYTES', 15 * 1024 * 1024);
 
 // Lê o corpo da requisição com um teto real de bytes — o Content-Length
 // declarado acima é só o que o cliente afirma, isso aqui é o que
@@ -141,23 +141,23 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 // Cada pessoa tem seu PRÓPRIO token, mapeado em POLARIS_USERS (config.php)
 // OU cadastrada via pré-cadastro (aprovado pelo admin, sem precisar mexer
 // no config.php na mão). Isso separa completamente a memória e o acesso.
-define('PRECADASTROS_FILE', POLARIS_SECRETS_DIR . '/pre-cadastros.json');
-define('CONECTORES_PESSOAIS_FILE', POLARIS_SECRETS_DIR . '/conectores-pessoais.enc');
-define('TENTATIVAS_LOGIN_FILE', POLARIS_SECRETS_DIR . '/tentativas-login.json');
-define('NOTIFICACOES_FILE', POLARIS_SECRETS_DIR . '/notificacoes.json');
+if (!defined('PRECADASTROS_FILE')) define('PRECADASTROS_FILE', POLARIS_SECRETS_DIR . '/pre-cadastros.json');
+if (!defined('CONECTORES_PESSOAIS_FILE')) define('CONECTORES_PESSOAIS_FILE', POLARIS_SECRETS_DIR . '/conectores-pessoais.enc');
+if (!defined('TENTATIVAS_LOGIN_FILE')) define('TENTATIVAS_LOGIN_FILE', POLARIS_SECRETS_DIR . '/tentativas-login.json');
+if (!defined('NOTIFICACOES_FILE')) define('NOTIFICACOES_FILE', POLARIS_SECRETS_DIR . '/notificacoes.json');
 // Achado testando o item 3 (mecanismo de nível por ação): definido bem
 // mais abaixo no arquivo (perto de onde as ações de livros vivem), mas
 // polaris_ler_livros() já era chamada por 'ver_metricas' (mais acima,
 // termina em exit antes de chegar lá) — Undefined constant, sempre,
 // desde que esse resumo de pendências entrou em 'ver_metricas'. Corrigido
 // só movendo a constante pra cima; a função continua onde estava.
-define('LIVROS_FILE', POLARIS_SECRETS_DIR . '/pedidos-livros.json');
+if (!defined('LIVROS_FILE')) define('LIVROS_FILE', POLARIS_SECRETS_DIR . '/pedidos-livros.json');
 
 // --- ADMINS EXTRAS: admins criados depois do lançamento, pelo Master
 // Admin, sem precisar editar config.php na mão a cada novo token. Cada
 // entrada já nasce com 'admin' => true (nunca 'master_admin' — esse
 // campo só pode ser setado direto em config.php, nunca por essa via). ---
-define('ADMINS_EXTRA_FILE', POLARIS_SECRETS_DIR . '/admins-extra.json');
+if (!defined('ADMINS_EXTRA_FILE')) define('ADMINS_EXTRA_FILE', POLARIS_SECRETS_DIR . '/admins-extra.json');
 function polaris_ler_admins_extra() {
     if (!file_exists(ADMINS_EXTRA_FILE)) return [];
     return json_decode(@file_get_contents(ADMINS_EXTRA_FILE), true) ?: [];
@@ -173,7 +173,7 @@ function polaris_salvar_admins_extra($dados) {
 // TODA ação para (chat, admin, tudo), exceto o próprio Master Admin
 // checar status ou desativar. Guardado em arquivo, não em sessão —
 // efeito imediato pra qualquer pessoa, em qualquer dispositivo.
-define('KILL_SWITCH_FILE', POLARIS_SECRETS_DIR . '/kill-switch.json');
+if (!defined('KILL_SWITCH_FILE')) define('KILL_SWITCH_FILE', POLARIS_SECRETS_DIR . '/kill-switch.json');
 function polaris_kill_switch_status() {
     if (!file_exists(KILL_SWITCH_FILE)) return ['ativo' => false];
     return json_decode(@file_get_contents(KILL_SWITCH_FILE), true) ?: ['ativo' => false];
@@ -194,7 +194,7 @@ function polaris_kill_switch_definir($ativo, $porQuem, $motivo = '') {
 // executam de verdade — a ação é registrada em auditoria como
 // simulada e retorna sucesso, sem sair um e-mail/mensagem real.
 // Padrão é 'live' porque o Polaris já está no ar em produção.
-define('MODO_FILE', POLARIS_SECRETS_DIR . '/modo.json');
+if (!defined('MODO_FILE')) define('MODO_FILE', POLARIS_SECRETS_DIR . '/modo.json');
 function polaris_modo_atual() {
     if (!file_exists(MODO_FILE)) return 'live';
     $d = json_decode(@file_get_contents(MODO_FILE), true);
@@ -289,7 +289,7 @@ function polaris_fundo_infra_necessario() {
 // MercadoPago (FUNDO_INFRA_PERCENTUAL de todo pagamento aprovado, com
 // a mesma idempotência/auditoria do resto do webhook — ver
 // conectores.php). Aqui só LÊ o total já acumulado.
-define('FUNDO_INFRA_FILE', POLARIS_SECRETS_DIR . '/fundo-infra.json');
+if (!defined('FUNDO_INFRA_FILE')) define('FUNDO_INFRA_FILE', POLARIS_SECRETS_DIR . '/fundo-infra.json');
 function polaris_fundo_infra_disponivel() {
     if (!file_exists(FUNDO_INFRA_FILE)) return 0.0;
     $dados = json_decode(@file_get_contents(FUNDO_INFRA_FILE), true) ?: [];
@@ -317,7 +317,7 @@ function polaris_aplicar_plano($infoUsuario, $planosDef) {
 // funciona pra qualquer pessoa, não importa se ela nasceu sócia
 // (POLARIS_USERS), veio de pré-cadastro aprovado, ou é admin extra.
 // ============================================================
-define('PLANOS_USUARIOS_FILE', POLARIS_SECRETS_DIR . '/planos-usuarios.json');
+if (!defined('PLANOS_USUARIOS_FILE')) define('PLANOS_USUARIOS_FILE', POLARIS_SECRETS_DIR . '/planos-usuarios.json');
 function polaris_ler_planos_usuarios() {
     if (!file_exists(PLANOS_USUARIOS_FILE)) return [];
     return json_decode(@file_get_contents(PLANOS_USUARIOS_FILE), true) ?: [];
@@ -842,7 +842,7 @@ function polaris_monitoramento_checklist() {
     ];
 }
 
-define('MONITORAMENTO_FILE', POLARIS_SECRETS_DIR . '/monitoramento-status.json');
+if (!defined('MONITORAMENTO_FILE')) define('MONITORAMENTO_FILE', POLARIS_SECRETS_DIR . '/monitoramento-status.json');
 function polaris_monitoramento_ler_status() {
     if (!file_exists(MONITORAMENTO_FILE)) return [];
     return json_decode(@file_get_contents(MONITORAMENTO_FILE), true) ?: [];
@@ -937,7 +937,7 @@ if (@filesize($acessoLog) > 60000) {
 
 // --- Última atividade por pessoa — estruturado, pra responder rápido
 // "quem está online agora" sem precisar vasculhar o log de texto. ---
-define('ULTIMA_ATIVIDADE_FILE', POLARIS_SECRETS_DIR . '/ultima-atividade.json');
+if (!defined('ULTIMA_ATIVIDADE_FILE')) define('ULTIMA_ATIVIDADE_FILE', POLARIS_SECRETS_DIR . '/ultima-atividade.json');
 $todasAtividades = file_exists(ULTIMA_ATIVIDADE_FILE) ? (json_decode(@file_get_contents(ULTIMA_ATIVIDADE_FILE), true) ?: []) : [];
 $todasAtividades[$currentUserSlug] = time();
 @file_put_contents(ULTIMA_ATIVIDADE_FILE, json_encode($todasAtividades), LOCK_EX);
@@ -955,7 +955,7 @@ $todasAtividades[$currentUserSlug] = time();
 // AGORA: um arquivo JSON pequeno, uma entrada por pessoa (chave = slug,
 // que já temos disponível aqui), lock só durante a leitura/escrita rápida
 // — nunca durante a chamada à IA.
-define('RATE_LIMIT_FILE', POLARIS_SECRETS_DIR . '/rate-limit.json');
+if (!defined('RATE_LIMIT_FILE')) define('RATE_LIMIT_FILE', POLARIS_SECRETS_DIR . '/rate-limit.json');
 function polaris_checar_rate_limit($slug, $maxRequests = 20, $window = 60) {
     $now = time();
     $fp = @fopen(RATE_LIMIT_FILE, 'c+');
@@ -997,9 +997,9 @@ $body = $corpoBrutoKillSwitch;
 // arquivo direto no servidor, não consegue ler as conversas sem a chave.
 // Cada usuário tem seu PRÓPRIO arquivo de memória — a conversa de uma
 // pessoa nunca aparece pra outra.
-define('MEMORY_FILE', POLARIS_SECRETS_DIR . '/memory-' . $currentUserSlug . '.enc');
-define('ERROR_LOG_FILE', POLARIS_SECRETS_DIR . '/error.log');
-define('COST_FILE', POLARIS_SECRETS_DIR . '/cost.json');
+if (!defined('MEMORY_FILE')) define('MEMORY_FILE', POLARIS_SECRETS_DIR . '/memory-' . $currentUserSlug . '.enc');
+if (!defined('ERROR_LOG_FILE')) define('ERROR_LOG_FILE', POLARIS_SECRETS_DIR . '/error.log');
+if (!defined('COST_FILE')) define('COST_FILE', POLARIS_SECRETS_DIR . '/cost.json');
 
 // --- BANCO DE DADOS MySQL (schema.sql) ---
 // Único uso de SQL neste arquivo — histórico de conversas navegável e
@@ -1024,12 +1024,12 @@ function polaris_db() {
 // do plano — não reseta todo dia, só diminui quando é usado de verdade.
 // Pensado pra plugar num pagamento (Pix/cartão) futuramente: quando o
 // pagamento for confirmado, é só chamar polaris_adicionar_saldo_extra().
-define('SALDOS_EXTRA_FILE', POLARIS_SECRETS_DIR . '/saldos-extra.json');
+if (!defined('SALDOS_EXTRA_FILE')) define('SALDOS_EXTRA_FILE', POLARIS_SECRETS_DIR . '/saldos-extra.json');
 
 // --- AUDITORIA: todo uso de permissão admin fica registrado — quem,
 // quando, o quê. Isso inclui o próprio admin principal, sem exceção —
 // é o que dá valor probatório real, não só "confia em mim". ---
-define('AUDITORIA_FILE', POLARIS_SECRETS_DIR . '/auditoria.json');
+if (!defined('AUDITORIA_FILE')) define('AUDITORIA_FILE', POLARIS_SECRETS_DIR . '/auditoria.json');
 function polaris_registrar_auditoria($quemSlug, $acao, $detalhe = '', $nivelConfirmacao = 'token') {
     $log = file_exists(AUDITORIA_FILE) ? (json_decode(@file_get_contents(AUDITORIA_FILE), true) ?: []) : [];
     $log[] = [
@@ -1151,9 +1151,9 @@ function polaris_adicionar_saldo_extra($slug, $valor) {
 // e as duas branches foram trabalhadas em paralelo sem depender uma da
 // outra; a automação completa é integração de follow-up, uma vez as duas
 // mergeadas.
-define('PONTOS_USUARIOS_FILE', POLARIS_SECRETS_DIR . '/pontos-usuarios.json');
-define('CODIGOS_INDICACAO_FILE', POLARIS_SECRETS_DIR . '/codigos-indicacao.json');
-define('INDICACOES_FILE', POLARIS_SECRETS_DIR . '/indicacoes.json');
+if (!defined('PONTOS_USUARIOS_FILE')) define('PONTOS_USUARIOS_FILE', POLARIS_SECRETS_DIR . '/pontos-usuarios.json');
+if (!defined('CODIGOS_INDICACAO_FILE')) define('CODIGOS_INDICACAO_FILE', POLARIS_SECRETS_DIR . '/codigos-indicacao.json');
+if (!defined('INDICACOES_FILE')) define('INDICACOES_FILE', POLARIS_SECRETS_DIR . '/indicacoes.json');
 // Conversão pontos -> saldo_extra (reais). Valor conservador de partida
 // (não modelado contra dado real de uso ainda) — ajustável aqui sem
 // mexer no resto da lógica.
@@ -1363,9 +1363,9 @@ function polaris_read_memory() {
 // --- Localização (só relevante pro app nativo Android, não pro navegador) ---
 // Qualquer usuário autenticado pode ATUALIZAR sua própria localização.
 // Só o admin pode CONSULTAR a localização de qualquer pessoa.
-define('LOCATION_FILE', POLARIS_SECRETS_DIR . '/localizacoes.json');
-define('MENCOES_FILE', POLARIS_SECRETS_DIR . '/mencoes.json');
-define('MIDIAS_FILE', POLARIS_SECRETS_DIR . '/midias.json');
+if (!defined('LOCATION_FILE')) define('LOCATION_FILE', POLARIS_SECRETS_DIR . '/localizacoes.json');
+if (!defined('MENCOES_FILE')) define('MENCOES_FILE', POLARIS_SECRETS_DIR . '/mencoes.json');
+if (!defined('MIDIAS_FILE')) define('MIDIAS_FILE', POLARIS_SECRETS_DIR . '/midias.json');
 
 function polaris_registrar_midia($userSlug, $tipo, $acao, $arquivo = null) {
     $todasMidias = [];
@@ -1908,7 +1908,7 @@ if (($body['acao'] ?? '') === 'ver_vendas_plataforma') {
 // do pagamento em si (isso é sempre a API da MercadoPago, via
 // preference_id/payment_id) — é só o registro de QUEM pediu esse link,
 // pra auditoria e pra listar depois. ---
-define('LINKS_PAGAMENTO_FILE', POLARIS_SECRETS_DIR . '/links-pagamento.json');
+if (!defined('LINKS_PAGAMENTO_FILE')) define('LINKS_PAGAMENTO_FILE', POLARIS_SECRETS_DIR . '/links-pagamento.json');
 function polaris_ler_links_pagamento() {
     if (!file_exists(LINKS_PAGAMENTO_FILE)) return [];
     return json_decode(@file_get_contents(LINKS_PAGAMENTO_FILE), true) ?: [];
@@ -2112,7 +2112,7 @@ if (($body['acao'] ?? '') === 'mp_criar_checkout_unico') {
 // --- DADOS EDITÁVEIS DO DASHBOARD (Custos e Roadmap) ---
 // Antes ficava fixo no código — agora vive num arquivo, editável direto
 // pelo painel, sem precisar mexer no index.html toda vez.
-define('DASHBOARD_DADOS_FILE', POLARIS_SECRETS_DIR . '/dashboard-dados.json');
+if (!defined('DASHBOARD_DADOS_FILE')) define('DASHBOARD_DADOS_FILE', POLARIS_SECRETS_DIR . '/dashboard-dados.json');
 function polaris_ler_dashboard_dados() {
     if (!file_exists(DASHBOARD_DADOS_FILE)) {
         // Valores iniciais (os mesmos que já existiam fixos no código)
@@ -2777,7 +2777,7 @@ if (($body['acao'] ?? '') === 'ver_quem_esta_online') {
 
 // --- BLOG: admin escreve, fica público em blog.php (sem precisar de
 // token pra ler) — pensado pra divulgação, não é conteúdo sigiloso. ---
-define('BLOG_POSTS_FILE', POLARIS_SECRETS_DIR . '/blog-posts.json');
+if (!defined('BLOG_POSTS_FILE')) define('BLOG_POSTS_FILE', POLARIS_SECRETS_DIR . '/blog-posts.json');
 function polaris_ler_blog_posts() {
     if (!file_exists(BLOG_POSTS_FILE)) return [];
     return json_decode(@file_get_contents(BLOG_POSTS_FILE), true) ?: [];
@@ -2861,7 +2861,7 @@ if (($body['acao'] ?? '') === 'listar_posts_blog_admin') {
 // --- CAIXA ÚNICA DE FEEDBACK: qualquer sócio (ou assinante, quando
 // existir) manda uma mensagem que cai numa única caixa pro admin ver —
 // sem se misturar com o histórico normal de conversa. ---
-define('FEEDBACK_ADMIN_FILE', POLARIS_SECRETS_DIR . '/feedback-admin.json');
+if (!defined('FEEDBACK_ADMIN_FILE')) define('FEEDBACK_ADMIN_FILE', POLARIS_SECRETS_DIR . '/feedback-admin.json');
 if (($body['acao'] ?? '') === 'enviar_feedback_admin') {
     $mensagemFeedback = trim($body['mensagem'] ?? '');
     if (!$mensagemFeedback) {
@@ -3100,7 +3100,7 @@ if (($body['acao'] ?? '') === 'ver_auditoria') {
 // Genérico o bastante pra servir qualquer "projeto player" (mapa de jogo,
 // canal, conteúdo) — cada pessoa registra o próprio progresso, com data
 // automática. O admin pode ver o de qualquer um, pra acompanhar evolução.
-define('RANKING_FILE', POLARIS_SECRETS_DIR . '/ranking-desempenho.json');
+if (!defined('RANKING_FILE')) define('RANKING_FILE', POLARIS_SECRETS_DIR . '/ranking-desempenho.json');
 
 function polaris_ler_ranking() {
     if (!file_exists(RANKING_FILE)) return [];
@@ -3483,7 +3483,24 @@ function polaris_sandbox_conector($tipo, $params, $credenciais) {
 // caminho para os 4 conectores do stack real do negócio (bling_erp,
 // mercado_pago, zapi_whatsapp, woocommerce). O sandbox próprio do Polaris
 // continua cobrindo só Gmail/Discord/Telegram (menor risco).
-define('GE_CLI_PATH', __DIR__ . '/../../governed-executor/php/cli/execute_action.php');
+// Mesmo raciocínio de profundidade do config.php lá no topo: o deploy da
+// raiz (api/polaris.php) sobe 2 níveis até /home2/serg6465 e acha a pasta
+// irmã de polaris-secrets; um deploy em pasta separada (ex.: 3.0/api/)
+// está 1 nível mais fundo e precisa subir 3. Com o caminho fixo de 2
+// níveis, o deploy da 3.0 apontava pra DENTRO da raiz web — lugar errado
+// e público. Primeiro candidato é exatamente o caminho de sempre, então
+// a raiz nunca muda de comportamento.
+$geCliCandidatos = [
+    __DIR__ . '/../../governed-executor/php/cli/execute_action.php',
+    __DIR__ . '/../../../governed-executor/php/cli/execute_action.php',
+];
+$geCliEncontrado = null;
+foreach ($geCliCandidatos as $geCliCandidato) {
+    if (file_exists($geCliCandidato)) { $geCliEncontrado = $geCliCandidato; break; }
+}
+// Sem nenhum candidato, mantém o caminho de sempre — polaris_ge_execute()
+// já trata a ausência com fail closed e mensagem clara.
+if (!defined('GE_CLI_PATH')) define('GE_CLI_PATH', $geCliEncontrado ?? $geCliCandidatos[0]);
 
 function polaris_ge_execute($currentUserSlug, $tokenGE, $connector, $acao, $params) {
     if (!file_exists(GE_CLI_PATH)) {
@@ -3499,12 +3516,15 @@ function polaris_ge_execute($currentUserSlug, $tokenGE, $connector, $acao, $para
     // isso viraria $argv do processo filho, visível via `ps aux` pra qualquer
     // outro usuário do mesmo servidor compartilhado enquanto o processo roda.
     // Tudo sensível segue só pelo stdin (mesma técnica de polaris_sandbox_conector()).
-    // O execute_action.php do Governed Executor precisa ler esse payload de
-    // php://stdin em vez de $argv — ver nota em WORK_LOG.md.
+    // Confirmado contra o execute_action.php real do Governed Executor: ele já
+    // lê STDIN como modo padrão (o modo $argv lá é legado, só pra teste manual
+    // no terminal). A chave da ação vai como 'action' porque é esse o nome que
+    // o isset() de validação dele exige — mandar 'acao' fazia o executor
+    // recusar o payload inteiro e sair com erro antes de qualquer checagem.
     $payloadGe = json_encode([
         'token' => $tokenGE,
         'connector' => $connector,
-        'acao' => $acao,
+        'action' => $acao,
         'params' => $params,
         'session_id' => $sessionId,
     ]);
@@ -3675,7 +3695,7 @@ if (($body['acao'] ?? '') === 'ver_steam_perfil') {
 // --- MEUS CONTATOS: agenda pessoal dentro do Polaris — cada pessoa só
 // vê a própria. Pode vir do celular (app nativo, com permissão) ou ser
 // adicionado na mão. Fica criptografado, igual conector pessoal. ---
-define('CONTATOS_FILE', POLARIS_SECRETS_DIR . '/contatos-pessoais.enc');
+if (!defined('CONTATOS_FILE')) define('CONTATOS_FILE', POLARIS_SECRETS_DIR . '/contatos-pessoais.enc');
 function polaris_ler_contatos_pessoais() {
     if (!file_exists(CONTATOS_FILE)) return [];
     $encoded = @file_get_contents(CONTATOS_FILE);
@@ -3739,8 +3759,8 @@ if (($body['acao'] ?? '') === 'remover_contato') {
 
 // --- PERFIL: bio + foto, visível pra quem for autorizado (diferente do
 // "Sobre mim", que é privado). Foto vira arquivo real numa pasta própria. ---
-define('AVATARES_DIR', __DIR__ . '/../avatares');
-define('PERFIS_PUBLICOS_FILE', POLARIS_SECRETS_DIR . '/perfis-publicos.json');
+if (!defined('AVATARES_DIR')) define('AVATARES_DIR', __DIR__ . '/../avatares');
+if (!defined('PERFIS_PUBLICOS_FILE')) define('PERFIS_PUBLICOS_FILE', POLARIS_SECRETS_DIR . '/perfis-publicos.json');
 function polaris_ler_perfis_publicos() {
     if (!file_exists(PERFIS_PUBLICOS_FILE)) return [];
     return json_decode(@file_get_contents(PERFIS_PUBLICOS_FILE), true) ?: [];
@@ -3814,7 +3834,7 @@ if (($body['acao'] ?? '') === 'ver_perfis') {
 // dela usar nas respostas. Fica criptografado e só entra no contexto da
 // própria pessoa — nem o admin vê isso por aqui, propositalmente, pra
 // continuar sendo genuinamente voluntário. ---
-define('SOBRE_MIM_FILE', POLARIS_SECRETS_DIR . '/sobre-mim.enc');
+if (!defined('SOBRE_MIM_FILE')) define('SOBRE_MIM_FILE', POLARIS_SECRETS_DIR . '/sobre-mim.enc');
 
 function polaris_ler_sobre_mim_todos() {
     if (!file_exists(SOBRE_MIM_FILE)) return [];
@@ -3853,7 +3873,7 @@ if (($body['acao'] ?? '') === 'ver_sobre_mim') {
 // Usa a API pública "A Bíblia Digital" (abibliadigital.com.br), tradução
 // ACF (Almeida Corrigida Fiel — domínio público). Guarda em cache o
 // versículo do dia, pra não bater na API toda vez que alguém abrir.
-define('VERSICULO_CACHE_FILE', POLARIS_SECRETS_DIR . '/versiculo-do-dia.json');
+if (!defined('VERSICULO_CACHE_FILE')) define('VERSICULO_CACHE_FILE', POLARIS_SECRETS_DIR . '/versiculo-do-dia.json');
 
 // Banco próprio de devocionais — não depende de nenhuma API externa,
 // então nunca fica fora do ar. Versículos em domínio público (ACF),
@@ -3995,8 +4015,8 @@ if (($body['acao'] ?? '') === 'ver_biblioteca') {
 // Cada pessoa sobe o PRÓPRIO arquivo (que ela já comprou/possui
 // legalmente) — fica guardado só pra ela, fora de public_html, e só ela
 // consegue baixar/assistir/ler. Não é uma biblioteca compartilhada.
-define('ARQUIVOS_PESSOAIS_DIR', POLARIS_SECRETS_DIR . '/arquivos-pessoais');
-define('TAMANHO_MAX_ARQUIVO_PESSOAL', 20 * 1024 * 1024); // 20MB por arquivo
+if (!defined('ARQUIVOS_PESSOAIS_DIR')) define('ARQUIVOS_PESSOAIS_DIR', POLARIS_SECRETS_DIR . '/arquivos-pessoais');
+if (!defined('TAMANHO_MAX_ARQUIVO_PESSOAL')) define('TAMANHO_MAX_ARQUIVO_PESSOAL', 20 * 1024 * 1024); // 20MB por arquivo
 
 function polaris_pasta_usuario($slug) {
     $pasta = ARQUIVOS_PESSOAIS_DIR . '/' . preg_replace('/[^a-z0-9\-]/', '', $slug);
@@ -4087,7 +4107,7 @@ if (($body['acao'] ?? '') === 'ver_mencoes') {
 
 // --- Modo "registrar_download": o frontend chama isso sempre que alguém
 // baixa uma foto ou vídeo, pra ficar visível pro admin. ---
-define('VIDEOS_FILE', POLARIS_SECRETS_DIR . '/videos.json');
+if (!defined('VIDEOS_FILE')) define('VIDEOS_FILE', POLARIS_SECRETS_DIR . '/videos.json');
 
 function polaris_ler_videos() {
     if (!file_exists(VIDEOS_FILE)) return [];
@@ -4601,7 +4621,7 @@ if (($body['acao'] ?? '') === 'guia_verificar_acesso') {
 // já resolvida antes no polaris-live-location), então quem chama
 // 'jogo_verificar_acesso' não é o navegador da pessoa, é o SERVIDOR do
 // jogo, servidor-a-servidor, com o token que a pessoa mandou pra ele.
-define('POLARIS_AREA_JOGOS', 'jogos');
+if (!defined('POLARIS_AREA_JOGOS')) define('POLARIS_AREA_JOGOS', 'jogos');
 
 // --- Chamada pelo painel, pra decidir se mostra o card "Jogos" no menu
 // (e com qual URL) — mesmo padrão de guias_disponiveis. ---
@@ -4634,7 +4654,7 @@ if (($body['acao'] ?? '') === 'jogo_verificar_acesso') {
 // chamar a ElevenLabs de novo pra sempre a mesma frase. Não é conteúdo
 // sensível (é só o áudio de mensagens de sistema, iguais pra todo mundo),
 // mas fica fora de public_html mesmo assim, mais simples de não expor.
-define('VOZ_CACHE_DIR', POLARIS_SECRETS_DIR . '/voz-cache');
+if (!defined('VOZ_CACHE_DIR')) define('VOZ_CACHE_DIR', POLARIS_SECRETS_DIR . '/voz-cache');
 
 // --- Voz premium (ElevenLabs) — devolve o áudio (audio/mpeg) da resposta
 // da IA já dita em voz alta, com fallback silencioso: se
@@ -5204,7 +5224,7 @@ function polaris_historico_gastos($dias, $provedor = null) {
 //
 // Cada pessoa fica num arquivo .enc separado, fora de public_html,
 // criptografado com a mesma chave AES-256 do resto do sistema.
-define('PROFILES_DIR', POLARIS_SECRETS_DIR . '/perfis');
+if (!defined('PROFILES_DIR')) define('PROFILES_DIR', POLARIS_SECRETS_DIR . '/perfis');
 
 function polaris_slug($name) {
     $name = trim($name);
