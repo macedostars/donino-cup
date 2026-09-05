@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Roda a suíte inteira do polaris.php num comando só, com resumo e código
+# de saída único — pra CI ou pra conferir antes de subir alguma coisa.
+#
+# As suítes rodam SEMPRE em sequência, nunca em paralelo: cada uma sobe um
+# servidor PHP na sua própria porta e usa a própria pasta descartável, mas
+# a de concorrência dispara dezenas de processos e competiria por CPU com
+# as outras, deixando o resultado instável.
+#
+# Não precisa de banco: nenhuma das ações cobertas usa polaris_db(), que
+# só conecta sob demanda.
+#
+# Uso: bash tests/run_all.sh
+
+set -uo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+TOTAL=0
+FALHARAM=0
+declare -a RESULTADOS
+
+rodar() {
+  local titulo="$1" script="$2"
+  TOTAL=$((TOTAL + 1))
+  echo ""
+  echo "=== ${titulo} ==="
+  if bash "$script"; then
+    RESULTADOS+=("PASS  ${titulo}")
+  else
+    RESULTADOS+=("FALHOU  ${titulo}")
+    FALHARAM=$((FALHARAM + 1))
+  fi
+}
+
+echo "=== Sintaxe: php -l em todo PHP do repositório ==="
+ERROS_LINT=0
+while IFS= read -r arquivo; do
+  if ! php -l "$arquivo" > /dev/null 2>&1; then
+    echo "FALHA de sintaxe: $arquivo"
+    ERROS_LINT=$((ERROS_LINT + 1))
+  fi
+done < <(find . -name '*.php' -not -path './vendor/*' -not -path './.git/*')
+TOTAL=$((TOTAL + 1))
+if [ "$ERROS_LINT" -eq 0 ]; then
+  echo "PASS - php -l limpo"
+  RESULTADOS+=("PASS  Sintaxe (php -l)")
+else
+  RESULTADOS+=("FALHOU  Sintaxe (php -l) — ${ERROS_LINT} arquivo(s)")
+  FALHARAM=$((FALHARAM + 1))
+fi
+
+rodar "Auth e permissões"                tests/auth_permissoes_test.sh
+rodar "Caminho de dinheiro (rewards)"    tests/rewards_dinheiro_test.sh
+rodar "Concorrência no caminho de dinheiro" tests/concorrencia_dinheiro_test.sh
+
+echo ""
+echo "================= RESUMO ================="
+for linha in "${RESULTADOS[@]}"; do echo "$linha"; done
+echo "=========================================="
+echo "${TOTAL} suítes rodadas, ${FALHARAM} falharam."
+exit $((FALHARAM > 0))
