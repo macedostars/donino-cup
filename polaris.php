@@ -153,6 +153,19 @@ if (!defined('NOTIFICACOES_FILE')) define('NOTIFICACOES_FILE', POLARIS_SECRETS_D
 // só movendo a constante pra cima; a função continua onde estava.
 if (!defined('LIVROS_FILE')) define('LIVROS_FILE', POLARIS_SECRETS_DIR . '/pedidos-livros.json');
 
+// EXATAMENTE a mesma armadilha do LIVROS_FILE acima, com outra constante —
+// achada agora escrevendo o primeiro teste do kill switch. AUDITORIA_FILE
+// vivia perto de polaris_registrar_auditoria(), lá pela linha 1030, mas
+// quatro chamadas acontecem ANTES disso e terminam em exit: ligar e
+// desligar o kill switch, trocar o modo teste/produção, e marcar item do
+// monitoramento. Em PHP 8 constante indefinida é Error fatal, não aviso:
+// as quatro respondiam HTTP 500 com corpo vazio. O estado até era gravado
+// (acontece antes da auditoria), então o freio funcionava — mas quem
+// apertava recebia erro em vez de confirmação, justo na hora em que
+// ambiguidade é o que menos se quer, e a auditoria da ação mais sensível
+// do sistema nunca era escrita. A função continua onde estava.
+if (!defined('AUDITORIA_FILE')) define('AUDITORIA_FILE', POLARIS_SECRETS_DIR . '/auditoria.json');
+
 // --- ADMINS EXTRAS: admins criados depois do lançamento, pelo Master
 // Admin, sem precisar editar config.php na mão a cada novo token. Cada
 // entrada já nasce com 'admin' => true (nunca 'master_admin' — esse
@@ -1026,10 +1039,11 @@ function polaris_db() {
 // pagamento for confirmado, é só chamar polaris_adicionar_saldo_extra().
 if (!defined('SALDOS_EXTRA_FILE')) define('SALDOS_EXTRA_FILE', POLARIS_SECRETS_DIR . '/saldos-extra.json');
 
-// --- AUDITORIA: todo uso de permissão admin fica registrado — quem,
-// quando, o quê. Isso inclui o próprio admin principal, sem exceção —
-// é o que dá valor probatório real, não só "confia em mim". ---
-if (!defined('AUDITORIA_FILE')) define('AUDITORIA_FILE', POLARIS_SECRETS_DIR . '/auditoria.json');
+// --- AUDITORIA: a constante AUDITORIA_FILE não mora mais aqui — subiu pro
+// topo do arquivo, junto das outras constantes de arquivo. Motivo em
+// detalhe lá em cima; resumo: o kill switch e o modo teste/produção
+// chamam polaris_registrar_auditoria() bem antes desta linha, e a
+// constante ainda não existia quando chegavam. A função continua aqui. ---
 function polaris_registrar_auditoria($quemSlug, $acao, $detalhe = '', $nivelConfirmacao = 'token') {
     $log = file_exists(AUDITORIA_FILE) ? (json_decode(@file_get_contents(AUDITORIA_FILE), true) ?: []) : [];
     $log[] = [

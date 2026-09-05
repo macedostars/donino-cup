@@ -53,6 +53,7 @@ fi
 
 rodar "Auth e permissões"                tests/auth_permissoes_test.sh
 rodar "Caminho de dinheiro (rewards)"    tests/rewards_dinheiro_test.sh
+rodar "Governança (kill switch, modo, auditoria)" tests/governanca_test.sh
 rodar "Concorrência no caminho de dinheiro" tests/concorrencia_dinheiro_test.sh
 
 echo ""
