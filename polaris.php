@@ -1116,21 +1116,76 @@ function polaris_saldo_extra_de($slug) {
     $saldos = polaris_ler_saldos_extra();
     return $saldos[$slug] ?? 0;
 }
+
+// ============================================================
+// TRANSAÇÃO ATÔMICA EM ARQUIVO JSON DE ESTADO
+// ============================================================
+// Achado testando o resgate de pontos com 10 pedidos em paralelo: o par
+// ler()/salvar() acima é seguro pra LEITURA e pra ESCRITA isoladas, mas
+// NÃO pra um ciclo ler-conferir-gravar. O LOCK_EX do file_put_contents
+// tranca só o instante da escrita — duas requisições conseguem ler o
+// mesmo saldo, as duas passam na conferência de "tem o suficiente?", e as
+// duas gravam. Na prova real, 500 pontos (R$ 5,00) viraram R$ 10,00.
+//
+// Isto aqui mantém o flock(LOCK_EX) durante o ciclo INTEIRO. Não é padrão
+// novo: é exatamente o que polaris_mp_ja_processado_ou_marca() em
+// conectores.php já fazia certo pro webhook do Mercado Pago — só estava
+// aplicado num caminho só.
+//
+// $mutador recebe o array atual e devolve [novoArray|null, retorno].
+// Devolver null no primeiro item significa "não grave nada" (ex.: saldo
+// insuficiente) — o arquivo fica intacto.
+//
+// Falha ao abrir/travar devolve [null, $seFalhar], que cada chamador
+// escolhe pra falhar no lado seguro: quem GASTA recebe false (não gasta e
+// não libera), quem CREDITA registra erro em vez de sumir com o crédito.
+function polaris_json_transacao($caminho, callable $mutador, $seFalhar = null) {
+    $fp = @fopen($caminho, 'c+');
+    if (!$fp) {
+        polaris_log_error('polaris_json_transacao: não consegui abrir ' . $caminho);
+        return [null, $seFalhar];
+    }
+    if (!flock($fp, LOCK_EX)) {
+        fclose($fp);
+        polaris_log_error('polaris_json_transacao: não consegui travar ' . $caminho);
+        return [null, $seFalhar];
+    }
+    $conteudo = stream_get_contents($fp);
+    $dados = $conteudo !== '' ? (json_decode($conteudo, true) ?: []) : [];
+    if (!is_array($dados)) $dados = [];
+
+    [$novos, $retorno] = $mutador($dados);
+
+    if ($novos !== null) {
+        ftruncate($fp, 0);
+        rewind($fp);
+        fwrite($fp, json_encode($novos));
+        fflush($fp);
+    }
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    return [$novos, $retorno];
+}
+
 // Tenta gastar do saldo extra — só desconta se tiver o suficiente. Devolve
-// true/false (deu pra cobrir ou não).
+// true/false (deu pra cobrir ou não). Conferência e desconto acontecem
+// dentro da mesma trava: duas chamadas simultâneas nunca gastam o mesmo
+// saldo duas vezes.
 function polaris_usar_saldo_extra($slug, $valor) {
-    $saldos = polaris_ler_saldos_extra();
-    $atual = $saldos[$slug] ?? 0;
-    if ($atual < $valor) return false;
-    $saldos[$slug] = round($atual - $valor, 4);
-    polaris_salvar_saldos_extra($saldos);
-    return true;
+    [, $ok] = polaris_json_transacao(SALDOS_EXTRA_FILE, function ($saldos) use ($slug, $valor) {
+        $atual = $saldos[$slug] ?? 0;
+        if ($atual < $valor) return [null, false];
+        $saldos[$slug] = round($atual - $valor, 4);
+        return [$saldos, true];
+    }, false); // não conseguiu travar => não gasta e não libera
+    return $ok === true;
 }
 function polaris_adicionar_saldo_extra($slug, $valor) {
-    $saldos = polaris_ler_saldos_extra();
-    $saldos[$slug] = round(($saldos[$slug] ?? 0) + $valor, 4);
-    polaris_salvar_saldos_extra($saldos);
-    return $saldos[$slug];
+    [, $novoSaldo] = polaris_json_transacao(SALDOS_EXTRA_FILE, function ($saldos) use ($slug, $valor) {
+        $saldos[$slug] = round(($saldos[$slug] ?? 0) + $valor, 4);
+        return [$saldos, $saldos[$slug]];
+    }, null); // null sinaliza falha; o erro já foi pro log
+    return $novoSaldo;
 }
 
 // ============================================================
@@ -1173,20 +1228,26 @@ function polaris_pontos_saldo($slug) {
     $pontos = polaris_ler_pontos_usuarios();
     return (int) ($pontos[$slug] ?? 0);
 }
+// Mesma trava do saldo extra — creditar e debitar pontos são leitura,
+// conferência e escrita dentro de um flock só (ver polaris_json_transacao).
 function polaris_pontos_creditar($slug, $quantidade) {
-    $pontos = polaris_ler_pontos_usuarios();
-    $pontos[$slug] = (int) ($pontos[$slug] ?? 0) + (int) $quantidade;
-    polaris_salvar_pontos_usuarios($pontos);
-    return $pontos[$slug];
+    [, $novoTotal] = polaris_json_transacao(PONTOS_USUARIOS_FILE, function ($pontos) use ($slug, $quantidade) {
+        $pontos[$slug] = (int) ($pontos[$slug] ?? 0) + (int) $quantidade;
+        return [$pontos, $pontos[$slug]];
+    }, null);
+    return $novoTotal;
 }
 // Devolve false se não tiver saldo suficiente (nunca deixa negativo).
+// A conferência e o débito ocorrem sob a mesma trava: era exatamente aqui
+// que 10 resgates simultâneos de 500 pontos creditavam o dobro.
 function polaris_pontos_debitar($slug, $quantidade) {
-    $pontos = polaris_ler_pontos_usuarios();
-    $atual = (int) ($pontos[$slug] ?? 0);
-    if ($atual < $quantidade) return false;
-    $pontos[$slug] = $atual - (int) $quantidade;
-    polaris_salvar_pontos_usuarios($pontos);
-    return true;
+    [, $ok] = polaris_json_transacao(PONTOS_USUARIOS_FILE, function ($pontos) use ($slug, $quantidade) {
+        $atual = (int) ($pontos[$slug] ?? 0);
+        if ($atual < $quantidade) return [null, false];
+        $pontos[$slug] = $atual - (int) $quantidade;
+        return [$pontos, true];
+    }, false); // não conseguiu travar => não debita e não libera resgate
+    return $ok === true;
 }
 
 function polaris_ler_codigos_indicacao() {
