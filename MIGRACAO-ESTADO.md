@@ -74,6 +74,45 @@ Converter cada um é mecânico: trocar o par ler/escrever por uma chamada a
 `polaris_json_transacao()` com a mutação dentro. O que dá trabalho é o
 teste — e sem o teste visto falhando antes, a conversão não prova nada.
 
+## As duas instalações dividem o mesmo estado
+
+O `polaris.php` procura o `config.php` em duas profundidades, e
+`POLARIS_SECRETS_DIR` é o diretório de onde ele achou. A instalação da raiz
+chega em `polaris-secrets/` por `../../`; a da pasta `3.0/` chega na **mesma
+pasta** por `../../../`.
+
+Ou seja: as duas leem e gravam os mesmos 33 arquivos. Mesmos tokens, mesmo
+saldo de pontos, mesmo kill switch, mesma auditoria, mesmo contador de
+tentativas de login. Isso é bom — não há duas verdades — mas tem duas
+consequências que não são óbvias.
+
+**A primeira: o kill switch é compartilhado.** Ligá-lo na instalação
+"silenciosa" derruba a outra junto. Não é um ambiente de teste isolado; é um
+segundo endereço para o mesmo sistema.
+
+**A segunda: enquanto as duas rodarem código diferente, as correções de
+concorrência não valem.** A trava de arquivo do PHP é *consultiva*: só
+funciona se todos os escritores pedirem. `polaris_json_transacao()` segura o
+`flock` durante o ciclo inteiro, mas o código antigo lê com
+`file_get_contents()` sem trava nenhuma — e leitura não é bloqueada por
+trava consultiva. Então o antigo lê um valor velho, espera a trava para
+gravar, e escreve por cima do que o novo acabou de salvar.
+
+Medido com 20 créditos de 10 pontos, que deveriam somar 200:
+
+| Quem escreve | Resultado |
+|---|---|
+| Só o código novo | 200, 200, 200 |
+| Novo e antigo juntos | 200, 30, 150 |
+
+Numa das rodadas, 170 dos 200 pontos se perderam. Na prática o risco é
+proporcional ao movimento simultâneo nas duas instalações — baixo quando uma
+delas quase não é usada — mas quando acontece, some calado.
+
+**Conclusão operacional:** o estado misto não é um lugar para ficar. Subir o
+mesmo arquivo para as duas instalações é o que faz as correções valerem, e
+não custa nada além do envio: é o mesmo arquivo, sem uma linha de diferença.
+
 ## Os 33 domínios
 
 Os quatro primeiros são os que doem se um registro se perde. Os últimos
