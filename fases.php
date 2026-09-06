@@ -26,7 +26,20 @@ declare(strict_types=1);
  *   define('ADMIN_TOKEN', '...');
  * Ver config-referencia-completo.php para o restante do template.
  */
-require_once(__DIR__ . '/../../polaris-secrets/config.php');
+// Duas profundidades, como polaris.php e conectores.php: raiz (api/) sobe 2
+// níveis, deploy em pasta separada (3.0/api/) sobe 3. Sem isso o arquivo
+// morre com erro fatal fora da raiz, antes de emitir qualquer JSON.
+$fasesConfigEncontrado = null;
+foreach ([__DIR__ . '/../../polaris-secrets/config.php', __DIR__ . '/../../../polaris-secrets/config.php'] as $fasesCandidato) {
+    if (is_file($fasesCandidato)) { $fasesConfigEncontrado = $fasesCandidato; break; }
+}
+if ($fasesConfigEncontrado === null) {
+    http_response_code(500);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => false, 'erro' => 'Configuração não encontrada (polaris-secrets).']);
+    exit;
+}
+require_once($fasesConfigEncontrado);
 
 header('Content-Type: application/json; charset=utf-8');
 

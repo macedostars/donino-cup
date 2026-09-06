@@ -26,7 +26,28 @@
 //    (troca SEU_USUARIO pelo usuário certo do seu cPanel)
 // ============================================================
 
-require_once __DIR__ . '/../../polaris-secrets/config.php';
+// Mesma busca de profundidade do polaris.php: um deploy na raiz
+// (starspolaris.com/api/) sobe 2 níveis até /home2/serg6465 e acha a pasta
+// irmã polaris-secrets; um deploy em pasta separada (ex.: 3.0/api/) está 1
+// nível mais fundo e precisa subir 3. Com o caminho fixo de 2 níveis, este
+// script morria calado fora da raiz — e um backup que não roda é pior que
+// nenhum, porque ninguém percebe.
+$polarisBackupSecretsDir = null;
+foreach ([__DIR__ . '/../../polaris-secrets', __DIR__ . '/../../../polaris-secrets'] as $candidatoSecrets) {
+    if (is_dir($candidatoSecrets) && is_file($candidatoSecrets . '/config.php')) {
+        $polarisBackupSecretsDir = $candidatoSecrets;
+        break;
+    }
+}
+if ($polarisBackupSecretsDir === null) {
+    // error_log em vez de STDERR: a constante STDERR só existe na SAPI CLI, e
+    // a checagem de CLI deste script vem mais abaixo — escrever nela aqui
+    // quebraria o próprio aviso quando alguém abrisse o arquivo pelo navegador.
+    error_log('backup.php: pasta polaris-secrets nao encontrada a partir de ' . __DIR__);
+    if (php_sapi_name() !== 'cli') { http_response_code(500); }
+    exit(1);
+}
+require_once $polarisBackupSecretsDir . '/config.php';
 
 // Só roda por linha de comando (CRON), nunca pelo navegador — proteção
 // extra, já que esse script mexe com arquivo sensível.
@@ -36,7 +57,7 @@ if (php_sapi_name() !== 'cli') {
     exit;
 }
 
-$pastaSecrets = __DIR__ . '/../../polaris-secrets';
+$pastaSecrets = $polarisBackupSecretsDir;
 $pastaBackups = $pastaSecrets . '/backups';
 if (!is_dir($pastaBackups)) mkdir($pastaBackups, 0700, true);
 
