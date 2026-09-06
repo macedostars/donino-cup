@@ -13,3 +13,7 @@ vendor/
 node_modules/
 dist/
 build/
+
+# Grafo de conhecimento gerado pelo /graphify — saída de ferramenta,
+# reconstruível a partir do código. Não versionado de propósito.
+graphify-out/
