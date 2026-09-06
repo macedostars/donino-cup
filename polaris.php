@@ -166,6 +166,23 @@ if (!defined('LIVROS_FILE')) define('LIVROS_FILE', POLARIS_SECRETS_DIR . '/pedid
 // do sistema nunca era escrita. A função continua onde estava.
 if (!defined('AUDITORIA_FILE')) define('AUDITORIA_FILE', POLARIS_SECRETS_DIR . '/auditoria.json');
 
+// --- ERROR_LOG_FILE sobe pra cá pelo MESMO motivo, e a armadilha foi
+// reintroduzida por mim: as portas de estado (polaris_json_ler,
+// polaris_json_escrever, polaris_json_transacao) chamam polaris_log_error()
+// quando falham, e polaris_log_error() usa esta constante. Só que três
+// dessas chamadas rodam no TOPO do arquivo — o registro de atividade e o
+// limitador de taxa, por volta das linhas 948 e 987 — bem antes de onde a
+// constante era definida (linha ~1003).
+//
+// Em PHP 8 constante indefinida é Error fatal, não aviso. Então uma falha
+// pequena e recuperável (não conseguir abrir o arquivo de limite) virava
+// tela branca no lugar de seguir em frente. Antes destas portas existirem,
+// aquele trecho fazia 'return true' e a vida continuava.
+//
+// É a terceira vez que este arquivo pisa nesta pedra: LIVROS_FILE e
+// AUDITORIA_FILE vieram para cá pela mesma razão. ---
+if (!defined('ERROR_LOG_FILE')) define('ERROR_LOG_FILE', POLARIS_SECRETS_DIR . '/error.log');
+
 // --- ADMINS EXTRAS: admins criados depois do lançamento, pelo Master
 // Admin, sem precisar editar config.php na mão a cada novo token. Cada
 // entrada já nasce com 'admin' => true (nunca 'master_admin' — esse
@@ -1000,7 +1017,6 @@ $body = $corpoBrutoKillSwitch;
 // Cada usuário tem seu PRÓPRIO arquivo de memória — a conversa de uma
 // pessoa nunca aparece pra outra.
 if (!defined('MEMORY_FILE')) define('MEMORY_FILE', POLARIS_SECRETS_DIR . '/memory-' . $currentUserSlug . '.enc');
-if (!defined('ERROR_LOG_FILE')) define('ERROR_LOG_FILE', POLARIS_SECRETS_DIR . '/error.log');
 if (!defined('COST_FILE')) define('COST_FILE', POLARIS_SECRETS_DIR . '/cost.json');
 
 // --- BANCO DE DADOS MySQL (schema.sql) ---
