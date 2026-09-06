@@ -58,6 +58,7 @@ rodar "Porta única de estado"             tests/porta_unica_test.sh
 rodar "Estado em arquivo (cifra e limitador)" tests/estado_test.sh
 rodar "Entrada real (router, 2 pastas)"  tests/entrada_real_test.sh
 rodar "Cliente WooCommerce"              tests/woocommerce_test.sh
+rodar "Contexto das decisões"            tests/contexto_decisoes_test.sh
 rodar "Robustez quando o disco falha"    tests/robustez_test.sh
 rodar "Concorrência no caminho de dinheiro" tests/concorrencia_dinheiro_test.sh
 

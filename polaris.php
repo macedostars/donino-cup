@@ -5667,6 +5667,107 @@ if ($profileContext) {
     $systemPrompt .= $profileContext;
 }
 
+// ============================================================
+// CONTEXTO DAS DECISÕES — o porquê, não só o quê
+// ============================================================
+// O que melhora a resposta do agente quase nunca é acesso a mais arquivo.
+// É acesso ao HISTÓRICO DAS DECISÕES: o que já foi escolhido, e por quê.
+// Sem isso ele sugere caminho que já foi tentado e recusado, e não sabe
+// explicar o motivo de uma escolha quando alguém pergunta.
+//
+// Estes documentos são conteúdo do repositório, não estado: sobem junto com
+// o código e nunca são escritos em execução. Por isso ficam fora das portas
+// de estado — não há o que migrar para banco aqui.
+//
+// TRÊS LIMITES, e cada um por um motivo concreto:
+//
+//   1. SÓ PARA ADMIN. O prompt é o mesmo para todo mundo que conversa com o
+//      Polaris. Decisão de arquitetura não ajuda quem pergunta sobre
+//      chinelo, e detalhe de infraestrutura ajuda quem estiver sondando.
+//
+//   2. TETO DE TAMANHO. O WORK_LOG.md tem 1.700 linhas, perto de 26 mil
+//      tokens. Colar inteiro custaria caro em TODA mensagem. Entra só a
+//      cauda, que é onde estão as decisões recentes — e a cauda é o que
+//      importa, porque decisão velha já virou código.
+//
+//   3. CAMINHO DO SERVIDOR REDIGIDO. O log cita a pasta real da conta.
+//      Não ajuda a responder nada e ajuda quem não deveria.
+//
+//   4. FORA DA RAIZ WEB, SEMPRE. Este é o limite que quase me escapou: a
+//      primeira versão procurava o documento ao lado do polaris.php, isto
+//      é, DENTRO de public_html. Ali o servidor entrega arquivo .md como
+//      texto puro pra quem pedir — bastaria abrir /api/WORK_LOG.md pra ler
+//      o registro de engenharia inteiro, sem token nenhum. Por isso a busca
+//      acontece só na polaris-secrets, a mesma pasta do config.php, que
+//      vive fora da raiz web justamente por isso.
+
+function polaris_doc_decisao($nome) {
+    if (!defined('POLARIS_SECRETS_DIR')) return null;
+    // Nome fixo, nunca vindo de requisição — mas basename() de qualquer
+    // jeito, pra que um dia alguém não passe '../../algo' por aqui.
+    $candidato = POLARIS_SECRETS_DIR . '/' . basename($nome);
+    return is_file($candidato) ? $candidato : null;
+}
+
+function polaris_redigir_interno($texto) {
+    // Caminho e nome da conta no servidor.
+    return preg_replace('#/home\d*/[A-Za-z0-9_.-]+#', '/pasta-do-servidor', $texto);
+}
+
+// Devolve o bloco pronto pra colar no prompt, ou string vazia se não houver
+// documento nenhum. Nunca lança: documento ausente é o caso normal em
+// instalação que só recebeu os .php.
+function polaris_contexto_decisoes($limiteBytes = 12000) {
+    $blocos = [];
+    $restante = max(0, (int) $limiteBytes);
+
+    // O plano de estado vem primeiro e inteiro se couber: é o documento mais
+    // denso em decisão por linha.
+    $caminho = polaris_doc_decisao('MIGRACAO-ESTADO.md');
+    if ($caminho !== null && $restante > 500) {
+        $txt = (string) @file_get_contents($caminho);
+        if ($txt !== '') {
+            $txt = polaris_redigir_interno(substr($txt, 0, $restante));
+            $blocos[] = "--- MIGRACAO-ESTADO.md (onde o estado mora e como sai daqui) ---\n" . $txt;
+            $restante -= strlen($txt);
+        }
+    }
+
+    // Do registro de trabalho entra a CAUDA. Recorta na quebra de linha pra
+    // não começar no meio de uma frase.
+    $caminho = polaris_doc_decisao('WORK_LOG.md');
+    if ($caminho !== null && $restante > 500) {
+        $txt = (string) @file_get_contents($caminho);
+        if ($txt !== '') {
+            if (strlen($txt) > $restante) {
+                $txt = substr($txt, -$restante);
+                $corte = strpos($txt, "\n");
+                if ($corte !== false) $txt = substr($txt, $corte + 1);
+            }
+            $blocos[] = "--- WORK_LOG.md (entradas mais recentes) ---\n" . polaris_redigir_interno($txt);
+        }
+    }
+
+    if (!$blocos) return '';
+
+    return "=== CONTEXTO DAS DECISÕES DO PROJETO ===\n"
+         . "Abaixo estão trechos dos documentos onde ficam registradas as decisões\n"
+         . "tomadas neste projeto e o motivo de cada uma. Use isto para não propor\n"
+         . "caminho que já foi tentado e recusado, e para lembrar o porquê de uma\n"
+         . "escolha quando alguém perguntar.\n"
+         . "Se a resposta depender de algo que não está escrito aqui, responda que não está registrado.\n"
+         . "Não invente o motivo de uma decisão.\n\n"
+         . implode("\n\n", $blocos);
+}
+
+// Só admin recebe. Ver os três limites no bloco acima.
+if ($currentUserIsAdmin) {
+    $contextoDecisoes = polaris_contexto_decisoes();
+    if ($contextoDecisoes !== '') {
+        $systemPrompt .= "\n\n" . $contextoDecisoes;
+    }
+}
+
 // --- Escolhe automaticamente o modelo mais barato que resolve a pergunta ---
 // Perguntas simples e curtas vão pro Haiku (bem mais barato); perguntas que
 // pedem análise/estratégia/explicação, ou muito longas, vão pro Sonnet.
