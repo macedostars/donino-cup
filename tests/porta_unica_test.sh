@@ -88,7 +88,8 @@ DOMINIOS=(
   polaris_checkout_ler_planos_usuarios polaris_checkout_registrar_auditoria
   polaris_checkout_detectar_abuso   polaris_core_registrar_falha_login
   polaris_core_ip_bloqueado         polaris_core_ler_admins_extra
-  polaris_core_ler_precadastros
+  polaris_core_ler_precadastros    polaris_conector_registrar_sucesso
+  polaris_conector_ultimo_sucesso  polaris_woo_get
 )
 php "$ROOT_DIR/tests/extrair_funcoes.php" "$AREA/dominios.php" "${DOMINIOS[@]}" > /dev/null || exit 1
 for chamada in file_get_contents file_put_contents fopen; do
@@ -99,7 +100,7 @@ done
 echo ""
 echo "=== Placar ==="
 echo "    ${#DOMINIOS[@]} funções de domínio cobertas, em 6 arquivos"
-check "a lista não encolheu" "1" "$([ "${#DOMINIOS[@]}" -ge 67 ] && echo 1 || echo 0)"
+check "a lista não encolheu" "1" "$([ "${#DOMINIOS[@]}" -ge 70 ] && echo 1 || echo 0)"
 
 echo ""
 if [ "$FAILED" -eq 0 ]; then

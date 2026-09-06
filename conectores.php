@@ -145,20 +145,13 @@ function polaris_fundo_infra_reservar($valorReservado) {
 // real já confirmou sucesso — nunca antes, nunca em caso de erro.
 // ------------------------------------------------------------
 function polaris_conector_registrar_sucesso($plataforma) {
-    $arq = POLARIS_SECRETS_DIR . '/conectores-ultimo-sucesso.json';
-    $fp = @fopen($arq, 'c+');
-    if (!$fp) return;
-    if (!flock($fp, LOCK_EX)) { fclose($fp); return; }
-    $conteudo = stream_get_contents($fp);
-    $dados = $conteudo ? (json_decode($conteudo, true) ?: []) : [];
-    if (!is_array($dados)) $dados = [];
-    $dados[$plataforma] = time();
-    ftruncate($fp, 0);
-    rewind($fp);
-    fwrite($fp, json_encode($dados));
-    fflush($fp);
-    flock($fp, LOCK_UN);
-    fclose($fp);
+    // Já estava correto à mão (segurava a trava no ciclo inteiro). Passa
+    // pela porta pelo mesmo motivo dos outros: não sobrar exceção.
+    polaris_json_transacao(POLARIS_SECRETS_DIR . '/conectores-ultimo-sucesso.json',
+        function ($dados) use ($plataforma) {
+            $dados[$plataforma] = time();
+            return [$dados, null];
+        });
 }
 function polaris_conector_ultimo_sucesso($plataforma) {
     $dados = polaris_json_ler(POLARIS_SECRETS_DIR . '/conectores-ultimo-sucesso.json');
@@ -864,6 +857,180 @@ function polaris_mp_buscar_pagamento($paymentId) {
     if ($codigoHttp !== 200) return null;
     return json_decode($resposta, true);
 }
+
+// ============================================================
+// WOOCOMMERCE — leitura da loja
+// ============================================================
+// DE ONDE VEIO A FORMA DESTA API: do código-fonte do servidor MCP
+// wppoland/woocommerce-mcp (MIT), lido em 06/09/2026 no commit dd49144.
+// Endereços, parâmetros aceitos e nomes de campo abaixo saíram de lá, não
+// de memória. O que aquele projeto faz em TypeScript para um cliente MCP,
+// isto faz em PHP direto — sem processo Node, sem nada novo no servidor.
+//
+// AUTENTICAÇÃO: consumer_key e consumer_secret vão na QUERY STRING, sobre
+// HTTPS. É o esquema oficial da API REST do WooCommerce, e traz duas
+// consequências que este arquivo trata:
+//   1. http:// é RECUSADO aqui. A chave viajaria legível na rede.
+//   2. a URL montada nunca entra em mensagem de erro nem em log, porque
+//      levaria a chave junto.
+//
+// Gere as chaves em WooCommerce > Ajustes > Avançado > API REST > Adicionar
+// chave, com permissão SOMENTE LEITURA. Nada aqui escreve na loja.
+//
+// No config.php do servidor:
+//   define('WOO_URL', 'https://sualoja.com.br');
+//   define('WOO_CONSUMER_KEY', 'ck_...');
+//   define('WOO_CONSUMER_SECRET', 'cs_...');
+
+function polaris_woo_configurado() {
+    return polaris_conector_configurado('WOO_URL')
+        && polaris_conector_configurado('WOO_CONSUMER_KEY')
+        && polaris_conector_configurado('WOO_CONSUMER_SECRET');
+}
+
+// Chamada crua a um recurso da API. Devolve sempre o mesmo formato:
+// ['ok' => bool, 'dados' => mixed|null, 'erro' => string|null, 'http' => int]
+//
+// Diferente de alguns conectores antigos deste arquivo, esta função NÃO
+// devolve ok=true sem olhar o código HTTP. Uma loja que responde 401 por
+// chave errada devolveria um corpo de erro que, tratado como sucesso,
+// viraria indicador vazio no painel sem ninguém entender por quê.
+function polaris_woo_get($recurso, array $params = [], $namespace = 'wc/v3') {
+    if (!polaris_woo_configurado()) {
+        return ['ok' => false, 'dados' => null, 'http' => 0,
+                'erro' => 'WooCommerce ainda não configurado — adicione WOO_URL, WOO_CONSUMER_KEY e WOO_CONSUMER_SECRET no config.php'];
+    }
+
+    $base = rtrim(trim(WOO_URL), '/');
+    // HTTPS obrigatório, com uma exceção só: o laço local (127.0.0.1 e
+    // localhost). Ali o tráfego não chega a sair da máquina, então não há
+    // rede onde a chave possa ser lida — e é o que permite testar este
+    // cliente contra uma loja de mentira sem afrouxar a regra de verdade.
+    $ehLocal = (bool) preg_match('#^http://(127\.0\.0\.1|localhost)(:\d+)?(/|$)#i', $base);
+    if (stripos($base, 'https://') !== 0 && !$ehLocal) {
+        return ['ok' => false, 'dados' => null, 'http' => 0,
+                'erro' => 'WOO_URL precisa começar com https:// — a chave da API viaja na URL e em http:// iria legível pela rede'];
+    }
+
+    // Só o namespace público entra sem chave (posts do WordPress).
+    if ($namespace === 'wc/v3') {
+        $params['consumer_key'] = WOO_CONSUMER_KEY;
+        $params['consumer_secret'] = WOO_CONSUMER_SECRET;
+    }
+    $params = array_filter($params, fn($v) => $v !== null && $v !== '');
+
+    $url = $base . '/wp-json/' . $namespace . '/' . ltrim($recurso, '/')
+         . '?' . http_build_query($params);
+
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        // Lido com defined() em vez de exigir a constante: constante
+        // indefinida em PHP 8 é Error fatal, e este arquivo já pagou esse
+        // preço três vezes. O padrão vale se ninguém definir nada.
+        CURLOPT_TIMEOUT        => defined('WOO_TIMEOUT_SEGUNDOS') ? (int) WOO_TIMEOUT_SEGUNDOS : 20,
+        CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_HTTPHEADER     => ['Accept: application/json'],
+        CURLOPT_USERAGENT      => 'Polaris/1.0 (+starspolaris.com)',
+    ]);
+    $corpo = curl_exec($ch);
+    $http  = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $erroRede = curl_error($ch);
+    curl_close($ch);
+
+    // A partir daqui a $url nunca mais é citada: ela contém a chave.
+    if ($corpo === false) {
+        return ['ok' => false, 'dados' => null, 'http' => 0,
+                'erro' => 'Não consegui falar com a loja: ' . $erroRede];
+    }
+
+    $dados = json_decode($corpo, true);
+
+    if ($http < 200 || $http >= 300) {
+        $msg = is_array($dados) && isset($dados['message']) ? $dados['message'] : 'sem detalhe';
+        $dica = '';
+        if ($http === 401) $dica = ' (chave ou segredo recusados — confira em Ajustes > Avançado > API REST)';
+        if ($http === 404) $dica = ' (endereço não encontrado — a loja tem a API REST ligada e links permanentes ativos?)';
+        return ['ok' => false, 'dados' => null, 'http' => $http,
+                'erro' => "A loja respondeu {$http}: {$msg}{$dica}"];
+    }
+
+    if (!is_array($dados)) {
+        return ['ok' => false, 'dados' => null, 'http' => $http,
+                'erro' => 'A loja respondeu ' . $http . ' mas o corpo não é JSON — confira se WOO_URL aponta para a loja e não para uma página de login ou cache'];
+    }
+
+    polaris_conector_registrar_sucesso('woocommerce');
+    return ['ok' => true, 'dados' => $dados, 'erro' => null, 'http' => $http];
+}
+
+// --- Produtos ---------------------------------------------------------
+// Campos devolvidos conferidos no código do MCP: id, name, sku, price,
+// stock_status, permalink.
+function polaris_woo_produtos($busca = null, $porPagina = 10, $status = null) {
+    $porPagina = max(1, min(100, (int) $porPagina));
+    $valid = ['any', 'draft', 'pending', 'private', 'publish'];
+    if ($status !== null && !in_array($status, $valid, true)) {
+        return ['ok' => false, 'dados' => null, 'http' => 0,
+                'erro' => 'status inválido; aceita: ' . implode(', ', $valid)];
+    }
+    $r = polaris_woo_get('products', ['search' => $busca, 'per_page' => $porPagina, 'status' => $status]);
+    if (!$r['ok']) return $r;
+    $r['dados'] = array_map(fn($p) => [
+        'id'           => $p['id']           ?? null,
+        'nome'         => $p['name']         ?? null,
+        'sku'          => $p['sku']          ?? null,
+        'preco'        => $p['price']        ?? null,
+        'estoque'      => $p['stock_status'] ?? null,
+        'link'         => $p['permalink']    ?? null,
+    ], $r['dados']);
+    return $r;
+}
+
+function polaris_woo_produto($id) {
+    $id = (int) $id;
+    if ($id <= 0) return ['ok' => false, 'dados' => null, 'http' => 0, 'erro' => 'id de produto inválido'];
+    return polaris_woo_get('products/' . $id);
+}
+
+// --- Pedidos ----------------------------------------------------------
+// A lista de status saiu do enum do MCP. 'refunded' e 'cancelled' são o
+// que torna a taxa de devolução calculável.
+function polaris_woo_pedidos($porPagina = 10, $status = null) {
+    $porPagina = max(1, min(100, (int) $porPagina));
+    $valid = ['any', 'pending', 'processing', 'on-hold', 'completed', 'cancelled', 'refunded', 'failed'];
+    if ($status !== null && !in_array($status, $valid, true)) {
+        return ['ok' => false, 'dados' => null, 'http' => 0,
+                'erro' => 'status inválido; aceita: ' . implode(', ', $valid)];
+    }
+    $r = polaris_woo_get('orders', [
+        'per_page' => $porPagina, 'status' => $status,
+        'orderby'  => 'date',     'order'  => 'desc',
+    ]);
+    if (!$r['ok']) return $r;
+    $r['dados'] = array_map(fn($o) => [
+        'id'      => $o['id']           ?? null,
+        'numero'  => $o['number']       ?? null,
+        'status'  => $o['status']       ?? null,
+        'total'   => $o['total']        ?? null,
+        'moeda'   => $o['currency']     ?? null,
+        'data'    => $o['date_created'] ?? null,
+        'cliente' => $o['billing']['email'] ?? null,
+    ], $r['dados']);
+    return $r;
+}
+
+// --- Relatório de vendas ---------------------------------------------
+// É o que alimenta Vendas e Ticket médio do Dashboard Executivo.
+function polaris_woo_relatorio_vendas($periodo = 'week') {
+    $valid = ['week', 'month', 'last_month', 'year'];
+    if (!in_array($periodo, $valid, true)) {
+        return ['ok' => false, 'dados' => null, 'http' => 0,
+                'erro' => 'periodo inválido; aceita: ' . implode(', ', $valid)];
+    }
+    return polaris_woo_get('reports/sales', ['period' => $periodo]);
+}
+
 
 // ------------------------------------------------------------
 // A PARTIR DAQUI: só roda quando conectores.php é acessado DIRETO
