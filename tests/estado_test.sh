@@ -54,7 +54,8 @@ define('T_LIXO',    __DIR__ . '/lixo.json');
 define('TENTATIVAS_LOGIN_FILE',  __DIR__ . '/tentativas.json');
 define('NOTIFICACOES_FILE',      __DIR__ . '/notificacoes.json');
 define('COST_FILE',              __DIR__ . '/custos.json');
-function polaris_log_error($m) {} // silencioso no teste
+function polaris_log_error($m) {}   // silencioso no teste
+function polaris_estado_log($m) {}  // idem, usado pelas portas em estado.php
 require __DIR__ . '/funcoes.php';
 PHP
 

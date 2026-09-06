@@ -6,7 +6,15 @@
 // Core (roteamento/permissão), não duplica nem substitui o log de ações
 // administrativas internas do endpoint legado.
 function polaris_core_registrar_auditoria($usuarioSlug, $moduloSlug, $acao, $nivelPermissao, $exigiuConfirmacao, $confirmado, $status) {
-    polaris_core_db()->prepare(
+    $pdo = polaris_core_db();
+    if ($pdo === null) {
+        // Sem banco não há onde gravar. Vai pro log do servidor para a
+        // linha não sumir sem deixar rastro nenhum.
+        error_log('log_auditoria_core (banco fora): ' . json_encode(
+            [$usuarioSlug, $moduloSlug, $acao, $nivelPermissao, $status]));
+        return false;
+    }
+    $pdo->prepare(
         'INSERT INTO log_auditoria_core
             (usuario_slug, modulo_slug, acao, nivel_permissao, confirmacao_exigida, confirmado, status, ip)
          VALUES (:slug, :modulo, :acao, :nivel, :exigiu, :confirmado, :status, :ip)'
@@ -24,6 +32,7 @@ function polaris_core_registrar_auditoria($usuarioSlug, $moduloSlug, $acao, $niv
 
 function polaris_core_listar_auditoria($limite = 100, $slugFiltro = null, $moduloFiltro = null) {
     $pdo = polaris_core_db();
+    if ($pdo === null) return [];
     $sql = 'SELECT * FROM log_auditoria_core WHERE 1=1';
     $params = [];
     if ($slugFiltro !== null) { $sql .= ' AND usuario_slug = :slug'; $params['slug'] = $slugFiltro; }

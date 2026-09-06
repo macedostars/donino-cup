@@ -39,7 +39,24 @@ declare(strict_types=1);
 // conectores.php no servidor — precisa de polaris_mp_criar_preferencia()
 // de conectores.php, por isso fica nessa profundidade, não na raiz
 // como cadastro.php).
-require_once(__DIR__ . '/../../polaris-secrets/config.php');
+// Duas profundidades, mesmo padrão do polaris.php e do identidade.php: a
+// instalação da raiz acha o config em ../../, a da pasta 3.0 em ../../../.
+// Este arquivo tinha profundidade FIXA e por isso morria na 3.0 antes de
+// executar uma linha sequer — o checkout inteiro ficava fora do ar lá, em
+// silêncio, porque ninguém o testava.
+$polarisCheckoutConfig = null;
+foreach ([__DIR__ . '/../../polaris-secrets/config.php',
+          __DIR__ . '/../../../polaris-secrets/config.php'] as $candidato) {
+    if (file_exists($candidato)) { $polarisCheckoutConfig = $candidato; break; }
+}
+if ($polarisCheckoutConfig === null) {
+    http_response_code(500);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => false, 'erro' => 'Configuração não encontrada.']);
+    exit;
+}
+require_once($polarisCheckoutConfig);
+require_once __DIR__ . '/estado.php';
 
 header('Access-Control-Allow-Origin: ' . ALLOWED_ORIGIN);
 header('Access-Control-Allow-Methods: POST, OPTIONS');
@@ -74,15 +91,13 @@ $PLANOS_DEFINICAO_CHECKOUT = [
 $ORDEM_PLANOS_CHECKOUT = ['free' => 0, 'pro' => 1, 'plus' => 2, 'premium' => 3];
 
 function polaris_checkout_ler_precadastros() {
-    if (!file_exists(PRECADASTROS_FILE_CHECKOUT)) return [];
-    return json_decode(@file_get_contents(PRECADASTROS_FILE_CHECKOUT), true) ?: [];
+    return polaris_json_ler(PRECADASTROS_FILE_CHECKOUT);
 }
 function polaris_checkout_salvar_precadastros($dados) {
-    @file_put_contents(PRECADASTROS_FILE_CHECKOUT, json_encode($dados), LOCK_EX);
+    return polaris_json_escrever(PRECADASTROS_FILE_CHECKOUT, $dados);
 }
 function polaris_checkout_ler_planos_usuarios() {
-    if (!file_exists(PLANOS_USUARIOS_FILE_CHECKOUT)) return [];
-    return json_decode(@file_get_contents(PLANOS_USUARIOS_FILE_CHECKOUT), true) ?: [];
+    return polaris_json_ler(PLANOS_USUARIOS_FILE_CHECKOUT);
 }
 function polaris_checkout_slug($nome) {
     $map = ['á'=>'a','à'=>'a','ã'=>'a','â'=>'a','é'=>'e','ê'=>'e','í'=>'i','ó'=>'o','ô'=>'o','õ'=>'o','ú'=>'u','ç'=>'c'];
@@ -91,10 +106,14 @@ function polaris_checkout_slug($nome) {
     return trim($s, '-') ?: 'pessoa';
 }
 function polaris_checkout_registrar_auditoria($quemSlug, $acao, $detalhe = '') {
-    $log = file_exists(AUDITORIA_FILE_CHECKOUT) ? (json_decode(@file_get_contents(AUDITORIA_FILE_CHECKOUT), true) ?: []) : [];
-    $log[] = ['quem' => $quemSlug, 'acao' => $acao, 'detalhe' => $detalhe, 'nivel_confirmacao' => 'publico_sem_token', 'ts' => time(), 'ip' => $_SERVER['REMOTE_ADDR'] ?? 'desconhecido'];
-    $log = array_slice($log, -1000);
-    @file_put_contents(AUDITORIA_FILE_CHECKOUT, json_encode($log), LOCK_EX);
+    // Terceiro escritor da MESMA auditoria (os outros são polaris.php e
+    // conectores.php). Três códigos diferentes gravando no mesmo arquivo é
+    // exatamente por que a trava precisa ser a mesma para todos.
+    $entrada = ['quem' => $quemSlug, 'acao' => $acao, 'detalhe' => $detalhe, 'nivel_confirmacao' => 'publico_sem_token', 'ts' => time(), 'ip' => $_SERVER['REMOTE_ADDR'] ?? 'desconhecido'];
+    polaris_json_transacao(AUDITORIA_FILE_CHECKOUT, function ($log) use ($entrada) {
+        $log[] = $entrada;
+        return [array_slice($log, -1000), null];
+    });
 }
 
 // --- Rate limit (mesmo padrão de cadastro.php: 5 tentativas / 10min por IP) ---
@@ -104,14 +123,16 @@ function polaris_checkout_detectar_abuso() {
     $janela = 600;
     $limite = 8; // um pouco mais folgado que o cadastro puro — inclui o polling de status
 
-    $tentativas = file_exists(TENTATIVAS_CHECKOUT_FILE) ? (json_decode(@file_get_contents(TENTATIVAS_CHECKOUT_FILE), true) ?: []) : [];
-    foreach ($tentativas as $ipSalvo => $lista) {
-        $tentativas[$ipSalvo] = array_values(array_filter($lista, fn($ts) => $agora - $ts < $janela));
-        if (empty($tentativas[$ipSalvo])) unset($tentativas[$ipSalvo]);
-    }
-    $tentativas[$ip][] = $agora;
-    @file_put_contents(TENTATIVAS_CHECKOUT_FILE, json_encode($tentativas), LOCK_EX);
-    return count($tentativas[$ip]) > $limite;
+    [, $tentativasDoIp] = polaris_json_transacao(TENTATIVAS_CHECKOUT_FILE,
+        function ($tentativas) use ($ip, $agora, $janela) {
+            foreach ($tentativas as $ipSalvo => $lista) {
+                $tentativas[$ipSalvo] = array_values(array_filter($lista, fn($ts) => $agora - $ts < $janela));
+                if (empty($tentativas[$ipSalvo])) unset($tentativas[$ipSalvo]);
+            }
+            $tentativas[$ip][] = $agora;
+            return [$tentativas, count($tentativas[$ip])];
+        }, 0);
+    return $tentativasDoIp > $limite;
 }
 
 // Resolve um token pra slug — MESMA cadeia de prioridade que polaris.php
@@ -128,7 +149,7 @@ function polaris_checkout_resolver_slug_por_token($token) {
     }
     $arqAdminsExtra = __DIR__ . '/../../polaris-secrets/admins-extra.json';
     if (file_exists($arqAdminsExtra)) {
-        $adminsExtra = json_decode(@file_get_contents($arqAdminsExtra), true) ?: [];
+        $adminsExtra = polaris_json_ler($arqAdminsExtra);
         foreach ($adminsExtra as $ae) {
             if (($ae['status'] ?? 'ativo') === 'ativo' && hash_equals((string) $ae['token'], $token)) {
                 if (!empty($ae['expira_em']) && strtotime($ae['expira_em']) < time()) return null;
@@ -184,7 +205,7 @@ if ($acaoCheckout === 'status') {
         echo json_encode(['ok' => true, 'situacao' => 'confirmado', 'plano' => $planoEfetivo]);
         exit;
     }
-    $pendentesRevisao = file_exists(REVISAO_MANUAL_FILE_CHECKOUT) ? (json_decode(@file_get_contents(REVISAO_MANUAL_FILE_CHECKOUT), true) ?: []) : [];
+    $pendentesRevisao = polaris_json_ler(REVISAO_MANUAL_FILE_CHECKOUT);
     foreach ($pendentesRevisao as $pendente) {
         if (($pendente['slug'] ?? null) === $slugStatus) {
             echo json_encode(['ok' => true, 'situacao' => 'em_analise']);

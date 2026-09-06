@@ -14,7 +14,12 @@ const POLARIS_CORE_NIVEIS = ['nenhum', 'leitura', 'execucao', 'admin'];
 function polaris_core_nivel_efetivo($usuarioId, $moduloSlug, $isAdmin) {
     if ($isAdmin) return 'admin';
 
+    // Admin resolve acima sem tocar no banco. Daqui pra baixo precisa, e
+    // se o banco estiver fora a resposta é 'nenhum' — FECHA. Cair no
+    // padrão do módulo seria devolver acesso a quem um admin talvez tenha
+    // revogado de propósito: banco fora não pode virar permissão a mais.
     $pdo = polaris_core_db();
+    if ($pdo === null) return 'nenhum';
     $stmt = $pdo->prepare('SELECT nivel FROM permissoes WHERE usuario_id = :uid AND modulo_slug = :mod');
     $stmt->execute(['uid' => $usuarioId, 'mod' => $moduloSlug]);
     $nivel = $stmt->fetchColumn();
@@ -36,6 +41,7 @@ function polaris_core_definir_permissao($slugAlvo, $moduloSlug, $nivel, $definid
     $infoAlvo = polaris_core_resolver_usuario_por_slug($slugAlvo);
     if ($infoAlvo === null) return ['ok' => false, 'erro' => 'Usuário não encontrado.'];
     $usuarioId = polaris_core_sincronizar_usuario($infoAlvo);
+    if ($usuarioId === null) return ['ok' => false, 'erro' => 'Banco de dados indisponível — permissão não alterada.'];
 
     polaris_core_db()->prepare(
         'INSERT INTO permissoes (usuario_id, modulo_slug, nivel, definido_por)
@@ -48,6 +54,7 @@ function polaris_core_definir_permissao($slugAlvo, $moduloSlug, $nivel, $definid
 
 function polaris_core_listar_permissoes($slugFiltro = null) {
     $pdo = polaris_core_db();
+    if ($pdo === null) return [];
     $sql = 'SELECT u.usuario_slug, u.nome, p.modulo_slug, p.nivel, p.definido_por, p.atualizado_em
             FROM permissoes p JOIN usuarios u ON u.id = p.usuario_id';
     $params = [];

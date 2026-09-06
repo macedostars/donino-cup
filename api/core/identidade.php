@@ -28,6 +28,8 @@ function polaris_core_secrets_dir() {
     return $dir;
 }
 
+require_once __DIR__ . '/../estado.php';
+
 function polaris_core_config_carregado() {
     static $ok = null;
     if ($ok !== null) return $ok;
@@ -41,17 +43,13 @@ function polaris_core_config_carregado() {
 function polaris_core_ler_admins_extra() {
     $dir = polaris_core_secrets_dir();
     if ($dir === false) return [];
-    $f = $dir . '/admins-extra.json';
-    if (!file_exists($f)) return [];
-    return json_decode(@file_get_contents($f), true) ?: [];
+    return polaris_json_ler($dir . '/admins-extra.json');
 }
 
 function polaris_core_ler_precadastros() {
     $dir = polaris_core_secrets_dir();
     if ($dir === false) return [];
-    $f = $dir . '/pre-cadastros.json';
-    if (!file_exists($f)) return [];
-    return json_decode(@file_get_contents($f), true) ?: [];
+    return polaris_json_ler($dir . '/pre-cadastros.json');
 }
 
 // Devolve ['slug','nome','admin','master_admin','origem'] ou null se o
@@ -132,8 +130,12 @@ function polaris_core_resolver_usuario_por_slug($slugAlvo) {
 // Upsert em 'usuarios' (tabela espelho — NUNCA guarda token, só identidade
 // e papel). Isolamento por usuario_slug preservado: cada linha é uma
 // pessoa, igual às tabelas legadas (conversas/mensagens/task_tracking).
+// Devolve o id da pessoa no banco, ou NULL se o banco estiver fora. É
+// escrituração: sem banco, a requisição segue — quem decide o que fazer
+// com o null é o router.
 function polaris_core_sincronizar_usuario($infoUsuario) {
     $pdo = polaris_core_db();
+    if ($pdo === null) return null;
     $pdo->prepare(
         "INSERT INTO usuarios (usuario_slug, nome, admin, master_admin, origem, ultimo_acesso_em)
          VALUES (:slug, :nome, :admin, :master, :origem, NOW())

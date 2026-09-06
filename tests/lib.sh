@@ -122,3 +122,84 @@ resumo() {
   fi
   return $((FAILED > 0))
 }
+
+# --- Fixture do APLICATIVO INTEIRO, na forma real de implantação --------
+#
+# A subir_polaris() acima copia só os *.php da raiz do repositório para
+# public_html/api/ — nunca copiou api/core/. Isso é exatamente por que as
+# primeiras suítes nunca passaram pelo router.php, que é o arquivo que o
+# NAVEGADOR chama. Testávamos um endereço que ninguém usa.
+#
+# Esta função monta a árvore completa e aceita uma SUBPASTA, para provar
+# as duas implantações que existem no servidor de verdade:
+#
+#   subir_app_completo 8811 ""     -> public_html/api/...        (a raiz)
+#   subir_app_completo 8812 "3.0"  -> public_html/3.0/api/...    (a 3.0)
+#
+# O caminho da pasta de segredos muda de profundidade entre as duas, e é
+# justamente isso que precisa ser provado: polaris.php e identidade.php
+# dizem procurar em várias profundidades, mas ninguém tinha verificado.
+subir_app_completo() {
+  local porta="$1" sub="${2:-}"
+  ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  FIXTURE="$(mktemp -d)"
+
+  local base="$FIXTURE/public_html"
+  [ -n "$sub" ] && base="$base/$sub"
+  mkdir -p "$FIXTURE/polaris-secrets" "$base/api/core"
+  cp "$ROOT_DIR"/*.php "$base/api/" 2>/dev/null
+  cp "$ROOT_DIR"/api/core/*.php "$base/api/core/" 2>/dev/null
+
+  local prefixo=""
+  [ -n "$sub" ] && prefixo="/$sub"
+
+  cat > "$FIXTURE/polaris-secrets/config.php" <<PHPCONF
+<?php
+define('ANTHROPIC_API_KEY', 'chave-de-teste-nunca-usada');
+define('ALLOWED_ORIGIN', 'http://127.0.0.1');
+define('CLAUDE_MODEL_HAIKU', 'claude-haiku-4-5-20251001');
+define('CLAUDE_MODEL_SONNET', 'claude-sonnet-5');
+define('POLARIS_ENCRYPTION_KEY', '01234567890123456789012345678901');
+define('LIMITE_DIARIO_NAO_ADMIN', 1.0);
+define('DB_HOST', '127.0.0.1');
+define('DB_NAME', 'nunca_conectado_nos_testes');
+define('DB_USER', 'nunca_conectado_nos_testes');
+define('DB_PASS', 'nunca_conectado_nos_testes');
+// Em produção o router calcula esta URL sozinho e usa https. Aqui o
+// servidor de teste é http puro, então o valor é fixado — o cálculo em si
+// é provado à parte, em rota_teste(), sem depender de rede.
+define('POLARIS_CORE_BACKEND_AI_URL', 'http://127.0.0.1:${porta}${prefixo}/api/polaris.php');
+define('POLARIS_USERS', [
+    'TOKEN_MASTER' => ['slug' => 'chefe',  'nome' => 'Chefe',  'admin' => true, 'master_admin' => true],
+    'TOKEN_ADMIN'  => ['slug' => 'gestor', 'nome' => 'Gestor', 'admin' => true],
+    'TOKEN_COMUM'  => ['slug' => 'comum',  'nome' => 'Comum',  'admin' => false],
+]);
+PHPCONF
+
+  php -S "127.0.0.1:${porta}" -t "$FIXTURE/public_html" > "$FIXTURE/servidor.log" 2>&1 &
+  SERVIDOR_PID=$!
+  BASE="http://127.0.0.1:${porta}${prefixo}"
+  SEGREDOS="$FIXTURE/polaris-secrets"
+
+  for _ in $(seq 1 40); do
+    if curl -s -o /dev/null --max-time 1 "$BASE/api/polaris.php" 2>/dev/null; then return 0; fi
+    sleep 0.25
+  done
+  echo "FALHA: servidor PHP não subiu na porta ${porta}" >&2
+  return 1
+}
+
+# POST pelo endereço que o navegador usa de verdade (index -> router.php),
+# não direto no polaris.php.
+router_status() {
+  local token="$1" corpo="$2"
+  curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/core/router.php" \
+    -H 'X-Forwarded-Proto: https' -H "X-Polaris-Token: ${token}" \
+    -H 'Content-Type: application/json' -d "$corpo"
+}
+router_post() {
+  local token="$1" corpo="$2"
+  curl -s -X POST "$BASE/api/core/router.php" \
+    -H 'X-Forwarded-Proto: https' -H "X-Polaris-Token: ${token}" \
+    -H 'Content-Type: application/json' -d "$corpo"
+}

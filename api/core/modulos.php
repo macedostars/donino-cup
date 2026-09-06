@@ -28,6 +28,7 @@ function polaris_core_modulo_existe($moduloSlug) {
 // mesmo se alguém rodar schema.sql de novo do zero.
 function polaris_core_seed_modulos() {
     $pdo = polaris_core_db();
+    if ($pdo === null) return;
     $stmt = $pdo->prepare(
         'INSERT IGNORE INTO modulos (modulo_slug, nome, risco_padrao) VALUES (:slug, :nome, :risco)'
     );

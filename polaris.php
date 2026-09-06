@@ -40,6 +40,19 @@ require_once($polarisConfigEncontrado);
 // aplicaria a cada uma individualmente).
 if (!defined('POLARIS_SECRETS_DIR')) define('POLARIS_SECRETS_DIR', dirname($polarisConfigEncontrado));
 
+// --- As portas de estado entram AQUI, e não mais abaixo, porque
+// require_once é executado na ordem: função em arquivo separado só passa a
+// existir depois que a linha do require roda. Enquanto elas eram
+// declaradas dentro deste arquivo, o PHP as elevava e a posição não
+// importava; ao mudarem de arquivo, passou a importar — o registro de
+// última atividade e o limitador de taxa, lá pela linha 950, chamam as
+// portas bem antes do meio do arquivo.
+//
+// Mesma família de erro que já custou caro aqui três vezes (LIVROS_FILE,
+// AUDITORIA_FILE, ERROR_LOG_FILE): o que vale no topo de um front
+// controller é a ORDEM, não a boa intenção. ---
+require_once __DIR__ . '/estado.php';
+
 // --- Nunca mostrar erro PHP na tela, mesmo que o php.ini do servidor
 // esteja com display_errors ligado — um erro exposto pode vazar caminho
 // de arquivo, versão de biblioteca ou outro detalhe útil pra quem estiver
@@ -1152,121 +1165,13 @@ function polaris_saldo_extra_de($slug) {
 // ============================================================
 // PORTA ÚNICA DE ESTADO EM ARQUIVO
 // ============================================================
-// Todo o estado do Polaris mora em arquivo JSON — 33 domínios. Até aqui
-// cada um abria e gravava o seu por conta própria: dezoito pares de
-// ler_/salvar_ mais umas quarenta aberturas soltas no meio dos
-// tratadores, repetindo as mesmas quatro linhas, cada uma com a sua
-// variação (com PRETTY_PRINT ou sem, cifrada ou não).
-//
-// Não é questão de estilo. É o que torna cara qualquer troca do
-// armazenamento: levar esses arquivos para banco significaria mexer em
-// dezoito lugares, e esquecer um seria fácil. Com as portas abaixo, a
-// mesma troca é alteração em três funções, e todos os domínios herdam.
-//
-// São três, e só três:
-//   polaris_json_ler()       leitura
-//   polaris_json_escrever()  escrita
-//   polaris_json_transacao() ciclo ler-conferir-gravar sob a mesma trava
-//
-// Os 33 domínios entram por aqui — 101 chamadas. Fora das portas ficaram
-// só três lugares, e por bom motivo: o error.log e o log de acesso, que
-// são texto puro com FILE_APPEND, e a gravação de avatar, que é binário.
-// Nenhum dos três é estado JSON, nenhum vai pro banco.
-//
-// O detalhe todo está em MIGRACAO-ESTADO.md. O teste
-// tests/porta_unica_test.sh guarda o que foi conquistado: se alguma
-// função de domínio voltar a abrir arquivo por conta própria, ele acusa.
-
-function polaris_json_ler($caminho, $cripto = false) {
-    if (!file_exists($caminho)) return [];
-    $conteudo = @file_get_contents($caminho);
-    if ($conteudo === false || $conteudo === '') return [];
-    if ($cripto) {
-        $texto = polaris_decrypt($conteudo);
-        if ($texto === null || $texto === false) {
-            polaris_log_error('polaris_json_ler: falha ao descriptografar — chave incorreta ou arquivo corrompido: ' . $caminho);
-            return [];
-        }
-        $conteudo = $texto;
-    }
-    $dados = json_decode($conteudo, true);
-    // Antes cada leitura fazia `?: []`, que devolveria a string crua se o
-    // arquivo tivesse um JSON válido mas que não fosse array. Aqui não
-    // passa: estado é sempre array, ou é array vazio.
-    return is_array($dados) ? $dados : [];
-}
-
-function polaris_json_escrever($caminho, $dados, $flags = 0, $cripto = false) {
-    $conteudo = json_encode($dados, $flags);
-    if ($conteudo === false) {
-        polaris_log_error('polaris_json_escrever: json_encode falhou em ' . $caminho);
-        return false;
-    }
-    if ($cripto) $conteudo = polaris_encrypt($conteudo);
-    return @file_put_contents($caminho, $conteudo, LOCK_EX) !== false;
-}
-
-// ============================================================
-// TRANSAÇÃO ATÔMICA EM ARQUIVO JSON DE ESTADO
-// ============================================================
-// Achado testando o resgate de pontos com 10 pedidos em paralelo: o par
-// ler()/salvar() acima é seguro pra LEITURA e pra ESCRITA isoladas, mas
-// NÃO pra um ciclo ler-conferir-gravar. O LOCK_EX do file_put_contents
-// tranca só o instante da escrita — duas requisições conseguem ler o
-// mesmo saldo, as duas passam na conferência de "tem o suficiente?", e as
-// duas gravam. Na prova real, 500 pontos (R$ 5,00) viraram R$ 10,00.
-//
-// Isto aqui mantém o flock(LOCK_EX) durante o ciclo INTEIRO. Não é padrão
-// novo: é exatamente o que polaris_mp_ja_processado_ou_marca() em
-// conectores.php já fazia certo pro webhook do Mercado Pago — só estava
-// aplicado num caminho só.
-//
-// $mutador recebe o array atual e devolve [novoArray|null, retorno].
-// Devolver null no primeiro item significa "não grave nada" (ex.: saldo
-// insuficiente) — o arquivo fica intacto.
-//
-// Falha ao abrir/travar devolve [null, $seFalhar], que cada chamador
-// escolhe pra falhar no lado seguro: quem GASTA recebe false (não gasta e
-// não libera), quem CREDITA registra erro em vez de sumir com o crédito.
-function polaris_json_transacao($caminho, callable $mutador, $seFalhar = null, $flags = 0, $cripto = false) {
-    $fp = @fopen($caminho, 'c+');
-    if (!$fp) {
-        polaris_log_error('polaris_json_transacao: não consegui abrir ' . $caminho);
-        return [null, $seFalhar];
-    }
-    if (!flock($fp, LOCK_EX)) {
-        fclose($fp);
-        polaris_log_error('polaris_json_transacao: não consegui travar ' . $caminho);
-        return [null, $seFalhar];
-    }
-    $conteudo = stream_get_contents($fp);
-    if ($cripto && $conteudo !== '') {
-        $conteudo = polaris_decrypt($conteudo);
-        if ($conteudo === null || $conteudo === false) $conteudo = '';
-    }
-    $dados = $conteudo !== '' ? (json_decode($conteudo, true) ?: []) : [];
-    if (!is_array($dados)) $dados = [];
-
-    [$novos, $retorno] = $mutador($dados);
-
-    if ($novos !== null) {
-        $saida = json_encode($novos, $flags);
-        if ($saida === false) {
-            polaris_log_error('polaris_json_transacao: json_encode falhou em ' . $caminho);
-            flock($fp, LOCK_UN);
-            fclose($fp);
-            return [null, $seFalhar];
-        }
-        if ($cripto) $saida = polaris_encrypt($saida);
-        ftruncate($fp, 0);
-        rewind($fp);
-        fwrite($fp, $saida);
-        fflush($fp);
-    }
-    flock($fp, LOCK_UN);
-    fclose($fp);
-    return [$novos, $retorno];
-}
+// As três portas moravam aqui e foram para estado.php, incluído lá no
+// topo deste arquivo. Motivo: o polaris.php não é o único programa que
+// grava estado — o webhook da MercadoPago entra por conectores.php, o
+// cadastro por cadastro.php, o checkout por checkout_self_service.php.
+// Enquanto as portas moravam só aqui, esses outros seguiam com o padrão
+// antigo, e como a trava de arquivo do PHP é consultiva, um único
+// escritor antigo anula a proteção de todos os demais.
 
 // Tenta gastar do saldo extra — só desconta se tiver o suficiente. Devolve
 // true/false (deu pra cobrir ou não). Conferência e desconto acontecem
@@ -2884,8 +2789,8 @@ if (($body['acao'] ?? '') === 'ver_leads') {
     }
     $arqPolaris = POLARIS_SECRETS_DIR . '/leads-polaris.json';
     $arqProduto = POLARIS_SECRETS_DIR . '/leads-produto.json';
-    $leadsPolaris = file_exists($arqPolaris) ? (json_decode(@file_get_contents($arqPolaris), true) ?: []) : [];
-    $leadsProduto = file_exists($arqProduto) ? (json_decode(@file_get_contents($arqProduto), true) ?: []) : [];
+    $leadsPolaris = polaris_json_ler($arqPolaris);
+    $leadsProduto = polaris_json_ler($arqProduto);
     echo json_encode(['leads_polaris' => array_reverse($leadsPolaris), 'leads_produto' => array_reverse($leadsProduto)]);
     exit;
 }

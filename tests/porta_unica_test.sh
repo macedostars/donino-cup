@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# Guarda a porta única de estado.
+# Guarda a porta única de estado — em TODOS os pontos de entrada.
 #
-# O polaris.php guarda todo o seu estado em arquivo JSON. Vinte domínios já
-# entram e saem por três funções só — polaris_json_ler(),
-# polaris_json_escrever() e polaris_json_transacao(). Isso não é
-# arrumação: é o que decide o preço de trocar arquivo por banco um dia.
-# Com as portas, a troca é mexer em três funções; sem elas, é caçar cada
-# file_put_contents espalhado por 6.500 linhas e torcer pra não esquecer
-# nenhum.
+# O sistema tem oito programas alcançáveis por URL, não um. Cada um deles
+# grava estado nos mesmos arquivos: polaris.php, conectores.php (o webhook
+# da MercadoPago), cadastro.php, checkout_self_service.php e api/core/
+# (por onde passa todo o tráfego do painel).
 #
-# O risco não é alguém desfazer a mudança de propósito. É a próxima função
-# nova nascer com o padrão antigo copiado da vizinha, e ninguém reparar.
-# Este teste repara.
+# Durante um tempo cada um teve a SUA cópia do jeito antigo de ler e
+# gravar. O efeito não era teórico: a correção do gasto duplo valia na
+# saída do dinheiro e não valia na entrada, porque quem creditava era a
+# cópia antiga do webhook. A trava de arquivo do PHP é CONSULTIVA — só
+# funciona se todos os escritores pedirem, e um escritor antigo anula a
+# proteção de todos os outros.
 #
-# Ele não sobe servidor nem faz requisição: recorta os corpos das funções
-# com o tokenizador do PHP (tests/extrair_funcoes.php) e confere que
-# nenhuma abre arquivo por conta própria.
+# Este teste existe para que isso não volte. Ele recorta os corpos das
+# funções com o tokenizador do PHP e confere que nenhuma abre arquivo por
+# conta própria, e que as três portas existem uma vez só.
 
 set -uo pipefail
 FAILED=0
@@ -31,10 +31,28 @@ check() {
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AREA="$(mktemp -d)"
 trap 'rm -rf "$AREA"' EXIT
+cd "$ROOT_DIR"
 
-# Todo domínio que já passou a entrar pelas portas. Quem entrar depois
-# entra também nesta lista — é o registro de quanto do estado já está
-# pronto pra migração.
+echo "=== As três portas existem, uma vez só, e moram em estado.php ==="
+for porta in polaris_json_ler polaris_json_escrever polaris_json_transacao; do
+  N="$(grep -c "^function ${porta}(" estado.php || true)"
+  check "${porta}() declarada em estado.php" "1" "$N"
+  # Nenhum outro arquivo pode ter a própria cópia.
+  OUTROS="$(grep -l "^function ${porta}(" polaris.php conectores.php cadastro.php \
+            checkout_self_service.php api/core/*.php 2>/dev/null | wc -l | tr -d ' ')"
+  check "e nenhum outro arquivo redefine ${porta}()" "0" "$OUTROS"
+done
+
+echo ""
+echo "=== Cada ponto de entrada inclui as portas em vez de copiá-las ==="
+for f in polaris.php conectores.php cadastro.php checkout_self_service.php \
+         api/core/identidade.php api/core/antifraude.php; do
+  N="$(grep -c "require_once.*estado\.php" "$f" || true)"
+  check "$f inclui estado.php" "1" "$N"
+done
+
+echo ""
+echo "=== Nenhuma função de domínio abre arquivo por conta própria ==="
 DOMINIOS=(
   polaris_ler_admins_extra          polaris_salvar_admins_extra
   polaris_ler_precadastros          polaris_salvar_precadastros
@@ -62,32 +80,26 @@ DOMINIOS=(
   polaris_modo_atual                polaris_modo_definir
   polaris_read_memory               polaris_write_memory
   polaris_registrar_custo           polaris_gasto_hoje_provedor
+  # --- os que estavam fora e entraram ---
+  polaris_atualizar_plano_usuario   polaris_adicionar_saldo_extra
+  polaris_conector_ultimo_sucesso   polaris_mp_notificar_admin_revisao
+  polaris_ler_precadastros_pub      polaris_salvar_precadastros_pub
+  polaris_checkout_ler_precadastros polaris_checkout_salvar_precadastros
+  polaris_checkout_ler_planos_usuarios polaris_checkout_registrar_auditoria
+  polaris_checkout_detectar_abuso   polaris_core_registrar_falha_login
+  polaris_core_ip_bloqueado         polaris_core_ler_admins_extra
+  polaris_core_ler_precadastros
 )
-
-echo "=== As funções de domínio não abrem arquivo por conta própria ==="
 php "$ROOT_DIR/tests/extrair_funcoes.php" "$AREA/dominios.php" "${DOMINIOS[@]}" > /dev/null || exit 1
-
 for chamada in file_get_contents file_put_contents fopen; do
-  # -w casa a palavra inteira: polaris_json_escrever() menciona
-  # file_put_contents no comentário dela, mas ela não está nesta lista.
   ACHADOS="$(grep -c "\b${chamada}(" "$AREA/dominios.php" || true)"
   check "nenhuma chama ${chamada}()" "0" "$ACHADOS"
 done
 
 echo ""
-echo "=== As três portas existem e continuam sendo as três ==="
-for porta in polaris_json_ler polaris_json_escrever polaris_json_transacao; do
-  N="$(grep -c "^function ${porta}(" "$ROOT_DIR/polaris.php" || true)"
-  check "${porta}() declarada exatamente uma vez" "1" "$N"
-done
-
-echo ""
-echo "=== Quantos domínios já entram pelas portas ==="
-# Não é asserção de qualidade, é um contador visível: quando alguém
-# converter mais um domínio, este número sobe e o teste pede que suba
-# junto na lista acima. Serve de placar da migração.
-echo "    ${#DOMINIOS[@]} funções de domínio cobertas"
-check "a lista não encolheu" "1" "$([ "${#DOMINIOS[@]}" -ge 52 ] && echo 1 || echo 0)"
+echo "=== Placar ==="
+echo "    ${#DOMINIOS[@]} funções de domínio cobertas, em 6 arquivos"
+check "a lista não encolheu" "1" "$([ "${#DOMINIOS[@]}" -ge 67 ] && echo 1 || echo 0)"
 
 echo ""
 if [ "$FAILED" -eq 0 ]; then

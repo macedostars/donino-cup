@@ -31,6 +31,10 @@ if ($polarisCadastroConfigEncontrado === null) {
     exit;
 }
 require_once $polarisCadastroConfigEncontrado;
+// As portas de estado. Este arquivo é ponto de entrada próprio — a página
+// pública de cadastro bate aqui direto — e grava em quatro arquivos que o
+// polaris.php também grava.
+require_once __DIR__ . '/estado.php';
 // Mesma pasta que config.php resolveu acima — usado por todo o resto
 // deste arquivo em vez de repetir '__DIR__ . /../polaris-secrets' com a
 // profundidade fixa de sempre (o mesmo problema de deploy em pasta
@@ -49,11 +53,10 @@ define('PRECADASTROS_FILE', POLARIS_SECRETS_DIR_CADASTRO . '/pre-cadastros.json'
 define('TERMO_VERSAO', '2026-08-04');
 
 function polaris_ler_precadastros_pub() {
-    if (!file_exists(PRECADASTROS_FILE)) return [];
-    return json_decode(@file_get_contents(PRECADASTROS_FILE), true) ?: [];
+    return polaris_json_ler(PRECADASTROS_FILE);
 }
 function polaris_salvar_precadastros_pub($dados) {
-    @file_put_contents(PRECADASTROS_FILE, json_encode($dados), LOCK_EX);
+    return polaris_json_escrever(PRECADASTROS_FILE, $dados);
 }
 function polaris_slug_pub($nome) {
     $map = ['á'=>'a','à'=>'a','ã'=>'a','â'=>'a','é'=>'e','ê'=>'e','í'=>'i','ó'=>'o','ô'=>'o','õ'=>'o','ú'=>'u','ç'=>'c'];
@@ -73,17 +76,20 @@ function polaris_detectar_ataque_cadastro() {
     $janela = 600; // 10 minutos
     $limite = 5;
 
-    $tentativas = file_exists(TENTATIVAS_CADASTRO_FILE) ? (json_decode(@file_get_contents(TENTATIVAS_CADASTRO_FILE), true) ?: []) : [];
-    foreach ($tentativas as $ipSalvo => $lista) {
-        $tentativas[$ipSalvo] = array_values(array_filter($lista, fn($ts) => $agora - $ts < $janela));
-        if (empty($tentativas[$ipSalvo])) unset($tentativas[$ipSalvo]);
-    }
-    $tentativas[$ip][] = $agora;
-    @file_put_contents(TENTATIVAS_CADASTRO_FILE, json_encode($tentativas), LOCK_EX);
+    // Mesmo motivo do contador de força bruta: spam em massa chega
+    // simultâneo, que é o único momento em que este contador importa.
+    [, $tentativasDoIp] = polaris_json_transacao(TENTATIVAS_CADASTRO_FILE,
+        function ($tentativas) use ($ip, $agora, $janela) {
+            foreach ($tentativas as $ipSalvo => $lista) {
+                $tentativas[$ipSalvo] = array_values(array_filter($lista, fn($ts) => $agora - $ts < $janela));
+                if (empty($tentativas[$ipSalvo])) unset($tentativas[$ipSalvo]);
+            }
+            $tentativas[$ip][] = $agora;
+            return [$tentativas, count($tentativas[$ip])];
+        }, 0);
 
-    if (count($tentativas[$ip]) === $limite) {
-        $todasNotifCad = file_exists(NOTIFICACOES_FILE) ? (json_decode(@file_get_contents(NOTIFICACOES_FILE), true) ?: []) : [];
-        $todasNotifCad[] = [
+    if ($tentativasDoIp === $limite) {
+        $avisoCad = [
             'id' => uniqid(),
             'titulo' => 'Possível spam no cadastro',
             'mensagem' => "O IP {$ip} tentou se pré-cadastrar {$limite} vezes em menos de 10 minutos. Vale conferir os pedidos pendentes e, se for spam, bloquear esse IP no cPanel (IP Blocker).",
@@ -91,9 +97,12 @@ function polaris_detectar_ataque_cadastro() {
             'ts' => $agora,
             'lida_por' => [],
         ];
-        @file_put_contents(NOTIFICACOES_FILE, json_encode($todasNotifCad), LOCK_EX);
+        polaris_json_transacao(NOTIFICACOES_FILE, function ($todas) use ($avisoCad) {
+            $todas[] = $avisoCad;
+            return [$todas, null];
+        });
     }
-    return count($tentativas[$ip]) > $limite; // true = já passou muito do limite, bloqueia
+    return $tentativasDoIp > $limite; // true = já passou muito do limite, bloqueia
 }
 
 // --- Envia o token por e-mail pra pessoa, na hora do cadastro — usa o
@@ -263,12 +272,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // acima (mesma pessoa não passa por aqui duas vezes). ---
     $codigoIndicacaoCadastro = trim($body['codigo_indicacao'] ?? '');
     if ($codigoIndicacaoCadastro !== '') {
-        $codigosIndicacaoCadastro = json_decode(@file_get_contents(POLARIS_SECRETS_DIR_CADASTRO . '/codigos-indicacao.json'), true) ?: [];
+        $codigosIndicacaoCadastro = polaris_json_ler(POLARIS_SECRETS_DIR_CADASTRO . '/codigos-indicacao.json');
         $slugIndicador = $codigosIndicacaoCadastro[$codigoIndicacaoCadastro] ?? null;
         if ($slugIndicador && $slugIndicador !== $slug) {
             $arqIndicacoes = POLARIS_SECRETS_DIR_CADASTRO . '/indicacoes.json';
-            $todasIndicacoesCadastro = file_exists($arqIndicacoes) ? (json_decode(@file_get_contents($arqIndicacoes), true) ?: []) : [];
-            $todasIndicacoesCadastro[] = [
+            $novaIndicacao = [
                 'codigo' => $codigoIndicacaoCadastro,
                 'indicador_slug' => $slugIndicador,
                 'indicado_slug' => $slug,
@@ -278,7 +286,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'convertida_em' => null,
                 'recompensa_pontos' => null,
             ];
-            @file_put_contents($arqIndicacoes, json_encode($todasIndicacoesCadastro), LOCK_EX);
+            polaris_json_transacao($arqIndicacoes, function ($todas) use ($novaIndicacao) {
+                $todas[] = $novaIndicacao;
+                return [$todas, null];
+            });
         }
     }
 

@@ -18,6 +18,13 @@
 // limite de uma que falha direto no polaris.php (e vice-versa), e o
 // bloqueio vale pros dois lados.
 
+// As portas de estado, as mesmas do polaris.php. Sem isto, este arquivo
+// contava as tentativas com ler-e-gravar solto — e como é ele que vê
+// quase todo o tráfego, a correção feita no polaris.php quase não valia.
+// Num ataque de força bruta as requisições são simultâneas POR DEFINIÇÃO,
+// que é justamente o único cenário para o qual este contador existe.
+require_once __DIR__ . '/../estado.php';
+
 define('POLARIS_CORE_ANTIFRAUDE_JANELA_SEGUNDOS', 300);
 define('POLARIS_CORE_ANTIFRAUDE_LIMITE_FALHAS', 5);
 
@@ -39,7 +46,7 @@ function polaris_core_ip_bloqueado() {
     if ($arquivo === false || !file_exists($arquivo)) return false;
     $ip = $_SERVER['REMOTE_ADDR'] ?? 'desconhecido';
     $agora = time();
-    $tentativas = json_decode(@file_get_contents($arquivo), true) ?: [];
+    $tentativas = polaris_json_ler($arquivo);
     $recentes = array_filter($tentativas[$ip] ?? [], fn($ts) => $agora - $ts < POLARIS_CORE_ANTIFRAUDE_JANELA_SEGUNDOS);
     return count($recentes) >= POLARIS_CORE_ANTIFRAUDE_LIMITE_FALHAS;
 }
@@ -52,19 +59,19 @@ function polaris_core_registrar_falha_login() {
     $ip = $_SERVER['REMOTE_ADDR'] ?? 'desconhecido';
     $agora = time();
 
-    $tentativas = file_exists($arquivo) ? (json_decode(@file_get_contents($arquivo), true) ?: []) : [];
-    foreach ($tentativas as $ipSalvo => $lista) {
-        $tentativas[$ipSalvo] = array_values(array_filter($lista, fn($ts) => $agora - $ts < POLARIS_CORE_ANTIFRAUDE_JANELA_SEGUNDOS));
-        if (empty($tentativas[$ipSalvo])) unset($tentativas[$ipSalvo]);
-    }
-    $tentativas[$ip][] = $agora;
-    @file_put_contents($arquivo, json_encode($tentativas), LOCK_EX);
+    [, $falhasDoIp] = polaris_json_transacao($arquivo, function ($tentativas) use ($ip, $agora) {
+        foreach ($tentativas as $ipSalvo => $lista) {
+            $tentativas[$ipSalvo] = array_values(array_filter($lista, fn($ts) => $agora - $ts < POLARIS_CORE_ANTIFRAUDE_JANELA_SEGUNDOS));
+            if (empty($tentativas[$ipSalvo])) unset($tentativas[$ipSalvo]);
+        }
+        $tentativas[$ip][] = $agora;
+        return [$tentativas, count($tentativas[$ip])];
+    }, 0);
 
-    if (count($tentativas[$ip]) === POLARIS_CORE_ANTIFRAUDE_LIMITE_FALHAS) {
+    if ($falhasDoIp === POLARIS_CORE_ANTIFRAUDE_LIMITE_FALHAS) {
         $arquivoNotif = polaris_core_notificacoes_arquivo();
         if ($arquivoNotif === false) return;
-        $notificacoes = file_exists($arquivoNotif) ? (json_decode(@file_get_contents($arquivoNotif), true) ?: []) : [];
-        $notificacoes[] = [
+        $aviso = [
             'id' => uniqid(),
             'titulo' => 'Possível ataque de força bruta',
             'mensagem' => "O IP {$ip} errou o token " . POLARIS_CORE_ANTIFRAUDE_LIMITE_FALHAS . " vezes em menos de 5 minutos (via router). Bloqueado automaticamente pelos próximos 5 minutos. Se reconhece esse IP, ignora — senão, vale considerar bloquear ele no cPanel (IP Blocker) de forma permanente.",
@@ -72,6 +79,9 @@ function polaris_core_registrar_falha_login() {
             'ts' => $agora,
             'lida_por' => [],
         ];
-        @file_put_contents($arquivoNotif, json_encode($notificacoes), LOCK_EX);
+        polaris_json_transacao($arquivoNotif, function ($notificacoes) use ($aviso) {
+            $notificacoes[] = $aviso;
+            return [$notificacoes, null];
+        });
     }
 }

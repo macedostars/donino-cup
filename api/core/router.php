@@ -137,6 +137,27 @@ if (!empty($_SERVER['PATH_INFO'])) {
 $acaoSolicitada = (string)($body['acao'] ?? '');
 $usuarioId = polaris_core_sincronizar_usuario($currentUser);
 
+// Banco fora do ar não pode calar o sistema inteiro. Antes, esta linha
+// lançava PDOException que ninguém capturava: erro fatal, HTTP 500 com
+// corpo vazio, em TODA requisição — inclusive o chat, que não usa banco
+// pra nada. Era um sintoma sem mensagem, impossível de diagnosticar sem
+// abrir o log do servidor.
+//
+// Agora: quem é admin passa, porque o nível dele é resolvido sem tocar no
+// banco (ver polaris_core_nivel_efetivo). Quem não é admin depende do
+// banco pra ter a permissão conferida, e sem essa conferência a resposta
+// é recusa explícita — nunca liberação. Fecha, mas fecha dizendo por quê.
+if ($usuarioId === null && empty($currentUser['admin'])) {
+    http_response_code(503);
+    echo json_encode([
+        'ok' => false,
+        'erro' => 'Banco de dados indisponível. Suas permissões não puderam ser conferidas, '
+                . 'e por segurança o acesso fica suspenso até o banco voltar.',
+        'codigo' => 'banco_indisponivel',
+    ]);
+    exit;
+}
+
 // --- Seletor de módulo (rota "/") — só por ação explícita
 // ('core_modulos_listar'), NUNCA por corpo "vazio" de 'acao': o envio de
 // chat principal (enviarAoPolaris, index-integrado.html) não manda

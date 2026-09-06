@@ -25,14 +25,35 @@ if ($argc < 3) {
 
 $saida = $argv[1];
 $queridas = array_slice($argv, 2);
-$origem = __DIR__ . '/../polaris.php';
+// Procura em todos os arquivos que definem função de verdade. Era só o
+// polaris.php, e passou a ser mais quando as portas de estado saíram dele
+// para estado.php e os pontos de entrada deixaram de ter cópias próprias.
+$fontes = array_merge(
+    [__DIR__ . '/../polaris.php', __DIR__ . '/../estado.php',
+     __DIR__ . '/../conectores.php', __DIR__ . '/../cadastro.php',
+     __DIR__ . '/../checkout_self_service.php'],
+    glob(__DIR__ . '/../api/core/*.php') ?: []
+);
 
-$codigo = file_get_contents($origem);
-if ($codigo === false) {
-    fwrite(STDERR, "não consegui ler {$origem}\n");
+// Cada arquivo é tokenizado SEPARADAMENTE. Concatenar parecia mais
+// simples e estava errado: basta um deles ter uma tag de fechamento de
+// PHP (cadastro.php tem) para todo o resto do fluxo virar HTML aos olhos do
+// tokenizador, e as funções dos arquivos seguintes sumirem em silêncio.
+$achadas = [];
+foreach ($fontes as $origem) {
+    if (!is_file($origem)) continue;
+    $bruto = file_get_contents($origem);
+    if ($bruto === false) continue;
+    $achadas += extrair_de($bruto, $queridas);
+}
+
+$faltando = array_diff($queridas, array_keys($achadas));
+if ($faltando) {
+    fwrite(STDERR, "não encontrei nas fontes: " . implode(', ', $faltando) . "\n");
     exit(1);
 }
 
+function extrair_de($codigo, array $queridas) {
 $tokens = token_get_all($codigo);
 $total = count($tokens);
 $achadas = [];
@@ -62,15 +83,11 @@ for ($i = 0; $i < $total; $i++) {
     }
     $achadas[$nome] = $trecho;
 }
-
-$faltando = array_diff($queridas, array_keys($achadas));
-if ($faltando) {
-    fwrite(STDERR, "não encontrei no polaris.php: " . implode(', ', $faltando) . "\n");
-    exit(1);
+return $achadas;
 }
 
 $conteudo  = "<?php\n// GERADO por tests/extrair_funcoes.php — não edite à mão.\n";
-$conteudo .= "// Recortado de polaris.php em " . date('Y-m-d H:i:s') . ".\n\n";
+$conteudo .= "// Recortado das fontes do repositório em " . date('Y-m-d H:i:s') . ".\n\n";
 foreach ($queridas as $nome) {
     $conteudo .= $achadas[$nome] . "\n\n";
 }

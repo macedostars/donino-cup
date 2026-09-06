@@ -17,6 +17,13 @@
 //    se não existir, essa é uma etapa separada, não coberta por este arquivo.
 // ============================================================
 
+// As portas de estado. Este arquivo é um ponto de entrada por si só — a
+// MercadoPago chama /api/conectores.php direto, sem passar pelo
+// polaris.php — então precisa das portas tanto quanto ele. Enquanto tinha
+// cópias próprias do jeito antigo, a correção do gasto duplo valia na
+// SAÍDA do dinheiro e não valia na ENTRADA, que é justamente aqui.
+require_once __DIR__ . '/estado.php';
+
 // Mesmo resolvedor de api/core/identidade.php e polaris.php — primeiro
 // candidato é o caminho de sempre (deploy na raiz), segundo cobre um
 // deploy em pasta separada (ex.: starspolaris.com/3.0/), que soma mais
@@ -65,38 +72,43 @@ if (!function_exists('polaris_ler_planos_usuarios')) {
         'free' => true, 'pro' => true, 'plus' => true, 'premium' => true,
     ]);
     function polaris_ler_planos_usuarios() {
-        $arq = POLARIS_SECRETS_DIR . '/planos-usuarios.json';
-        if (!file_exists($arq)) return [];
-        return json_decode(@file_get_contents($arq), true) ?: [];
+        return polaris_json_ler(POLARIS_SECRETS_DIR . '/planos-usuarios.json');
     }
     function polaris_atualizar_plano_usuario($slug, $novoPlano) {
         if (!array_key_exists($novoPlano, PLANOS_DEFINICAO_WEBHOOK)) return false;
-        $arq = POLARIS_SECRETS_DIR . '/planos-usuarios.json';
-        $planos = polaris_ler_planos_usuarios();
-        $planos[$slug] = $novoPlano;
-        @file_put_contents($arq, json_encode($planos), LOCK_EX);
+        polaris_json_transacao(POLARIS_SECRETS_DIR . '/planos-usuarios.json',
+            function ($planos) use ($slug, $novoPlano) {
+                $planos[$slug] = $novoPlano;
+                return [$planos, null];
+            });
         return true;
     }
+    // Este é o crédito de dinheiro do webhook. Ler-somar-gravar solto aqui
+    // significava que dois pagamentos aprovados quase juntos podiam
+    // creditar um só — e a correção feita no polaris.php não alcançava
+    // esta cópia.
     function polaris_adicionar_saldo_extra($slug, $valor) {
-        $arq = POLARIS_SECRETS_DIR . '/saldos-extra.json';
-        $saldos = file_exists($arq) ? (json_decode(@file_get_contents($arq), true) ?: []) : [];
-        $saldos[$slug] = round(($saldos[$slug] ?? 0) + $valor, 4);
-        @file_put_contents($arq, json_encode($saldos), LOCK_EX);
-        return $saldos[$slug];
+        [, $novoSaldo] = polaris_json_transacao(POLARIS_SECRETS_DIR . '/saldos-extra.json',
+            function ($saldos) use ($slug, $valor) {
+                $saldos[$slug] = round(($saldos[$slug] ?? 0) + $valor, 4);
+                return [$saldos, $saldos[$slug]];
+            });
+        return $novoSaldo;
     }
     // Mesma trilha de ver_auditoria (polaris.php) — duplicada aqui pelo
     // mesmo motivo das 3 funções acima. 'quemSlug' aqui nunca é uma
     // pessoa logada, é sempre 'webhook-mercadopago'.
     function polaris_registrar_auditoria($quemSlug, $acao, $detalhe = '', $nivelConfirmacao = 'token') {
-        $arq = POLARIS_SECRETS_DIR . '/auditoria.json';
-        $log = file_exists($arq) ? (json_decode(@file_get_contents($arq), true) ?: []) : [];
-        $log[] = [
+        $entrada = [
             'quem' => $quemSlug, 'acao' => $acao, 'detalhe' => $detalhe,
             'nivel_confirmacao' => $nivelConfirmacao, 'ts' => time(),
             'ip' => $_SERVER['REMOTE_ADDR'] ?? 'desconhecido',
         ];
-        $log = array_slice($log, -1000);
-        @file_put_contents($arq, json_encode($log), LOCK_EX);
+        polaris_json_transacao(POLARIS_SECRETS_DIR . '/auditoria.json',
+            function ($log) use ($entrada) {
+                $log[] = $entrada;
+                return [array_slice($log, -1000), null];
+            });
     }
 }
 
@@ -149,9 +161,7 @@ function polaris_conector_registrar_sucesso($plataforma) {
     fclose($fp);
 }
 function polaris_conector_ultimo_sucesso($plataforma) {
-    $arq = POLARIS_SECRETS_DIR . '/conectores-ultimo-sucesso.json';
-    if (!file_exists($arq)) return null;
-    $dados = json_decode(@file_get_contents($arq), true) ?: [];
+    $dados = polaris_json_ler(POLARIS_SECRETS_DIR . '/conectores-ultimo-sucesso.json');
     return $dados[$plataforma] ?? null;
 }
 
@@ -199,9 +209,7 @@ function polaris_mp_ja_processado_ou_marca($paymentId) {
 // polaris.php usa) quando um pagamento aprovado vem com valor fora do
 // esperado — trava automática, exige revisão manual antes de creditar.
 function polaris_mp_notificar_admin_revisao($slug, $valor, $paymentId) {
-    $arq = POLARIS_SECRETS_DIR . '/notificacoes.json';
-    $todas = file_exists($arq) ? (json_decode(@file_get_contents($arq), true) ?: []) : [];
-    $todas[] = [
+    $aviso = [
         'id' => uniqid(),
         'titulo' => 'Pagamento MercadoPago retido pra revisão manual',
         'mensagem' => "Pagamento {$paymentId} de R\$ " . number_format($valor, 2, ',', '.') . " pra '{$slug}' passou do limite automático (MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO) e NÃO foi creditado sozinho. Confira em polaris-secrets/pagamentos-pendentes-revisao.json e credite manualmente (adicionar_credito_extra) se for legítimo.",
@@ -209,7 +217,13 @@ function polaris_mp_notificar_admin_revisao($slug, $valor, $paymentId) {
         'ts' => time(),
         'lida_por' => [],
     ];
-    @file_put_contents($arq, json_encode($todas), LOCK_EX);
+    // Este aviso é o único sinal de que um pagamento ficou retido. Sob a
+    // trava para não se perder no meio de outro aviso simultâneo.
+    polaris_json_transacao(POLARIS_SECRETS_DIR . '/notificacoes.json',
+        function ($todas) use ($aviso) {
+            $todas[] = $aviso;
+            return [$todas, null];
+        });
 }
 
 // ------------------------------------------------------------
@@ -955,9 +969,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
             ? (float) MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO : 500.0;
         if ($valorPago > $limiteMaxAutomatico) {
             $arqRevisao = POLARIS_SECRETS_DIR . '/pagamentos-pendentes-revisao.json';
-            $pendentes = file_exists($arqRevisao) ? (json_decode(@file_get_contents($arqRevisao), true) ?: []) : [];
-            $pendentes[] = ['payment_id' => $paymentIdReal, 'slug' => $slugPagamento, 'plano' => $planoPagamento, 'valor' => $valorPago, 'ts' => time()];
-            @file_put_contents($arqRevisao, json_encode($pendentes), LOCK_EX);
+            $novoPendente = ['payment_id' => $paymentIdReal, 'slug' => $slugPagamento, 'plano' => $planoPagamento, 'valor' => $valorPago, 'ts' => time()];
+            polaris_json_transacao($arqRevisao, function ($pendentes) use ($novoPendente) {
+                $pendentes[] = $novoPendente;
+                return [$pendentes, null];
+            });
             polaris_registrar_auditoria('webhook-mercadopago', 'mp_pagamento_valor_suspeito', "Pagamento {$paymentIdReal} de R\$ " . number_format($valorPago, 2, ',', '.') . " pra '{$slugPagamento}' passou do limite automático (R\$ " . number_format($limiteMaxAutomatico, 2, ',', '.') . ") — NÃO creditado, aguardando aprovação manual.", 'webhook');
             polaris_mp_notificar_admin_revisao($slugPagamento, $valorPago, $paymentIdReal);
             echo json_encode(['ok' => true]);
