@@ -8472,6 +8472,142 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
 // apertar tudo sem medo quando algo quebrou. Aqui cada botão MUDA alguma
 // coisa, então cada um diz antes o que faz e deixa rastro na auditoria.
 // Três, e só três: a lista curta é a proteção.
+// --- Limpeza dos logs já arquivados -----------------------------------
+// Fica fora do laço dos três botões simples porque não é um botão só: é
+// ensaio primeiro, decisão depois. O servidor não apaga nada sem receber
+// 'confirmar', então a tela mostra a lista, e só então oferece o apagar.
+// Ninguém apaga log sem ver antes o que vai embora.
+function LimpezaArquivadosView({ T, token }) {
+  const [dias, setDias] = useState(30);
+  const [ensaio, setEnsaio] = useState(null);   // { total, tamanho_mb, candidatos, mensagem }
+  const [ocupado, setOcupado] = useState(false);
+  const [feito, setFeito] = useState(null);
+
+  const chamar = async (extra) => {
+    const resp = await fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify(Object.assign({ modulo: "security", acao: "master_manutencao_limpar_arquivados", dias: Number(dias) || 30 }, extra || {})),
+    });
+    try { return await resp.json(); }
+    catch (e) { throw new Error("O servidor respondeu algo que não é JSON (HTTP " + resp.status + ")."); }
+  };
+
+  const verificar = async () => {
+    setOcupado(true); setFeito(null); setEnsaio(null);
+    try {
+      const d = await chamar();
+      if (d.ok) setEnsaio(d);
+      else setFeito({ ok: false, texto: d.erro || "Não deu certo." });
+    } catch (e) { setFeito({ ok: false, texto: e.message }); }
+    setOcupado(false);
+  };
+
+  const apagar = async () => {
+    setOcupado(true);
+    try {
+      const d = await chamar({ confirmar: true });
+      setFeito({ ok: !!d.ok, texto: d.ok ? (d.mensagem || "Feito.") : (d.erro || "Não deu certo.") });
+      if (d.ok) setEnsaio(null);
+    } catch (e) { setFeito({ ok: false, texto: e.message }); }
+    setOcupado(false);
+  };
+
+  const botao = (cor) => ({
+    background: "none", border: `1px solid ${cor}`, borderRadius: 8,
+    padding: "9px 16px", color: cor, fontSize: 12, fontWeight: 700,
+    cursor: ocupado ? "default" : "pointer", opacity: ocupado ? 0.4 : 1, marginRight: 8,
+  });
+
+  return (
+    <div style={{
+      background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12,
+      padding: "16px 18px", marginBottom: 14,
+    }}>
+      <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 8 }}>
+        Limpar os logs já arquivados
+      </div>
+      <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 6 }}>
+        Arquivar nunca apaga — renomeia com a data e começa um novo. O efeito colateral é que os
+        <span style={{ color: T.accent }}> error.log-2026-…</span> se acumulam para sempre, e em hospedagem
+        compartilhada disco tem cota.
+      </div>
+      <div className="polaris-mono" style={{ fontSize: 11, color: T.text, lineHeight: 1.7, marginBottom: 14 }}>
+        <span style={{ color: T.faint }}>O que acontece: </span>
+        primeiro só conta e lista o que passou do prazo, sem tocar em nada. O botão de apagar só aparece
+        depois, com a lista na sua frente.
+      </div>
+
+      <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginBottom: 12 }}>
+        Apagar arquivados com mais de{" "}
+        <input
+          type="number" min="7" max="365" value={dias}
+          onChange={(e) => { setDias(e.target.value); setEnsaio(null); setFeito(null); }}
+          data-testid="campo-dias-limpeza"
+          className="polaris-mono"
+          style={{
+            background: "none", border: `1px solid ${T.border}`, borderRadius: 6,
+            padding: "4px 6px", color: T.text, fontSize: 11, width: 58, margin: "0 4px",
+          }}
+        />{" "}
+        dias <span style={{ color: T.faint }}>(mínimo 7)</span>
+      </div>
+
+      <button onClick={verificar} disabled={ocupado} data-testid="botao-verificar-limpeza"
+              className="polaris-mono" style={botao(T.accent)}>
+        {ocupado && !ensaio ? "Conferindo…" : "Conferir o que sairia"}
+      </button>
+
+      {ensaio && (
+        <div style={{ marginTop: 14 }}>
+          <div className="polaris-mono" style={{ fontSize: 11.5, color: T.text, lineHeight: 1.7, marginBottom: 10 }}>
+            {ensaio.mensagem}
+          </div>
+          {ensaio.total > 0 && (
+            <>
+              <div style={{ maxHeight: 190, overflowY: "auto", marginBottom: 12 }}>
+                <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: 10.5, color: T.muted }}>
+                  <tbody>
+                    {ensaio.candidatos.map((c) => (
+                      <tr key={c.pasta + "/" + c.arquivo} style={{ borderBottom: `1px solid ${T.border}` }}>
+                        <td style={{ padding: "5px 8px 5px 0", color: T.faint }}>{c.pasta}/</td>
+                        <td style={{ padding: "5px 8px 5px 0", color: T.text }}>{c.arquivo}</td>
+                        <td style={{ padding: "5px 8px 5px 0" }}>{c.data}</td>
+                        <td style={{ padding: "5px 8px 5px 0" }}>{c.dias} dias</td>
+                        <td style={{ padding: "5px 0" }}>{(c.bytes / 1024).toFixed(1)} KB</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <button onClick={apagar} disabled={ocupado} data-testid="botao-confirmar-limpeza"
+                      className="polaris-mono" style={botao(T.error)}>
+                {ocupado ? "Apagando…" : "Apagar esses " + ensaio.total + " arquivo(s)"}
+              </button>
+              <button onClick={() => setEnsaio(null)} disabled={ocupado}
+                      className="polaris-mono" style={{
+                        background: "none", border: `1px solid ${T.border}`, borderRadius: 8,
+                        padding: "9px 16px", color: T.muted, fontSize: 12, cursor: "pointer",
+                      }}>
+                Deixar como está
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {feito && (
+        <div className="polaris-mono" style={{
+          marginTop: 12, fontSize: 11.5, lineHeight: 1.7,
+          color: feito.ok ? T.successDot : T.error,
+        }}>
+          {feito.ok ? "✓ " : "✕ "}{feito.texto}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // --- ZONA DE RISCO: exclusão de conta ---------------------------------
 // Separada das três acima de propósito. Aquelas são reversíveis por
 // natureza; esta não é. O desenho da tela é a primeira trava: a lista só
@@ -8517,9 +8653,32 @@ function ZonaContasView({ T, token }) {
       // da tela é conveniência, a que vale é a de lá.
       const d = await chamar("master_excluir_conta", { slug, confirmacao: digitado.trim() });
       setFeito({ ok: !!d.ok, texto: d.ok ? (d.mensagem || "Feito.") : (d.erro || "Não deu certo.") });
-      if (d.ok) { setAlvo(null); setDigitado(""); carregar(); }
+      // Excluiu: a lista de contas encolhe e o histórico ganha uma linha.
+      // Recarregar as duas evita a tela que mostra estado velho depois de
+      // uma ação irreversível — que é justamente quando dá mais aflição.
+      if (d.ok) { setAlvo(null); setDigitado(""); carregar(); if (certs !== null) carregarCerts(); }
     } catch (e) { setFeito({ ok: false, texto: e.message }); }
     setExcluindo(false);
+  };
+
+  // --- Certidões: o histórico do que já foi excluído -------------------
+  // Toda exclusão grava um JSON em polaris-secrets/contas-excluidas/. Até
+  // agora só existiam pra quem abrisse o gerenciador do cPanel — ou seja,
+  // na prática não existiam. Aqui elas viram consulta.
+  const [certAbertas, setCertAbertas] = useState(false);
+  const [certs, setCerts] = useState(null);
+  const [certCarregando, setCertCarregando] = useState(false);
+  const [certErro, setCertErro] = useState(null);
+  const [certAberta, setCertAberta] = useState(null); // arquivo expandido
+
+  const carregarCerts = async () => {
+    setCertCarregando(true); setCertErro(null);
+    try {
+      const d = await chamar("master_listar_certidoes");
+      if (d.ok) setCerts(d.certidoes || []);
+      else setCertErro(d.erro || "Não consegui ler as certidões.");
+    } catch (e) { setCertErro(e.message); }
+    setCertCarregando(false);
   };
 
   const celula = { padding: "7px 8px", textAlign: "left", verticalAlign: "top" };
@@ -8671,6 +8830,87 @@ function ZonaContasView({ T, token }) {
           {feito.ok ? "✓ " : "✕ "}{feito.texto}
         </div>
       )}
+
+      <div style={{ marginTop: 20, paddingTop: 16, borderTop: `1px solid ${T.border}` }}>
+        <div style={{ fontSize: 13, fontWeight: 700, color: T.text, marginBottom: 6 }}>
+          Contas já excluídas
+        </div>
+        <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 12 }}>
+          Cada exclusão grava uma certidão: quem era, quem mandou excluir, quando, e o inventário do que
+          saiu. Sem nenhum conteúdo dentro — nem memória, nem mensagem, nem credencial.
+          Não existe botão de apagar certidão, de propósito: poder apagar o registro de que apagou algo
+          esvazia o registro inteiro.
+        </div>
+
+        {!certAbertas ? (
+          <button
+            onClick={() => { setCertAbertas(true); if (certs === null) carregarCerts(); }}
+            data-testid="botao-ver-certidoes"
+            className="polaris-mono"
+            style={{
+              background: "none", border: `1px solid ${T.border}`, borderRadius: 8,
+              padding: "8px 14px", color: T.muted, fontSize: 11.5, cursor: "pointer",
+            }}
+          >
+            Ver o histórico
+          </button>
+        ) : certCarregando ? (
+          <div className="polaris-mono" style={{ fontSize: 11.5, color: T.muted }}>Carregando…</div>
+        ) : certErro ? (
+          <div className="polaris-mono" style={{ fontSize: 11.5, color: T.error }}>✕ {certErro}</div>
+        ) : certs && certs.length === 0 ? (
+          <div className="polaris-mono" style={{ fontSize: 11.5, color: T.faint }}>
+            Nenhuma conta foi excluída até agora.
+          </div>
+        ) : (
+          <div>
+            {(certs || []).map((c) => (
+              <div key={c.arquivo} style={{
+                border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px 12px", marginBottom: 8,
+              }}>
+                <div
+                  onClick={() => setCertAberta(certAberta === c.arquivo ? null : c.arquivo)}
+                  className="polaris-mono"
+                  style={{ display: "flex", justifyContent: "space-between", gap: 10, cursor: "pointer", fontSize: 11.5 }}
+                >
+                  <span style={{ color: T.text }}>
+                    {c.corrompida
+                      ? <span style={{ color: T.error }}>certidão ilegível — {c.arquivo}</span>
+                      : <><b>{c.nome || c.slug}</b>{c.email ? <span style={{ color: T.faint }}> · {c.email}</span> : null}</>}
+                  </span>
+                  <span style={{ color: T.faint, whiteSpace: "nowrap" }}>{c.excluida_em}</span>
+                </div>
+
+                {certAberta === c.arquivo && !c.corrompida && (
+                  <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.8, marginTop: 10 }}>
+                    <div><span style={{ color: T.faint }}>identificador: </span>{c.slug}</div>
+                    <div><span style={{ color: T.faint }}>origem: </span>{c.origem} · <span style={{ color: T.faint }}>plano: </span>{c.plano}</div>
+                    {c.conta_criada_em && <div><span style={{ color: T.faint }}>conta criada em: </span>{c.conta_criada_em}</div>}
+                    <div><span style={{ color: T.faint }}>excluída por: </span>{c.excluida_por}</div>
+                    <div><span style={{ color: T.faint }}>liberou: </span>{((c.bytes_liberados || 0) / 1024).toFixed(1)} KB</div>
+                    <div style={{ marginTop: 8, color: T.faint }}>o que saiu:</div>
+                    <ul style={{ margin: "4px 0 0 0", paddingLeft: 18 }}>
+                      {(c.removido || []).map((r, i) => <li key={i} style={{ color: T.text }}>{r}</li>)}
+                    </ul>
+                    {c.falhas && c.falhas.length > 0 && (
+                      <>
+                        <div style={{ marginTop: 8, color: T.error }}>não consegui em:</div>
+                        <ul style={{ margin: "4px 0 0 0", paddingLeft: 18 }}>
+                          {c.falhas.map((f, i) => <li key={i} style={{ color: T.error }}>{f}</li>)}
+                        </ul>
+                        <div style={{ marginTop: 6, color: T.faint, lineHeight: 1.7 }}>
+                          Isso ficou para trás. Se foi o banco de dados, as conversas dessa pessoa continuam
+                          lá e precisam de limpeza à mão.
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -8778,6 +9018,8 @@ function PainelAcoesView({ T, token }) {
           </div>
         );
       })}
+
+      <LimpezaArquivadosView T={T} token={token} />
 
       <ZonaContasView T={T} token={token} />
 

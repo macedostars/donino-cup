@@ -838,6 +838,126 @@ if ($currentUserIsMasterAdmin && $acaoSolicitada === 'master_manutencao_arquivar
     exit;
 }
 
+// --- 4. Limpar os logs ja arquivados ----------------------------------
+// O botao de arquivar nunca apaga: renomeia com data e comeca um novo.
+// Isso e proposital, e tem um efeito colateral igualmente proposital —
+// os error.log-2026-... se acumulam pra sempre. Numa hospedagem
+// compartilhada, com cota de disco, "pra sempre" e um problema com data
+// marcada.
+//
+// Duas decisoes de desenho aqui:
+//
+//  1. NAO roda sozinho junto do arquivamento. Apagar como efeito colateral
+//     de outro botao e como o sistema perde arquivo sem ninguem entender
+//     por que. Quem apaga, apaga de proposito.
+//  2. Sem 'confirmar' no corpo, isto e um ENSAIO: lista o que sairia,
+//     quantos bytes, e nao toca em nada. A tela mostra o ensaio primeiro
+//     e so entao oferece o botao de apagar. Ninguem apaga log sem ver a
+//     lista antes.
+//
+// O padrao de nome e estrito de proposito: so <log>-AAAA-MM-DD-HHMMSS,
+// que e exatamente o que o arquivamento gera. Um glob frouxo aqui apagaria
+// arquivo de terceiro que por acaso morasse na mesma pasta.
+if ($currentUserIsMasterAdmin && $acaoSolicitada === 'master_manutencao_limpar_arquivados') {
+    $diasLimpeza = isset($corpoBrutoKillSwitch['dias']) ? (int) $corpoBrutoKillSwitch['dias'] : 30;
+    // Teto e piso: 7 dias e o minimo que ainda deixa uma semana de
+    // historico pra investigar; 365 acima disso nao apagaria nada util.
+    if ($diasLimpeza < 7)   $diasLimpeza = 7;
+    if ($diasLimpeza > 365) $diasLimpeza = 365;
+    $confirmarLimpeza = !empty($corpoBrutoKillSwitch['confirmar']);
+
+    $pastasLimpeza = [];
+    if (defined('ERROR_LOG_FILE')) $pastasLimpeza[] = dirname(ERROR_LOG_FILE);
+    $pastasLimpeza[] = __DIR__;
+    $pastasLimpeza[] = __DIR__ . '/core';
+    $pastasLimpeza[] = dirname(__DIR__);
+
+    $limiteLimpeza = time() - ($diasLimpeza * 86400);
+    $candidatosLimpeza = [];
+    $jaVistosLimpeza = [];
+
+    foreach ($pastasLimpeza as $pastaLimpeza) {
+        $realPasta = @realpath($pastaLimpeza);
+        if ($realPasta === false || isset($jaVistosLimpeza[$realPasta])) continue;
+        $jaVistosLimpeza[$realPasta] = true;
+        foreach ((glob($realPasta . '/error*log-*') ?: []) as $arqLimpeza) {
+            if (!is_file($arqLimpeza)) continue;
+            // A data sai do NOME, nao do mtime: o rename preserva o mtime
+            // do conteudo original, entao um log que ficou meses sem erro
+            // novo pareceria recem-arquivado. O nome diz quando saiu de
+            // circulacao, que e o que importa aqui.
+            if (!preg_match('/-(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})(\d{2})$/', $arqLimpeza, $mData)) continue;
+            $tsArquivo = @mktime((int)$mData[4], (int)$mData[5], (int)$mData[6], (int)$mData[2], (int)$mData[3], (int)$mData[1]);
+            if ($tsArquivo === false || $tsArquivo > $limiteLimpeza) continue;
+            $candidatosLimpeza[] = [
+                'arquivo' => basename($arqLimpeza),
+                'pasta'   => basename($realPasta),
+                'caminho' => $arqLimpeza,
+                'bytes'   => (int) @filesize($arqLimpeza),
+                'data'    => $mData[3] . '/' . $mData[2] . '/' . $mData[1],
+                'dias'    => (int) floor((time() - $tsArquivo) / 86400),
+            ];
+        }
+    }
+    usort($candidatosLimpeza, fn($a, $b) => $b['dias'] <=> $a['dias']);
+    $bytesLimpeza = array_sum(array_column($candidatosLimpeza, 'bytes'));
+
+    // O caminho completo nunca vai pra resposta — a tela mostra pasta e
+    // nome, que bastam pra reconhecer o arquivo, e o servidor nao publica
+    // a arvore de diretorios dele pra quem estiver olhando o trafego.
+    $listaResposta = array_map(fn($c) => ['arquivo' => $c['arquivo'], 'pasta' => $c['pasta'], 'bytes' => $c['bytes'], 'data' => $c['data'], 'dias' => $c['dias']], $candidatosLimpeza);
+
+    if (!$confirmarLimpeza) {
+        echo json_encode([
+            'ok'         => true,
+            'ensaio'     => true,
+            'dias'       => $diasLimpeza,
+            'candidatos' => $listaResposta,
+            'total'      => count($listaResposta),
+            'tamanho_mb' => round($bytesLimpeza / 1048576, 2),
+            'mensagem'   => count($listaResposta) === 0
+                ? 'Nenhum log arquivado tem mais de ' . $diasLimpeza . ' dias. Nada a limpar.'
+                : count($listaResposta) . ' arquivo(s) com mais de ' . $diasLimpeza . ' dias, somando ' . round($bytesLimpeza / 1048576, 2) . ' MB. Nada foi apagado ainda.',
+        ]);
+        exit;
+    }
+
+    $apagadosLimpeza = [];
+    $falhasLimpeza = [];
+    $bytesApagados = 0;
+    foreach ($candidatosLimpeza as $cLimpeza) {
+        if (@unlink($cLimpeza['caminho'])) {
+            $apagadosLimpeza[] = $cLimpeza['pasta'] . '/' . $cLimpeza['arquivo'];
+            $bytesApagados += $cLimpeza['bytes'];
+        } else {
+            $falhasLimpeza[] = $cLimpeza['pasta'] . '/' . $cLimpeza['arquivo'];
+        }
+    }
+
+    if (!$apagadosLimpeza && !$falhasLimpeza) {
+        echo json_encode(['ok' => true, 'mensagem' => 'Nada tinha mais de ' . $diasLimpeza . ' dias. Nenhum arquivo foi apagado.', 'apagados' => 0]);
+        exit;
+    }
+    polaris_registrar_auditoria(
+        $currentUserSlug,
+        'manutencao_arquivados_limpos',
+        count($apagadosLimpeza) . ' arquivo(s) com mais de ' . $diasLimpeza . ' dias, ' . round($bytesApagados / 1048576, 2) . ' MB'
+        . ($apagadosLimpeza ? ' — ' . implode(', ', array_slice($apagadosLimpeza, 0, 12)) . (count($apagadosLimpeza) > 12 ? ' (+' . (count($apagadosLimpeza) - 12) . ')' : '') : '')
+        . ($falhasLimpeza ? ' — SEM PERMISSAO: ' . implode(', ', $falhasLimpeza) : '')
+    );
+    echo json_encode([
+        'ok'         => count($apagadosLimpeza) > 0,
+        'mensagem'   => count($apagadosLimpeza) > 0
+            ? (count($apagadosLimpeza) . ' arquivo(s) apagado(s), ' . round($bytesApagados / 1048576, 2) . ' MB liberados.'
+               . ($falhasLimpeza ? ' Fiquei sem permissao em: ' . implode(', ', $falhasLimpeza) . '.' : ''))
+            : null,
+        'erro'       => count($apagadosLimpeza) > 0 ? null : ('Nao consegui apagar: ' . implode(', ', $falhasLimpeza) . ' (permissao de escrita na pasta).'),
+        'apagados'   => count($apagadosLimpeza),
+        'tamanho_mb' => round($bytesApagados / 1048576, 2),
+    ]);
+    exit;
+}
+
 // --- 3. Enviar um e-mail de teste de verdade ---
 // O Diagnóstico já testa a autenticação do SMTP. Isso responde "a senha
 // está válida?" — não responde "a mensagem chega?". Um envio real fecha o
@@ -953,15 +1073,32 @@ $ACOES_NIVEL_MINIMO = [
     'listar_perfis_secretos' => 'master',
     'ver_perfil_secreto' => 'master',
     'apagar_perfil_secreto' => 'master',
-    // Manutencao e contas: master. As tres de manutencao sao reversiveis;
-    // master_excluir_conta nao e — ela tem trava propria dentro do bloco
-    // (confirmacao digitada, nunca a si mesmo, nunca conta do config.php),
-    // e este registro aqui e a primeira das camadas, nao a unica.
+    // Manutencao e contas: master.
+    //
+    // ATENCAO a uma diferenca real entre estas linhas, pra ninguem se
+    // enganar lendo a tela de Reclassificar Acoes:
+    //
+    //  - As quatro 'master_manutencao_*' sao tratadas por blocos que rodam
+    //    ACIMA deste ponto do arquivo, e cada um ja checa
+    //    $currentUserIsMasterAdmin por conta propria antes de agir. O gate
+    //    logo abaixo nunca chega a rodar pra elas. O registro aqui e
+    //    documentacao: serve pra elas aparecerem na tela de reclassificar
+    //    e pra deixar a intencao escrita — mas rebaixar qualquer uma delas
+    //    pra 'admin' na tela NAO abre a porta pra admin nenhum. Fica mais
+    //    restrito do que a tela diz, nunca menos, que e o lado seguro de
+    //    errar.
+    //  - 'master_excluir_conta', 'master_listar_contas' e
+    //    'master_listar_certidoes' sao tratadas ABAIXO do gate, entao pra
+    //    elas este registro vale de verdade — e mesmo assim cada bloco
+    //    repete a checagem de Master, o que o teste de exclusao prova nao
+    //    ser enfeite: rebaixada pra 'admin', a acao continua recusando.
     'master_manutencao_opcache' => 'master',
     'master_manutencao_arquivar_log' => 'master',
     'master_manutencao_email_teste' => 'master',
     'master_listar_contas' => 'master',
     'master_excluir_conta' => 'master',
+    'master_manutencao_limpar_arquivados' => 'master',
+    'master_listar_certidoes' => 'master',
 ];
 // Guarda o padrão do código separado, ANTES de aplicar as reclassificações
 // da tela — a tela mostra "padrão" e "atual" lado a lado, e a validação de
@@ -5759,6 +5896,45 @@ if (($body['acao'] ?? '') === 'master_excluir_conta') {
         'falhas'    => $falhasEx,
         'tamanho_kb' => round($bytesEx / 1024, 1),
     ]);
+    exit;
+}
+
+// --- As certidoes de exclusao, na tela ---------------------------------
+// Toda exclusao grava um JSON em polaris-secrets/contas-excluidas/. Ate
+// agora esses arquivos so existiam pra quem abrisse o gerenciador de
+// arquivos do cPanel — ou seja, na pratica, nao existiam. Um registro que
+// ninguem consegue consultar nao e registro, e sedimento.
+//
+// Leitura pura: nao existe acao de apagar certidao, e isso e deliberado.
+// Pelo mesmo motivo que a auditoria nao e apagada junto com a conta —
+// poder apagar o registro de que apagou algo esvazia o registro inteiro.
+if (($body['acao'] ?? '') === 'master_listar_certidoes') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Restrito ao Master Admin.']);
+        exit;
+    }
+    $pastaCert = POLARIS_SECRETS_DIR . '/contas-excluidas';
+    $certidoes = [];
+    if (is_dir($pastaCert)) {
+        foreach ((glob($pastaCert . '/*.json') ?: []) as $arqCert) {
+            $dadosCert = json_decode((string) @file_get_contents($arqCert), true);
+            if (!is_array($dadosCert)) {
+                // Certidao ilegivel e informacao, nao motivo pra sumir com
+                // a linha: aparece na tela dizendo que esta corrompida.
+                $certidoes[] = ['arquivo' => basename($arqCert), 'corrompida' => true, 'excluida_em' => date('Y-m-d H:i:s', (int) @filemtime($arqCert))];
+                continue;
+            }
+            $dadosCert['arquivo'] = basename($arqCert);
+            $certidoes[] = $dadosCert;
+        }
+    }
+    // Mais recente primeiro — a data esta dentro da certidao, e no nome do
+    // arquivo como desempate pra quem foi gravado no mesmo segundo.
+    usort($certidoes, function ($a, $b) {
+        $cmp = strcmp((string) ($b['excluida_em'] ?? ''), (string) ($a['excluida_em'] ?? ''));
+        return $cmp !== 0 ? $cmp : strcmp((string) ($b['arquivo'] ?? ''), (string) ($a['arquivo'] ?? ''));
+    });
+    echo json_encode(['ok' => true, 'certidoes' => array_slice($certidoes, 0, 200), 'total' => count($certidoes)]);
     exit;
 }
 

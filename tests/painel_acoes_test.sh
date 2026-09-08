@@ -97,6 +97,74 @@ check "e o arquivo vazio fica onde está" "1" "$(ls "$SEGREDOS" | grep -c '^erro
 rm -f "$SEGREDOS/error.log"
 
 echo
+echo "=== Limpar arquivados: ENSAIO não apaga nada ==="
+# Arquivar nunca apaga — o efeito colateral é que os error.log-2026-...
+# se acumulam pra sempre, e disco em hospedagem compartilhada tem cota.
+# A limpeza é o par que faltava. Ensaio primeiro: sem 'confirmar' no
+# corpo, o servidor conta e lista, e não toca em arquivo nenhum.
+rm -f "$SEGREDOS"/error.log-* "$FIXTURE/public_html/api"/error_log-*
+VELHO=$(date -d '90 days ago' +%Y-%m-%d-%H%M%S)
+MEIO=$(date  -d '40 days ago' +%Y-%m-%d-%H%M%S)
+NOVO=$(date  -d '2 days ago'  +%Y-%m-%d-%H%M%S)
+printf 'log de 90 dias\n'  > "$SEGREDOS/error.log-$VELHO"
+printf 'log de 40 dias\n'  > "$SEGREDOS/error.log-$MEIO"
+printf 'log de 2 dias\n'   > "$SEGREDOS/error.log-$NOVO"
+printf 'log da api\n'      > "$FIXTURE/public_html/api/error_log-$VELHO"
+# Dois que NÃO podem ser tocados: o glob é frouxo, o filtro de data é que
+# tem que segurar. Se algum dia alguém trocar o preg_match por um glob
+# simples, estas duas linhas acusam.
+printf 'não é data\n'      > "$SEGREDOS/error.log-backup-do-sergio"
+printf 'log em uso agora\n' > "$SEGREDOS/error.log"
+
+R=$(polaris_post TOKEN_MASTER '{"acao":"master_manutencao_limpar_arquivados","dias":30}')
+check "o ensaio responde ok" "true" "$(echo "$R" | campo ok)"
+check "e se identifica como ensaio" "true" "$(echo "$R" | campo ensaio)"
+check "achou os 3 que passaram de 30 dias" "3" "$(echo "$R" | campo total)"
+check "e diz que nada foi apagado ainda" "1" "$(echo "$R" | campo mensagem | grep -c 'Nada foi apagado')"
+check "NENHUM arquivo saiu do disco" "6" "$(ls "$SEGREDOS" "$FIXTURE/public_html/api" | grep -c 'error.log\|error_log')"
+
+echo
+echo "=== O que NÃO tem data no nome nunca entra na lista ==="
+check "o backup do Sérgio ficou de fora" "0" "$(echo "$R" | grep -c 'backup-do-sergio')"
+check "e o log em uso também" "0" "$(echo "$R" | php -r '$d=json_decode(stream_get_contents(STDIN),true);
+  $n=0; foreach ($d["candidatos"] ?? [] as $c) if ($c["arquivo"] === "error.log") $n++; echo $n;')"
+check "o de 2 dias não entrou" "0" "$(echo "$R" | grep -c "$NOVO")"
+
+echo
+echo "=== O prazo tem piso: 1 dia vira 7, não apaga o de ontem ==="
+R=$(polaris_post TOKEN_MASTER '{"acao":"master_manutencao_limpar_arquivados","dias":1}')
+check "o servidor corrige pra 7" "7" "$(echo "$R" | campo dias)"
+check "e o de 2 dias continua fora" "0" "$(echo "$R" | grep -c "$NOVO")"
+
+echo
+echo "=== Com 'confirmar': apaga o que passou, preserva o resto ==="
+R=$(polaris_post TOKEN_MASTER '{"acao":"master_manutencao_limpar_arquivados","dias":30,"confirmar":true}')
+check "responde ok:true" "true" "$(echo "$R" | campo ok)"
+check "apagou os 3" "3" "$(echo "$R" | campo apagados)"
+check "o de 90 dias sumiu" "0" "$(ls "$SEGREDOS" | grep -c -- "-$VELHO$")"
+check "o de 40 dias sumiu" "0" "$(ls "$SEGREDOS" | grep -c -- "-$MEIO$")"
+check "o da pasta api sumiu" "0" "$(ls "$FIXTURE/public_html/api" | grep -c -- "-$VELHO$")"
+check "o de 2 dias FICOU" "1" "$(ls "$SEGREDOS" | grep -c -- "-$NOVO$")"
+check "o backup sem data FICOU" "1" "$(ls "$SEGREDOS" | grep -c 'error.log-backup-do-sergio')"
+check "e o log em uso FICOU" "1" "$(ls "$SEGREDOS" | grep -c '^error\.log$')"
+check "ficou na auditoria" "sim" "$(auditoria_tem manutencao_arquivados_limpos)"
+
+echo
+echo "=== Rodar de novo: não sobrou nada, e isso não é erro ==="
+R=$(polaris_post TOKEN_MASTER '{"acao":"master_manutencao_limpar_arquivados","dias":30}')
+check "responde ok:true" "true" "$(echo "$R" | campo ok)"
+check "com zero candidatos" "0" "$(echo "$R" | campo total)"
+check "dizendo que não há o que limpar" "1" "$(echo "$R" | campo mensagem | grep -c 'Nada a limpar')"
+
+echo
+echo "=== Só o Master limpa ==="
+for token in TOKEN_ADMIN TOKEN_COMUM; do
+  R=$(polaris_post "$token" '{"acao":"master_manutencao_limpar_arquivados","dias":30,"confirmar":true}')
+  check "[$token] não recebe ok:true" "" "$(echo "$R" | campo ok | grep -x true || true)"
+done
+rm -f "$SEGREDOS"/error.log-* "$SEGREDOS/error.log"
+
+echo
 echo "=== OPcache desligado no servidor de teste: diz isso, não quebra ==="
 R=$(polaris_post TOKEN_MASTER '{"acao":"master_manutencao_opcache"}')
 check "devolve JSON válido" "1" "$(echo "$R" | php -r 'echo json_decode(stream_get_contents(STDIN),true)===null?0:1;')"

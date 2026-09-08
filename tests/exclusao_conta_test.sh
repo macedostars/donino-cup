@@ -211,6 +211,54 @@ polaris_post TOKEN_MASTER '{"acao":"master_kill_switch_desativar"}' > /dev/null
 rm -f "$SEGREDOS/kill-switch.json"
 
 echo
+echo "=== As certidões viram consulta, não sedimento ==="
+# Antes elas só existiam pra quem abrisse o gerenciador do cPanel — ou
+# seja, na prática não existiam. Um registro que ninguém consegue
+# consultar não é registro.
+R=$(polaris_post TOKEN_MASTER '{"acao":"master_listar_certidoes"}')
+check "o Master lista" "true" "$(echo "$R" | campo ok)"
+check "e a exclusão que acabou de acontecer está lá" "1" "$(echo "$R" | php -r '$d=json_decode(stream_get_contents(STDIN),true);
+  $n=0; foreach ($d["certidoes"] ?? [] as $c) if (($c["slug"] ?? "") === "vitima") $n++; echo $n;')"
+check "com quem mandou excluir" "1" "$(echo "$R" | php -r '$d=json_decode(stream_get_contents(STDIN),true);
+  $n=0; foreach ($d["certidoes"] ?? [] as $c) if (($c["excluida_por"] ?? "") === "chefe") $n++; echo $n;')"
+check "e o inventário do que saiu" "1" "$(echo "$R" | php -r '$d=json_decode(stream_get_contents(STDIN),true);
+  foreach ($d["certidoes"] ?? [] as $c) if (($c["slug"] ?? "") === "vitima")
+    echo in_array("memoria das conversas", $c["removido"] ?? [], true) ? 1 : 0;')"
+# A mesma linha que guarda a certidão no disco, agora do lado da tela: se
+# um dia ela passar a carregar conteúdo, é a tela que vaza.
+check "SEM conteúdo nenhum vindo junto" "0" "$(echo "$R" | grep -c 'memoria cifrada de mentira\|documento enviado\|senha-de-mentira\|TOKEN_VITIMA')"
+
+echo
+echo "--- ordem e acesso ---"
+for token in TOKEN_ADMIN TOKEN_COMUM; do
+  check "[$token] não lê certidão" "" "$(polaris_post "$token" '{"acao":"master_listar_certidoes"}' | campo ok | grep -x true || true)"
+done
+
+# Duas exclusões seguidas: a mais recente tem que vir primeiro na lista.
+polaris_post TOKEN_MASTER '{"acao":"master_excluir_conta","slug":"sobra","confirmacao":"sobra"}' > /dev/null
+R=$(polaris_post TOKEN_MASTER '{"acao":"master_listar_certidoes"}')
+check "as duas certidões existem" "2" "$(echo "$R" | campo total)"
+check "e a mais recente vem primeiro" "sobra" "$(echo "$R" | php -r '$d=json_decode(stream_get_contents(STDIN),true);
+  echo $d["certidoes"][0]["slug"] ?? "";')"
+
+echo
+echo "--- certidão ilegível aparece como ilegível, não some ---"
+echo 'isto não é json' > "$SEGREDOS/contas-excluidas/quebrada-2026-01-01-000000.json"
+R=$(polaris_post TOKEN_MASTER '{"acao":"master_listar_certidoes"}')
+check "continua respondendo ok" "true" "$(echo "$R" | campo ok)"
+check "e a quebrada está na lista, marcada" "1" "$(echo "$R" | php -r '$d=json_decode(stream_get_contents(STDIN),true);
+  $n=0; foreach ($d["certidoes"] ?? [] as $c) if (!empty($c["corrompida"])) $n++; echo $n;')"
+check "sem derrubar as boas" "2" "$(echo "$R" | php -r '$d=json_decode(stream_get_contents(STDIN),true);
+  $n=0; foreach ($d["certidoes"] ?? [] as $c) if (empty($c["corrompida"])) $n++; echo $n;')"
+
+echo
+echo "--- pasta inexistente: lista vazia, não erro ---"
+rm -rf "$SEGREDOS/contas-excluidas"
+R=$(polaris_post TOKEN_MASTER '{"acao":"master_listar_certidoes"}')
+check "responde ok:true" "true" "$(echo "$R" | campo ok)"
+check "com zero certidões" "0" "$(echo "$R" | campo total)"
+
+echo
 echo "=== Reclassificar Ações não consegue afrouxar a exclusão ==="
 # A tela de Reclassificar Ações deixa o Master mudar o nível mínimo de
 # qualquer ação. A pergunta óbvia: dá pra rebaixar master_excluir_conta
