@@ -740,34 +740,95 @@ if ($currentUserIsMasterAdmin && $acaoSolicitada === 'master_manutencao_opcache'
     exit;
 }
 
-// --- 2. Arquivar o error.log ---
-// Um log de megabytes não é lido por ninguém, porque achar o erro de hoje no
-// meio de meses de histórico dá trabalho demais. Arquivar (renomear com data
-// e começar um novo) devolve a utilidade: a primeira linha do arquivo novo
-// passa a ser o próximo erro real. Nada é apagado.
+// --- 2. Arquivar os logs de erro ---
+// Um log de megabytes nao e lido por ninguem, porque achar o erro de hoje no
+// meio de meses de historico da trabalho demais. Arquivar (renomear com data
+// e comecar um novo) devolve a utilidade: a primeira linha do arquivo novo
+// passa a ser o proximo erro real. Nada e apagado.
+//
+// Sao TRES logs, nao um. Essa era a lacuna da primeira versao deste botao:
+//   1. POLARIS_SECRETS_DIR/error.log -> o log DO APLICATIVO, escrito de
+//      proposito por polaris_registrar_erro(). E o unico que o botao pegava.
+//   2. <pasta do script>/error_log   -> o log DO PHP. O PHP escreve warning
+//      e notice de runtime num arquivo chamado "error_log" dentro da pasta
+//      do script que esta rodando, e nao ha uma copia so: cada pasta com
+//      PHP tem a sua. Foi onde caiu a enxurrada dos define() duplicados.
+//   3. <pasta do script>/core/error_log e a pasta do site (um nivel acima),
+//      pelo mesmo motivo: cadastro.php e o Core rodam de outras pastas.
+// A lista abaixo cobre as duas profundidades de instalacao (raiz e 3.0);
+// o realpath tira duplicata quando dois caminhos apontam pro mesmo arquivo.
 if ($currentUserIsMasterAdmin && $acaoSolicitada === 'master_manutencao_arquivar_log') {
-    if (!defined('ERROR_LOG_FILE')) {
-        echo json_encode(['ok' => false, 'erro' => 'ERROR_LOG_FILE não está definida.']);
+    $candidatosLog = [];
+    if (defined('ERROR_LOG_FILE')) $candidatosLog[] = ERROR_LOG_FILE;
+    $candidatosLog[] = __DIR__ . '/error_log';        // pasta do proprio polaris.php (api/)
+    $candidatosLog[] = __DIR__ . '/core/error_log';   // Core, quando existe (so no 3.0)
+    $candidatosLog[] = dirname(__DIR__) . '/error_log'; // pasta do site: cadastro.php, estado.php
+
+    $carimboLog = date('Y-m-d-His');
+    $arquivados = [];
+    $problemas = [];
+    $jaVistos = [];
+
+    foreach ($candidatosLog as $caminhoLog) {
+        $real = @realpath($caminhoLog);
+        // Sem realpath o arquivo nao existe — nada a arquivar, e nao e erro.
+        if ($real === false) continue;
+        if (isset($jaVistos[$real])) continue;
+        $jaVistos[$real] = true;
+        if (!is_file($real)) continue;
+
+        $bytesLog = (int) @filesize($real);
+        // Log vazio nao rende nada ao ser arquivado: so vira lixo com data
+        // no nome. Deixa quieto e conta como "ja estava limpo".
+        if ($bytesLog === 0) continue;
+
+        $nomeArquivado = $real . '-' . $carimboLog;
+        // rename() no mesmo sistema de arquivos e atomico: nao existe
+        // instante em que o log esteja pela metade nos dois nomes.
+        if (@rename($real, $nomeArquivado)) {
+            $arquivados[] = [
+                'arquivo'    => basename($nomeArquivado),
+                'pasta'      => basename(dirname($real)),
+                'tamanho_mb' => round($bytesLog / 1048576, 2),
+                'bytes'      => $bytesLog,
+            ];
+        } else {
+            // Um log que nao pode ser renomeado quase sempre e permissao de
+            // escrita NA PASTA (nao no arquivo). Vale dizer qual, porque a
+            // resposta e diferente pra cada pasta.
+            $problemas[] = basename(dirname($real)) . '/' . basename($real);
+        }
+    }
+
+    if (!$arquivados && !$problemas) {
+        echo json_encode(['ok' => true, 'mensagem' => 'Nenhum log tinha conteudo — os tres ja estao limpos.', 'arquivados' => []]);
         exit;
     }
-    if (!is_file(ERROR_LOG_FILE)) {
-        echo json_encode(['ok' => false, 'erro' => 'Não existe log para arquivar — está limpo.']);
-        exit;
+
+    $totalBytesLog = array_sum(array_column($arquivados, 'bytes'));
+    $resumoLog = [];
+    foreach ($arquivados as $a) $resumoLog[] = $a['pasta'] . '/' . $a['arquivo'] . ' (' . $a['tamanho_mb'] . ' MB)';
+    polaris_registrar_auditoria(
+        $currentUserSlug,
+        'manutencao_log_arquivado',
+        ($resumoLog ? implode(' · ', $resumoLog) : 'nenhum arquivado')
+        . ($problemas ? ' — SEM PERMISSAO: ' . implode(', ', $problemas) : '')
+    );
+
+    $mensagemLog = count($arquivados) === 1
+        ? '1 log arquivado (' . round($totalBytesLog / 1048576, 2) . ' MB). O proximo erro comeca um arquivo novo e limpo.'
+        : count($arquivados) . ' logs arquivados (' . round($totalBytesLog / 1048576, 2) . ' MB no total). O proximo erro comeca um arquivo novo e limpo.';
+    if ($problemas) {
+        $mensagemLog .= ' Fiquei sem permissao de escrita em: ' . implode(', ', $problemas) . '.';
     }
-    $bytesLog = (int) @filesize(ERROR_LOG_FILE);
-    $nomeArquivado = ERROR_LOG_FILE . '-' . date('Y-m-d-His');
-    // rename() no mesmo sistema de arquivos é atômico: não existe instante
-    // em que o log esteja pela metade nos dois nomes.
-    if (!@rename(ERROR_LOG_FILE, $nomeArquivado)) {
-        echo json_encode(['ok' => false, 'erro' => 'Não consegui renomear o log (permissão de escrita na pasta).']);
-        exit;
-    }
-    polaris_registrar_auditoria($currentUserSlug, 'manutencao_log_arquivado', basename($nomeArquivado) . ' — ' . round($bytesLog / 1048576, 2) . ' MB');
+
     echo json_encode([
-        'ok' => true,
-        'mensagem' => 'Log arquivado. O próximo erro começa um arquivo novo e limpo.',
-        'arquivo' => basename($nomeArquivado),
-        'tamanho_mb' => round($bytesLog / 1048576, 2),
+        'ok'          => count($arquivados) > 0,
+        'mensagem'    => count($arquivados) > 0 ? $mensagemLog : null,
+        'erro'        => count($arquivados) > 0 ? null : ('Nao consegui renomear: ' . implode(', ', $problemas) . ' (permissao de escrita na pasta).'),
+        'arquivados'  => $arquivados,
+        'sem_permissao' => $problemas,
+        'tamanho_mb'  => round($totalBytesLog / 1048576, 2),
     ]);
     exit;
 }
@@ -887,6 +948,15 @@ $ACOES_NIVEL_MINIMO = [
     'listar_perfis_secretos' => 'master',
     'ver_perfil_secreto' => 'master',
     'apagar_perfil_secreto' => 'master',
+    // Manutencao e contas: master. As tres de manutencao sao reversiveis;
+    // master_excluir_conta nao e — ela tem trava propria dentro do bloco
+    // (confirmacao digitada, nunca a si mesmo, nunca conta do config.php),
+    // e este registro aqui e a primeira das camadas, nao a unica.
+    'master_manutencao_opcache' => 'master',
+    'master_manutencao_arquivar_log' => 'master',
+    'master_manutencao_email_teste' => 'master',
+    'master_listar_contas' => 'master',
+    'master_excluir_conta' => 'master',
 ];
 // Guarda o padrão do código separado, ANTES de aplicar as reclassificações
 // da tela — a tela mostra "padrão" e "atual" lado a lado, e a validação de
@@ -5267,6 +5337,346 @@ if (($body['acao'] ?? '') === 'apagar_mensagem') {
     }
     $pdoApagarMsg->prepare('DELETE FROM mensagens WHERE id = :id')->execute(['id' => $mensagemIdApagar]);
     echo json_encode(['ok' => true]);
+    exit;
+}
+
+// NOTA DE POSICAO — este bloco fica AQUI, e nao la embaixo junto do
+// perfil secreto, por causa da porteira logo abaixo: a partir dela o
+// arquivo exige 'messages' no corpo, porque dali pra frente e o fluxo de
+// chat. Uma acao administrativa que so funciona se o cliente mandar um
+// array de mensagens vazio junto e uma armadilha — foi onde a primeira
+// versao disto caiu, devolvendo 400 "corpo invalido" pra uma exclusao
+// perfeitamente valida. Nada aqui depende de constante definida depois
+// deste ponto: os caminhos saem de POLARIS_SECRETS_DIR direto, e funcao
+// em PHP e hoisted, entao as que moram mais abaixo ja existem.
+// ============================================================
+// EXCLUSAO DE CONTA — a unica acao do painel que apaga de verdade
+// ============================================================
+// As outras tres acoes de manutencao sao reversiveis por natureza (cache
+// recompila, log arquivado continua no disco, e-mail de teste nao muda
+// nada). Esta nao e: quando termina, os dados da pessoa nao existem mais.
+// Por isso ela mora aqui embaixo, longe das outras, com regra propria.
+//
+// AS TRAVAS, e o motivo de cada uma:
+//  1. So Master. Registrada em $ACOES_NIVEL_MINIMO como 'master', entao o
+//     gate la em cima ja barra antes de chegar aqui — a checagem repetida
+//     dentro do bloco e defesa em profundidade, nao redundancia inutil.
+//  2. Nao da pra excluir a si mesmo. Ficar sem Master e um estado do qual
+//     nao se sai pela web.
+//  3. Nao da pra excluir conta do config.php (POLARIS_USERS). Esse arquivo
+//     vive fora da pasta publica de proposito; nada vindo do navegador o
+//     alcanca, e essa regra nao vai ser a excecao.
+//  4. Confirmacao digitada: o corpo tem que trazer 'confirmacao' igual ao
+//     slug da conta. Um POST perdido, um clique errado ou um retry nao
+//     acertam isso por acaso.
+//  5. O acesso cai PRIMEIRO. Se o processo morrer no meio (timeout, disco
+//     cheio), o estado parcial e "conta sem login e com dados orfaos", que
+//     e chato; nunca "dados apagados e login ainda funcionando", que e
+//     perigoso.
+//  6. A auditoria NAO e apagada. Ela e o registro de quem fez o que — um
+//     registro que some quando o sujeito some nao serve pra nada. Idem
+//     cost.json, que e contabilidade da operacao, nao dado pessoal.
+//
+// A "certidao de exclusao" gravada no fim guarda o inventario do que foi
+// removido (quais lugares, quantos bytes), o quem/quando, e os dados
+// cadastrais — nome, e-mail, plano. NAO guarda conteudo: nenhuma memoria,
+// mensagem, contato ou credencial vai pra ela. Um backup escondido do que
+// a pessoa pediu pra apagar seria o contrario de excluir.
+
+// Monta o mapa de todos os lugares onde uma conta deixa rastro. Uma
+// funcao so, uma lista so — quando um armazenamento novo por usuario
+// nascer, e aqui que ele entra, e as duas acoes abaixo ja o enxergam.
+function polaris_mapa_dados_conta($slug) {
+    $s = POLARIS_SECRETS_DIR;
+    return [
+        // Arquivos JSON simples, indexados pelo slug: some a chave.
+        'chaves' => [
+            ['arquivo' => $s . '/perfis-publicos.json',      'rotulo' => 'perfil publico',        'cripto' => false],
+            ['arquivo' => $s . '/planos-usuarios.json',      'rotulo' => 'plano',                 'cripto' => false],
+            ['arquivo' => $s . '/pontos-usuarios.json',      'rotulo' => 'pontos',                'cripto' => false],
+            ['arquivo' => $s . '/saldos-extra.json',         'rotulo' => 'saldo extra',           'cripto' => false],
+            ['arquivo' => $s . '/codigos-indicacao.json',    'rotulo' => 'codigo de indicacao',   'cripto' => false],
+            ['arquivo' => $s . '/localizacoes.json',         'rotulo' => 'localizacoes',          'cripto' => false],
+            ['arquivo' => $s . '/ultima-atividade.json',     'rotulo' => 'ultima atividade',      'cripto' => false],
+            ['arquivo' => $s . '/ranking-desempenho.json',   'rotulo' => 'ranking',               'cripto' => false],
+            ['arquivo' => $s . '/notificacoes.json',         'rotulo' => 'notificacoes',          'cripto' => false],
+            // Cifrados: mesma estrutura (array por slug), so muda a leitura.
+            ['arquivo' => $s . '/conectores-pessoais.enc',   'rotulo' => 'conectores pessoais',   'cripto' => true],
+            ['arquivo' => $s . '/contatos-pessoais.enc',     'rotulo' => 'contatos',              'cripto' => true],
+            ['arquivo' => $s . '/sobre-mim.enc',             'rotulo' => 'sobre mim',             'cripto' => true],
+        ],
+        // Arquivos com o slug no proprio nome: some o arquivo inteiro.
+        'arquivos' => [
+            ['caminho' => $s . '/memory-' . $slug . '.enc',        'rotulo' => 'memoria das conversas'],
+            ['caminho' => $s . '/perfis/perfil-' . $slug . '.enc', 'rotulo' => 'perfil secreto'],
+        ],
+        // Pasta inteira da pessoa.
+        'pastas' => [
+            ['caminho' => $s . '/arquivos-pessoais/' . preg_replace('/[^a-z0-9\-]/', '', $slug), 'rotulo' => 'arquivos enviados'],
+        ],
+    ];
+}
+
+// --- Listar as contas que existem, com o que cada uma ocupa. Leitura
+// pura: nao muda nada. E a tela que o Master olha ANTES de decidir. ---
+if (($body['acao'] ?? '') === 'master_listar_contas') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Restrito ao Master Admin.']);
+        exit;
+    }
+    $contasListadas = [];
+
+    // 1. Contas do config.php — aparecem pra dar a visao completa, mas
+    // marcadas como nao excluiveis, com o motivo escrito na propria linha.
+    foreach (POLARIS_USERS as $tokCfg => $infoCfg) {
+        $contasListadas[] = [
+            'slug'       => $infoCfg['slug'] ?? '?',
+            'nome'       => $infoCfg['nome'] ?? '?',
+            'email'      => null,
+            'origem'     => 'config.php',
+            'status'     => 'ativo',
+            'plano'      => $infoCfg['plano'] ?? 'socio',
+            'admin'      => !empty($infoCfg['admin']) || !empty($infoCfg['master_admin']),
+            'excluivel'  => false,
+            'motivo'     => 'Vive no config.php, fora da pasta publica. So no servidor.',
+        ];
+    }
+    // 2. Admins extras criados pela Gestao de Admins.
+    foreach (polaris_ler_admins_extra() as $aeLista) {
+        $contasListadas[] = [
+            'slug'       => $aeLista['slug'] ?? '?',
+            'nome'       => $aeLista['nome'] ?? '?',
+            'email'      => null,
+            'origem'     => 'admin extra',
+            'status'     => $aeLista['status'] ?? 'ativo',
+            'plano'      => 'premium',
+            'admin'      => true,
+            'excluivel'  => true,
+            'motivo'     => null,
+        ];
+    }
+    // 3. Quem se cadastrou pelo site.
+    foreach (polaris_ler_precadastros() as $pcLista) {
+        $contasListadas[] = [
+            'slug'       => $pcLista['slug'] ?? '?',
+            'nome'       => $pcLista['nome'] ?? '?',
+            'email'      => $pcLista['email'] ?? null,
+            'origem'     => 'cadastro',
+            'status'     => $pcLista['status'] ?? 'pendente',
+            'plano'      => $pcLista['plano'] ?? 'free',
+            'admin'      => false,
+            'excluivel'  => true,
+            'motivo'     => null,
+        ];
+    }
+
+    // Pra cada conta, quanto ela ocupa e em quantos lugares. Isso e o que
+    // transforma "excluir fulano" de aposta em decisao informada.
+    foreach ($contasListadas as &$cLista) {
+        if ($cLista['slug'] === '?') { $cLista['lugares'] = 0; $cLista['bytes'] = 0; continue; }
+        $mapaLista = polaris_mapa_dados_conta($cLista['slug']);
+        $lugares = 0; $bytes = 0;
+        foreach ($mapaLista['chaves'] as $k) {
+            $dadosK = polaris_json_ler($k['arquivo'], $k['cripto']);
+            if (is_array($dadosK) && array_key_exists($cLista['slug'], $dadosK)) $lugares++;
+        }
+        foreach ($mapaLista['arquivos'] as $a) {
+            if (is_file($a['caminho'])) { $lugares++; $bytes += (int) @filesize($a['caminho']); }
+        }
+        foreach ($mapaLista['pastas'] as $p) {
+            if (is_dir($p['caminho'])) {
+                $lugares++;
+                foreach (glob($p['caminho'] . '/*') ?: [] as $arqP) if (is_file($arqP)) $bytes += (int) @filesize($arqP);
+            }
+        }
+        $cLista['lugares'] = $lugares;
+        $cLista['tamanho_kb'] = round($bytes / 1024, 1);
+        $cLista['eu_mesmo'] = ($cLista['slug'] === $currentUserSlug);
+        if ($cLista['eu_mesmo']) {
+            $cLista['excluivel'] = false;
+            $cLista['motivo'] = 'E a sua propria conta.';
+        }
+    }
+    unset($cLista);
+
+    echo json_encode(['ok' => true, 'contas' => $contasListadas, 'total' => count($contasListadas)]);
+    exit;
+}
+
+// --- Excluir a conta. Irreversivel. ---
+if (($body['acao'] ?? '') === 'master_excluir_conta') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Restrito ao Master Admin.']);
+        exit;
+    }
+    $slugExcluir  = trim($body['slug'] ?? '');
+    $confirmacaoExcluir = trim($body['confirmacao'] ?? '');
+
+    if ($slugExcluir === '') {
+        echo json_encode(['ok' => false, 'erro' => 'Informe qual conta.']);
+        exit;
+    }
+    // Trava 2: nunca a propria conta.
+    if ($slugExcluir === $currentUserSlug) {
+        echo json_encode(['ok' => false, 'erro' => 'Voce nao pode excluir a sua propria conta por aqui.']);
+        exit;
+    }
+    // Trava 3: config.php nao se mexe pela web.
+    foreach (POLARIS_USERS as $infoCfgEx) {
+        if (($infoCfgEx['slug'] ?? null) === $slugExcluir) {
+            echo json_encode(['ok' => false, 'erro' => 'Essa conta vive no config.php, fora da pasta publica. Ela so pode ser removida direto no servidor — e e assim de proposito.']);
+            exit;
+        }
+    }
+    // Trava 4: confirmacao digitada. hash_equals porque comparar segredo
+    // com == abre timing attack; aqui o "segredo" e so o slug, mas o
+    // habito certo custa nada.
+    if (!hash_equals($slugExcluir, $confirmacaoExcluir)) {
+        echo json_encode(['ok' => false, 'erro' => 'A confirmacao nao bate com o identificador da conta. Nada foi tocado.']);
+        exit;
+    }
+
+    // Acha a conta e guarda o cadastro ANTES de remover — depois nao tem
+    // mais de onde tirar pra certidao.
+    $adminsExtraEx = polaris_ler_admins_extra();
+    $precadastrosEx = polaris_ler_precadastros();
+    $cadastroEx = null;
+    $origemEx = null;
+    foreach ($adminsExtraEx as $aeEx) {
+        if (($aeEx['slug'] ?? null) === $slugExcluir) {
+            $cadastroEx = ['nome' => $aeEx['nome'] ?? null, 'email' => null, 'plano' => 'premium', 'criado_em' => $aeEx['criado_em'] ?? null];
+            $origemEx = 'admin extra';
+            break;
+        }
+    }
+    if ($cadastroEx === null) {
+        foreach ($precadastrosEx as $pcEx) {
+            if (($pcEx['slug'] ?? null) === $slugExcluir) {
+                $cadastroEx = ['nome' => $pcEx['nome'] ?? null, 'email' => $pcEx['email'] ?? null, 'plano' => $pcEx['plano'] ?? 'free', 'criado_em' => isset($pcEx['ts']) ? date('Y-m-d H:i:s', (int) $pcEx['ts']) : null];
+                $origemEx = 'cadastro';
+                break;
+            }
+        }
+    }
+    if ($cadastroEx === null) {
+        echo json_encode(['ok' => false, 'erro' => 'Conta nao encontrada.']);
+        exit;
+    }
+
+    // ---- PASSO 1: derruba o acesso. Sempre primeiro. ----
+    $adminsRestantes = array_values(array_filter($adminsExtraEx, fn($x) => ($x['slug'] ?? null) !== $slugExcluir));
+    if (count($adminsRestantes) !== count($adminsExtraEx)) polaris_salvar_admins_extra($adminsRestantes);
+    $preRestantes = array_values(array_filter($precadastrosEx, fn($x) => ($x['slug'] ?? null) !== $slugExcluir));
+    if (count($preRestantes) !== count($precadastrosEx)) polaris_salvar_precadastros($preRestantes);
+
+    $removidoEx = ['acesso (login)'];
+    $bytesEx = 0;
+    $falhasEx = [];
+
+    // ---- PASSO 2: os dados. ----
+    $mapaEx = polaris_mapa_dados_conta($slugExcluir);
+    foreach ($mapaEx['chaves'] as $kEx) {
+        $dadosKEx = polaris_json_ler($kEx['arquivo'], $kEx['cripto']);
+        if (is_array($dadosKEx) && array_key_exists($slugExcluir, $dadosKEx)) {
+            unset($dadosKEx[$slugExcluir]);
+            if (polaris_json_escrever($kEx['arquivo'], $dadosKEx, 0, $kEx['cripto']) === false) {
+                $falhasEx[] = $kEx['rotulo'];
+            } else {
+                $removidoEx[] = $kEx['rotulo'];
+            }
+        }
+    }
+    foreach ($mapaEx['arquivos'] as $aEx) {
+        if (is_file($aEx['caminho'])) {
+            $bEx = (int) @filesize($aEx['caminho']);
+            if (@unlink($aEx['caminho'])) { $removidoEx[] = $aEx['rotulo']; $bytesEx += $bEx; }
+            else { $falhasEx[] = $aEx['rotulo']; }
+        }
+    }
+    foreach ($mapaEx['pastas'] as $pEx) {
+        if (is_dir($pEx['caminho'])) {
+            // Um nivel so, de proposito: essas pastas sao planas. Recursao
+            // aqui seria poder de apagar arvore inteira num caminho montado
+            // a partir de entrada externa — nao vale o risco pelo ganho zero.
+            foreach (glob($pEx['caminho'] . '/*') ?: [] as $arqPEx) {
+                if (is_file($arqPEx)) { $bytesEx += (int) @filesize($arqPEx); @unlink($arqPEx); }
+            }
+            if (@rmdir($pEx['caminho'])) $removidoEx[] = $pEx['rotulo'];
+            else $falhasEx[] = $pEx['rotulo'] . ' (pasta nao ficou vazia)';
+        }
+    }
+
+    // Indicacoes: some das duas pontas. Os pontos ja creditados a quem
+    // indicou ficam — sao saldo do outro, nao dado desta pessoa.
+    $indicEx = polaris_ler_indicacoes();
+    if (is_array($indicEx)) {
+        $indicRestantes = array_values(array_filter($indicEx, fn($i) => ($i['indicador_slug'] ?? null) !== $slugExcluir && ($i['indicado_slug'] ?? null) !== $slugExcluir));
+        if (count($indicRestantes) !== count($indicEx)) {
+            polaris_salvar_indicacoes($indicRestantes);
+            $removidoEx[] = 'indicacoes (' . (count($indicEx) - count($indicRestantes)) . ')';
+        }
+    }
+
+    // ---- PASSO 3: MySQL. As mensagens caem junto com as conversas pela
+    // FK ON DELETE CASCADE do schema; permissoes cai junto com usuarios. ----
+    try {
+        $pdoEx = polaris_db();
+        $stConv = $pdoEx->prepare('DELETE FROM conversas WHERE usuario_slug = ?');
+        $stConv->execute([$slugExcluir]);
+        if ($stConv->rowCount() > 0) $removidoEx[] = 'conversas e mensagens (' . $stConv->rowCount() . ')';
+        $stTar = $pdoEx->prepare('DELETE FROM task_tracking WHERE usuario_slug = ?');
+        $stTar->execute([$slugExcluir]);
+        if ($stTar->rowCount() > 0) $removidoEx[] = 'tarefas (' . $stTar->rowCount() . ')';
+        // 'usuarios' e o espelho de identidade do Core; so existe onde o
+        // Core foi instalado, entao a ausencia da tabela nao e erro.
+        try {
+            $stUsu = $pdoEx->prepare('DELETE FROM usuarios WHERE usuario_slug = ?');
+            $stUsu->execute([$slugExcluir]);
+            if ($stUsu->rowCount() > 0) $removidoEx[] = 'espelho de identidade do Core';
+        } catch (Throwable $eCore) { /* Core nao instalado nesta base */ }
+    } catch (Throwable $eEx) {
+        $falhasEx[] = 'banco de dados (' . $eEx->getMessage() . ')';
+    }
+
+    // ---- PASSO 4: certidao. Cadastro + inventario, zero conteudo. ----
+    $pastaCertidoes = POLARIS_SECRETS_DIR . '/contas-excluidas';
+    if (!is_dir($pastaCertidoes)) @mkdir($pastaCertidoes, 0700, true);
+    $certidaoEx = [
+        'slug'          => $slugExcluir,
+        'nome'          => $cadastroEx['nome'],
+        'email'         => $cadastroEx['email'],
+        'plano'         => $cadastroEx['plano'],
+        'origem'        => $origemEx,
+        'conta_criada_em' => $cadastroEx['criado_em'],
+        'excluida_em'   => date('Y-m-d H:i:s'),
+        'excluida_por'  => $currentUserSlug,
+        'removido'      => $removidoEx,
+        'falhas'        => $falhasEx,
+        'bytes_liberados' => $bytesEx,
+        'observacao'    => 'Inventario da exclusao. Nao contem memoria, mensagem, contato nem credencial — nada de conteudo.',
+    ];
+    @file_put_contents(
+        $pastaCertidoes . '/' . preg_replace('/[^a-z0-9\-]/', '', $slugExcluir) . '-' . date('Y-m-d-His') . '.json',
+        json_encode($certidaoEx, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)
+    );
+
+    polaris_registrar_auditoria(
+        $currentUserSlug,
+        'master_conta_excluida',
+        'excluiu a conta ' . $slugExcluir . ' (' . ($cadastroEx['nome'] ?? '?') . ($cadastroEx['email'] ? ' / ' . $cadastroEx['email'] : '') . ')'
+        . ' — ' . count($removidoEx) . ' lugares, ' . round($bytesEx / 1024, 1) . ' KB'
+        . ($falhasEx ? ' — FALHAS: ' . implode(', ', $falhasEx) : '')
+    );
+
+    echo json_encode([
+        'ok'        => true,
+        'mensagem'  => 'Conta "' . ($cadastroEx['nome'] ?? $slugExcluir) . '" excluida. '
+                       . count($removidoEx) . ' lugares limpos, ' . round($bytesEx / 1024, 1) . ' KB liberados.'
+                       . ($falhasEx ? ' Nao consegui em: ' . implode(', ', $falhasEx) . '.' : ''),
+        'removido'  => $removidoEx,
+        'falhas'    => $falhasEx,
+        'tamanho_kb' => round($bytesEx / 1024, 1),
+    ]);
     exit;
 }
 

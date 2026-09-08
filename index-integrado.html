@@ -8472,6 +8472,209 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
 // apertar tudo sem medo quando algo quebrou. Aqui cada botão MUDA alguma
 // coisa, então cada um diz antes o que faz e deixa rastro na auditoria.
 // Três, e só três: a lista curta é a proteção.
+// --- ZONA DE RISCO: exclusão de conta ---------------------------------
+// Separada das três acima de propósito. Aquelas são reversíveis por
+// natureza; esta não é. O desenho da tela é a primeira trava: a lista só
+// carrega quando você pede, o botão não exclui — só abre a confirmação —
+// e a confirmação exige digitar o identificador da conta à mão. Nada
+// aqui acontece com um clique só.
+function ZonaContasView({ T, token }) {
+  const [aberto, setAberto] = useState(false);
+  const [contas, setContas] = useState(null);
+  const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState(null);
+  const [alvo, setAlvo] = useState(null);      // slug em confirmação
+  const [digitado, setDigitado] = useState("");
+  const [excluindo, setExcluindo] = useState(false);
+  const [feito, setFeito] = useState(null);    // { ok, texto }
+
+  const chamar = async (acao, extra) => {
+    const resp = await fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify(Object.assign({ modulo: "security", acao }, extra || {})),
+    });
+    try { return await resp.json(); }
+    catch (e) { throw new Error("O servidor respondeu algo que não é JSON (HTTP " + resp.status + ")."); }
+  };
+
+  const carregar = async () => {
+    setCarregando(true); setErro(null);
+    try {
+      const d = await chamar("master_listar_contas");
+      if (d.ok) setContas(d.contas || []);
+      else setErro(d.erro || "Não consegui listar as contas.");
+    } catch (e) { setErro(e.message); }
+    setCarregando(false);
+  };
+
+  const abrir = () => { setAberto(true); if (contas === null) carregar(); };
+
+  const excluir = async (slug) => {
+    setExcluindo(true); setFeito(null);
+    try {
+      // A confirmação vai no corpo. O servidor confere de novo — a trava
+      // da tela é conveniência, a que vale é a de lá.
+      const d = await chamar("master_excluir_conta", { slug, confirmacao: digitado.trim() });
+      setFeito({ ok: !!d.ok, texto: d.ok ? (d.mensagem || "Feito.") : (d.erro || "Não deu certo.") });
+      if (d.ok) { setAlvo(null); setDigitado(""); carregar(); }
+    } catch (e) { setFeito({ ok: false, texto: e.message }); }
+    setExcluindo(false);
+  };
+
+  const celula = { padding: "7px 8px", textAlign: "left", verticalAlign: "top" };
+
+  return (
+    <div style={{
+      background: T.panelAlt, border: `1px solid ${T.error}`, borderRadius: 12,
+      padding: "16px 18px", marginTop: 22,
+    }}>
+      <div style={{ fontSize: 14, fontWeight: 700, color: T.error, marginBottom: 8 }}>
+        Excluir uma conta
+      </div>
+      <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 6 }}>
+        Apaga a pessoa e tudo que é dela: acesso, memória das conversas, mensagens no banco, conectores,
+        contatos, arquivos enviados, pontos, saldo, localizações e perfil secreto.
+      </div>
+      <div className="polaris-mono" style={{ fontSize: 11, color: T.text, lineHeight: 1.7, marginBottom: 14 }}>
+        <span style={{ color: T.faint }}>Não é desfazível. </span>
+        A auditoria <b>não</b> é apagada — é o registro de quem fez o quê, e some junto não serviria pra nada.
+        Fica gravada também uma certidão com o inventário do que saiu (nome, e-mail, plano, quantos lugares,
+        quantos bytes) — sem nenhum conteúdo dentro.
+      </div>
+
+      {!aberto && (
+        <button
+          onClick={abrir}
+          data-testid="botao-abrir-contas"
+          className="polaris-mono"
+          style={{
+            background: "none", border: `1px solid ${T.error}`, borderRadius: 8,
+            padding: "9px 16px", color: T.error, fontSize: 12, fontWeight: 700, cursor: "pointer",
+          }}
+        >
+          Ver as contas
+        </button>
+      )}
+
+      {aberto && carregando && (
+        <div className="polaris-mono" style={{ fontSize: 11.5, color: T.muted }}>Carregando…</div>
+      )}
+
+      {aberto && erro && (
+        <div className="polaris-mono" style={{ fontSize: 11.5, color: T.error, lineHeight: 1.7 }}>✕ {erro}</div>
+      )}
+
+      {aberto && contas && (
+        <div style={{ overflowX: "auto" }}>
+          <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, color: T.text }}>
+            <thead>
+              <tr style={{ color: T.faint, borderBottom: `1px solid ${T.border}` }}>
+                <th style={celula}>Pessoa</th>
+                <th style={celula}>Identificador</th>
+                <th style={celula}>Origem</th>
+                <th style={celula}>Plano</th>
+                <th style={celula}>Ocupa</th>
+                <th style={celula}></th>
+              </tr>
+            </thead>
+            <tbody>
+              {contas.map((c) => (
+                <tr key={c.origem + ":" + c.slug} style={{ borderBottom: `1px solid ${T.border}` }}>
+                  <td style={celula}>
+                    <div style={{ fontWeight: 700 }}>{c.nome}</div>
+                    {c.email && <div style={{ color: T.faint }}>{c.email}</div>}
+                    {c.status !== "ativo" && c.status !== "aprovado" && (
+                      <div style={{ color: T.faint }}>status: {c.status}</div>
+                    )}
+                  </td>
+                  <td style={celula}><span style={{ color: T.accent }}>{c.slug}</span></td>
+                  <td style={celula}>{c.origem}</td>
+                  <td style={celula}>{c.plano}</td>
+                  <td style={celula}>
+                    {c.lugares} {c.lugares === 1 ? "lugar" : "lugares"}
+                    {c.tamanho_kb > 0 && <div style={{ color: T.faint }}>{c.tamanho_kb} KB</div>}
+                  </td>
+                  <td style={celula}>
+                    {!c.excluivel ? (
+                      <span style={{ color: T.faint }}>{c.motivo}</span>
+                    ) : alvo === c.slug ? (
+                      <div>
+                        <div style={{ color: T.error, marginBottom: 6, lineHeight: 1.6 }}>
+                          Digite <b>{c.slug}</b> para confirmar:
+                        </div>
+                        <input
+                          value={digitado}
+                          onChange={(e) => setDigitado(e.target.value)}
+                          autoFocus
+                          data-testid="campo-confirmar-exclusao"
+                          className="polaris-mono"
+                          style={{
+                            background: "none", border: `1px solid ${T.border}`, borderRadius: 6,
+                            padding: "6px 8px", color: T.text, fontSize: 11, width: 150, marginBottom: 6,
+                          }}
+                        />
+                        <div>
+                          <button
+                            onClick={() => excluir(c.slug)}
+                            disabled={digitado.trim() !== c.slug || excluindo}
+                            data-testid="botao-confirmar-exclusao"
+                            className="polaris-mono"
+                            style={{
+                              background: "none", border: `1px solid ${T.error}`, borderRadius: 6,
+                              padding: "6px 12px", color: T.error, fontSize: 11, fontWeight: 700,
+                              cursor: digitado.trim() === c.slug && !excluindo ? "pointer" : "default",
+                              opacity: digitado.trim() === c.slug && !excluindo ? 1 : 0.35,
+                              marginRight: 8,
+                            }}
+                          >
+                            {excluindo ? "Excluindo…" : "Excluir de vez"}
+                          </button>
+                          <button
+                            onClick={() => { setAlvo(null); setDigitado(""); }}
+                            className="polaris-mono"
+                            style={{
+                              background: "none", border: `1px solid ${T.border}`, borderRadius: 6,
+                              padding: "6px 12px", color: T.muted, fontSize: 11, cursor: "pointer",
+                            }}
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => { setAlvo(c.slug); setDigitado(""); setFeito(null); }}
+                        data-testid={"botao-excluir-" + c.slug}
+                        className="polaris-mono"
+                        style={{
+                          background: "none", border: `1px solid ${T.border}`, borderRadius: 6,
+                          padding: "6px 12px", color: T.muted, fontSize: 11, cursor: "pointer",
+                        }}
+                      >
+                        Excluir
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {feito && (
+        <div className="polaris-mono" style={{
+          marginTop: 12, fontSize: 11.5, lineHeight: 1.7,
+          color: feito.ok ? T.successDot : T.error,
+        }}>
+          {feito.ok ? "✓ " : "✕ "}{feito.texto}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PainelAcoesView({ T, token }) {
   const [rodando, setRodando] = useState(null);   // chave da ação em curso
   const [resultado, setResultado] = useState({}); // chave -> { ok, texto }
@@ -8510,9 +8713,9 @@ function PainelAcoesView({ T, token }) {
     {
       chave: "log",
       acao: "master_manutencao_arquivar_log",
-      nome: "Arquivar o log de erros",
-      oQueFaz: "Um log de vários megabytes ninguém lê, porque achar o erro de hoje no meio de meses de histórico dá trabalho demais.",
-      efeito: "Renomeia o log atual com a data e começa um novo. Nada é apagado — a primeira linha do arquivo novo passa a ser o próximo erro real.",
+      nome: "Arquivar os logs de erro",
+      oQueFaz: "São três, não um. O log do aplicativo fica na pasta protegida; o PHP escreve os avisos dele num arquivo separado dentro de CADA pasta que roda código — api/, api/core/ e a pasta do site. Foi nesses últimos que caiu a enxurrada dos define() duplicados.",
+      efeito: "Varre os três, renomeia com a data quem tiver conteúdo e começa novos. Nada é apagado, e log vazio fica quieto — a primeira linha do arquivo novo passa a ser o próximo erro real.",
       botao: "Arquivar agora",
       perigo: false,
     },
@@ -8530,8 +8733,9 @@ function PainelAcoesView({ T, token }) {
   return (
     <div>
       <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginBottom: 18, lineHeight: 1.7 }}>
-        Diferente do Diagnóstico: aqui cada botão <b>altera</b> alguma coisa. Nenhum deles toca em conta,
-        dinheiro ou credencial, e cada um fica registrado na auditoria com seu nome e a hora.
+        Diferente do Diagnóstico: aqui cada botão <b>altera</b> alguma coisa. Os três de cima são
+        reversíveis por natureza e não tocam em dinheiro nem credencial. O de baixo apaga de verdade —
+        está separado por isso. Todos ficam registrados na auditoria com seu nome e a hora.
       </div>
 
       {ACOES.map((a) => {
@@ -8574,6 +8778,8 @@ function PainelAcoesView({ T, token }) {
           </div>
         );
       })}
+
+      <ZonaContasView T={T} token={token} />
 
       <div className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, lineHeight: 1.7, marginTop: 18 }}>
         Não existe aqui, de propósito: editar o config.php pelo navegador. Ele vive fora da pasta

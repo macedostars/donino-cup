@@ -18,7 +18,16 @@ const re = /<script type="text\/babel"([^>]*)>([\s\S]*?)<\/script>/;
 const m = html.match(re);
 if (!m) { console.error('ERRO: bloco text/babel não encontrado em ' + entrada); process.exit(1); }
 
-const out = Babel.transform(m[2], { presets: [['react', { runtime: 'classic' }]], filename: 'app.jsx' });
+// compact:false é obrigatório, não gosto pessoal. O padrão do Babel é
+// 'auto': acima de 500KB de entrada ele passa a gerar saída compactada
+// sozinho. O fonte cruzou esse limite quando a exclusão de conta entrou, e
+// o compilado despencou de ~560KB pra ~447KB de um build pro outro — sem
+// nenhuma linha ter sido removida. Como a conferência de deploy aqui é
+// comparar o tamanho do arquivo no cPanel contra o manifesto, um formato
+// que muda sozinho conforme o fonte cresce transforma a única verificação
+// confiável que existe em alarme falso. Fixado, o tamanho só muda quando o
+// código muda.
+const out = Babel.transform(m[2], { presets: [['react', { runtime: 'classic' }]], filename: 'app.jsx', compact: false });
 
 const bloco = '<script>\ndocument.addEventListener("DOMContentLoaded", function () {\n'
             + out.code

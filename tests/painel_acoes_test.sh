@@ -51,19 +51,50 @@ check "existe um error.log antes" "1" "$ANTES"
 
 R=$(polaris_post TOKEN_MASTER '{"acao":"master_manutencao_arquivar_log"}')
 check "o Master consegue arquivar" "true" "$(echo "$R" | campo ok)"
-check "e a resposta diz qual arquivo virou" "1" "$(echo "$R" | campo arquivo | grep -c 'error.log-')"
+check "e a resposta lista o que arquivou" "1" "$(echo "$R" | grep -c 'error.log-')"
 check "o error.log saiu do lugar" "0" "$(ls "$SEGREDOS" | grep -c '^error\.log$')"
 check "e o conteúdo continua existindo, com data no nome" "1" "$(ls "$SEGREDOS" | grep -c '^error\.log-')"
 check "nada foi perdido no caminho" "1" "$(grep -c 'erro antigo de mentira' "$SEGREDOS"/error.log-* 2>/dev/null || echo 0)"
 check "ficou na auditoria" "sim" "$(auditoria_tem manutencao_log_arquivado)"
 
 echo
-echo "=== Sem log para arquivar: recusa clara, não erro fatal ==="
+echo "=== Os TRÊS logs, não só o do aplicativo ==="
+# Essa era a lacuna da primeira versão: o botão pegava só o error.log da
+# pasta de segredos. Os avisos de runtime do PHP (define duplicado, por
+# exemplo) não vão pra lá — o PHP escreve num arquivo "error_log" dentro
+# da pasta de CADA script que roda. Era onde a enxurrada estava caindo.
 rm -f "$SEGREDOS"/error.log-*
+printf '[app] erro do aplicativo\n'        > "$SEGREDOS/error.log"
+printf '[php] warning na pasta da api\n'   > "$FIXTURE/public_html/api/error_log"
+printf '[php] warning na pasta do site\n'  > "$FIXTURE/public_html/error_log"
+
 R=$(polaris_post TOKEN_MASTER '{"acao":"master_manutencao_arquivar_log"}')
-check "responde ok:false" "false" "$(echo "$R" | campo ok)"
-check "e explica que está limpo" "1" "$(echo "$R" | campo erro | grep -c 'limpo')"
+check "arquiva numa tacada só" "true" "$(echo "$R" | campo ok)"
+check "e foram três, não um" "3" "$(echo "$R" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo count($d["arquivados"] ?? []);')"
+check "o log do aplicativo saiu" "0" "$(ls "$SEGREDOS" | grep -c '^error\.log$')"
+check "o da pasta api saiu" "0" "$(ls "$FIXTURE/public_html/api" | grep -c '^error_log$')"
+check "o da pasta do site saiu" "0" "$(ls "$FIXTURE/public_html" | grep -c '^error_log$')"
+check "e os três conteúdos continuam no disco" "3" "$(cat "$SEGREDOS"/error.log-* "$FIXTURE/public_html/api"/error_log-* "$FIXTURE/public_html"/error_log-* 2>/dev/null | grep -c 'erro do aplicativo\|warning na pasta')"
+
+echo
+echo "=== Nada para arquivar: diz isso, sem inventar arquivo ==="
+rm -f "$SEGREDOS"/error.log-* "$FIXTURE/public_html/api"/error_log-* "$FIXTURE/public_html"/error_log-*
+R=$(polaris_post TOKEN_MASTER '{"acao":"master_manutencao_arquivar_log"}')
+# Mudou de propósito em relação à primeira versão: "não havia o que fazer"
+# não é falha. Antes isso voltava ok:false, e um botão que responde erro
+# quando está tudo certo ensina a ignorar a mensagem dele.
+check "responde ok:true" "true" "$(echo "$R" | campo ok)"
+check "e diz que já estava limpo" "1" "$(echo "$R" | campo mensagem | grep -c 'limpos')"
+check "sem arquivar nada" "0" "$(echo "$R" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo count($d["arquivados"] ?? []);')"
 check "com HTTP 200, não 500" "200" "$(polaris_status TOKEN_MASTER '{"acao":"master_manutencao_arquivar_log"}')"
+
+echo
+echo "=== Log vazio não vira lixo com data no nome ==="
+: > "$SEGREDOS/error.log"
+R=$(polaris_post TOKEN_MASTER '{"acao":"master_manutencao_arquivar_log"}')
+check "zero bytes é ignorado" "0" "$(echo "$R" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo count($d["arquivados"] ?? []);')"
+check "e o arquivo vazio fica onde está" "1" "$(ls "$SEGREDOS" | grep -c '^error\.log$')"
+rm -f "$SEGREDOS/error.log"
 
 echo
 echo "=== OPcache desligado no servidor de teste: diz isso, não quebra ==="
