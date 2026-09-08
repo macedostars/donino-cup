@@ -622,7 +622,16 @@ $corpoBrutoKillSwitch = json_decode(polaris_ler_corpo_seguro(), true) ?: [];
 $acaoSolicitada = $corpoBrutoKillSwitch['acao'] ?? '';
 $killSwitch = polaris_kill_switch_status();
 if (!empty($killSwitch['ativo'])) {
-    $acoesLiberadasEmEmergencia = ['master_kill_switch_status', 'master_kill_switch_desativar'];
+    // As duas de manutenção entram aqui de propósito: é com o kill switch
+    // LIGADO que você sobe um arquivo corrigido e precisa limpar o OPcache
+    // pra ele valer, e é aí que o log precisa ser cortado pra primeira linha
+    // ser o erro de agora. Nenhuma das duas toca dado de usuário, dinheiro
+    // ou credencial, e as duas são só do Master. O teste de e-mail NÃO entra:
+    // chama serviço externo, e a superfície em emergência tem que ser mínima.
+    $acoesLiberadasEmEmergencia = [
+        'master_kill_switch_status', 'master_kill_switch_desativar',
+        'master_manutencao_opcache', 'master_manutencao_arquivar_log',
+    ];
     if (!$currentUserIsMasterAdmin || !in_array($acaoSolicitada, $acoesLiberadasEmEmergencia, true)) {
         http_response_code(503);
         echo json_encode([
@@ -663,6 +672,122 @@ if ($currentUserIsMasterAdmin && $acaoSolicitada === 'master_modo_definir') {
     polaris_modo_definir($novoModo, $currentUserSlug);
     polaris_registrar_auditoria($currentUserSlug, 'modo_alterado', "novo modo: {$novoModo}");
     echo json_encode(['ok' => true, 'modo' => $novoModo]);
+    exit;
+}
+
+// ============================================================
+// PAINEL DE AÇÕES — Master Admin
+// ============================================================
+// O Diagnóstico é e continua SÓ LEITURA, de propósito: você abre aquilo
+// quando algo quebrou, e precisa poder apertar todos os botões sem medo.
+// As ações de manutenção moram aqui, separadas, com nome próprio, e cada
+// uma deixa rastro na auditoria. Três, e só três — a lista curta é a
+// proteção: um painel que faz tudo vira o maior alvo do sistema.
+//
+// O que deliberadamente NÃO existe aqui: editar config.php pelo navegador.
+// O config vive fora da pasta pública justamente pra que nada vindo da web
+// o alcance. Pra ação de risco de negócio o caminho já existe e é outro —
+// o Governed Executor, com política, aprovação e log imutável.
+
+// --- 1. Limpar o OPcache ---
+// O PHP guarda o bytecode compilado em memória. Depois de subir um arquivo
+// novo, o servidor pode continuar servindo a versão velha até o cache
+// expirar sozinho — foi exatamente a dúvida que apareceu no deploy do 3.0.
+// Reversível por natureza: o pior caso é o próximo acesso recompilar.
+if ($currentUserIsMasterAdmin && $acaoSolicitada === 'master_manutencao_opcache') {
+    if (!function_exists('opcache_reset')) {
+        echo json_encode(['ok' => false, 'erro' => 'OPcache não está disponível neste servidor.']);
+        exit;
+    }
+    $statusAntesOpc = function_exists('opcache_get_status') ? @opcache_get_status(false) : null;
+    if (!$statusAntesOpc || empty($statusAntesOpc['opcache_enabled'])) {
+        echo json_encode(['ok' => false, 'erro' => 'OPcache está instalado mas desligado neste servidor.']);
+        exit;
+    }
+    $memAntes = (int) ($statusAntesOpc['memory_usage']['used_memory'] ?? 0);
+    $limpou = @opcache_reset();
+    // opcache_reset() devolve false quando o cache está desligado ou quando
+    // outro processo está no meio de uma recompilação. Não é erro fatal —
+    // mas mentir dizendo "limpou" seria pior que dizer que não deu.
+    if ($limpou !== true) {
+        polaris_registrar_auditoria($currentUserSlug, 'manutencao_opcache_falhou', 'opcache_reset() devolveu false');
+        echo json_encode(['ok' => false, 'erro' => 'O servidor recusou limpar o cache agora. Tenta de novo em alguns segundos.']);
+        exit;
+    }
+    polaris_registrar_auditoria($currentUserSlug, 'manutencao_opcache_limpo', 'memória em uso antes: ' . round($memAntes / 1048576, 2) . ' MB');
+    echo json_encode([
+        'ok' => true,
+        'mensagem' => 'Cache limpo. O próximo acesso recompila os arquivos — a versão que está no disco agora é a que passa a valer.',
+        'memoria_liberada_mb' => round($memAntes / 1048576, 2),
+    ]);
+    exit;
+}
+
+// --- 2. Arquivar o error.log ---
+// Um log de megabytes não é lido por ninguém, porque achar o erro de hoje no
+// meio de meses de histórico dá trabalho demais. Arquivar (renomear com data
+// e começar um novo) devolve a utilidade: a primeira linha do arquivo novo
+// passa a ser o próximo erro real. Nada é apagado.
+if ($currentUserIsMasterAdmin && $acaoSolicitada === 'master_manutencao_arquivar_log') {
+    if (!defined('ERROR_LOG_FILE')) {
+        echo json_encode(['ok' => false, 'erro' => 'ERROR_LOG_FILE não está definida.']);
+        exit;
+    }
+    if (!is_file(ERROR_LOG_FILE)) {
+        echo json_encode(['ok' => false, 'erro' => 'Não existe log para arquivar — está limpo.']);
+        exit;
+    }
+    $bytesLog = (int) @filesize(ERROR_LOG_FILE);
+    $nomeArquivado = ERROR_LOG_FILE . '-' . date('Y-m-d-His');
+    // rename() no mesmo sistema de arquivos é atômico: não existe instante
+    // em que o log esteja pela metade nos dois nomes.
+    if (!@rename(ERROR_LOG_FILE, $nomeArquivado)) {
+        echo json_encode(['ok' => false, 'erro' => 'Não consegui renomear o log (permissão de escrita na pasta).']);
+        exit;
+    }
+    polaris_registrar_auditoria($currentUserSlug, 'manutencao_log_arquivado', basename($nomeArquivado) . ' — ' . round($bytesLog / 1048576, 2) . ' MB');
+    echo json_encode([
+        'ok' => true,
+        'mensagem' => 'Log arquivado. O próximo erro começa um arquivo novo e limpo.',
+        'arquivo' => basename($nomeArquivado),
+        'tamanho_mb' => round($bytesLog / 1048576, 2),
+    ]);
+    exit;
+}
+
+// --- 3. Enviar um e-mail de teste de verdade ---
+// O Diagnóstico já testa a autenticação do SMTP. Isso responde "a senha
+// está válida?" — não responde "a mensagem chega?". Um envio real fecha o
+// ciclo sem precisar inventar conta de teste: manda pro próprio e-mail
+// conectado nesta conta.
+if ($currentUserIsMasterAdmin && $acaoSolicitada === 'master_manutencao_email_teste') {
+    $conectoresTeste = polaris_ler_conectores_pessoais();
+    $emailDestino = $conectoresTeste[$currentUserSlug]['gmail']['email'] ?? null;
+    if (!$emailDestino) {
+        echo json_encode(['ok' => false, 'erro' => 'Gmail não conectado nesta conta (Conectores → Gmail).']);
+        exit;
+    }
+    $carimboTeste = date('d/m/Y H:i:s');
+    $resultadoEnvio = polaris_gmail_enviar(
+        $currentUserSlug,
+        $emailDestino,
+        'Polaris — teste de envio (' . $carimboTeste . ')',
+        "Este e-mail foi disparado pelo Painel de Ações do Polaris em {$carimboTeste}.\n\n"
+        . "Se ele chegou, o caminho de e-mail está inteiro: credencial válida E entrega funcionando.\n"
+        . "É esse caminho que manda o token de cadastro e as notificações de admin.\n\n"
+        . "Nada foi alterado no sistema por causa deste teste."
+    );
+    $deuCerto = !empty($resultadoEnvio['ok']);
+    polaris_registrar_auditoria(
+        $currentUserSlug,
+        $deuCerto ? 'manutencao_email_teste_ok' : 'manutencao_email_teste_falhou',
+        $deuCerto ? ('enviado para ' . $emailDestino) : ('erro: ' . ($resultadoEnvio['erro'] ?? 'desconhecido'))
+    );
+    echo json_encode([
+        'ok' => $deuCerto,
+        'mensagem' => $deuCerto ? ('Enviado para ' . $emailDestino . '. Confere a caixa de entrada.') : null,
+        'erro' => $deuCerto ? null : ($resultadoEnvio['erro'] ?? 'Falha no envio.'),
+    ]);
     exit;
 }
 
