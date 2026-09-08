@@ -3,14 +3,16 @@
 # Este arquivo é uma linha de base assumida, não uma lista de bugs. Ele
 # existe porque a Central de Monitoramento passou meses assim: backend
 # completo, testável, com 9 seções e percentual por etapa — e nenhuma
-# tela chamando. Ninguém percebeu porque não havia erro pra perceber. O
-# módulo simplesmente não era alcançável.
+# tela chamando. Ninguém percebeu porque não havia erro pra perceber.
 #
 # O teste tela_backend_test.sh compara a lista de verdade contra este
-# arquivo e FALHA se aparecer uma ação nova aqui. Ou seja: escrever
-# backend sem tela continua permitido, mas nunca mais em silêncio.
+# arquivo e falha nos DOIS sentidos: ação nova sem tela acusa, e ação que
+# ganhou tela e continuou aqui acusa também — senão a linha de base vira
+# ficção. Escrever backend sem tela continua permitido, em silêncio não.
 #
-# Três grupos, com motivos diferentes:
+# Encolheu de 23 pra 13: Recompensas (7 ações) e Cobranças (3 das 4 do
+# Mercado Pago) ganharam tela. Sobrou uma do Mercado Pago, e o motivo
+# dela está no grupo 3.
 #
 #  1. PONTE SERVIDOR-A-SERVIDOR — não é a tela que chama, é outro
 #     servidor. Estas estão certas de estarem aqui.
@@ -21,7 +23,7 @@ atualizar_localizacao
 versao
 
 #  2. FERRAMENTAS SEM TELA — o backend existe e funciona, mas só dá pra
-#     chamar por fora (curl, outro cliente). Nenhuma delas tem botão.
+#     chamar por fora (curl, outro cliente). Nenhuma tem botão.
 enviar_discord
 enviar_email
 enviar_telegram
@@ -30,17 +32,13 @@ ler_planilha
 ver_biblioteca
 ver_steam_perfil
 
-#  3. MÓDULOS INTEIROS SEM TELA — construídos na linhagem 3.0, backend
-#     pronto, interface nunca feita. São os candidatos óbvios a virarem
-#     tela, do mesmo jeito que a Central de Monitoramento acabou de virar.
-mp_criar_checkout_unico
+#  3. NÃO DÁ PRA FAZER SÓ COM TELA — a única que sobrou do Mercado Pago.
+#     O backend exige um 'token' de cartão que só o SDK JS da MercadoPago
+#     gera dentro do navegador; é assim que o número e o CVV nunca passam
+#     por este servidor, e é o que mantém a hospedagem fora do escopo PCI.
+#     Um formulário de cartão feito aqui, sem esse SDK, teria que mandar o
+#     número pro nosso PHP — exatamente o que o desenho evita. Ligar de
+#     verdade significa carregar o SDK v2 no index e montar o Card Payment
+#     Brick, com a chave pública da conta. É trabalho próprio, não linha
+#     solta, e por isso ela fica aqui em vez de virar meia-tela.
 mp_criar_pagamento_cartao
-mp_criar_pagamento_pix
-mp_listar_links_pagamento
-rewards_creditar_cashback
-rewards_gerar_codigo_indicacao
-rewards_listar_todas_indicacoes
-rewards_marcar_indicacao_convertida
-rewards_minhas_indicacoes
-rewards_resgatar
-rewards_saldo

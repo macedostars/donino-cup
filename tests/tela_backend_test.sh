@@ -124,4 +124,40 @@ check "o backend atende as duas" "2" "$(grep -c "acaoSolicitada === 'monitoramen
 check "tem card no menu" "1" "$(grep -c 'setVista(\"monitoramento\")' "$FONTE")"
 check "e a vista renderiza o componente" "1" "$(grep -c '<MonitoramentoView' "$FONTE")"
 
+echo
+echo "=== Recompensas: as 7 ações ligadas na tela ==="
+# O comportamento do backend já é coberto por rewards_dinheiro_test.sh
+# (19 checks) e pelo teste de concorrência. O que faltava era só isto:
+# alguém chamando. É a ligação que este bloco guarda.
+for acao in rewards_saldo rewards_gerar_codigo_indicacao rewards_minhas_indicacoes \
+            rewards_resgatar rewards_creditar_cashback rewards_listar_todas_indicacoes \
+            rewards_marcar_indicacao_convertida; do
+  check "a tela chama $acao" "sim" "$(grep -q "acao: \"$acao\"" "$FONTE" && echo sim || echo nao)"
+done
+check "tem card no menu" "1" "$(grep -c 'setVista(\"recompensas\")' "$FONTE")"
+check "e a vista renderiza o componente" "1" "$(grep -c '<RecompensasView' "$FONTE")"
+# As três de admin só aparecem pra admin — o backend recusa de qualquer
+# jeito, mas mostrar botão que sempre falha é desenho ruim.
+check "a parte de admin é condicionada a souAdmin" "sim" "$(grep -q 'souAdmin && (' "$FONTE" && grep -q 'SÓ ADMIN' "$FONTE" && echo sim || echo nao)"
+
+echo
+echo "=== Cobranças: 3 das 4 do Mercado Pago ==="
+for acao in mp_criar_link_pagamento mp_criar_pagamento_pix mp_criar_checkout_unico mp_listar_links_pagamento; do
+  check "a tela chama $acao" "sim" "$(grep -q "acao: \"$acao\"" "$FONTE" && echo sim || echo nao)"
+done
+check "tem card no menu, só admin" "1" "$(grep -c 'setVista(\"cobrancas\")' "$FONTE")"
+check "e a vista renderiza o componente" "1" "$(grep -c '<CobrancasView' "$FONTE")"
+
+echo
+echo "--- e o cartão continua FORA, de propósito ---"
+# Não é esquecimento: o backend exige um token que só o SDK da MercadoPago
+# gera no navegador, pra que o número do cartão nunca passe por este
+# servidor. Um campo de cartão aqui significaria mandar o número pro nosso
+# PHP. Se um dia alguém adicionar, tem que ser com o SDK carregado — e
+# este par de checks obriga as duas coisas a andarem juntas.
+SDK_CARREGADO=$(grep -c 'sdk.mercadopago.com' "$FONTE")
+TELA_CARTAO=$(grep -c 'acao: "mp_criar_pagamento_cartao"' "$FONTE")
+check "sem SDK carregado, não existe tela de cartão" "ok" "$([ "$SDK_CARREGADO" -gt 0 ] || [ "$TELA_CARTAO" -eq 0 ] && echo ok || echo "tela de cartao sem SDK")"
+check "e a tela explica por que ele não está lá" "1" "$(grep -c 'Cartão não está aqui, e é de propósito' "$FONTE")"
+
 resumo "Contrato tela <-> backend"

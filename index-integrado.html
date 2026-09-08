@@ -4997,6 +4997,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     { grupo: "conversar", Icon: IconVoz, nome: "Voz", detalhe: "Reconhecimento de voz + palavra de ativação \"Polaris\"", acao: abrirSeletorVoz, acaoLabel: "Escolher voz" },
     { grupo: "conversar", Icon: IconMemoria, nome: "Memória", detalhe: "Histórico entre sessões, criptografado (AES-256)", acao: abrirHistorico, acaoLabel: "Ver histórico" },
     { grupo: "conversar", Icon: IconMemoria, nome: "Conversas", detalhe: "Suas conversas anteriores, organizadas por assunto — busca por palavra-chave e continue de onde parou", acao: () => setVista("conversas"), acaoLabel: "Ver conversas" },
+    { grupo: "conversar", Icon: IconFinanceiro, nome: "Recompensas", detalhe: "Seus pontos, seu código de indicação e o resgate por saldo extra", acao: () => setVista("recompensas"), acaoLabel: "Abrir" },
     { grupo: "conversar", Icon: IconFinanceiro, nome: "Minha tarefa", detalhe: "Inicia, pausa e conclui a tarefa que você está fazendo agora", acao: () => setVista("minhatarefa"), acaoLabel: "Abrir" },
     { grupo: "conversar", Icon: IconMultiusuario, nome: "Sobre mim", detalhe: "Opcional e privado — só você e o seu Polaris veem isso, ninguém mais", acao: abrirSobreMim, acaoLabel: "Editar" },
     { grupo: "conversar", Icon: IconBuscaWeb, nome: "Busca na web", detalhe: "Respostas podem incluir busca em tempo real" },
@@ -5014,6 +5015,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Dashboard Executivo", detalhe: "KPIs de Macedo Stars / Sentinel Premium — conversão, CAC, produção, estoque e mais", acao: () => setVista("dashboardExecutivo"), acaoLabel: "Ver dashboard", apenasAdmin: true },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Publicar nas redes sociais", detalhe: "Posta direto no WhatsApp, Instagram, TikTok, YouTube, Facebook, LinkedIn ou X", acao: () => setVista("publicarRedes"), acaoLabel: "Publicar", apenasAdmin: true },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Vendas por plataforma", detalhe: "Consulta vendas na Hotmart, Eduzz, Kiwify ou Monetizze", acao: () => setVista("vendasPlataforma"), acaoLabel: "Ver vendas", apenasAdmin: true },
+    { grupo: "negocio", Icon: IconFinanceiro, nome: "Cobranças (Mercado Pago)", detalhe: "Link de plano, Pix na hora e checkout de vários itens — com o histórico do que já foi gerado", acao: () => setVista("cobrancas"), acaoLabel: "Abrir", apenasAdmin: true },
     { grupo: "negocio", Icon: IconVisao, nome: "Central de Monitoramento", detalhe: "Checklist do Plano de Execução — câmeras, NVR, rede, vistoria e aceite", acao: () => setVista("monitoramento"), acaoLabel: "Abrir", apenasAdmin: true },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Conectores de risco (Governed Executor)", detalhe: "Bling ERP, Mercado Pago, Z-API WhatsApp, WooCommerce — só via kernel de governança", acao: () => setVista("conectoresRisco"), acaoLabel: "Abrir", apenasAdmin: true },
     { grupo: "pessoas", Icon: IconMultiusuario, nome: "Multiusuário", detalhe: "Criar, renovar e revogar acesso de outros admins — restrito ao Master Admin", acao: () => setVista("gestaoadmins"), acaoLabel: "Gerenciar admins", apenasAdmin: true, apenasMaster: true },
@@ -5150,7 +5152,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <div className="polaris-mono" style={{ fontSize: 11, letterSpacing: "0.2em", color: T.muted, textTransform: "uppercase" }}>
-            {vista === "conversas" ? "Conversas" : vista === "minhatarefa" ? "Minha tarefa" : vista === "tarefasadmin" ? "Painel de tarefas" : vista === "historico" ? "Histórico de conversas" : vista === "custos" ? "Gastos de hoje" : vista === "localizacao" ? "Localização" : vista === "mencoes" ? "Menções ao seu nome" : vista === "midias" ? "Fotos e vídeos" : vista === "voz" ? "Escolher voz" : vista === "financeiro" ? "Financeiro" : vista === "dashboardExecutivo" ? "Dashboard Executivo" : vista === "publicarRedes" ? "Publicar nas redes sociais" : vista === "vendasPlataforma" ? "Vendas por plataforma" : vista === "conectoresRisco" ? "Conectores de risco (Governed Executor)" : vista === "aparencia" ? "Aparência" : vista === "diagnostico" ? "Diagnóstico" : vista === "precadastros" ? "Pré-cadastros" : vista === "conectoresTodos" ? "Conectores das pessoas" : vista === "sobremim" ? "Sobre mim" : vista === "versiculo" ? "Versículo do dia" : vista === "sugerirlivro" ? "Sugerir livro" : vista === "pedidoslivros" ? "Pedidos de livros" : vista === "meusarquivos" ? "Meus arquivos" : vista === "ranking" ? "Meu desempenho" : vista === "meuplano" ? "Meu plano" : vista === "seguranca" ? "Segurança" : vista === "suporte" ? "Suporte" : vista === "biometria" ? "Biometria" : vista === "notificacoes" ? "Notificações" : vista === "mensagemtodos" ? "Mensagem pra todos" : vista === "enviarfeedback" ? "Falar com o admin" : vista === "caixafeedback" ? "Caixa de feedback" : vista === "blogadmin" ? "Blog" : vista === "painelhome" ? "Painel" : vista === "leadsview" ? "Leads capturados" : vista === "meuperfil" ? "Meu Perfil" : vista === "meuscontatos" ? "Meus Contatos" : vista === "monitoramento" ? "Central de Monitoramento" : vista === "acessodireto" ? "Criar acesso direto" : (vista === "recursos" && grupoAtivo) ? (GRUPOS.find((g) => g.key === grupoAtivo)?.nome || "Menu") : "Menu"}
+            {vista === "conversas" ? "Conversas" : vista === "minhatarefa" ? "Minha tarefa" : vista === "tarefasadmin" ? "Painel de tarefas" : vista === "historico" ? "Histórico de conversas" : vista === "custos" ? "Gastos de hoje" : vista === "localizacao" ? "Localização" : vista === "mencoes" ? "Menções ao seu nome" : vista === "midias" ? "Fotos e vídeos" : vista === "voz" ? "Escolher voz" : vista === "financeiro" ? "Financeiro" : vista === "dashboardExecutivo" ? "Dashboard Executivo" : vista === "publicarRedes" ? "Publicar nas redes sociais" : vista === "vendasPlataforma" ? "Vendas por plataforma" : vista === "conectoresRisco" ? "Conectores de risco (Governed Executor)" : vista === "aparencia" ? "Aparência" : vista === "diagnostico" ? "Diagnóstico" : vista === "precadastros" ? "Pré-cadastros" : vista === "conectoresTodos" ? "Conectores das pessoas" : vista === "sobremim" ? "Sobre mim" : vista === "versiculo" ? "Versículo do dia" : vista === "sugerirlivro" ? "Sugerir livro" : vista === "pedidoslivros" ? "Pedidos de livros" : vista === "meusarquivos" ? "Meus arquivos" : vista === "ranking" ? "Meu desempenho" : vista === "meuplano" ? "Meu plano" : vista === "seguranca" ? "Segurança" : vista === "suporte" ? "Suporte" : vista === "biometria" ? "Biometria" : vista === "notificacoes" ? "Notificações" : vista === "mensagemtodos" ? "Mensagem pra todos" : vista === "enviarfeedback" ? "Falar com o admin" : vista === "caixafeedback" ? "Caixa de feedback" : vista === "blogadmin" ? "Blog" : vista === "painelhome" ? "Painel" : vista === "leadsview" ? "Leads capturados" : vista === "meuperfil" ? "Meu Perfil" : vista === "meuscontatos" ? "Meus Contatos" : vista === "recompensas" ? "Recompensas" : vista === "cobrancas" ? "Cobranças (Mercado Pago)" : vista === "monitoramento" ? "Central de Monitoramento" : vista === "acessodireto" ? "Criar acesso direto" : (vista === "recursos" && grupoAtivo) ? (GRUPOS.find((g) => g.key === grupoAtivo)?.nome || "Menu") : "Menu"}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             {vista !== "recursos" && (
@@ -5593,6 +5595,8 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         {vista === "vendasPlataforma" && <VendasPlataformaView T={T} token={token} />}
         {vista === "conectoresRisco" && <ConectoresRiscoView T={T} token={token} />}
         {vista === "monitoramento" && <MonitoramentoView T={T} token={token} />}
+        {vista === "recompensas" && <RecompensasView T={T} token={token} souAdmin={souAdmin} />}
+        {vista === "cobrancas" && <CobrancasView T={T} token={token} />}
         {vista === "aparencia" && <AparenciaView T={T} tema={tema} modo={modo} setTema={setTema} setModo={setModo} />}
         {vista === "diagnostico" && <DiagnosticoView T={PALETA_GELO_POLAR_FIXA} token={token} />}
         {vista === "gastosContinuos" && <GastosContinuosView T={PALETA_GELO_POLAR_FIXA} token={token} />}
@@ -8480,6 +8484,640 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
 // apertar tudo sem medo quando algo quebrou. Aqui cada botão MUDA alguma
 // coisa, então cada um diz antes o que faz e deixa rastro na auditoria.
 // Três, e só três: a lista curta é a proteção.
+// --- RECOMPENSAS -------------------------------------------------------
+// Sete ações de backend que existiam prontas e nenhuma tela chamava —
+// achadas pela mesma varredura que encontrou a Central de Monitoramento.
+//
+// A tela tem duas caras de propósito, porque o backend tem dois níveis:
+// quatro ações são de qualquer pessoa (meu saldo, meu código, minhas
+// indicações, resgatar) e três são de admin (creditar cashback, ver
+// todas as indicações, confirmar conversão). Uma tela só, com a parte de
+// admin embaixo e marcada — em vez de duas telas quase iguais.
+//
+// A conversão é constante do backend (REWARDS_PONTOS_POR_REAL = 100), e
+// eu NÃO a repito aqui como número fixo: o valor vem calculado do
+// servidor a cada resgate. Duplicar a regra na tela é como ela e o
+// servidor passam a discordar sem ninguém perceber.
+function RecompensasView({ T, token, souAdmin }) {
+  const [saldo, setSaldo] = useState(null);
+  const [codigo, setCodigo] = useState(null);
+  const [minhas, setMinhas] = useState([]);
+  const [todas, setTodas] = useState(null);
+  const [pessoas, setPessoas] = useState([]);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState(null);
+  const [aviso, setAviso] = useState(null);
+  const [ocupado, setOcupado] = useState(null);
+
+  const [pontosResgate, setPontosResgate] = useState("");
+  const [cashbackPessoa, setCashbackPessoa] = useState("");
+  const [cashbackPontos, setCashbackPontos] = useState("");
+  const [cashbackMotivo, setCashbackMotivo] = useState("");
+
+  const chamar = async (corpo) => {
+    const resp = await fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify(corpo),
+    });
+    try { return await resp.json(); }
+    catch (e) { throw new Error("O servidor respondeu algo que não é JSON (HTTP " + resp.status + ")."); }
+  };
+
+  const carregar = async () => {
+    setErro(null);
+    try {
+      const [s, c, m] = await Promise.all([
+        chamar({ acao: "rewards_saldo" }),
+        chamar({ acao: "rewards_gerar_codigo_indicacao" }),
+        chamar({ acao: "rewards_minhas_indicacoes" }),
+      ]);
+      if (s.ok) setSaldo(s.pontos);
+      if (c.ok) setCodigo(c.codigo);
+      if (m.ok) setMinhas(m.indicacoes || []);
+      if (souAdmin) {
+        const [t, p] = await Promise.all([
+          chamar({ acao: "rewards_listar_todas_indicacoes" }),
+          chamar({ acao: "ver_status_uso" }),
+        ]);
+        if (t.ok) setTodas(t.indicacoes || []);
+        setPessoas(Array.isArray(p.usuarios) ? p.usuarios : []);
+      }
+    } catch (e) { setErro(e.message); }
+    setCarregando(false);
+  };
+
+  useEffect(() => { carregar(); }, []);
+
+  const resgatar = async () => {
+    const n = parseInt(pontosResgate, 10);
+    if (!(n > 0)) return;
+    setOcupado("resgate"); setAviso(null); setErro(null);
+    try {
+      const d = await chamar({ acao: "rewards_resgatar", pontos: n });
+      if (d.ok) {
+        setAviso({ ok: true, texto: d.pontos_resgatados + " pontos viraram R$ " + Number(d.valor_creditado).toFixed(2)
+                   + " de saldo extra. Saldo extra agora: R$ " + Number(d.saldo_extra_atual).toFixed(2) + "." });
+        setPontosResgate("");
+        await carregar();
+      } else setAviso({ ok: false, texto: d.erro || "Não deu certo." });
+    } catch (e) { setAviso({ ok: false, texto: e.message }); }
+    setOcupado(null);
+  };
+
+  const creditarCashback = async () => {
+    const n = parseInt(cashbackPontos, 10);
+    if (!cashbackPessoa || !(n > 0)) return;
+    setOcupado("cashback"); setAviso(null);
+    try {
+      const d = await chamar({ acao: "rewards_creditar_cashback", usuario: cashbackPessoa, pontos: n, motivo: cashbackMotivo });
+      if (d.ok) {
+        setAviso({ ok: true, texto: d.pontos_creditados + " pontos creditados pra " + d.usuario + ". Saldo dela agora: " + d.saldo_atual + "." });
+        setCashbackPontos(""); setCashbackMotivo("");
+        await carregar();
+      } else setAviso({ ok: false, texto: d.erro || "Não deu certo." });
+    } catch (e) { setAviso({ ok: false, texto: e.message }); }
+    setOcupado(null);
+  };
+
+  const confirmarConversao = async (indic) => {
+    setOcupado(indic.codigo + indic.indicado_slug); setAviso(null);
+    try {
+      const d = await chamar({ acao: "rewards_marcar_indicacao_convertida", codigo: indic.codigo, indicado_slug: indic.indicado_slug });
+      if (d.ok) {
+        setAviso({ ok: true, texto: d.pontos_creditados + " pontos pra " + d.indicador + ". Saldo dele agora: " + d.saldo_atual_indicador + "." });
+        await carregar();
+      } else setAviso({ ok: false, texto: d.erro || "Não deu certo." });
+    } catch (e) { setAviso({ ok: false, texto: e.message }); }
+    setOcupado(null);
+  };
+
+  const caixa = { background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12, padding: "16px 18px", marginBottom: 14 };
+  const campo = { background: "none", border: `1px solid ${T.border}`, borderRadius: 6, padding: "7px 9px", color: T.text, fontSize: 11.5 };
+  const botao = (cor, on) => ({
+    background: "none", border: `1px solid ${cor}`, borderRadius: 8, padding: "8px 15px",
+    color: cor, fontSize: 11.5, fontWeight: 700, cursor: on ? "pointer" : "default", opacity: on ? 1 : 0.4,
+  });
+
+  if (carregando) return <div className="polaris-mono" style={{ fontSize: 12, color: T.muted, padding: 20 }}>Carregando…</div>;
+
+  return (
+    <div style={{ padding: "0 4px" }}>
+      {erro && <div className="polaris-mono" style={{ fontSize: 11.5, color: T.error, marginBottom: 12 }}>✕ {erro}</div>}
+      {aviso && (
+        <div className="polaris-mono" style={{ fontSize: 11.5, lineHeight: 1.7, marginBottom: 14, color: aviso.ok ? T.successDot : T.error }}>
+          {aviso.ok ? "✓ " : "✕ "}{aviso.texto}
+        </div>
+      )}
+
+      {/* Saldo e resgate */}
+      <div style={caixa}>
+        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 10 }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: T.text }}>Meus pontos</div>
+          <div className="polaris-mono" style={{ fontSize: 20, color: T.accent, fontWeight: 700 }}>{saldo === null ? "—" : saldo}</div>
+        </div>
+        <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 14 }}>
+          Pontos viram saldo extra — crédito de uso de IA, em reais. O servidor faz a conta na hora do
+          resgate e devolve o valor exato; a tela não repete a taxa, justamente pra ela nunca discordar dele.
+        </div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <input
+            type="number" min="1" value={pontosResgate}
+            onChange={(e) => setPontosResgate(e.target.value)}
+            placeholder="quantos pontos"
+            data-testid="campo-resgate"
+            className="polaris-mono" style={{ ...campo, width: 130 }}
+          />
+          <button onClick={resgatar} disabled={ocupado !== null || !(parseInt(pontosResgate, 10) > 0)}
+                  data-testid="botao-resgatar"
+                  className="polaris-mono" style={botao(T.accent, ocupado === null && parseInt(pontosResgate, 10) > 0)}>
+            {ocupado === "resgate" ? "Resgatando…" : "Resgatar"}
+          </button>
+        </div>
+      </div>
+
+      {/* Código de indicação */}
+      <div style={caixa}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 8 }}>Meu código de indicação</div>
+        <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 12 }}>
+          Um código só, seu, reutilizável pra quantas indicações você fizer — não é de uso único. Quem se
+          cadastrar usando ele entra na sua lista abaixo.
+        </div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <div className="polaris-mono" style={{
+            fontSize: 15, fontWeight: 700, color: T.accent, letterSpacing: 1,
+            border: `1px dashed ${T.border}`, borderRadius: 8, padding: "8px 14px",
+          }}>
+            {codigo || "—"}
+          </div>
+          {codigo && (
+            <button onClick={() => navigator.clipboard && navigator.clipboard.writeText(codigo)}
+                    className="polaris-mono" style={botao(T.muted, true)}>
+              Copiar
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Minhas indicações */}
+      <div style={caixa}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 10 }}>
+          Minhas indicações <span className="polaris-mono" style={{ fontSize: 11, color: T.faint, fontWeight: 400 }}>({minhas.length})</span>
+        </div>
+        {minhas.length === 0 ? (
+          <div className="polaris-mono" style={{ fontSize: 11, color: T.faint }}>Ninguém usou seu código ainda.</div>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, color: T.text }}>
+              <tbody>
+                {minhas.map((i, n) => (
+                  <tr key={n} style={{ borderBottom: `1px solid ${T.border}` }}>
+                    <td style={{ padding: "7px 8px 7px 0" }}>{i.indicado_slug}</td>
+                    <td style={{ padding: "7px 8px 7px 0", color: T.faint }}>{i.codigo}</td>
+                    <td style={{ padding: "7px 0", color: i.status === "convertida" ? T.successDot : T.faint }}>
+                      {i.status === "convertida" ? "convertida · +" + (i.recompensa_pontos || 0) + " pts" : (i.status || "pendente")}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {souAdmin && (
+        <>
+          <div style={{ fontSize: 12, fontWeight: 700, color: T.faint, margin: "22px 0 10px", letterSpacing: 0.5 }}>
+            SÓ ADMIN
+          </div>
+
+          {/* Cashback manual */}
+          <div style={caixa}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 8 }}>Creditar pontos na mão</div>
+            <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 12 }}>
+              Compra fora do fluxo automático, promoção ou compensação. Fica na auditoria com o motivo.
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <select value={cashbackPessoa} onChange={(e) => setCashbackPessoa(e.target.value)}
+                      data-testid="select-cashback-pessoa"
+                      className="polaris-mono" style={{ ...campo, minWidth: 150 }}>
+                <option value="">quem recebe</option>
+                {pessoas.map((p) => <option key={p.slug} value={p.slug}>{p.nome} ({p.slug})</option>)}
+              </select>
+              <input type="number" min="1" value={cashbackPontos} onChange={(e) => setCashbackPontos(e.target.value)}
+                     placeholder="pontos" className="polaris-mono" style={{ ...campo, width: 100 }} />
+              <input value={cashbackMotivo} onChange={(e) => setCashbackMotivo(e.target.value)}
+                     placeholder="motivo (fica na auditoria)" className="polaris-mono" style={{ ...campo, flex: 1, minWidth: 180 }} />
+              <button onClick={creditarCashback}
+                      disabled={ocupado !== null || !cashbackPessoa || !(parseInt(cashbackPontos, 10) > 0)}
+                      data-testid="botao-cashback"
+                      className="polaris-mono"
+                      style={botao(T.accent, ocupado === null && !!cashbackPessoa && parseInt(cashbackPontos, 10) > 0)}>
+                {ocupado === "cashback" ? "Creditando…" : "Creditar"}
+              </button>
+            </div>
+          </div>
+
+          {/* Todas as indicações */}
+          <div style={caixa}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 8 }}>
+              Todas as indicações <span className="polaris-mono" style={{ fontSize: 11, color: T.faint, fontWeight: 400 }}>({(todas || []).length})</span>
+            </div>
+            <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 12 }}>
+              Confirmar a conversão credita os pontos pra quem indicou. É idempotente: a mesma indicação
+              não paga duas vezes, mesmo se você clicar de novo.
+            </div>
+            {(todas || []).length === 0 ? (
+              <div className="polaris-mono" style={{ fontSize: 11, color: T.faint }}>Nenhuma indicação registrada ainda.</div>
+            ) : (
+              <div style={{ overflowX: "auto" }}>
+                <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, color: T.text }}>
+                  <thead>
+                    <tr style={{ color: T.faint, borderBottom: `1px solid ${T.border}` }}>
+                      <th style={{ textAlign: "left", padding: "6px 8px 6px 0" }}>indicou</th>
+                      <th style={{ textAlign: "left", padding: "6px 8px 6px 0" }}>entrou</th>
+                      <th style={{ textAlign: "left", padding: "6px 8px 6px 0" }}>código</th>
+                      <th style={{ textAlign: "left", padding: "6px 0" }}>situação</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(todas || []).map((i, n) => {
+                      const chave = i.codigo + i.indicado_slug;
+                      const convertida = i.status === "convertida";
+                      return (
+                        <tr key={n} style={{ borderBottom: `1px solid ${T.border}` }}>
+                          <td style={{ padding: "7px 8px 7px 0" }}>{i.indicador_slug}</td>
+                          <td style={{ padding: "7px 8px 7px 0" }}>{i.indicado_slug}</td>
+                          <td style={{ padding: "7px 8px 7px 0", color: T.faint }}>{i.codigo}</td>
+                          <td style={{ padding: "7px 0" }}>
+                            {convertida ? (
+                              <span style={{ color: T.successDot }}>convertida · +{i.recompensa_pontos || 0} pts</span>
+                            ) : (
+                              <button onClick={() => confirmarConversao(i)} disabled={ocupado !== null}
+                                      data-testid={"botao-converter-" + i.indicado_slug}
+                                      className="polaris-mono"
+                                      style={{
+                                        background: "none", border: `1px solid ${T.accent}`, borderRadius: 6,
+                                        padding: "4px 10px", color: T.accent, fontSize: 10.5, fontWeight: 700,
+                                        cursor: ocupado === null ? "pointer" : "default", opacity: ocupado === null ? 1 : 0.4,
+                                      }}>
+                                {ocupado === chave ? "confirmando…" : "confirmar conversão"}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// --- COBRANÇAS (Mercado Pago) -----------------------------------------
+// Quatro ações de backend prontas e sem tela. Construí TRÊS.
+//
+// A que fica de fora é 'mp_criar_pagamento_cartao', e o motivo é o que
+// torna ela segura: o backend exige um 'token' de cartão que só o SDK JS
+// da MercadoPago sabe gerar, rodando no navegador. É assim que o número e
+// o CVV nunca passam por este servidor — é o que mantém a hospedagem fora
+// do escopo PCI. Fazer um formulário de cartão aqui sem esse SDK exigiria
+// mandar o número pro nosso PHP, que é exatamente o que o desenho evita.
+// Para ligar de verdade: carregar https://sdk.mercadopago.com/js/v2 no
+// index, montar o Card Payment Brick, e mandar o token que ele devolve.
+// É trabalho de uma sessão, com chave pública da conta — não é linha
+// solta que eu possa adicionar de lado.
+//
+// Aviso de confiança que vale repetir da nota do backend: essa lógica
+// segue a documentação pública da MercadoPago e nunca foi exercitada
+// contra uma cobrança real aprovada. O primeiro Pix que você gerar é o
+// primeiro teste de verdade.
+function CobrancasView({ T, token }) {
+  const PLANOS = ["pro", "plus", "premium"];
+  const [aba, setAba] = useState("link");
+  const [pessoas, setPessoas] = useState([]);
+  const [links, setLinks] = useState([]);
+  const [ocupado, setOcupado] = useState(false);
+  const [resultado, setResultado] = useState(null);
+  const [erro, setErro] = useState(null);
+
+  // link de pagamento
+  const [lkPessoa, setLkPessoa] = useState(""); const [lkPlano, setLkPlano] = useState("pro");
+  const [lkValor, setLkValor] = useState(""); const [lkDias, setLkDias] = useState("");
+  // pix
+  const [pxPessoa, setPxPessoa] = useState(""); const [pxPlano, setPxPlano] = useState("pro");
+  const [pxEmail, setPxEmail] = useState(""); const [pxValor, setPxValor] = useState("");
+  // checkout único
+  const [ckPessoa, setCkPessoa] = useState(""); const [ckDescricao, setCkDescricao] = useState("");
+  const [ckItens, setCkItens] = useState([{ titulo: "", quantidade: 1, valor_unitario: "" }]);
+  const [ckDias, setCkDias] = useState("7");
+
+  const chamar = async (corpo) => {
+    const resp = await fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify(corpo),
+    });
+    try { return await resp.json(); }
+    catch (e) { throw new Error("O servidor respondeu algo que não é JSON (HTTP " + resp.status + ")."); }
+  };
+
+  const carregar = async () => {
+    try {
+      const [p, l] = await Promise.all([
+        chamar({ acao: "ver_status_uso" }),
+        chamar({ acao: "mp_listar_links_pagamento" }),
+      ]);
+      setPessoas(Array.isArray(p.usuarios) ? p.usuarios : []);
+      if (l.ok) setLinks(l.links || []);
+    } catch (e) { setErro(e.message); }
+  };
+  useEffect(() => { carregar(); }, []);
+
+  const executar = async (corpo) => {
+    setOcupado(true); setResultado(null); setErro(null);
+    try {
+      const d = await chamar(corpo);
+      // As três ações devolvem o resultado CRU do conector, que não usa
+      // 'mensagem' — então mostro o objeto inteiro quando dá certo. É
+      // menos bonito e mais honesto: você vê o que a MercadoPago
+      // respondeu, não a minha interpretação dela.
+      if (d.ok) { setResultado(d); await carregar(); }
+      else setErro(d.erro || "A MercadoPago recusou. " + (d.detalhe ? JSON.stringify(d.detalhe).slice(0, 300) : ""));
+    } catch (e) { setErro(e.message); }
+    setOcupado(false);
+  };
+
+  const caixa = { background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12, padding: "16px 18px", marginBottom: 14 };
+  const campo = { background: "none", border: `1px solid ${T.border}`, borderRadius: 6, padding: "7px 9px", color: T.text, fontSize: 11.5 };
+  const botao = (on) => ({
+    background: "none", border: `1px solid ${T.accent}`, borderRadius: 8, padding: "8px 15px",
+    color: T.accent, fontSize: 11.5, fontWeight: 700, cursor: on ? "pointer" : "default", opacity: on ? 1 : 0.4,
+  });
+  const seletorPessoa = (v, set, testid) => (
+    <select value={v} onChange={(e) => set(e.target.value)} data-testid={testid}
+            className="polaris-mono" style={{ ...campo, minWidth: 160 }}>
+      <option value="">quem vai pagar</option>
+      {pessoas.map((p) => <option key={p.slug} value={p.slug}>{p.nome} ({p.slug})</option>)}
+    </select>
+  );
+  const seletorPlano = (v, set) => (
+    <select value={v} onChange={(e) => set(e.target.value)} className="polaris-mono" style={{ ...campo, minWidth: 110 }}>
+      {PLANOS.map((p) => <option key={p} value={p}>{p}</option>)}
+    </select>
+  );
+
+  const ABAS = [
+    { key: "link", nome: "Link de pagamento" },
+    { key: "pix", nome: "Pix na hora" },
+    { key: "checkout", nome: "Checkout de itens" },
+  ];
+
+  return (
+    <div style={{ padding: "0 4px" }}>
+      <div style={{ display: "flex", gap: 6, marginBottom: 16, flexWrap: "wrap" }}>
+        {ABAS.map((a) => (
+          <button key={a.key} onClick={() => { setAba(a.key); setResultado(null); setErro(null); }}
+                  data-testid={"aba-cobranca-" + a.key}
+                  className="polaris-mono"
+                  style={{
+                    background: "none", borderRadius: 999, padding: "6px 14px", fontSize: 11.5, cursor: "pointer",
+                    border: aba === a.key ? `1px solid ${T.accent}` : `1px solid ${T.border}`,
+                    color: aba === a.key ? T.accent : T.muted, fontWeight: aba === a.key ? 700 : 400,
+                  }}>
+            {a.nome}
+          </button>
+        ))}
+      </div>
+
+      {aba === "link" && (
+        <div style={caixa}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 8 }}>Link de pagamento de plano</div>
+          <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 14 }}>
+            Gera um link da MercadoPago pra pessoa pagar um plano. Quando ela pagar, o webhook credita o
+            saldo e troca o plano sozinho. Valor em branco usa o preço fechado do plano.
+            Prazo em branco = link sem expiração.
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            {seletorPessoa(lkPessoa, setLkPessoa, "select-link-pessoa")}
+            {seletorPlano(lkPlano, setLkPlano)}
+            <input type="number" step="0.01" min="0" value={lkValor} onChange={(e) => setLkValor(e.target.value)}
+                   placeholder="valor (opcional)" className="polaris-mono" style={{ ...campo, width: 140 }} />
+            <input type="number" min="1" value={lkDias} onChange={(e) => setLkDias(e.target.value)}
+                   placeholder="expira em (dias)" className="polaris-mono" style={{ ...campo, width: 130 }} />
+            <button onClick={() => {
+                      const c = { acao: "mp_criar_link_pagamento", usuario: lkPessoa, plano: lkPlano };
+                      if (parseFloat(lkValor) > 0) c.valor = parseFloat(lkValor);
+                      if (parseInt(lkDias, 10) > 0) c.expira_dias = parseInt(lkDias, 10);
+                      executar(c);
+                    }}
+                    disabled={ocupado || !lkPessoa} data-testid="botao-criar-link"
+                    className="polaris-mono" style={botao(!ocupado && !!lkPessoa)}>
+              {ocupado ? "Gerando…" : "Gerar link"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {aba === "pix" && (
+        <div style={caixa}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 8 }}>Cobrança Pix</div>
+          <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 14 }}>
+            Devolve o QR code e o copia-e-cola na hora. O e-mail é obrigatório — é para onde a MercadoPago
+            manda a cobrança.
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            {seletorPessoa(pxPessoa, setPxPessoa, "select-pix-pessoa")}
+            {seletorPlano(pxPlano, setPxPlano)}
+            <input type="email" value={pxEmail} onChange={(e) => setPxEmail(e.target.value)}
+                   placeholder="e-mail de cobrança" className="polaris-mono" style={{ ...campo, minWidth: 190 }} />
+            <input type="number" step="0.01" min="0" value={pxValor} onChange={(e) => setPxValor(e.target.value)}
+                   placeholder="valor (opcional)" className="polaris-mono" style={{ ...campo, width: 140 }} />
+            <button onClick={() => {
+                      const c = { acao: "mp_criar_pagamento_pix", usuario: pxPessoa, plano: pxPlano, email: pxEmail };
+                      if (parseFloat(pxValor) > 0) c.valor = parseFloat(pxValor);
+                      executar(c);
+                    }}
+                    disabled={ocupado || !pxPessoa || !pxEmail} data-testid="botao-criar-pix"
+                    className="polaris-mono" style={botao(!ocupado && !!pxPessoa && !!pxEmail)}>
+              {ocupado ? "Gerando…" : "Gerar Pix"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {aba === "checkout" && (
+        <div style={caixa}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 8 }}>Checkout de itens</div>
+          <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 14 }}>
+            Vários itens num link só — é o caminho pra loja. Item sem valor maior que zero o servidor
+            descarta sozinho.
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
+            {seletorPessoa(ckPessoa, setCkPessoa, "select-checkout-pessoa")}
+            <input value={ckDescricao} onChange={(e) => setCkDescricao(e.target.value)}
+                   placeholder="descrição do pedido" className="polaris-mono" style={{ ...campo, flex: 1, minWidth: 180 }} />
+            <input type="number" min="1" value={ckDias} onChange={(e) => setCkDias(e.target.value)}
+                   placeholder="expira (dias)" className="polaris-mono" style={{ ...campo, width: 120 }} />
+          </div>
+
+          {ckItens.map((it, n) => (
+            <div key={n} style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <input value={it.titulo}
+                     onChange={(e) => setCkItens((x) => x.map((y, i) => i === n ? { ...y, titulo: e.target.value } : y))}
+                     placeholder={"item " + (n + 1)} className="polaris-mono" style={{ ...campo, flex: 1, minWidth: 150 }} />
+              <input type="number" min="1" value={it.quantidade}
+                     onChange={(e) => setCkItens((x) => x.map((y, i) => i === n ? { ...y, quantidade: e.target.value } : y))}
+                     placeholder="qtd" className="polaris-mono" style={{ ...campo, width: 70 }} />
+              <input type="number" step="0.01" min="0" value={it.valor_unitario}
+                     onChange={(e) => setCkItens((x) => x.map((y, i) => i === n ? { ...y, valor_unitario: e.target.value } : y))}
+                     placeholder="valor un." className="polaris-mono" style={{ ...campo, width: 110 }} />
+              {ckItens.length > 1 && (
+                <button onClick={() => setCkItens((x) => x.filter((_, i) => i !== n))}
+                        className="polaris-mono"
+                        style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: 6, padding: "6px 10px", color: T.muted, fontSize: 11, cursor: "pointer" }}>
+                  −
+                </button>
+              )}
+            </div>
+          ))}
+
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
+            <button onClick={() => setCkItens((x) => [...x, { titulo: "", quantidade: 1, valor_unitario: "" }])}
+                    className="polaris-mono"
+                    style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "8px 14px", color: T.muted, fontSize: 11.5, cursor: "pointer" }}>
+              + item
+            </button>
+            <button onClick={() => executar({
+                      acao: "mp_criar_checkout_unico", usuario: ckPessoa,
+                      descricao: ckDescricao || "StarsPolaris — pedido",
+                      expira_dias: parseInt(ckDias, 10) > 0 ? parseInt(ckDias, 10) : 7,
+                      itens: ckItens
+                        .filter((i) => parseFloat(i.valor_unitario) > 0)
+                        .map((i) => ({ titulo: i.titulo || "Item", quantidade: parseInt(i.quantidade, 10) || 1, valor_unitario: parseFloat(i.valor_unitario) })),
+                    })}
+                    disabled={ocupado || !ckPessoa || !ckItens.some((i) => parseFloat(i.valor_unitario) > 0)}
+                    data-testid="botao-criar-checkout"
+                    className="polaris-mono"
+                    style={botao(!ocupado && !!ckPessoa && ckItens.some((i) => parseFloat(i.valor_unitario) > 0))}>
+              {ocupado ? "Gerando…" : "Gerar checkout"}
+            </button>
+            <span className="polaris-mono" style={{ fontSize: 11, color: T.faint }}>
+              total R$ {ckItens.reduce((s, i) => s + (parseFloat(i.valor_unitario) || 0) * (parseInt(i.quantidade, 10) || 1), 0).toFixed(2)}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {erro && (
+        <div className="polaris-mono" style={{ fontSize: 11.5, color: T.error, lineHeight: 1.7, marginBottom: 14, wordBreak: "break-word" }}>
+          ✕ {erro}
+        </div>
+      )}
+
+      {resultado && (
+        <div style={{ ...caixa, border: `1px solid ${T.successDot}` }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: T.successDot, marginBottom: 10 }}>Criado</div>
+
+          {resultado.qr_code_base64 && (
+            <div style={{ marginBottom: 12 }}>
+              <img src={"data:image/png;base64," + resultado.qr_code_base64} alt="QR code do Pix"
+                   style={{ width: 190, height: 190, background: "#fff", padding: 8, borderRadius: 8 }} />
+            </div>
+          )}
+          {resultado.qr_code_copia_cola && (
+            <div style={{ marginBottom: 12 }}>
+              <div className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, marginBottom: 4 }}>copia e cola:</div>
+              <div className="polaris-mono" style={{
+                fontSize: 10.5, color: T.text, background: T.panel, border: `1px solid ${T.border}`,
+                borderRadius: 6, padding: "8px 10px", wordBreak: "break-all", lineHeight: 1.5,
+              }}>
+                {resultado.qr_code_copia_cola}
+              </div>
+              <button onClick={() => navigator.clipboard && navigator.clipboard.writeText(resultado.qr_code_copia_cola)}
+                      className="polaris-mono"
+                      style={{ marginTop: 6, background: "none", border: `1px solid ${T.border}`, borderRadius: 6, padding: "5px 11px", color: T.muted, fontSize: 10.5, cursor: "pointer" }}>
+                Copiar código
+              </button>
+            </div>
+          )}
+          {(resultado.init_point || resultado.link) && (
+            <div style={{ marginBottom: 10 }}>
+              <div className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, marginBottom: 4 }}>link:</div>
+              <a href={resultado.init_point || resultado.link} target="_blank" rel="noreferrer"
+                 className="polaris-mono" style={{ fontSize: 11, color: T.accent, wordBreak: "break-all" }}>
+                {resultado.init_point || resultado.link}
+              </a>
+            </div>
+          )}
+
+          {/* A resposta crua fica disponível: quando algo der errado com a
+              MercadoPago, é ela que responde, não a minha versão dela. */}
+          <details style={{ marginTop: 8 }}>
+            <summary className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, cursor: "pointer" }}>
+              resposta completa da MercadoPago
+            </summary>
+            <pre className="polaris-mono" style={{
+              fontSize: 10, color: T.muted, background: T.panel, border: `1px solid ${T.border}`,
+              borderRadius: 6, padding: 10, marginTop: 6, overflowX: "auto", lineHeight: 1.5,
+            }}>{JSON.stringify(resultado, null, 2)}</pre>
+          </details>
+        </div>
+      )}
+
+      {/* Histórico */}
+      <div style={caixa}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 10 }}>
+          Links e checkouts gerados <span className="polaris-mono" style={{ fontSize: 11, color: T.faint, fontWeight: 400 }}>({links.length})</span>
+        </div>
+        {links.length === 0 ? (
+          <div className="polaris-mono" style={{ fontSize: 11, color: T.faint }}>Nenhum ainda.</div>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, color: T.text }}>
+              <thead>
+                <tr style={{ color: T.faint, borderBottom: `1px solid ${T.border}` }}>
+                  <th style={{ textAlign: "left", padding: "6px 8px 6px 0" }}>quando</th>
+                  <th style={{ textAlign: "left", padding: "6px 8px 6px 0" }}>pra quem</th>
+                  <th style={{ textAlign: "left", padding: "6px 8px 6px 0" }}>o quê</th>
+                  <th style={{ textAlign: "left", padding: "6px 8px 6px 0" }}>valor</th>
+                  <th style={{ textAlign: "left", padding: "6px 0" }}>prazo</th>
+                </tr>
+              </thead>
+              <tbody>
+                {links.map((l, n) => (
+                  <tr key={n} style={{ borderBottom: `1px solid ${T.border}` }}>
+                    <td style={{ padding: "7px 8px 7px 0", color: T.faint }}>{l.criado_em}</td>
+                    <td style={{ padding: "7px 8px 7px 0" }}>{l.usuario}</td>
+                    <td style={{ padding: "7px 8px 7px 0" }}>{l.tipo === "checkout_unico" ? "checkout" : ("plano " + (l.plano || ""))}</td>
+                    <td style={{ padding: "7px 8px 7px 0" }}>R$ {Number(l.valor || 0).toFixed(2)}</td>
+                    <td style={{ padding: "7px 0", color: T.faint }}>{l.expira_em ? String(l.expira_em).slice(0, 10) : "sem prazo"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, lineHeight: 1.7, marginTop: 4 }}>
+        <b>Cartão não está aqui, e é de propósito.</b> O backend exige um token que só o SDK da MercadoPago
+        gera no navegador — é assim que o número do cartão nunca passa por este servidor. Montar um campo de
+        cartão sem esse SDK significaria mandar o número pro nosso PHP, que é exatamente o que o desenho
+        evita. Para ligar: carregar o SDK v2 no index e usar o Card Payment Brick.
+        <br /><br />
+        Este código segue a documentação da MercadoPago e nunca foi exercitado contra uma cobrança real
+        aprovada. A primeira que você gerar é o primeiro teste de verdade.
+      </div>
+    </div>
+  );
+}
+
 // --- CENTRAL DE MONITORAMENTO -----------------------------------------
 // O backend deste módulo existe desde sempre e estava completo:
 // 'monitoramento_status' devolve as 9 seções do Plano de Execução
