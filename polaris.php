@@ -188,6 +188,11 @@ if (!defined('AUDITORIA_FILE')) define('AUDITORIA_FILE', POLARIS_SECRETS_DIR . '
 // solto da versão original — dois admins reclassificando ao mesmo tempo
 // não podem perder a alteração de um deles.
 if (!defined('NIVEL_ACAO_OVERRIDES_FILE')) define('NIVEL_ACAO_OVERRIDES_FILE', POLARIS_SECRETS_DIR . '/nivel-acao-overrides.json');
+// Pasta dos perfis secretos. Subiu pra cá junto com a AUDITORIA_FILE e
+// pelo mesmo motivo: as ações que a usam rodam bem antes do trecho onde
+// ela morava, e uma constante definida depois de quem a lê é um valor
+// vazio silencioso, não um erro.
+if (!defined('PROFILES_DIR')) define('PROFILES_DIR', POLARIS_SECRETS_DIR . '/perfis');
 function polaris_ler_nivel_acao_overrides() {
     $dados = polaris_json_ler(NIVEL_ACAO_OVERRIDES_FILE);
     return is_array($dados) ? $dados : [];
@@ -5340,6 +5345,83 @@ if (($body['acao'] ?? '') === 'apagar_mensagem') {
     exit;
 }
 
+// GESTAO DE PERFIL SECRETO — as tres acoes moravam depois da porteira que
+// exige 'messages' no corpo, la embaixo, coladas nas funcoes de perfil que
+// o fluxo de chat usa. Ficar perto do assunto e boa arrumacao, mas o
+// arquivo nao e so organizacao: dali pra frente ele e o fluxo de chat, e
+// toda acao administrativa passa a depender do cliente mandar um array de
+// mensagens junto. Elas funcionavam por um detalhe do frontend, nao por
+// desenho — chamada de qualquer outro lugar, davam 400 "corpo invalido"
+// sem explicacao nenhuma. As funcoes (polaris_profile_path,
+// polaris_read_profile) continuam la embaixo: declaracao de funcao em PHP
+// e hoisted, entao existe no arquivo inteiro. A constante PROFILES_DIR
+// nao e — essa subiu pro topo, com as outras.
+// --- Gestão de Perfis Secretos (Master-only) — até aqui, perfis só
+// existiam por voz ("Polaris, código [nome], anotar/consultar"), sem
+// NENHUMA ação de backend pra listar, ver ou apagar. Decisão explícita:
+// construir gestão completa (não só uma tela informativa apontando pro
+// mecanismo de voz). Reaproveita PROFILES_DIR/polaris_read_profile/
+// polaris_profile_path já existentes — nenhuma lógica de leitura/escrita
+// duplicada. Exclusivo do Master Admin, mesma regra do resto do sistema
+// pra esse tipo de dado (só ele acessa perfis confidenciais). ---
+if (($body['acao'] ?? '') === 'listar_perfis_secretos') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Restrito ao Master Admin.']);
+        exit;
+    }
+    $listaPerfisSecretos = [];
+    if (is_dir(PROFILES_DIR)) {
+        foreach (glob(PROFILES_DIR . '/perfil-*.enc') as $arquivoPerfilSecreto) {
+            $slugPerfilSecreto = preg_replace('/^perfil-/', '', basename($arquivoPerfilSecreto, '.enc'));
+            $conteudoPerfilSecreto = polaris_read_profile($slugPerfilSecreto);
+            $listaPerfisSecretos[] = [
+                'slug' => $slugPerfilSecreto,
+                'nome' => ucwords(str_replace('-', ' ', $slugPerfilSecreto)),
+                'tamanho_bytes' => filesize($arquivoPerfilSecreto),
+                'atualizado_em' => date('Y-m-d H:i:s', filemtime($arquivoPerfilSecreto)),
+                'previa' => mb_substr($conteudoPerfilSecreto, 0, 120),
+            ];
+        }
+        usort($listaPerfisSecretos, fn($a, $b) => strcmp($a['nome'], $b['nome']));
+    }
+    echo json_encode(['ok' => true, 'perfis' => $listaPerfisSecretos]);
+    exit;
+}
+if (($body['acao'] ?? '') === 'ver_perfil_secreto') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Restrito ao Master Admin.']);
+        exit;
+    }
+    $slugVerPerfilSecreto = trim($body['slug'] ?? '');
+    if ($slugVerPerfilSecreto === '' || !file_exists(polaris_profile_path($slugVerPerfilSecreto))) {
+        echo json_encode(['ok' => false, 'erro' => 'Perfil não encontrado.']);
+        exit;
+    }
+    echo json_encode([
+        'ok' => true,
+        'slug' => $slugVerPerfilSecreto,
+        'nome' => ucwords(str_replace('-', ' ', $slugVerPerfilSecreto)),
+        'conteudo' => polaris_read_profile($slugVerPerfilSecreto),
+    ]);
+    exit;
+}
+if (($body['acao'] ?? '') === 'apagar_perfil_secreto') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Restrito ao Master Admin.']);
+        exit;
+    }
+    $slugApagarPerfilSecreto = trim($body['slug'] ?? '');
+    $caminhoApagarPerfilSecreto = polaris_profile_path($slugApagarPerfilSecreto);
+    if ($slugApagarPerfilSecreto === '' || !file_exists($caminhoApagarPerfilSecreto)) {
+        echo json_encode(['ok' => false, 'erro' => 'Perfil não encontrado.']);
+        exit;
+    }
+    @unlink($caminhoApagarPerfilSecreto);
+    polaris_registrar_auditoria($currentUserSlug, 'apagar_perfil_secreto', "apagou perfil secreto: {$slugApagarPerfilSecreto}");
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
 // NOTA DE POSICAO — este bloco fica AQUI, e nao la embaixo junto do
 // perfil secreto, por causa da porteira logo abaixo: a partir dela o
 // arquivo exige 'messages' no corpo, porque dali pra frente e o fluxo de
@@ -5863,7 +5945,10 @@ function polaris_historico_gastos($dias, $provedor = null) {
 //
 // Cada pessoa fica num arquivo .enc separado, fora de public_html,
 // criptografado com a mesma chave AES-256 do resto do sistema.
-if (!defined('PROFILES_DIR')) define('PROFILES_DIR', POLARIS_SECRETS_DIR . '/perfis');
+// A constante PROFILES_DIR não mora mais aqui — subiu pro topo do
+// arquivo, junto das outras constantes de arquivo, porque as três ações
+// de gestão de perfil secreto agora rodam ANTES deste ponto. Motivo em
+// detalhe lá em cima, na nota de posição delas.
 
 function polaris_slug($name) {
     $name = trim($name);
@@ -5874,7 +5959,14 @@ function polaris_slug($name) {
 }
 
 function polaris_profile_path($slug) {
-    return PROFILES_DIR . '/perfil-' . $slug . '.enc';
+    // O slug vindo do fluxo de voz ja passa por polaris_slug(), que so
+    // deixa a-z, 0-9 e hifen — pra ele esta linha nao muda nada. Mas
+    // ver_perfil_secreto e apagar_perfil_secreto recebem o slug DIRETO do
+    // corpo da requisicao, e ai um "../../alguma-coisa" montava caminho
+    // fora da pasta de perfis. E acao de Master, entao o alcance era
+    // pequeno; ainda assim, sanear no unico lugar que monta o caminho
+    // custa uma linha e fecha as tres portas de uma vez.
+    return PROFILES_DIR . '/perfil-' . preg_replace('/[^a-z0-9\-]/', '', mb_strtolower((string) $slug)) . '.enc';
 }
 
 function polaris_read_profile($slug) {
@@ -5897,71 +5989,6 @@ function polaris_append_profile($slug, $novaInfo) {
     @file_put_contents(polaris_profile_path($slug), $encoded, LOCK_EX);
 }
 
-// --- Gestão de Perfis Secretos (Master-only) — até aqui, perfis só
-// existiam por voz ("Polaris, código [nome], anotar/consultar"), sem
-// NENHUMA ação de backend pra listar, ver ou apagar. Decisão explícita:
-// construir gestão completa (não só uma tela informativa apontando pro
-// mecanismo de voz). Reaproveita PROFILES_DIR/polaris_read_profile/
-// polaris_profile_path já existentes — nenhuma lógica de leitura/escrita
-// duplicada. Exclusivo do Master Admin, mesma regra do resto do sistema
-// pra esse tipo de dado (só ele acessa perfis confidenciais). ---
-if (($body['acao'] ?? '') === 'listar_perfis_secretos') {
-    if (!$currentUserIsMasterAdmin) {
-        echo json_encode(['ok' => false, 'erro' => 'Restrito ao Master Admin.']);
-        exit;
-    }
-    $listaPerfisSecretos = [];
-    if (is_dir(PROFILES_DIR)) {
-        foreach (glob(PROFILES_DIR . '/perfil-*.enc') as $arquivoPerfilSecreto) {
-            $slugPerfilSecreto = preg_replace('/^perfil-/', '', basename($arquivoPerfilSecreto, '.enc'));
-            $conteudoPerfilSecreto = polaris_read_profile($slugPerfilSecreto);
-            $listaPerfisSecretos[] = [
-                'slug' => $slugPerfilSecreto,
-                'nome' => ucwords(str_replace('-', ' ', $slugPerfilSecreto)),
-                'tamanho_bytes' => filesize($arquivoPerfilSecreto),
-                'atualizado_em' => date('Y-m-d H:i:s', filemtime($arquivoPerfilSecreto)),
-                'previa' => mb_substr($conteudoPerfilSecreto, 0, 120),
-            ];
-        }
-        usort($listaPerfisSecretos, fn($a, $b) => strcmp($a['nome'], $b['nome']));
-    }
-    echo json_encode(['ok' => true, 'perfis' => $listaPerfisSecretos]);
-    exit;
-}
-if (($body['acao'] ?? '') === 'ver_perfil_secreto') {
-    if (!$currentUserIsMasterAdmin) {
-        echo json_encode(['ok' => false, 'erro' => 'Restrito ao Master Admin.']);
-        exit;
-    }
-    $slugVerPerfilSecreto = trim($body['slug'] ?? '');
-    if ($slugVerPerfilSecreto === '' || !file_exists(polaris_profile_path($slugVerPerfilSecreto))) {
-        echo json_encode(['ok' => false, 'erro' => 'Perfil não encontrado.']);
-        exit;
-    }
-    echo json_encode([
-        'ok' => true,
-        'slug' => $slugVerPerfilSecreto,
-        'nome' => ucwords(str_replace('-', ' ', $slugVerPerfilSecreto)),
-        'conteudo' => polaris_read_profile($slugVerPerfilSecreto),
-    ]);
-    exit;
-}
-if (($body['acao'] ?? '') === 'apagar_perfil_secreto') {
-    if (!$currentUserIsMasterAdmin) {
-        echo json_encode(['ok' => false, 'erro' => 'Restrito ao Master Admin.']);
-        exit;
-    }
-    $slugApagarPerfilSecreto = trim($body['slug'] ?? '');
-    $caminhoApagarPerfilSecreto = polaris_profile_path($slugApagarPerfilSecreto);
-    if ($slugApagarPerfilSecreto === '' || !file_exists($caminhoApagarPerfilSecreto)) {
-        echo json_encode(['ok' => false, 'erro' => 'Perfil não encontrado.']);
-        exit;
-    }
-    @unlink($caminhoApagarPerfilSecreto);
-    polaris_registrar_auditoria($currentUserSlug, 'apagar_perfil_secreto', "apagou perfil secreto: {$slugApagarPerfilSecreto}");
-    echo json_encode(['ok' => true]);
-    exit;
-}
 
 // Detecta o gatilho na última mensagem do usuário (só texto, ignora blocos de imagem)
 function polaris_extract_user_text($content) {

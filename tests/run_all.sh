@@ -64,6 +64,7 @@ rodar "Profundidade do config"          tests/profundidade_config_test.sh
 rodar "Painel de Ações do Master"    tests/painel_acoes_test.sh
 rodar "Reclassificar Ações"           tests/niveis_acao_test.sh
 rodar "Exclusão de conta"                tests/exclusao_conta_test.sh
+rodar "Gestão de Perfis Secretos"       tests/perfis_secretos_test.sh
 rodar "Concorrência no caminho de dinheiro" tests/concorrencia_dinheiro_test.sh
 
 echo ""

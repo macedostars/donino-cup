@@ -210,4 +210,22 @@ check "e a conta continua viva" "sim" "$(tem_chave pontos-usuarios.json vitima)"
 polaris_post TOKEN_MASTER '{"acao":"master_kill_switch_desativar"}' > /dev/null
 rm -f "$SEGREDOS/kill-switch.json"
 
+echo
+echo "=== Reclassificar Ações não consegue afrouxar a exclusão ==="
+# A tela de Reclassificar Ações deixa o Master mudar o nível mínimo de
+# qualquer ação. A pergunta óbvia: dá pra rebaixar master_excluir_conta
+# pra 'admin' e abrir a porta? O registro de nível é a PRIMEIRA camada,
+# não a única — o bloco tem checagem própria de Master dentro. Isso aqui
+# prova que as duas camadas não são redundância decorativa.
+semear
+polaris_post TOKEN_MASTER '{"acao":"master_definir_nivel_acao","nome_acao":"master_excluir_conta","nivel":"admin"}' > /dev/null
+polaris_post TOKEN_MASTER '{"acao":"master_definir_nivel_acao","nome_acao":"master_listar_contas","nivel":"admin"}' > /dev/null
+R=$(polaris_post TOKEN_ADMIN "$EXCLUIR_OK")
+check "admin passa pelo gate e mesmo assim não exclui" "" "$(echo "$R" | campo ok | grep -x true || true)"
+check "e a conta continua viva" "sim" "$(tem_chave pontos-usuarios.json vitima)"
+R=$(polaris_post TOKEN_ADMIN '{"acao":"master_listar_contas"}')
+check "nem lista as contas" "false" "$(echo "$R" | campo ok)"
+check "com a recusa dizendo que é do Master" "1" "$(echo "$R" | campo erro | grep -c 'Master')"
+check "e o Master continua conseguindo" "true" "$(polaris_post TOKEN_MASTER '{"acao":"master_listar_contas"}' | campo ok)"
+
 resumo "Exclusão de conta"
