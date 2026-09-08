@@ -88,6 +88,12 @@ define('POLARIS_GUIAS', [
     // Assistente de Dúvidas — placeholder só de formato, aguardando a
     // lista real da Tarefa 1 ser aprovada antes de publicar:
     // 'app-historico-conversas' => ['titulo' => 'Ver o histórico de conversas', 'url' => '/guias/app-historico-conversas.html', 'resumo' => 'Explicação curta de como usar, em linguagem simples.'],
+    // Guia completo do app — SEM 'area', de propósito: é o mapa de tudo
+    // que existe e a explicação do Ctrl+K, então tem que aparecer pra
+    // todo mundo. Guia sem 'area' passa em polaris_usuario_tem_area()
+    // como recurso geral (a função trata string vazia como liberada).
+    'app-guia-completo' => ['titulo' => 'Guia completo do Polaris', 'url' => '/guias/app-guia-completo.html'],
+
     // adiciona uma linha nova aqui pra cada guia novo publicado em /guias/
 ]);
 

@@ -4503,13 +4503,212 @@ function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocati
   ].filter((g) => (!g.apenasAdmin || souAdmin) && (!g.precisaGuia || (guiasDisponiveis || []).length > 0) && (!g.precisaJogos || (jogosLiberado && jogosLiberado.url)) && (!g.precisaLiveLocation || (liveLocationLiberado && liveLocationLiberado.url)));
 }
 
-function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, grupoInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onNovaConversa, onFalar, tourAutomatico, nucleoGenero, escolherNucleoGenero, onStatusKillSwitchMudou }) {
+// --- BUSCA DE COMANDO --------------------------------------------------
+// Quarenta e oito itens em sete grupos. A gaveta continua servindo pra
+// quem está explorando; isto serve pra quem já sabe o que quer e não
+// deveria precisar lembrar em qual grupo aquilo mora.
+//
+// A lista NÃO é copiada de lugar nenhum: recebe o mesmo array `itens` que
+// o painel usa pra desenhar os grupos, já filtrado por permissão. Item
+// novo aparece aqui sozinho, e item que a pessoa não pode ver nunca chega.
+// Guia publicado no /guias/ também entra, porque o backend já o devolve
+// como item de menu. Uma lista, duas superfícies — que é o contrário do
+// erro que apareceu três vezes nesta sessão.
+function PaletaComandos({ T, itens, grupos, aoFechar }) {
+  const [busca, setBusca] = useState("");
+  const [cursor, setCursor] = useState(0);
+  const campo = useRef(null);
+  const listaRef = useRef(null);
+
+  useEffect(() => { if (campo.current) campo.current.focus(); }, []);
+
+  // Sem isto, "acao" não acha "Reclassificar Ações" e "cobranca" não acha
+  // "Cobranças". Digitar acento no meio de uma busca rápida é justamente o
+  // que ninguém faz.
+  // Os combinantes vão como \u0300-\u036f, escritos por extenso: a forma
+  // literal são caracteres invisíveis no arquivo, que qualquer editor ou
+  // ferramenta de texto pode comer sem ninguém ver.
+  const semAcento = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+  const nomeGrupo = (chave) => {
+    const g = (grupos || []).find((x) => x.key === chave);
+    return g ? g.nome : chave;
+  };
+
+  const resultados = useMemo(() => {
+    const q = semAcento(busca).trim();
+    const comContexto = (itens || []).map((it) => ({ it, grupo: nomeGrupo(it.grupo) }));
+    if (!q) return comContexto.slice(0, 40);
+
+    const termos = q.split(/\s+/).filter(Boolean);
+    return comContexto
+      .map((linha) => {
+        const nome = semAcento(linha.it.nome);
+        const detalhe = semAcento(linha.it.detalhe);
+        const grupo = semAcento(linha.grupo);
+        const alvo = nome + " " + detalhe + " " + grupo;
+        // Todos os termos precisam aparecer em algum lugar: "cobranca pix"
+        // encontra a aba certa sem precisar do nome exato do item.
+        if (!termos.every((t) => alvo.includes(t))) return null;
+        // A ordem importa mais que o filtro. Quem digita "monit" quer a
+        // Central de Monitoramento no topo, não um item cujo detalhe por
+        // acaso menciona monitoramento.
+        let peso = 0;
+        if (nome.startsWith(q)) peso = 100;
+        else if (nome.includes(q)) peso = 70;
+        else if (termos.every((t) => nome.includes(t))) peso = 50;
+        else if (grupo.includes(q)) peso = 30;
+        else peso = 10;
+        return { ...linha, peso };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.peso - a.peso)
+      .slice(0, 40);
+  }, [busca, itens, grupos]);
+
+  useEffect(() => { setCursor(0); }, [busca]);
+
+  // Sem isto, seta pra baixo passa do fim da área visível e a seleção
+  // some atrás da borda.
+  useEffect(() => {
+    if (!listaRef.current) return;
+    const alvo = listaRef.current.querySelector('[data-cursor="1"]');
+    if (alvo && alvo.scrollIntoView) alvo.scrollIntoView({ block: "nearest" });
+  }, [cursor]);
+
+  const escolher = (linha) => {
+    if (!linha || !linha.it || typeof linha.it.acao !== "function") return;
+    aoFechar();
+    linha.it.acao();
+  };
+
+  const aoTeclar = (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setCursor((c) => Math.min(c + 1, resultados.length - 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setCursor((c) => Math.max(c - 1, 0)); }
+    else if (e.key === "Enter") { e.preventDefault(); escolher(resultados[cursor]); }
+    else if (e.key === "Escape") { e.preventDefault(); aoFechar(); }
+  };
+
+  return (
+    <div
+      onClick={aoFechar}
+      style={{
+        position: "fixed", inset: 0, zIndex: 400,
+        background: "rgba(4,10,18,0.62)",
+        backdropFilter: "blur(3px)", WebkitBackdropFilter: "blur(3px)",
+        display: "flex", alignItems: "flex-start", justifyContent: "center",
+        padding: "12vh 16px 16px",
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-label="Buscar no Polaris"
+        style={{
+          width: "min(620px, 100%)",
+          background: T.panel,
+          border: `1px solid ${T.border}`,
+          borderRadius: 14,
+          boxShadow: "0 24px 70px rgba(0,0,0,0.45)",
+          overflow: "hidden",
+          display: "flex", flexDirection: "column",
+          maxHeight: "min(62vh, 520px)",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 16px", borderBottom: `1px solid ${T.border}` }}>
+          <span className="polaris-mono" style={{ fontSize: 12, color: T.accent, letterSpacing: "0.1em" }}>›</span>
+          <input
+            ref={campo}
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            onKeyDown={aoTeclar}
+            placeholder="Buscar tela, ação ou guia…"
+            data-testid="campo-paleta"
+            className="polaris-mono"
+            style={{
+              flex: 1, background: "none", border: "none", outline: "none",
+              color: T.text, fontSize: 14,
+            }}
+          />
+          <span className="polaris-mono" style={{ fontSize: 10, color: T.faint, whiteSpace: "nowrap" }}>
+            esc pra fechar
+          </span>
+        </div>
+
+        <div ref={listaRef} className="polaris-scroll" style={{ overflowY: "auto", padding: "6px 0" }}>
+          {resultados.length === 0 && (
+            <div className="polaris-mono" style={{ padding: "22px 18px", fontSize: 12, color: T.muted, lineHeight: 1.7 }}>
+              Nada com “{busca}”.
+              <div style={{ color: T.faint, marginTop: 6 }}>
+                Tenta uma palavra do nome ou da descrição — “conta”, “log”, “pix”, “pontos”.
+              </div>
+            </div>
+          )}
+
+          {resultados.map((linha, i) => {
+            const ativo = i === cursor;
+            return (
+              <div
+                key={linha.it.grupo + ":" + linha.it.nome + ":" + i}
+                data-cursor={ativo ? "1" : "0"}
+                onMouseEnter={() => setCursor(i)}
+                onClick={() => escolher(linha)}
+                style={{
+                  padding: "9px 16px",
+                  cursor: "pointer",
+                  background: ativo ? T.panelAlt : "transparent",
+                  borderLeft: `2px solid ${ativo ? T.accent : "transparent"}`,
+                  display: "flex", alignItems: "baseline", gap: 10,
+                }}
+              >
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13.5, color: T.text, fontWeight: ativo ? 600 : 500 }}>
+                    {linha.it.nome}
+                  </div>
+                  {linha.it.detalhe && (
+                    <div className="polaris-mono" style={{
+                      fontSize: 10.5, color: T.muted, marginTop: 2,
+                      overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                    }}>
+                      {linha.it.detalhe}
+                    </div>
+                  )}
+                </div>
+                <div className="polaris-mono" style={{
+                  fontSize: 9.5, letterSpacing: "0.08em", textTransform: "uppercase",
+                  color: T.faint, whiteSpace: "nowrap",
+                }}>
+                  {linha.grupo}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="polaris-mono" style={{
+          padding: "8px 16px", borderTop: `1px solid ${T.border}`,
+          fontSize: 10, color: T.faint, display: "flex", gap: 14, flexWrap: "wrap",
+        }}>
+          <span>↑ ↓ navegar</span>
+          <span>enter abrir</span>
+          <span>{resultados.length} de {(itens || []).length}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, grupoInicial, paletaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onNovaConversa, onFalar, tourAutomatico, nucleoGenero, escolherNucleoGenero, onStatusKillSwitchMudou }) {
   const T = montarPaleta(tema, modo);
   const [vista, setVista] = useState(vistaInicial || "recursos"); // "recursos" | "historico" | "custos" | "notificacoes"
   // A gaveta lateral (hambúrguer) pode abrir o painel já dentro de um grupo
   // específico (ex.: tocou em "Sistema" na gaveta) — grupoInicial carrega
   // essa pré-seleção. Continua null no fluxo antigo (abre na lista de grupos).
   const [grupoAtivo, setGrupoAtivo] = useState(grupoInicial || null);
+  // Mesma ideia de grupoInicial: quem abre o painel pode pedir que ele já
+  // nasça com a busca aberta. É o que o Ctrl+K faz — o painel não estava
+  // montado, então o atalho monta e já abre a busca em cima.
+  const [paletaAberta, setPaletaAberta] = useState(!!paletaInicial);
   const [historico, setHistorico] = useState(null);
   const [carregando, setCarregando] = useState(false);
   const [erroHistorico, setErroHistorico] = useState("");
@@ -5265,6 +5464,32 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
               <div style={{ fontSize: 14, fontWeight: 700, color: T.warn }}>Oi, eu sou o Polaris 👋</div>
               <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginTop: 2 }}>Toca aqui e eu te explico cada parte do menu</div>
             </div>
+          </button>
+        )}
+
+        {paletaAberta && (
+          <PaletaComandos T={T} itens={itens} grupos={GRUPOS} aoFechar={() => setPaletaAberta(false)} />
+        )}
+
+        {vista === "recursos" && !grupoAtivo && (
+          <button
+            onClick={() => setPaletaAberta(true)}
+            data-testid="abrir-paleta"
+            style={{
+              width: "100%", display: "flex", alignItems: "center", gap: 10,
+              padding: "10px 12px", marginBottom: 14,
+              background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 10,
+              cursor: "pointer", textAlign: "left",
+            }}
+          >
+            <span className="polaris-mono" style={{ fontSize: 12, color: T.accent }}>›</span>
+            <span className="polaris-mono" style={{ flex: 1, fontSize: 12, color: T.muted }}>
+              Buscar tela, ação ou guia
+            </span>
+            <span className="polaris-mono" style={{
+              fontSize: 9.5, color: T.faint, border: `1px solid ${T.border}`,
+              borderRadius: 5, padding: "2px 6px", whiteSpace: "nowrap",
+            }}>Ctrl K</span>
           </button>
         )}
 
@@ -6463,6 +6688,10 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   // Grupo pré-selecionado ao abrir o painel pela gaveta lateral (hambúrguer)
   // — null significa "abre na lista de grupos", igual ao fluxo antigo.
   const [grupoAoAbrirPainel, setGrupoAoAbrirPainel] = useState(null);
+  // O painel só existe no DOM quando está aberto, então o atalho não pode
+  // viver dentro dele: monta o painel E pede pra ele já nascer com a busca
+  // aberta. Mesma mecânica de grupoAoAbrirPainel, um degrau adiante.
+  const [paletaAoAbrirPainel, setPaletaAoAbrirPainel] = useState(false);
   const [menuAberto, setMenuAberto] = useState(false);
   const abrirGrupoNoPainel = (chaveGrupo) => {
     if (chaveGrupo === "painel") {
@@ -6511,6 +6740,30 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   };
 
   const [showPainel, setShowPainel] = useState(false);
+
+  // Ctrl+K / Cmd+K em qualquer lugar do app. Fica fora de campo de texto
+  // de propósito — quem está escrevendo uma mensagem pro Polaris não quer
+  // que o atalho roube o que digitou. Ctrl+K no Chrome vai pra barra de
+  // endereço; o preventDefault é o que faz o atalho ser nosso aqui dentro.
+  useEffect(() => {
+    const aoTeclar = (e) => {
+      const k = (e.key || "").toLowerCase();
+      if (k !== "k" || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const alvo = e.target;
+      const editando = alvo && (
+        alvo.tagName === "INPUT" || alvo.tagName === "TEXTAREA" || alvo.isContentEditable
+      );
+      // Dentro de um campo o atalho continua valendo — só não quando o
+      // campo é o da própria busca, que já trata as teclas dela.
+      if (editando && alvo.getAttribute && alvo.getAttribute("data-testid") === "campo-paleta") return;
+      e.preventDefault();
+      setMenuAberto(false);
+      setPaletaAoAbrirPainel(true);
+      setShowPainel(true);
+    };
+    window.addEventListener("keydown", aoTeclar);
+    return () => window.removeEventListener("keydown", aoTeclar);
+  }, []);
   // Engrenagem de configurações pessoais — mesma pra qualquer nível de
   // conta (Free, admin ou Master), sempre visível no cabeçalho, nunca
   // dentro de /master. Só reúne atalhos pra telas que já existem dentro
@@ -7764,7 +8017,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         </div>
       )}
 
-      {showPainel && <PainelStatus onClose={() => { setShowPainel(false); setTourAutomatico(false); setGrupoAoAbrirPainel(null); }} costToday={costToday} token={token} tema={tema} modo={modo} setTema={setTema} setModo={setModo} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} liveLocationLiberado={liveLocationLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} grupoInicial={grupoAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} tourAutomatico={tourAutomatico} nucleoGenero={nucleoGenero} escolherNucleoGenero={escolherNucleoGenero} onStatusKillSwitchMudou={verificarKillSwitch} />}
+      {showPainel && <PainelStatus onClose={() => { setShowPainel(false); setTourAutomatico(false); setGrupoAoAbrirPainel(null); setPaletaAoAbrirPainel(false); }} costToday={costToday} token={token} tema={tema} modo={modo} setTema={setTema} setModo={setModo} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} liveLocationLiberado={liveLocationLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} grupoInicial={grupoAoAbrirPainel} paletaInicial={paletaAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} tourAutomatico={tourAutomatico} nucleoGenero={nucleoGenero} escolherNucleoGenero={escolherNucleoGenero} onStatusKillSwitchMudou={verificarKillSwitch} />}
 
       {/* Barra fixa do kill switch (Master-only) — NUNCA escondida em
           submenu: aparece em qualquer tela, sempre que o kill switch
@@ -7834,6 +8087,20 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             <IconFechar color="#eaf4fb" />
           </button>
         </div>
+
+        <button
+          onClick={() => { setMenuAberto(false); setPaletaAoAbrirPainel(true); setShowPainel(true); }}
+          style={{
+            width: "100%", display: "flex", alignItems: "center", gap: 10,
+            padding: "10px 12px", marginBottom: 12,
+            background: "rgba(79,195,247,0.08)", border: "1px solid rgba(79,195,247,0.25)",
+            borderRadius: 10, cursor: "pointer", textAlign: "left",
+          }}
+        >
+          <span className="polaris-mono" style={{ fontSize: 12, color: "#4fc3f7" }}>›</span>
+          <span className="polaris-mono" style={{ flex: 1, fontSize: 12, color: "#9fb6c6" }}>Buscar</span>
+          <span className="polaris-mono" style={{ fontSize: 9.5, color: "#5f7d92", border: "1px solid rgba(79,195,247,0.2)", borderRadius: 5, padding: "2px 6px" }}>Ctrl K</span>
+        </button>
 
         <button
           onClick={abrirTourNaGaveta}
