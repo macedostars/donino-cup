@@ -324,6 +324,20 @@ define('MONETIZZE_TOKEN', 'COLE_QUANDO_TIVER');
 // MercadoPago de verdade, nunca sai daqui.
 define('MERCADOPAGO_ACCESS_TOKEN', 'COLE_QUANDO_TIVER');
 define('MERCADOPAGO_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
+
+// MERCADOPAGO_PUBLIC_KEY: mesma tela das credenciais, campo "Public Key".
+// É a única das três que PODE aparecer no navegador — a MercadoPago a
+// publica no HTML de quem usa o SDK dela, e ela não cobra nada sozinha.
+// Serve pro formulário de cartão cifrar o número no navegador da pessoa e
+// devolver um token de uso único; é esse token que chega no nosso PHP.
+// Sem ela, a aba "Cartão" em Cobranças diz que falta configurar e não
+// monta formulário nenhum — de propósito, porque sem cifrar no navegador
+// o número teria que passar por aqui, que é o que o desenho evita.
+//
+// Cuidado que vale escrever: ACCESS_TOKEN e PUBLIC_KEY são parecidos e
+// fazem coisas opostas. O ACCESS_TOKEN cobra de verdade e NUNCA pode ir
+// pro navegador. Trocar um pelo outro aqui é o erro caro deste arquivo.
+define('MERCADOPAGO_PUBLIC_KEY', 'COLE_QUANDO_TIVER');
 // Limite de sanidade do webhook: pagamento aprovado com valor ACIMA
 // disso não credita sozinho — fica retido em
 // pagamentos-pendentes-revisao.json e vira notificação urgente pro

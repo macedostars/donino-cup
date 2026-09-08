@@ -1066,6 +1066,7 @@ $ACOES_NIVEL_MINIMO = [
     'mp_listar_links_pagamento' => 'admin',
     'mp_criar_pagamento_pix' => 'admin',
     'mp_criar_pagamento_cartao' => 'admin',
+    'mp_chave_publica' => 'admin',
     'mp_criar_checkout_unico' => 'admin',
     'rewards_creditar_cashback' => 'admin',
     'rewards_marcar_indicacao_convertida' => 'admin',
@@ -2581,6 +2582,34 @@ if (($body['acao'] ?? '') === 'mp_criar_pagamento_pix') {
 // --- Cartão via checkout transparente (Fase 2, 3.0-pay): 'token' vem
 // SEMPRE do SDK JS da MercadoPago no navegador — número de cartão nunca
 // passa por aqui. ---
+// --- Chave PÚBLICA da conta MercadoPago, pro SDK do navegador ---------
+// Precisa existir porque o formulário de cartão não pode ser feito só com
+// backend: o SDK da MercadoPago roda no navegador, cifra o cartão lá, e
+// devolve um token de uso único. É esse token que chega aqui. O número e
+// o CVV nunca passam por este servidor — é o que mantém a hospedagem fora
+// do escopo PCI.
+//
+// Esta chave é PÚBLICA por definição (a MercadoPago a publica no HTML de
+// quem usa o SDK) e não movimenta dinheiro sozinha — quem cobra é o
+// ACCESS_TOKEN, que continua só no config.php e nunca sai do servidor.
+// Mesmo assim ela só é servida pra admin: não é segredo, mas também não
+// é motivo pra publicar a identidade da conta pra visitante qualquer.
+if (($body['acao'] ?? '') === 'mp_chave_publica') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin usa cobrança de cartão.']);
+        exit;
+    }
+    $temChavePublica = defined('MERCADOPAGO_PUBLIC_KEY') && trim((string) MERCADOPAGO_PUBLIC_KEY) !== ''
+        && strpos((string) MERCADOPAGO_PUBLIC_KEY, 'COLE_QUANDO') === false;
+    echo json_encode([
+        'ok' => $temChavePublica,
+        'chave_publica' => $temChavePublica ? MERCADOPAGO_PUBLIC_KEY : null,
+        'erro' => $temChavePublica ? null
+            : 'MERCADOPAGO_PUBLIC_KEY não está no config.php. É a "Public Key" do painel MercadoPago -> Suas integrações -> Credenciais. Sem ela o formulário de cartão não tem como cifrar nada no navegador.',
+    ]);
+    exit;
+}
+
 if (($body['acao'] ?? '') === 'mp_criar_pagamento_cartao') {
     if (!$currentUserIsAdmin) {
         echo json_encode(['ok' => false, 'erro' => 'Só o admin processa cobrança de cartão.']);
@@ -2831,6 +2860,7 @@ function polaris_diagnostico_lista_constantes() {
         ['nome' => 'POLARIS_GUIAS', 'tag' => 'ESPECÍFICA: guias passo a passo'],
         ['nome' => 'POLARIS_JOGOS_URL', 'tag' => 'ESPECÍFICA: Área de Jogos'],
         ['nome' => 'POLARIS_LIVE_LOCATION_URL', 'tag' => 'ESPECÍFICA: Live Location'],
+        ['nome' => 'MERCADOPAGO_PUBLIC_KEY', 'tag' => 'ESPECÍFICA: cobrança por cartão'],
         ['nome' => 'POLARIS_ENCRYPTION_KEY', 'tag' => 'OBRIGATÓRIA'],
         ['nome' => 'LIMITE_DIARIO_NAO_ADMIN', 'tag' => 'OBRIGATÓRIA'],
         ['nome' => 'POLARIS_SENHA_CODIGO', 'tag' => 'ESPECÍFICA: comando de voz "código"'],

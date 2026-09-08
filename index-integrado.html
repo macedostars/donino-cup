@@ -8779,24 +8779,151 @@ function RecompensasView({ T, token, souAdmin }) {
   );
 }
 
-// --- COBRANÇAS (Mercado Pago) -----------------------------------------
-// Quatro ações de backend prontas e sem tela. Construí TRÊS.
+// --- Cartão: o SDK da MercadoPago, carregado sob demanda ---------------
+// Este componente existe pra que o número do cartão NUNCA passe pelo
+// nosso servidor. O SDK monta o formulário dentro de iframes da própria
+// MercadoPago, cifra os dados lá, e devolve um token de uso único. É só
+// esse token que chega no polaris.php. É o que mantém a hospedagem fora
+// do escopo PCI — e é por isso que não dá pra fazer essa tela "na mão".
 //
-// A que fica de fora é 'mp_criar_pagamento_cartao', e o motivo é o que
-// torna ela segura: o backend exige um 'token' de cartão que só o SDK JS
-// da MercadoPago sabe gerar, rodando no navegador. É assim que o número e
-// o CVV nunca passam por este servidor — é o que mantém a hospedagem fora
-// do escopo PCI. Fazer um formulário de cartão aqui sem esse SDK exigiria
-// mandar o número pro nosso PHP, que é exatamente o que o desenho evita.
-// Para ligar de verdade: carregar https://sdk.mercadopago.com/js/v2 no
-// index, montar o Card Payment Brick, e mandar o token que ele devolve.
-// É trabalho de uma sessão, com chave pública da conta — não é linha
-// solta que eu possa adicionar de lado.
+// O script é injetado só quando alguém abre a aba Cartão, não no
+// carregamento do app: é um terceiro de ~200KB que a esmagadora maioria
+// das visitas nunca vai usar.
+function CartaoBrick({ T, token, valor, email, onPagar, onErro }) {
+  const container = useRef(null);
+  const controller = useRef(null);
+  const [estado, setEstado] = useState("carregando"); // carregando | pronto | erro
+  const [detalhe, setDetalhe] = useState(null);
+
+  // Tema do Brick a partir da própria paleta do app, em vez de uma prop
+  // nova atravessando cinco componentes: se o fundo é escuro, o
+  // formulário da MercadoPago também tem que ser, senão fica um retângulo
+  // branco no meio da tela.
+  const ehEscuro = (() => {
+    const c = String(T.panelAlt || "").trim();
+    const m = c.match(/^#?([0-9a-f]{6})$/i);
+    if (!m) return true;
+    const n = parseInt(m[1], 16);
+    const lum = 0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255);
+    return lum < 128;
+  })();
+
+  useEffect(() => {
+    let vivo = true;
+
+    const carregarSdk = () => new Promise((resolve, reject) => {
+      if (window.MercadoPago) return resolve();
+      const existente = document.querySelector('script[src^="https://sdk.mercadopago.com/js/v2"]');
+      if (existente) {
+        existente.addEventListener("load", () => resolve());
+        existente.addEventListener("error", () => reject(new Error("O SDK da MercadoPago não carregou.")));
+        return;
+      }
+      const s = document.createElement("script");
+      s.src = "https://sdk.mercadopago.com/js/v2";
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error("Não consegui carregar o SDK da MercadoPago. Confere a conexão e se algum bloqueador de script está ativo."));
+      document.head.appendChild(s);
+    });
+
+    (async () => {
+      try {
+        // A chave pública vem do servidor, não fica escrita aqui: ela é
+        // da conta, não do código, e muda entre teste e produção.
+        const resp = await fetch(POLARIS_API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+          body: JSON.stringify({ acao: "mp_chave_publica" }),
+        });
+        const chave = await resp.json();
+        if (!vivo) return;
+        if (!chave.ok || !chave.chave_publica) {
+          setEstado("erro");
+          setDetalhe(chave.erro || "Chave pública da MercadoPago não configurada.");
+          return;
+        }
+
+        await carregarSdk();
+        if (!vivo || !container.current) return;
+
+        const mp = new window.MercadoPago(chave.chave_publica, { locale: "pt-BR" });
+        controller.current = await mp.bricks().create("cardPayment", container.current.id, {
+          initialization: {
+            amount: Number(valor),
+            payer: email ? { email } : undefined,
+          },
+          customization: {
+            visual: { style: { theme: ehEscuro ? "dark" : "default" } },
+            paymentMethods: { maxInstallments: 12 },
+          },
+          callbacks: {
+            onReady: () => { if (vivo) setEstado("pronto"); },
+            // O Brick espera uma Promise: enquanto ela não resolve, ele
+            // mantém o botão travado. Resolver DEPOIS da resposta do nosso
+            // servidor é o que impede o clique duplo virar cobrança dupla.
+            onSubmit: (dados) => new Promise((resolve) => {
+              onPagar({
+                token: dados.token,
+                metodo_pagamento: dados.payment_method_id,
+                parcelas: dados.installments,
+                email: (dados.payer && dados.payer.email) || email,
+                valor: dados.transaction_amount,
+              }).then(() => resolve()).catch(() => resolve());
+            }),
+            onError: (e) => {
+              // Erro do próprio Brick (cartão inválido, campo faltando).
+              // Não é falha nossa e não deve parecer uma.
+              if (vivo) onErro((e && (e.message || e.cause)) ? String(e.message || e.cause) : "O formulário recusou os dados do cartão.");
+            },
+          },
+        });
+      } catch (e) {
+        if (vivo) { setEstado("erro"); setDetalhe(e.message || String(e)); }
+      }
+    })();
+
+    return () => {
+      vivo = false;
+      // Sem o unmount, trocar de aba e voltar empilha um Brick em cima do
+      // outro — dois formulários, dois botões, e o de cima cobrando com o
+      // valor velho.
+      if (controller.current && controller.current.unmount) {
+        try { controller.current.unmount(); } catch (e) { /* já desmontado */ }
+      }
+    };
+  }, [valor, email]);
+
+  return (
+    <div>
+      {estado === "carregando" && (
+        <div className="polaris-mono" style={{ fontSize: 11.5, color: T.muted, padding: "10px 0" }}>
+          Carregando o formulário seguro da MercadoPago…
+        </div>
+      )}
+      {estado === "erro" && (
+        <div className="polaris-mono" style={{ fontSize: 11.5, color: T.error, lineHeight: 1.7, padding: "10px 0" }}>
+          ✕ {detalhe}
+        </div>
+      )}
+      {/* O id é fixo porque o Brick recebe uma string, não o elemento. */}
+      <div id="polaris-cartao-brick" ref={container} style={{ display: estado === "erro" ? "none" : "block" }} />
+    </div>
+  );
+}
+
+// --- COBRANÇAS (Mercado Pago) -----------------------------------------
+// As quatro ações de backend, agora todas com tela: link de plano, Pix,
+// checkout de itens e cartão.
+//
+// O cartão é o único que precisa de um componente separado (CartaoBrick,
+// logo acima) porque ele não é um formulário nosso: quem desenha os
+// campos é a MercadoPago, dentro de iframes dela, e o que volta pra cá é
+// um token de uso único. O número e o CVV nunca passam pelo nosso PHP.
 //
 // Aviso de confiança que vale repetir da nota do backend: essa lógica
 // segue a documentação pública da MercadoPago e nunca foi exercitada
-// contra uma cobrança real aprovada. O primeiro Pix que você gerar é o
-// primeiro teste de verdade.
+// contra uma cobrança real aprovada. O primeiro Pix ou cartão que você
+// gerar é o primeiro teste de verdade.
 function CobrancasView({ T, token }) {
   const PLANOS = ["pro", "plus", "premium"];
   const [aba, setAba] = useState("link");
@@ -8812,6 +8939,10 @@ function CobrancasView({ T, token }) {
   // pix
   const [pxPessoa, setPxPessoa] = useState(""); const [pxPlano, setPxPlano] = useState("pro");
   const [pxEmail, setPxEmail] = useState(""); const [pxValor, setPxValor] = useState("");
+  // cartão
+  const [ctPessoa, setCtPessoa] = useState(""); const [ctPlano, setCtPlano] = useState("pro");
+  const [ctEmail, setCtEmail] = useState(""); const [ctValor, setCtValor] = useState("");
+  const [ctAberto, setCtAberto] = useState(false);
   // checkout único
   const [ckPessoa, setCkPessoa] = useState(""); const [ckDescricao, setCkDescricao] = useState("");
   const [ckItens, setCkItens] = useState([{ titulo: "", quantidade: 1, valor_unitario: "" }]);
@@ -8876,13 +9007,15 @@ function CobrancasView({ T, token }) {
     { key: "link", nome: "Link de pagamento" },
     { key: "pix", nome: "Pix na hora" },
     { key: "checkout", nome: "Checkout de itens" },
+    { key: "cartao", nome: "Cartão" },
   ];
+  const PRECOS = { pro: 39.90, plus: 84.90, premium: 139.90 };
 
   return (
     <div style={{ padding: "0 4px" }}>
       <div style={{ display: "flex", gap: 6, marginBottom: 16, flexWrap: "wrap" }}>
         {ABAS.map((a) => (
-          <button key={a.key} onClick={() => { setAba(a.key); setResultado(null); setErro(null); }}
+          <button key={a.key} onClick={() => { setAba(a.key); setResultado(null); setErro(null); setCtAberto(false); }}
                   data-testid={"aba-cobranca-" + a.key}
                   className="polaris-mono"
                   style={{
@@ -9014,6 +9147,96 @@ function CobrancasView({ T, token }) {
         </div>
       )}
 
+
+      {aba === "cartao" && (
+        <div style={caixa}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 8 }}>Cobrança no cartão</div>
+          <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 14 }}>
+            Os campos do cartão são desenhados pela própria MercadoPago, dentro de iframes dela. O número e o
+            CVV não passam por este servidor em momento nenhum — o que chega aqui é um token de uso único.
+            É isso que mantém a hospedagem fora do escopo PCI.
+          </div>
+
+          {/* Duas etapas de propósito: o valor precisa estar fechado ANTES
+              do formulário montar, porque o parcelamento que a MercadoPago
+              oferece depende dele. Trocar o valor com o formulário aberto
+              exibiria parcelas de um preço e cobraria outro. */}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 14 }}>
+            {seletorPessoa(ctPessoa, (v) => { setCtPessoa(v); setCtAberto(false); }, "select-cartao-pessoa")}
+            <select value={ctPlano} onChange={(e) => { setCtPlano(e.target.value); setCtAberto(false); }}
+                    className="polaris-mono" style={{ ...campo, minWidth: 110 }}>
+              {PLANOS.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+            <input type="email" value={ctEmail} onChange={(e) => { setCtEmail(e.target.value); setCtAberto(false); }}
+                   placeholder="e-mail de quem paga" className="polaris-mono" style={{ ...campo, minWidth: 190 }} />
+            <input type="number" step="0.01" min="0" value={ctValor}
+                   onChange={(e) => { setCtValor(e.target.value); setCtAberto(false); }}
+                   placeholder="valor (opcional)" className="polaris-mono" style={{ ...campo, width: 140 }} />
+          </div>
+
+          {(() => {
+            const valorFinal = parseFloat(ctValor) > 0 ? parseFloat(ctValor) : PRECOS[ctPlano];
+            const pronto = !!ctPessoa && !!ctEmail && valorFinal > 0;
+            if (!ctAberto) {
+              return (
+                <div>
+                  <button onClick={() => { setResultado(null); setErro(null); setCtAberto(true); }}
+                          disabled={!pronto} data-testid="botao-abrir-cartao"
+                          className="polaris-mono" style={botao(pronto)}>
+                    Preencher o cartão — R$ {Number(valorFinal || 0).toFixed(2)}
+                  </button>
+                  {!pronto && (
+                    <div className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, marginTop: 8 }}>
+                      Escolhe a pessoa e o e-mail primeiro. O valor em branco usa o preço fechado do plano.
+                    </div>
+                  )}
+                </div>
+              );
+            }
+            return (
+              <div>
+                <div className="polaris-mono" style={{ fontSize: 11.5, color: T.text, marginBottom: 12 }}>
+                  Cobrando <b>R$ {Number(valorFinal).toFixed(2)}</b> de {ctPessoa} · plano {ctPlano}
+                  <button onClick={() => setCtAberto(false)}
+                          className="polaris-mono"
+                          style={{ marginLeft: 10, background: "none", border: `1px solid ${T.border}`, borderRadius: 6, padding: "4px 10px", color: T.muted, fontSize: 10.5, cursor: "pointer" }}>
+                    trocar
+                  </button>
+                </div>
+                <CartaoBrick
+                  T={T} token={token} valor={valorFinal} email={ctEmail}
+                  onErro={(m) => setErro(m)}
+                  onPagar={async (dadosCartao) => {
+                    // Devolve a Promise pro Brick: ele só libera o botão de
+                    // novo quando o nosso servidor responder.
+                    setOcupado(true); setResultado(null); setErro(null);
+                    try {
+                      const d = await chamar({
+                        acao: "mp_criar_pagamento_cartao",
+                        usuario: ctPessoa, plano: ctPlano,
+                        token: dadosCartao.token,
+                        metodo_pagamento: dadosCartao.metodo_pagamento,
+                        parcelas: dadosCartao.parcelas,
+                        email: dadosCartao.email,
+                        valor: valorFinal,
+                      });
+                      if (d.ok) {
+                        setResultado(d);
+                        setCtAberto(false); // token é de uso único: reusar o formulário depois de cobrar dá erro
+                        await carregar();
+                      } else {
+                        setErro(d.erro || "A MercadoPago recusou a cobrança." + (d.detalhe ? " " + JSON.stringify(d.detalhe).slice(0, 300) : ""));
+                      }
+                    } catch (e) { setErro(e.message); }
+                    setOcupado(false);
+                  }}
+                />
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
       {erro && (
         <div className="polaris-mono" style={{ fontSize: 11.5, color: T.error, lineHeight: 1.7, marginBottom: 14, wordBreak: "break-word" }}>
           ✕ {erro}
@@ -9024,7 +9247,18 @@ function CobrancasView({ T, token }) {
         <div style={{ ...caixa, border: `1px solid ${T.successDot}` }}>
           <div style={{ fontSize: 13, fontWeight: 700, color: T.successDot, marginBottom: 10 }}>Criado</div>
 
-          {resultado.qr_code_base64 && (
+          {resultado.status && (
+            <div className="polaris-mono" style={{ fontSize: 12, marginBottom: 12, lineHeight: 1.7 }}>
+              <span style={{ color: T.faint }}>situação: </span>
+              <b style={{ color: resultado.status === "approved" ? T.successDot : T.accent }}>{resultado.status}</b>
+              <div style={{ fontSize: 10.5, color: T.faint, marginTop: 4 }}>
+                {resultado.status === "approved"
+                  ? "Aprovada na hora. Quem credita o saldo e troca o plano é o webhook, não esta tela."
+                  : "Ainda em análise da MercadoPago. Nada foi creditado — o webhook credita quando (e se) ela aprovar."}
+              </div>
+            </div>
+          )}
+                    {resultado.qr_code_base64 && (
             <div style={{ marginBottom: 12 }}>
               <img src={"data:image/png;base64," + resultado.qr_code_base64} alt="QR code do Pix"
                    style={{ width: 190, height: 190, background: "#fff", padding: 8, borderRadius: 8 }} />
@@ -9106,13 +9340,14 @@ function CobrancasView({ T, token }) {
       </div>
 
       <div className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, lineHeight: 1.7, marginTop: 4 }}>
-        <b>Cartão não está aqui, e é de propósito.</b> O backend exige um token que só o SDK da MercadoPago
-        gera no navegador — é assim que o número do cartão nunca passa por este servidor. Montar um campo de
-        cartão sem esse SDK significaria mandar o número pro nosso PHP, que é exatamente o que o desenho
-        evita. Para ligar: carregar o SDK v2 no index e usar o Card Payment Brick.
+        <b>Sobre o cartão:</b> os campos são da MercadoPago, dentro de iframes dela. O número e o CVV não
+        chegam a este servidor — só um token de uso único. Se a aba disser que falta configurar, é a
+        MERCADOPAGO_PUBLIC_KEY que não está no config.php; ela é pública por definição e diferente do
+        ACCESS_TOKEN, que cobra de verdade e nunca sai do servidor.
         <br /><br />
         Este código segue a documentação da MercadoPago e nunca foi exercitado contra uma cobrança real
-        aprovada. A primeira que você gerar é o primeiro teste de verdade.
+        aprovada. A primeira que você gerar é o primeiro teste de verdade — e cartão, diferente do Pix,
+        cobra na hora.
       </div>
     </div>
   );

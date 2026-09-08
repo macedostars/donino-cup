@@ -149,15 +149,40 @@ check "tem card no menu, só admin" "1" "$(grep -c 'setVista(\"cobrancas\")' "$F
 check "e a vista renderiza o componente" "1" "$(grep -c '<CobrancasView' "$FONTE")"
 
 echo
-echo "--- e o cartão continua FORA, de propósito ---"
-# Não é esquecimento: o backend exige um token que só o SDK da MercadoPago
-# gera no navegador, pra que o número do cartão nunca passe por este
-# servidor. Um campo de cartão aqui significaria mandar o número pro nosso
-# PHP. Se um dia alguém adicionar, tem que ser com o SDK carregado — e
-# este par de checks obriga as duas coisas a andarem juntas.
-SDK_CARREGADO=$(grep -c 'sdk.mercadopago.com' "$FONTE")
-TELA_CARTAO=$(grep -c 'acao: "mp_criar_pagamento_cartao"' "$FONTE")
-check "sem SDK carregado, não existe tela de cartão" "ok" "$([ "$SDK_CARREGADO" -gt 0 ] || [ "$TELA_CARTAO" -eq 0 ] && echo ok || echo "tela de cartao sem SDK")"
-check "e a tela explica por que ele não está lá" "1" "$(grep -c 'Cartão não está aqui, e é de propósito' "$FONTE")"
+echo "--- e o cartão, agora que existe, existe do jeito seguro ---"
+# O desenho inteiro do cartão depende de UMA propriedade: o número nunca
+# chega ao nosso PHP. Quem desenha os campos é a MercadoPago, dentro de
+# iframes dela, e o que volta é um token de uso único. Estes checks
+# guardam isso — se alguém "simplificar" um dia fazendo um input de
+# número de cartão, quebra aqui antes de ir pro ar.
+check "a tela chama mp_criar_pagamento_cartao" "sim" "$(grep -q 'acao: \"mp_criar_pagamento_cartao\"' "$FONTE" && echo sim || echo nao)"
+check "e o SDK da MercadoPago é carregado" "sim" "$(grep -q 'sdk.mercadopago.com/js/v2' "$FONTE" && echo sim || echo nao)"
+check "via Card Payment Brick, não formulário nosso" "sim" "$(grep -q "bricks().create(\"cardPayment\"" "$FONTE" && echo sim || echo nao)"
+
+# A linha que importa mais que todas as outras desta suíte.
+CAMPOS_PROIBIDOS=$(grep -oiE 'numero_cartao|card_number|cardNumber|security_code|codigo_seguranca|"cvv"' "$FONTE" | sort -u | tr '\n' ' ')
+check "nenhum campo de cartão cru sai da tela" "" "$CAMPOS_PROIBIDOS"
+
+# Carregar 200KB de terceiro em toda visita, pra um formulário que só o
+# admin usa, é desperdício — e o script fica no ar sem necessidade.
+check "o SDK entra sob demanda, não no <head>" "0" "$(grep -c '<script[^>]*sdk.mercadopago.com' "$FONTE")"
+check "e é injetado por código" "sim" "$(grep -q 'createElement(\"script\")' "$FONTE" && echo sim || echo nao)"
+
+# Sem unmount, trocar de aba e voltar empilha um Brick sobre o outro: dois
+# botões de pagar, e o de cima cobrando com o valor velho.
+check "o Brick é desmontado ao sair" "sim" "$(grep -q 'controller.current.unmount' "$FONTE" && echo sim || echo nao)"
+
+# A chave pública vem do servidor, não escrita no código: é da conta, não
+# do projeto, e muda entre teste e produção.
+check "a chave pública vem do servidor" "sim" "$(grep -q 'acao: \"mp_chave_publica\"' "$FONTE" && echo sim || echo nao)"
+check "o backend serve a chave pública" "1" "$(grep -c "=== 'mp_chave_publica'" polaris.php)"
+check "só pra admin" "1" "$(grep -c "mp_chave_publica. => .admin" polaris.php)"
+check "e o Diagnóstico cobra a constante" "1" "$(grep -c "MERCADOPAGO_PUBLIC_KEY., .tag" polaris.php)"
+check "o config de referência documenta ela" "1" "$(grep -c "define(.MERCADOPAGO_PUBLIC_KEY." config-referencia-completo.php)"
+
+# O ACCESS_TOKEN cobra de verdade. Ele NUNCA pode chegar ao navegador —
+# é o erro caro deste módulo, e o único que não dá pra desfazer depois.
+check "o ACCESS_TOKEN nunca é servido pra tela" "0" "$(grep -c 'MERCADOPAGO_ACCESS_TOKEN' "$FONTE")"
+check "nem aparece em resposta de ação nenhuma" "0" "$(grep -c "access_token. => MERCADOPAGO_ACCESS_TOKEN" polaris.php)"
 
 resumo "Contrato tela <-> backend"

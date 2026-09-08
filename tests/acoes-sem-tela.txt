@@ -10,9 +10,9 @@
 # ganhou tela e continuou aqui acusa também — senão a linha de base vira
 # ficção. Escrever backend sem tela continua permitido, em silêncio não.
 #
-# Encolheu de 23 pra 13: Recompensas (7 ações) e Cobranças (3 das 4 do
-# Mercado Pago) ganharam tela. Sobrou uma do Mercado Pago, e o motivo
-# dela está no grupo 3.
+# Encolheu de 23 pra 12: Recompensas (7 ações) e Cobranças (as 4 do
+# Mercado Pago, cartão incluído) ganharam tela. O que sobra aqui são
+# pontes pra outro servidor e ferramentas que nunca tiveram botão.
 #
 #  1. PONTE SERVIDOR-A-SERVIDOR — não é a tela que chama, é outro
 #     servidor. Estas estão certas de estarem aqui.
@@ -31,14 +31,3 @@ escrever_planilha
 ler_planilha
 ver_biblioteca
 ver_steam_perfil
-
-#  3. NÃO DÁ PRA FAZER SÓ COM TELA — a única que sobrou do Mercado Pago.
-#     O backend exige um 'token' de cartão que só o SDK JS da MercadoPago
-#     gera dentro do navegador; é assim que o número e o CVV nunca passam
-#     por este servidor, e é o que mantém a hospedagem fora do escopo PCI.
-#     Um formulário de cartão feito aqui, sem esse SDK, teria que mandar o
-#     número pro nosso PHP — exatamente o que o desenho evita. Ligar de
-#     verdade significa carregar o SDK v2 no index e montar o Card Payment
-#     Brick, com a chave pública da conta. É trabalho próprio, não linha
-#     solta, e por isso ela fica aqui em vez de virar meia-tela.
-mp_criar_pagamento_cartao
