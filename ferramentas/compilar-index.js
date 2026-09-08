@@ -1,14 +1,44 @@
+// Compila o index-integrado.html (JSX + Babel no navegador) para a versão
+// que vai ao servidor — mesmo formato do index.html que já roda em produção.
+//
+// O DOMContentLoaded NÃO é enfeite: o React é carregado com `defer`, ou seja,
+// só executa depois do documento ser lido. O bloco text/babel original também
+// rodava depois (o Babel compila no load). Um <script> inline comum roda na
+// hora da leitura — antes do React existir — e a tela trava em "Carregando…"
+// com "React is not defined". Foi o que aconteceu na primeira versão deste
+// script; conferido depois contra o compilado real de produção, que já
+// envolvia o bloco exatamente assim.
 const fs = require('fs');
 const Babel = require('@babel/standalone');
+
 const entrada = process.argv[2], saida = process.argv[3];
 const html = fs.readFileSync(entrada, 'utf8');
+
 const re = /<script type="text\/babel"([^>]*)>([\s\S]*?)<\/script>/;
 const m = html.match(re);
+if (!m) { console.error('ERRO: bloco text/babel não encontrado em ' + entrada); process.exit(1); }
+
 const out = Babel.transform(m[2], { presets: [['react', { runtime: 'classic' }]], filename: 'app.jsx' });
-// tira o Babel do navegador: sem text/babel e sem o <script> do babel standalone
-let novo = html.replace(re, '<script>\n' + out.code + '\n</script>');
+
+const bloco = '<script>\ndocument.addEventListener("DOMContentLoaded", function () {\n'
+            + out.code
+            + '\n});\n</script>';
+
+let novo = html.replace(re, bloco);
+// tira o Babel do navegador — não é mais necessário e custa ~2 MB de download
 novo = novo.replace(/<script[^>]*babel[^>]*\.js"[^>]*><\/script>\s*/gi, '');
+
 fs.writeFileSync(saida, novo);
+
+// Conferências que precisam passar antes de qualquer upload
+const erros = [];
+if (!/document\.addEventListener\("DOMContentLoaded"/.test(novo)) erros.push('faltou o DOMContentLoaded');
+if (/text\/babel|babel\.min\.js/.test(novo)) erros.push('sobrou Babel no arquivo');
+if (!/React\.createElement/.test(novo)) erros.push('nao gerou React.createElement');
+const abre = (novo.match(/<script/g)||[]).length, fecha = (novo.match(/<\/script>/g)||[]).length;
+if (abre !== fecha) erros.push(`script desbalanceado: ${abre} aberturas, ${fecha} fechamentos`);
+if (erros.length) { console.error('FALHOU:\n  ' + erros.join('\n  ')); process.exit(1); }
+
 console.log('compilado:', novo.length, 'bytes');
 console.log('React.createElement:', (novo.match(/React\.createElement/g) || []).length);
-console.log('babel restante:', (novo.match(/text\/babel|babel\.min\.js/g) || []).length);
+console.log('conferências: todas passaram');
