@@ -185,4 +185,27 @@ check "o config de referência documenta ela" "1" "$(grep -c "define(.MERCADOPAG
 check "o ACCESS_TOKEN nunca é servido pra tela" "0" "$(grep -c 'MERCADOPAGO_ACCESS_TOKEN' "$FONTE")"
 check "nem aparece em resposta de ação nenhuma" "0" "$(grep -c "access_token. => MERCADOPAGO_ACCESS_TOKEN" polaris.php)"
 
+echo
+echo "=== O mapa é opcional, e desligado não quebra a tela ==="
+# A chave do Google Maps estava fixa dentro do fonte. Saiu. Agora vem do
+# servidor, e a ausência dela é um estado VÁLIDO — não um defeito.
+#
+# Isso importa mais do que parece: a tela de Localização só tinha o mapa.
+# Tirar a chave sem alternativa deixaria ela em branco, e "não
+# configurado" pareceria "não tem ninguém aqui".
+check "a chave real saiu do fonte" "0" "$(grep -c 'AIzaSy' "$FONTE")"
+check "e do arquivo compilado também" "0" "$(grep -c 'AIzaSy' index.html)"
+check "a tela pede a chave ao servidor" "sim" "$(grep -q 'acao: \"maps_chave_publica\"' "$FONTE" && echo sim || echo nao)"
+check "o backend serve a chave" "1" "$(grep -c "=== .maps_chave_publica." polaris.php)"
+check "só pra admin" "1" "$(grep -c "maps_chave_publica. => .admin" polaris.php)"
+check "e o Diagnóstico cobra a constante" "1" "$(grep -c "GOOGLE_MAPS_API_KEY., .tag" polaris.php)"
+check "o config de referência documenta ela" "1" "$(grep -c "define(.GOOGLE_MAPS_API_KEY." config-referencia-completo.php)"
+
+echo
+echo "--- e a alternativa sem chave existe de verdade ---"
+# O link do Google Maps comum (google.com/maps?q=lat,lng) abre no app da
+# pessoa sem consumir cota nem exigir chave. É o que faz a lista valer.
+check "a lista de fallback existe" "sim" "$(grep -q 'google.com/maps?q=' "$FONTE" && echo sim || echo nao)"
+check "e diz por que o mapa está desligado" "sim" "$(grep -q 'O mapa está desligado' "$FONTE" && echo sim || echo nao)"
+
 resumo "Contrato tela <-> backend"

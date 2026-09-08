@@ -259,7 +259,16 @@ function saudacaoPorHorario() {
   return "Boa noite";
 }
 // Chave do Google Maps — protegida por domínio (referenciador HTTP), não é secreta como as outras.
-const GOOGLE_MAPS_API_KEY = "AIzaSyB1_KL42EKz3F37LKnhI1C4cTdJw8nK1iI";
+// A chave do Google Maps não mora mais aqui. Ela vem do servidor
+// (ação 'maps_chave_publica'), que a lê do config.php. Chave de Maps é
+// pública por natureza — a API exige que ela vá na URL do script que
+// carrega o Maps, não
+// tem como esconder. O ganho não é sigilo, é INTERRUPTOR: sem a
+// constante no config, o mapa não carrega e a tela mostra uma lista que
+// não precisa de chave nenhuma. Ligar e desligar sem recompilar nada.
+//
+// O que protege a chave de verdade é a restrição por referenciador HTTP
+// no Google Cloud Console. Isso é config da conta, não deste arquivo.
 // Preferência de tema é por conta (mesmo padrão de conversaAtivaKey) — cada
 // pessoa no mesmo dispositivo mantém sua própria escolha, nunca a de outra.
 function temaKey(token) { return `polaris_tema_${token}`; }
@@ -1062,7 +1071,7 @@ const ESTILO_MAPA_ESCURO = [
 ];
 
 let polarisMapsScriptCarregado = false;
-function carregarGoogleMapsScript(callback) {
+function carregarGoogleMapsScript(chave, callback) {
   if (window.google && window.google.maps) { callback(); return; }
   if (polarisMapsScriptCarregado) {
     const check = setInterval(() => { if (window.google && window.google.maps) { clearInterval(check); callback(); } }, 200);
@@ -1070,18 +1079,42 @@ function carregarGoogleMapsScript(callback) {
   }
   polarisMapsScriptCarregado = true;
   const script = document.createElement("script");
-  script.src = `https://maps.googleapis.com/maps/api/js?key=${GOOGLE_MAPS_API_KEY}`;
+  script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(chave)}`;
   script.async = true;
   script.onload = callback;
   document.head.appendChild(script);
 }
 
-function MapaLocalizacoes({ localizacoes }) {
+// O mapa é OPCIONAL. Se GOOGLE_MAPS_API_KEY não estiver no config.php, o
+// componente não fica quebrado nem some: cai numa lista com nome,
+// coordenada e horário, e cada linha abre no Google Maps por um link
+// comum — que não precisa de chave nenhuma pra funcionar.
+//
+// Isso importa porque esta tela SÓ tinha o mapa. Sem alternativa, tirar a
+// chave deixaria a Localização em branco, e "não configurado" pareceria
+// "não tem ninguém". A lista entrega quase tudo que o mapa entrega; o que
+// se perde é ver todo mundo junto de uma vez.
+function MapaLocalizacoes({ localizacoes, token, T }) {
   const mapRef = useRef(null);
   const mapaCriado = useRef(false);
+  const [chave, setChave] = useState(undefined); // undefined = perguntando; null = não configurada
 
   useEffect(() => {
-    carregarGoogleMapsScript(() => {
+    let vivo = true;
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "maps_chave_publica" }),
+    })
+      .then((r) => r.json())
+      .then((d) => { if (vivo) setChave(d && d.configurada ? d.chave : null); })
+      .catch(() => { if (vivo) setChave(null); });
+    return () => { vivo = false; };
+  }, [token]);
+
+  useEffect(() => {
+    if (!chave) return;
+    carregarGoogleMapsScript(chave, () => {
       if (!mapRef.current || mapaCriado.current) return;
       mapaCriado.current = true;
 
@@ -1114,7 +1147,53 @@ function MapaLocalizacoes({ localizacoes }) {
       });
       if (localizacoes.length > 1) map.fitBounds(bounds);
     });
-  }, [localizacoes]);
+  }, [localizacoes, chave]);
+
+  if (chave === undefined) {
+    return <div className="polaris-mono" style={{ fontSize: 11.5, color: T ? T.muted : "#8892a4", padding: "16px 0" }}>Carregando…</div>;
+  }
+
+  if (chave === null) {
+    const cor = T || { text: "#e6edf3", muted: "#8892a4", faint: "#5a6472", accent: "#7aa2f7", border: "#2a3038", panelAlt: "#161a21" };
+    return (
+      <div>
+        <div className="polaris-mono" style={{ fontSize: 11, color: cor.faint, lineHeight: 1.7, marginBottom: 12 }}>
+          O mapa está desligado — GOOGLE_MAPS_API_KEY não está no config.php. As localizações continuam
+          chegando e aparecem abaixo. Cada linha abre no Google Maps por link comum, que não usa chave.
+        </div>
+        <div style={{ overflowX: "auto" }}>
+          <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: 11.5, color: cor.text }}>
+            <thead>
+              <tr style={{ color: cor.faint, borderBottom: `1px solid ${cor.border}` }}>
+                <th style={{ textAlign: "left", padding: "7px 10px 7px 0" }}>quem</th>
+                <th style={{ textAlign: "left", padding: "7px 10px 7px 0" }}>quando</th>
+                <th style={{ textAlign: "left", padding: "7px 0" }}>onde</th>
+              </tr>
+            </thead>
+            <tbody>
+              {localizacoes.map((loc, n) => (
+                <tr key={n} style={{ borderBottom: `1px solid ${cor.border}` }}>
+                  <td style={{ padding: "9px 10px 9px 0", fontWeight: 700 }}>{loc.nome}</td>
+                  <td style={{ padding: "9px 10px 9px 0", color: cor.muted }}>
+                    {loc.ts ? new Date(loc.ts * 1000).toLocaleString("pt-BR") : "—"}
+                  </td>
+                  <td style={{ padding: "9px 0" }}>
+                    <a
+                      href={`https://www.google.com/maps?q=${loc.lat},${loc.lng}`}
+                      target="_blank" rel="noreferrer"
+                      style={{ color: cor.accent, textDecoration: "none" }}
+                    >
+                      {Number(loc.lat).toFixed(5)}, {Number(loc.lng).toFixed(5)} ↗
+                    </a>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
 
   return <div ref={mapRef} style={{ width: "100%", height: 340, borderRadius: 10, overflow: "hidden" }} />;
 }
@@ -5392,7 +5471,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
                 Nenhuma localização recebida ainda. Só funciona pra quem usa o app Android nativo com a permissão aceita.
               </div>
             )}
-            {localizacoes && localizacoes.length > 0 && <MapaLocalizacoes localizacoes={localizacoes} />}
+            {localizacoes && localizacoes.length > 0 && <MapaLocalizacoes localizacoes={localizacoes} token={token} T={T} />}
           </div>
         )}
 

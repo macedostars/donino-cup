@@ -338,6 +338,29 @@ define('MERCADOPAGO_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
 // fazem coisas opostas. O ACCESS_TOKEN cobra de verdade e NUNCA pode ir
 // pro navegador. Trocar um pelo outro aqui é o erro caro deste arquivo.
 define('MERCADOPAGO_PUBLIC_KEY', 'COLE_QUANDO_TIVER');
+
+// --- Mapa de localizações — [ESPECÍFICA: sem ela o mapa fica desligado] ---
+// Chave do Google Maps JavaScript API. Estava fixa dentro do index até
+// 08/09/2026; agora vem daqui, e a ausência dela é um estado válido:
+// a tela de Localização cai numa LISTA com nome, horário e link pro
+// Google Maps comum (que não usa chave). Nada quebra, nada some.
+//
+// Chave de Maps é pública por natureza — ela vai na URL do script que o
+// navegador carrega, e não há como escondê-la. O que impede outra pessoa
+// de usá-la na fatura da SUA conta não é sigilo, é a restrição no Google
+// Cloud Console -> Credenciais -> esta chave:
+//
+//   Restrições de aplicativo: "Referenciadores HTTP (sites)"
+//     starspolaris.com/*  e  *.starspolaris.com/*
+//   Restrições de API: só "Maps JavaScript API"
+//
+// Sem essas duas, quem ler o código-fonte da página usa a chave à
+// vontade. Com elas, a chave só funciona a partir do seu domínio.
+//
+// Se for reativar depois de ter ficado desrestrita: gere uma chave NOVA
+// e já restrita, em vez de reaproveitar a antiga. Sai mais barato que
+// descobrir a fatura depois.
+define('GOOGLE_MAPS_API_KEY', 'COLE_QUANDO_TIVER');
 // Limite de sanidade do webhook: pagamento aprovado com valor ACIMA
 // disso não credita sozinho — fica retido em
 // pagamentos-pendentes-revisao.json e vira notificação urgente pro

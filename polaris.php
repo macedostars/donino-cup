@@ -1067,6 +1067,7 @@ $ACOES_NIVEL_MINIMO = [
     'mp_criar_pagamento_pix' => 'admin',
     'mp_criar_pagamento_cartao' => 'admin',
     'mp_chave_publica' => 'admin',
+    'maps_chave_publica' => 'admin',
     'mp_criar_checkout_unico' => 'admin',
     'rewards_creditar_cashback' => 'admin',
     'rewards_marcar_indicacao_convertida' => 'admin',
@@ -2582,6 +2583,35 @@ if (($body['acao'] ?? '') === 'mp_criar_pagamento_pix') {
 // --- Cartão via checkout transparente (Fase 2, 3.0-pay): 'token' vem
 // SEMPRE do SDK JS da MercadoPago no navegador — número de cartão nunca
 // passa por aqui. ---
+// --- Chave do Google Maps, servida em vez de embutida ------------------
+// Ela estava fixa dentro do index-integrado.html. Funcionava, mas tinha
+// dois problemas: ficava no repositório, e não havia como desligar o mapa
+// sem recompilar e subir arquivo.
+//
+// Chave de Maps no navegador é pública por natureza — não dá pra
+// escondê-la, a API exige que ela vá no <script src>. Servir daqui não
+// muda isso. O que muda é o CONTROLE: sem a constante no config.php, o
+// mapa some e a tela cai numa lista que não precisa de chave nenhuma.
+// Ligar e desligar vira uma linha no config, sem deploy.
+//
+// O que de fato protege a chave continua sendo a restrição por
+// referenciador HTTP no Google Cloud Console. Isto aqui é o interruptor,
+// não o cadeado.
+if (($body['acao'] ?? '') === 'maps_chave_publica') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin vê o mapa de localizações.']);
+        exit;
+    }
+    $temChaveMaps = defined('GOOGLE_MAPS_API_KEY') && trim((string) GOOGLE_MAPS_API_KEY) !== ''
+        && strpos((string) GOOGLE_MAPS_API_KEY, 'COLE_QUANDO') === false;
+    echo json_encode([
+        'ok' => true, // 'ok' aqui é "a pergunta foi respondida", não "existe chave"
+        'configurada' => $temChaveMaps,
+        'chave' => $temChaveMaps ? GOOGLE_MAPS_API_KEY : null,
+    ]);
+    exit;
+}
+
 // --- Chave PÚBLICA da conta MercadoPago, pro SDK do navegador ---------
 // Precisa existir porque o formulário de cartão não pode ser feito só com
 // backend: o SDK da MercadoPago roda no navegador, cifra o cartão lá, e
@@ -2861,6 +2891,7 @@ function polaris_diagnostico_lista_constantes() {
         ['nome' => 'POLARIS_JOGOS_URL', 'tag' => 'ESPECÍFICA: Área de Jogos'],
         ['nome' => 'POLARIS_LIVE_LOCATION_URL', 'tag' => 'ESPECÍFICA: Live Location'],
         ['nome' => 'MERCADOPAGO_PUBLIC_KEY', 'tag' => 'ESPECÍFICA: cobrança por cartão'],
+        ['nome' => 'GOOGLE_MAPS_API_KEY', 'tag' => 'ESPECÍFICA: mapa de localizações'],
         ['nome' => 'POLARIS_ENCRYPTION_KEY', 'tag' => 'OBRIGATÓRIA'],
         ['nome' => 'LIMITE_DIARIO_NAO_ADMIN', 'tag' => 'OBRIGATÓRIA'],
         ['nome' => 'POLARIS_SENHA_CODIGO', 'tag' => 'ESPECÍFICA: comando de voz "código"'],
