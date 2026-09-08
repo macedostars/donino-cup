@@ -62,6 +62,7 @@ rodar "Contexto das decisões"            tests/contexto_decisoes_test.sh
 rodar "Robustez quando o disco falha"    tests/robustez_test.sh
 rodar "Profundidade do config"          tests/profundidade_config_test.sh
 rodar "Painel de Ações do Master"    tests/painel_acoes_test.sh
+rodar "Reclassificar Ações"           tests/niveis_acao_test.sh
 rodar "Concorrência no caminho de dinheiro" tests/concorrencia_dinheiro_test.sh
 
 echo ""

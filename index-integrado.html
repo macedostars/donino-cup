@@ -228,22 +228,7 @@ const PROXIMO_PLANO_UPGRADE = {
   pro: { id: "plus", nome: "Plus", preco: 84.90 },
   plus: { id: "premium", nome: "Premium", preco: 139.90 },
 };
-// Stars Polaris 3.0 (Fase 2, 3.0-ai): antes apontava direto pro
-// polaris.php; agora passa pelo Core (api/core/router.php), que
-// encaminha pra este mesmo polaris.php sem mudar nada no comportamento
-// (módulo 'ai' aceita qualquer 'acao', nível padrão 'execucao' pra todo
-// mundo — mesmo acesso de sempre). Ganha registro em log_auditoria_core
-// e a base de permissão por módulo, sem exigir nenhuma outra mudança
-// aqui: chamadas que não marcam "modulo" no corpo (a maioria) caem no
-// padrão 'ai' dentro do próprio router.
-// Deploy de teste (3.0-core-ecossistema): caminho RELATIVO de propósito
-// (sem domínio, sem barra na frente) — resolve sozinho pra
-// starspolaris.com/api/core/router.php na raiz OU
-// starspolaris.com/3.0/api/core/router.php dentro de /3.0/, sem precisar
-// hardcodar qual dos dois é este deploy. Mesmo raciocínio nos ícones/
-// mascote/vídeos/manifest/sw.js logo abaixo — nenhum caminho começa com
-// "/" neste arquivo a partir de agora.
-const POLARIS_API_URL = "api/core/router.php";
+const POLARIS_API_URL = "api/polaris.php";
 const WAKE_WORD = "polaris";
 // BUG CORRIGIDO (Modo Contínuo travava em "Ouvindo…" pra sempre, sem
 // processar nem sair): com continuous=true + interimResults=true, alguns
@@ -469,6 +454,8 @@ function LoginGate({ onUnlock, contasSalvas }) {
   const [senhaLogin, setSenhaLogin] = useState("");
   const [entrandoPorEmail, setEntrandoPorEmail] = useState(false);
 
+  const [verificandoToken, setVerificandoToken] = useState(false);
+
   const entrarComToken = (tok) => {
     localStorage.setItem(TOKEN_STORAGE_KEY, tok);
     if (window.AndroidNative && window.AndroidNative.onLoginSuccess) {
@@ -477,10 +464,43 @@ function LoginGate({ onUnlock, contasSalvas }) {
     onUnlock(tok);
   };
 
-  const submit = (e) => {
+  // BUG CORRIGIDO (vulnerabilidade real): antes, digitar QUALQUER string
+  // aqui liberava acesso ao app na hora — sem checar nada com o backend.
+  // O polaris.php sempre rejeitou token inválido com 401 (isso nunca
+  // mudou), mas ninguém no frontend olhava pra esse 401: buscarUsuarios()
+  // (dentro do componente Polaris) fazia r.json() direto, sem checar
+  // r.status, e cada campo lido da resposta de erro (que não tem
+  // 'admin'/'plano'/etc.) caía no fallback mais "normal" — inclusive
+  // data.plano || "free". Resultado: a pessoa via a tela inteira do app
+  // aberta, como se fosse uma conta Free de verdade, mas sem NUNCA ter
+  // sido autenticada de verdade — toda ação real (mandar mensagem,
+  // comprar plano) ia falhar com 401 por baixo dos panos. Corrigido em 2
+  // camadas: aqui, valida o token contra o backend ANTES de liberar a
+  // tela (fail closed, nunca entra sem confirmação real); dentro de
+  // Polaris, buscarUsuarios() agora também desloga na hora se receber
+  // 401 depois (token revogado/expirado no meio da sessão).
+  const submit = async (e) => {
     e.preventDefault();
-    if (!value.trim()) return;
-    entrarComToken(value.trim());
+    const tok = value.trim();
+    if (!tok || verificandoToken) return;
+    setError("");
+    setVerificandoToken(true);
+    try {
+      const resp = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": tok },
+        body: JSON.stringify({ acao: "usuarios" }),
+      });
+      if (resp.status === 401) {
+        setError("Token inválido. Confere e tenta de novo.");
+        setVerificandoToken(false);
+        return;
+      }
+      entrarComToken(tok);
+    } catch (e) {
+      setError("Falha ao verificar o token. Tenta de novo.");
+      setVerificandoToken(false);
+    }
   };
 
   const submitPorEmail = async (e) => {
@@ -644,16 +664,16 @@ function LoginGate({ onUnlock, contasSalvas }) {
                 transition: "border-color 0.2s, box-shadow 0.2s",
               }}
             />
-            <button type="submit" style={{
+            <button type="submit" disabled={verificandoToken} style={{
               background: "#B8935A", border: "none", borderRadius: 6, padding: "13px",
-              color: "#12151A", fontWeight: 600, cursor: "pointer", fontSize: 13,
+              color: "#12151A", fontWeight: 600, cursor: verificandoToken ? "default" : "pointer", fontSize: 13,
               letterSpacing: "0.08em", textTransform: "uppercase",
-              transition: "filter 0.2s",
+              transition: "filter 0.2s", opacity: verificandoToken ? 0.7 : 1,
             }}
             onMouseEnter={(e) => e.currentTarget.style.filter = "brightness(1.08)"}
             onMouseLeave={(e) => e.currentTarget.style.filter = "brightness(1)"}
             >
-              Entrar
+              {verificandoToken ? "Verificando..." : "Entrar"}
             </button>
             {error && <div style={{ color: "#C1443C", fontSize: 13, textAlign: "center" }}>{error}</div>}
             {contasSalvas && contasSalvas.length > 0 && (
@@ -1082,7 +1102,7 @@ function MapaLocalizacoes({ localizacoes }) {
           map,
           title: loc.nome,
           icon: {
-            url: "https://starspolaris.com/icone-192.png",
+            url: "icone-192.png",
             scaledSize: new window.google.maps.Size(40, 40),
           },
         });
@@ -1383,7 +1403,7 @@ const MATURIDADE_DATA = [
   { camada: "3 · Proatividade", desc: "Alertas automáticos + briefing executivo diário", pct: 0, status: "Não iniciado" },
   { camada: "4 · Automação de Fluxo", desc: "Make.com, app Android nativo, IoT (Tuya/câmeras)", pct: 15, status: "App Android com código pronto, não compilado" },
   { camada: "5 · Moat", desc: "Radar de licitações B2G, log de auditoria, aprovação financeira por voz", pct: 0, status: "Não iniciado" },
-  { camada: "6 · Produto/Licenciamento", desc: "Stars Polaris multi-tenant, planos, landing page, Stripe", pct: 25, status: "Planos e landing prontos; billing e multi-tenant real faltam" },
+  { camada: "6 · Produto/Licenciamento", desc: "Sentinel OS multi-tenant, planos, landing page, Stripe", pct: 25, status: "Planos e landing prontos; billing e multi-tenant real faltam" },
 ];
 
 const CHANGELOG_DATA = [
@@ -1728,7 +1748,7 @@ function PolarisDashboard({ T, token, souAdmin }) {
   );
 }
 
-// --- Dashboard Executivo: KPIs do negócio Macedo Stars.
+// --- Dashboard Executivo: KPIs de Macedo Stars / Sentinel Premium.
 // Cada card nasce em "aguardando conexão" enquanto Bling/WooCommerce/
 // Make.com não estiverem plugados de verdade no backend — nunca mostra
 // número de exemplo passando por dado real (regra dura do pedido). ---
@@ -1742,7 +1762,7 @@ function DashboardExecutivoView({ T, token }) {
     fetch(POLARIS_API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-      body: JSON.stringify({ modulo: "store", acao: "dashboard_executivo" }),
+      body: JSON.stringify({ acao: "dashboard_executivo" }),
     })
       .then((r) => r.json())
       .then((data) => {
@@ -2430,7 +2450,7 @@ function VendasPlataformaView({ T, token }) {
       const resp = await fetch(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ modulo: "store", acao: "ver_vendas_plataforma", plataforma }),
+        body: JSON.stringify({ acao: "ver_vendas_plataforma", plataforma }),
       });
       const data = await resp.json();
       setResultado(data);
@@ -2735,17 +2755,12 @@ function CaixaFeedbackView({ T, token }) {
 
   const gerarLinkPagamento = async (f, e) => {
     e.stopPropagation();
-    // Fase 2 (3.0-pay): ação de risco alto (movimenta dinheiro real) —
-    // o router exige confirmação explícita por clique antes de encaminhar
-    // pro Mercado Pago. Confirma aqui, na hora, em vez de um segundo
-    // round-trip só pra descobrir que precisa confirmar.
-    if (!confirm(`Gerar link de pagamento pra ${f.de_slug} (plano ${f.plano_desejado})?`)) return;
     setGerandoLink(f.id);
     try {
       const resp = await fetch(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ modulo: "pay", acao: "mp_criar_link_pagamento", usuario: f.de_slug, plano: f.plano_desejado, confirmado: true }),
+        body: JSON.stringify({ acao: "mp_criar_link_pagamento", usuario: f.de_slug, plano: f.plano_desejado }),
       });
       const data = await resp.json();
       setLinkGerado((prev) => ({ ...prev, [f.id]: data.ok ? data.url_pagamento : (data.erro || "Falha ao gerar o link.") }));
@@ -3100,15 +3115,38 @@ function LeadsView({ T, token }) {
   );
 }
 
-function PainelHomeView({ T, token, souAdmin, irParaCaixaFeedback, irParaLeads }) {
+function PainelHomeView({ T, token, souAdmin, souMasterAdmin, irParaCaixaFeedback, irParaLeads, notificacoesProp, naoLidas, irParaNotificacoes, irParaMeuPlano, irParaConversas }) {
   const [pessoas, setPessoas] = useState(null);
+  // Resumo pessoal, só pra quem NÃO é admin (visão de negócio acima
+  // continua exclusiva do admin/master, sem mudança nenhuma). Reaproveita
+  // 'meu_plano' (mesma ação já usada na tela "Meu plano") pro uso/limite e
+  // pra vitrine de upgrade — só a "atividade recente" é dado novo
+  // (ação 'meu_resumo_atividade'). Nenhum dos dois dispara pra quem é
+  // admin, então não muda nada no comportamento existente.
+  const [meuPlanoResumo, setMeuPlanoResumo] = useState(null);
+  const [atividadeResumo, setAtividadeResumo] = useState(null);
 
+  useEffect(() => {
+    if (souAdmin) return;
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "meu_plano" }) })
+      .then((r) => r.json()).then(setMeuPlanoResumo).catch(() => {});
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "meu_resumo_atividade" }) })
+      .then((r) => r.json()).then(setAtividadeResumo).catch(() => {});
+  }, [souAdmin, token]);
+
+  // Master-only por decisão de produto: a lista completa de "quem está
+  // online" (todo mundo vendo todo mundo) não é mais coisa de admin
+  // comum — só Master. Quando "comunidade" existir (ver WORK_LOG.md),
+  // admin/usuário comum passam a ver só os próprios contatos, não esta
+  // consulta geral. Nem faz a chamada de rede se não for Master — o
+  // backend já barra também (defesa em profundidade), mas evitar o
+  // fetch desnecessário é mais limpo.
   const carregar = () => {
-    if (!souAdmin) return;
+    if (!souMasterAdmin) return;
     fetch(POLARIS_API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-      body: JSON.stringify({ modulo: "security", acao: "ver_quem_esta_online" }),
+      body: JSON.stringify({ acao: "ver_quem_esta_online" }),
     })
       .then((r) => r.json())
       .then((data) => setPessoas(Array.isArray(data.pessoas) ? data.pessoas : []))
@@ -3119,7 +3157,7 @@ function PainelHomeView({ T, token, souAdmin, irParaCaixaFeedback, irParaLeads }
     carregar();
     const intervalo = setInterval(carregar, 30000); // atualiza a cada 30s
     return () => clearInterval(intervalo);
-  }, [souAdmin]);
+  }, [souMasterAdmin]);
 
   const formatarUltimaVez = (ts) => {
     if (!ts) return "nunca usou";
@@ -3132,9 +3170,68 @@ function PainelHomeView({ T, token, souAdmin, irParaCaixaFeedback, irParaLeads }
   };
 
   if (!souAdmin) {
+    const notificacoesNaoLidas = (notificacoesProp || []).filter((n) => !n.lida).slice(0, 3);
     return (
-      <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, padding: "20px 0", textAlign: "center" }}>
-        Visão geral disponível só pro admin.
+      <div>
+        {/* Uso do plano hoje — mesmos dados/visual da tela "Meu plano" */}
+        <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 14, padding: 18, marginBottom: 16 }}>
+          <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 4 }}>Seu plano hoje</div>
+          <div style={{ fontSize: 20, fontWeight: 700, color: T.warn, textTransform: "capitalize", marginBottom: 10 }}>{meuPlanoResumo?.plano ?? "—"}</div>
+          {meuPlanoResumo && (
+            <div>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: T.muted, marginBottom: 6 }}>
+                <span>Uso de hoje</span>
+                <span>${meuPlanoResumo.gasto_hoje_usd?.toFixed(3)} / ${meuPlanoResumo.limite_diario_usd?.toFixed(2)}</span>
+              </div>
+              <div style={{ width: "100%", height: 8, background: T.border, borderRadius: 999, overflow: "hidden" }}>
+                <div style={{ width: `${meuPlanoResumo.percentual_usado ?? 0}%`, height: "100%", background: (meuPlanoResumo.percentual_usado ?? 0) >= 90 ? T.error : T.accent, transition: "width 0.3s ease" }} />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Atividade recente */}
+        <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted, textTransform: "uppercase", marginBottom: 10 }}>Sua atividade</div>
+        <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
+          <div style={{ flex: 1, background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 10, padding: 14, textAlign: "center" }}>
+            <div style={{ fontSize: 22, fontWeight: 700, color: T.accent }}>{atividadeResumo ? atividadeResumo.total_conversas : "—"}</div>
+            <div className="polaris-mono" style={{ fontSize: 9.5, color: T.muted, textTransform: "uppercase", marginTop: 2 }}>Conversas</div>
+          </div>
+          <div style={{ flex: 1, background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 10, padding: 14, textAlign: "center" }}>
+            <div style={{ fontSize: 22, fontWeight: 700, color: T.success }}>{atividadeResumo ? atividadeResumo.dias_consecutivos : "—"}</div>
+            <div className="polaris-mono" style={{ fontSize: 9.5, color: T.muted, textTransform: "uppercase", marginTop: 2 }}>Dias seguidos</div>
+          </div>
+        </div>
+        {atividadeResumo?.ultima_conversa && (
+          <button onClick={irParaConversas} className="polaris-mono" style={{ width: "100%", textAlign: "left", background: "none", border: `1px solid ${T.borderSoft}`, borderRadius: 10, padding: "10px 14px", marginBottom: 16, cursor: "pointer", color: T.text }}>
+            <div style={{ fontSize: 9.5, color: T.muted, textTransform: "uppercase", marginBottom: 3 }}>Última conversa</div>
+            <div style={{ fontSize: 13 }}>{atividadeResumo.ultima_conversa.titulo || "Sem título"}</div>
+          </button>
+        )}
+
+        {/* Vitrine de upgrade — teaser; a comparação completa e o pedido
+            de troca já existem prontos em "Meu plano", só navega pra lá. */}
+        {meuPlanoResumo && !meuPlanoResumo.admin && (
+          <button onClick={irParaMeuPlano} className="polaris-mono" style={{ width: "100%", textAlign: "left", background: `linear-gradient(135deg, ${T.panelAlt}, ${T.panel})`, border: `1px solid ${T.accent}`, borderRadius: 10, padding: "12px 14px", marginBottom: 16, cursor: "pointer" }}>
+            <div style={{ fontSize: 13, color: T.accent, fontWeight: 600, marginBottom: 2 }}>🚀 Conheça os planos superiores</div>
+            <div style={{ fontSize: 11, color: T.muted }}>Mais limite diário, imagem, vídeo e conectores — ver planos e pedir upgrade →</div>
+          </button>
+        )}
+
+        {/* Novidades/avisos — atalho pras notificações não lidas */}
+        <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted, textTransform: "uppercase", marginBottom: 10 }}>Novidades</div>
+        {notificacoesNaoLidas.length === 0 && (
+          <div className="polaris-mono" style={{ color: T.faint, fontSize: 12, padding: "8px 0" }}>Nenhum aviso novo.</div>
+        )}
+        {notificacoesNaoLidas.map((n) => (
+          <div key={n.id} style={{ padding: "9px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
+            <div style={{ fontSize: 13, color: T.text }}>{n.titulo}</div>
+            <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted, marginTop: 2 }}>{n.mensagem}</div>
+          </div>
+        ))}
+        <button onClick={irParaNotificacoes} className="polaris-mono" style={{ marginTop: 12, width: "100%", background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px", color: T.accent, fontSize: 12, cursor: "pointer" }}>
+          Ver todas as notificações {naoLidas > 0 ? `(${naoLidas} não lidas)` : ""} →
+        </button>
       </div>
     );
   }
@@ -3143,31 +3240,39 @@ function PainelHomeView({ T, token, souAdmin, irParaCaixaFeedback, irParaLeads }
 
   return (
     <div>
-      <div style={{ display: "flex", gap: 10, marginBottom: 18 }}>
-        <div style={{ flex: 1, background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 10, padding: 14, textAlign: "center" }}>
-          <div style={{ fontSize: 22, fontWeight: 700, color: T.success }}>{qtdOnline}</div>
-          <div className="polaris-mono" style={{ fontSize: 9.5, color: T.muted, textTransform: "uppercase", marginTop: 2 }}>Online agora</div>
-        </div>
-        <div style={{ flex: 1, background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 10, padding: 14, textAlign: "center" }}>
-          <div style={{ fontSize: 22, fontWeight: 700, color: T.accent }}>{pessoas ? pessoas.length : "—"}</div>
-          <div className="polaris-mono" style={{ fontSize: 9.5, color: T.muted, textTransform: "uppercase", marginTop: 2 }}>Total de pessoas</div>
-        </div>
-      </div>
-
-      <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted, textTransform: "uppercase", marginBottom: 10 }}>Cada pessoa</div>
-      {pessoas && pessoas.map((p) => (
-        <div key={p.slug} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "9px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ width: 8, height: 8, borderRadius: 999, background: p.online ? T.successDot : "#5C6068", boxShadow: p.online ? "0 0 6px #3E6B63" : "none" }} />
-            <span style={{ fontSize: 13, color: T.text }}>{p.nome}</span>
+      {/* Lista completa de "quem está online" — Master-only (decisão de
+          produto, não é sobre dinheiro, é sobre visibilidade de gente
+          real). Admin comum não vê mais este bloco, mas continua vendo
+          os botões de feedback/leads logo abaixo, sem mudança. */}
+      {souMasterAdmin && (
+        <React.Fragment>
+          <div style={{ display: "flex", gap: 10, marginBottom: 18 }}>
+            <div style={{ flex: 1, background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 10, padding: 14, textAlign: "center" }}>
+              <div style={{ fontSize: 22, fontWeight: 700, color: T.success }}>{qtdOnline}</div>
+              <div className="polaris-mono" style={{ fontSize: 9.5, color: T.muted, textTransform: "uppercase", marginTop: 2 }}>Online agora</div>
+            </div>
+            <div style={{ flex: 1, background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 10, padding: 14, textAlign: "center" }}>
+              <div style={{ fontSize: 22, fontWeight: 700, color: T.accent }}>{pessoas ? pessoas.length : "—"}</div>
+              <div className="polaris-mono" style={{ fontSize: 9.5, color: T.muted, textTransform: "uppercase", marginTop: 2 }}>Total de pessoas</div>
+            </div>
           </div>
-          <span className="polaris-mono" style={{ fontSize: 10.5, color: p.online ? T.success : T.faint }}>
-            {p.online ? "online" : formatarUltimaVez(p.ultima_atividade)}
-          </span>
-        </div>
-      ))}
 
-      <button onClick={irParaCaixaFeedback} className="polaris-mono" style={{ marginTop: 20, width: "100%", background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px", color: T.accent, fontSize: 12, cursor: "pointer" }}>
+          <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted, textTransform: "uppercase", marginBottom: 10 }}>Cada pessoa</div>
+          {pessoas && pessoas.map((p) => (
+            <div key={p.slug} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "9px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ width: 8, height: 8, borderRadius: 999, background: p.online ? T.successDot : "#5C6068", boxShadow: p.online ? "0 0 6px #3E6B63" : "none" }} />
+                <span style={{ fontSize: 13, color: T.text }}>{p.nome}</span>
+              </div>
+              <span className="polaris-mono" style={{ fontSize: 10.5, color: p.online ? T.success : T.faint }}>
+                {p.online ? "online" : formatarUltimaVez(p.ultima_atividade)}
+              </span>
+            </div>
+          ))}
+        </React.Fragment>
+      )}
+
+      <button onClick={irParaCaixaFeedback} className="polaris-mono" style={{ marginTop: souMasterAdmin ? 20 : 0, width: "100%", background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px", color: T.accent, fontSize: 12, cursor: "pointer" }}>
         Ver caixa de feedback →
       </button>
       <button onClick={irParaLeads} className="polaris-mono" style={{ marginTop: 8, width: "100%", background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px", color: T.accent, fontSize: 12, cursor: "pointer" }}>
@@ -3665,7 +3770,7 @@ function GestaoAdminsView({ T, token }) {
     fetch(POLARIS_API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-      body: JSON.stringify({ modulo: "security", acao: "master_listar_admins" }),
+      body: JSON.stringify({ acao: "master_listar_admins" }),
     })
       .then((r) => r.json())
       .then((data) => { if (data.ok) setAdmins(data.admins || []); else setErro(data.erro || "Não consegui carregar."); })
@@ -3682,7 +3787,7 @@ function GestaoAdminsView({ T, token }) {
       const resp = await fetch(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ modulo: "security", acao: "master_criar_admin", nome: nome.trim(), validade_dias: Number(validadeDias) || 0 }),
+        body: JSON.stringify({ acao: "master_criar_admin", nome: nome.trim(), validade_dias: Number(validadeDias) || 0 }),
       });
       const data = await resp.json();
       if (data.ok) {
@@ -3704,7 +3809,7 @@ function GestaoAdminsView({ T, token }) {
       await fetch(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ modulo: "security", acao: "master_renovar_admin", slug, validade_dias: Number(dias) || 90 }),
+        body: JSON.stringify({ acao: "master_renovar_admin", slug, validade_dias: Number(dias) || 90 }),
       });
     } catch (e) {}
     setProcessando(null);
@@ -3717,10 +3822,46 @@ function GestaoAdminsView({ T, token }) {
       await fetch(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ modulo: "security", acao: "master_revogar_admin", slug }),
+        body: JSON.stringify({ acao: "master_revogar_admin", slug }),
       });
     } catch (e) {}
     setConfirmandoRevogar(null);
+    setProcessando(null);
+    carregar();
+  };
+
+  // Restaurar reativa a MESMA credencial (mesmo token) — nunca gera
+  // um token novo. Reverte exatamente o que revogar() fez.
+  const restaurar = async (slug) => {
+    setProcessando(slug);
+    try {
+      await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify({ acao: "master_restaurar_admin", slug }),
+      });
+    } catch (e) {}
+    setProcessando(null);
+    carregar();
+  };
+
+  // Reclassificação admin <-> master — só admins extras (mesma lista
+  // acima); sócios fixos em POLARIS_USERS não aparecem aqui de propósito
+  // (não são código editável em tempo de execução).
+  const [confirmandoReclassificar, setConfirmandoReclassificar] = useState(null); // { slug, nome, acao: 'promover'|'rebaixar' }
+  const reclassificar = async (slug, acaoReclassificar) => {
+    setProcessando(slug);
+    try {
+      const resp = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify({ acao: acaoReclassificar === "promover" ? "master_promover_admin" : "master_rebaixar_admin", slug }),
+      });
+      const data = await resp.json();
+      if (!data.ok) setErro(data.erro || "Não consegui reclassificar.");
+      else setErro("");
+    } catch (e) { setErro("Falha ao falar com o servidor."); }
+    setConfirmandoReclassificar(null);
     setProcessando(null);
     carregar();
   };
@@ -3755,7 +3896,12 @@ function GestaoAdminsView({ T, token }) {
       {admins && admins.map((a) => (
         <div key={a.slug} style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 10, padding: "12px 14px", marginBottom: 8 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, marginBottom: 6 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>{a.nome}</div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: T.text, display: "flex", alignItems: "center", gap: 6 }}>
+              {a.nome}
+              {a.master_admin && (
+                <span className="polaris-mono" style={{ fontSize: 9, fontWeight: 700, padding: "2px 7px", borderRadius: 999, background: "rgba(184,147,90,0.18)", color: T.accent, textTransform: "uppercase" }}>Master</span>
+              )}
+            </div>
             <span className="polaris-mono" style={{ fontSize: 9, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: a.status === "ativo" ? "rgba(60,180,120,0.16)" : "rgba(220,80,80,0.16)", color: a.status === "ativo" ? T.successDot : T.error, textTransform: "uppercase" }}>
               {a.status === "ativo" ? "ativo" : "revogado"}
             </span>
@@ -3769,6 +3915,25 @@ function GestaoAdminsView({ T, token }) {
               <button onClick={() => renovar(a.slug)} disabled={processando === a.slug} className="polaris-mono" style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: 6, padding: "6px 12px", color: T.accent, fontSize: 11, cursor: "pointer" }}>
                 Renovar
               </button>
+              {confirmandoReclassificar?.slug === a.slug ? (
+                <>
+                  <span className="polaris-mono" style={{ fontSize: 10.5, color: T.accent }}>
+                    {confirmandoReclassificar.acao === "promover" ? `Tornar ${a.nome} Master Admin?` : `Rebaixar ${a.nome} a admin comum?`}
+                  </span>
+                  <button onClick={() => reclassificar(a.slug, confirmandoReclassificar.acao)} disabled={processando === a.slug} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: 6, padding: "6px 12px", color: T.onAccent, fontSize: 11, cursor: "pointer" }}>
+                    Confirmar
+                  </button>
+                  <button onClick={() => setConfirmandoReclassificar(null)} className="polaris-mono" style={{ background: "none", border: "none", color: T.faint, fontSize: 11, cursor: "pointer" }}>Cancelar</button>
+                </>
+              ) : a.master_admin ? (
+                <button onClick={() => setConfirmandoReclassificar({ slug: a.slug, nome: a.nome, acao: "rebaixar" })} className="polaris-mono" style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: 6, padding: "6px 12px", color: T.muted, fontSize: 11, cursor: "pointer" }}>
+                  Rebaixar a admin comum
+                </button>
+              ) : (
+                <button onClick={() => setConfirmandoReclassificar({ slug: a.slug, nome: a.nome, acao: "promover" })} className="polaris-mono" style={{ background: "none", border: `1px solid ${T.accent}`, borderRadius: 6, padding: "6px 12px", color: T.accent, fontSize: 11, cursor: "pointer" }}>
+                  Promover a Master
+                </button>
+              )}
               {confirmandoRevogar === a.slug ? (
                 <>
                   <span className="polaris-mono" style={{ fontSize: 10.5, color: T.error }}>Revogar o acesso de {a.nome}?</span>
@@ -3782,6 +3947,13 @@ function GestaoAdminsView({ T, token }) {
                   Revogar
                 </button>
               )}
+            </div>
+          )}
+          {a.status !== "ativo" && (
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <button onClick={() => restaurar(a.slug)} disabled={processando === a.slug} className="polaris-mono" style={{ background: "none", border: `1px solid ${T.successDot}`, borderRadius: 6, padding: "6px 12px", color: T.successDot, fontSize: 11, cursor: "pointer" }}>
+                {processando === a.slug ? "Restaurando…" : "Restaurar"}
+              </button>
             </div>
           )}
         </div>
@@ -3808,8 +3980,8 @@ function ControleSistemaView({ T, token, onStatusKillSwitchMudou }) {
 
   const carregar = () => {
     Promise.all([
-      fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ modulo: "security", acao: "master_kill_switch_status" }) }).then((r) => r.json()),
-      fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ modulo: "security", acao: "master_modo_status" }) }).then((r) => r.json()),
+      fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "master_kill_switch_status" }) }).then((r) => r.json()),
+      fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "master_modo_status" }) }).then((r) => r.json()),
     ]).then(([ks, m]) => {
       if (ks.ok) setStatusKs(ks);
       if (m.ok) setModo(m.modo);
@@ -3817,21 +3989,33 @@ function ControleSistemaView({ T, token, onStatusKillSwitchMudou }) {
   };
   useEffect(() => { carregar(); }, [token]);
 
+  // BUG CORRIGIDO (kill switch "sem nenhum resultado" ao ativar em
+  // produção): as 3 funções abaixo só tratavam sucesso (if (data.ok)) e
+  // falha de REDE (catch, ex.: sem internet) — uma resposta HTTP que
+  // chega normalmente mas com { ok: false, erro: '...' } (ex.: token
+  // expirado no meio da tela, erro inesperado do servidor) não caía em
+  // nenhum dos dois caminhos: não é sucesso, não é exceção de rede — o
+  // botão simplesmente voltava ao estado normal sem avisar nada. Cada
+  // função agora sempre mostra alguma coisa: sucesso, erro do backend,
+  // ou "resposta inesperada" com o código HTTP, nunca mais silêncio.
   const ativarKillSwitch = async () => {
     if (confirmacaoAtivar.trim().toUpperCase() !== "DESLIGAR") return;
     setProcessandoKs(true);
+    setErro("");
     try {
       const resp = await fetch(POLARIS_API_URL, {
         method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ modulo: "security", acao: "master_kill_switch_ativar", motivo: motivoAtivar.trim() || "sem motivo informado" }),
+        body: JSON.stringify({ acao: "master_kill_switch_ativar", motivo: motivoAtivar.trim() || "sem motivo informado" }),
       });
-      const data = await resp.json();
-      if (data.ok) {
+      const data = await resp.json().catch(() => null);
+      if (data && data.ok) {
         setMostrarConfirmarAtivar(false);
         setConfirmacaoAtivar("");
         setMotivoAtivar("");
         carregar();
         if (onStatusKillSwitchMudou) onStatusKillSwitchMudou();
+      } else {
+        setErro((data && (data.erro || data.error)) || `Não consegui ativar (resposta inesperada do servidor, código ${resp.status}). Tenta de novo.`);
       }
     } catch (e) { setErro("Falha ao falar com o servidor."); }
     setProcessandoKs(false);
@@ -3839,13 +4023,19 @@ function ControleSistemaView({ T, token, onStatusKillSwitchMudou }) {
 
   const desativarKillSwitch = async () => {
     setProcessandoKs(true);
+    setErro("");
     try {
-      await fetch(POLARIS_API_URL, {
+      const resp = await fetch(POLARIS_API_URL, {
         method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ modulo: "security", acao: "master_kill_switch_desativar" }),
+        body: JSON.stringify({ acao: "master_kill_switch_desativar" }),
       });
-      carregar();
-      if (onStatusKillSwitchMudou) onStatusKillSwitchMudou();
+      const data = await resp.json().catch(() => null);
+      if (data && data.ok) {
+        carregar();
+        if (onStatusKillSwitchMudou) onStatusKillSwitchMudou();
+      } else {
+        setErro((data && (data.erro || data.error)) || `Não consegui desativar (resposta inesperada do servidor, código ${resp.status}). Tenta de novo.`);
+      }
     } catch (e) { setErro("Falha ao falar com o servidor."); }
     setProcessandoKs(false);
   };
@@ -3853,13 +4043,18 @@ function ControleSistemaView({ T, token, onStatusKillSwitchMudou }) {
   const trocarModo = async () => {
     const novoModo = modo === "test" ? "live" : "test";
     setProcessandoModo(true);
+    setErro("");
     try {
       const resp = await fetch(POLARIS_API_URL, {
         method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ modulo: "security", acao: "master_modo_definir", modo: novoModo }),
+        body: JSON.stringify({ acao: "master_modo_definir", modo: novoModo }),
       });
-      const data = await resp.json();
-      if (data.ok) setModo(data.modo);
+      const data = await resp.json().catch(() => null);
+      if (data && data.ok) {
+        setModo(data.modo);
+      } else {
+        setErro((data && (data.erro || data.error)) || `Não consegui trocar o modo (resposta inesperada do servidor, código ${resp.status}). Tenta de novo.`);
+      }
     } catch (e) { setErro("Falha ao falar com o servidor."); }
     setProcessandoModo(false);
   };
@@ -3943,6 +4138,85 @@ function ControleSistemaView({ T, token, onStatusKillSwitchMudou }) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// --- Reclassificação por ação (Master-only) — o mapa $ACOES_NIVEL_MINIMO
+// já existia no backend como registro fixo no código; esta tela deixa
+// promover/rebaixar cada ação entre admin/master sem editar polaris.php
+// na mão. Toda mudança fica gravada num arquivo à parte (overrides) — o
+// padrão do código nunca é apagado, só sobrescrito enquanto o override
+// existir. Reversível a qualquer momento (voltar pro nível padrão remove
+// o override). ---
+function NiveisAcaoView({ T, token }) {
+  const [acoes, setAcoes] = useState(null);
+  const [erro, setErro] = useState("");
+  const [processando, setProcessando] = useState(null);
+
+  const carregar = () => {
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "master_listar_niveis_acao" }) })
+      .then((r) => r.json())
+      .then((data) => { if (data.ok) setAcoes(data.acoes || []); else setErro(data.erro || "Não consegui carregar."); })
+      .catch(() => setErro("Falha ao falar com o servidor."));
+  };
+  useEffect(() => { carregar(); }, [token]);
+
+  const definirNivel = async (nomeAcao, novoNivel) => {
+    setProcessando(nomeAcao);
+    setErro("");
+    try {
+      const resp = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify({ acao: "master_definir_nivel_acao", nome_acao: nomeAcao, nivel: novoNivel }),
+      });
+      const data = await resp.json();
+      if (!data.ok) setErro(data.erro || "Não consegui reclassificar.");
+    } catch (e) { setErro("Falha ao falar com o servidor."); }
+    setProcessando(null);
+    carregar();
+  };
+
+  return (
+    <div>
+      <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginBottom: 16, lineHeight: 1.7 }}>
+        Cada ação abaixo exige pelo menos nível "admin" ou "master" pra ser chamada. Trocar aqui tem efeito imediato — reverter pro padrão a qualquer momento clicando de novo no nível original.
+      </div>
+      {erro && <div className="polaris-mono" style={{ color: T.error, fontSize: 11, marginBottom: 12 }}>{erro}</div>}
+      {acoes === null && <div className="polaris-mono" style={{ color: T.muted, fontSize: 12, textAlign: "center", padding: "16px 0" }}>Carregando…</div>}
+      {acoes && acoes.map((a) => {
+        const reclassificada = a.nivel_atual !== a.nivel_padrao;
+        return (
+          <div key={a.acao} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: T.panelAlt, border: `1px solid ${reclassificada ? T.accent : T.border}`, borderRadius: 10, padding: "10px 14px", marginBottom: 6 }}>
+            <div>
+              <div className="polaris-mono" style={{ fontSize: 12.5, color: T.text }}>{a.acao}</div>
+              {reclassificada && (
+                <div className="polaris-mono" style={{ fontSize: 9.5, color: T.accent, marginTop: 2 }}>Reclassificada — padrão do código: {a.nivel_padrao}</div>
+              )}
+            </div>
+            <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+              {["admin", "master"].map((nivel) => (
+                <button
+                  key={nivel}
+                  onClick={() => definirNivel(a.acao, nivel)}
+                  disabled={processando === a.acao || a.nivel_atual === nivel}
+                  className="polaris-mono"
+                  style={{
+                    border: `1px solid ${a.nivel_atual === nivel ? T.accent : T.border2}`,
+                    background: a.nivel_atual === nivel ? T.accent : "none",
+                    color: a.nivel_atual === nivel ? T.onAccent : T.muted,
+                    borderRadius: 6, padding: "6px 12px", fontSize: 10.5, textTransform: "uppercase",
+                    cursor: a.nivel_atual === nivel ? "default" : "pointer",
+                  }}
+                >
+                  {nivel}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -4058,123 +4332,6 @@ function GestaoPerfisSecretosView({ T, token }) {
 // volta. Backend já devolve até 200 entradas, mais recente primeiro;
 // filtro por pessoa/tipo de ação é só no cliente (rápido, sem mudar o
 // backend). ---
-// Painel de Ações — Master Admin.
-// Separado do Diagnóstico de propósito: aquele é só leitura, pra você poder
-// apertar tudo sem medo quando algo quebrou. Aqui cada botão MUDA alguma
-// coisa, então cada um diz antes o que faz e deixa rastro na auditoria.
-// Três, e só três: a lista curta é a proteção.
-function PainelAcoesView({ T, token }) {
-  const [rodando, setRodando] = useState(null);   // chave da ação em curso
-  const [resultado, setResultado] = useState({}); // chave -> { ok, texto }
-
-  const executar = async (chave, acao) => {
-    setRodando(chave);
-    setResultado((r) => ({ ...r, [chave]: null }));
-    try {
-      const resp = await fetch(POLARIS_API_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ modulo: "security", acao }),
-      });
-      // Se o servidor devolver uma página de erro em vez de JSON, o .json()
-      // estoura — e uma mensagem clara vale mais que a tela ficar muda.
-      let data;
-      try { data = await resp.json(); }
-      catch (e) { throw new Error("O servidor respondeu algo que não é JSON (HTTP " + resp.status + ")."); }
-      setResultado((r) => ({ ...r, [chave]: { ok: !!data.ok, texto: data.ok ? (data.mensagem || "Feito.") : (data.erro || "Não deu certo.") } }));
-    } catch (e) {
-      setResultado((r) => ({ ...r, [chave]: { ok: false, texto: e.message || "Falha ao falar com o servidor." } }));
-    }
-    setRodando(null);
-  };
-
-  const ACOES = [
-    {
-      chave: "opcache",
-      acao: "master_manutencao_opcache",
-      nome: "Limpar o cache de código",
-      oQueFaz: "O PHP guarda o código já compilado na memória. Depois de subir um arquivo novo, o servidor pode continuar servindo a versão velha até o cache expirar sozinho.",
-      efeito: "Força o servidor a reler os arquivos do disco. O próximo acesso fica um pouco mais lento e pronto.",
-      botao: "Limpar cache",
-      perigo: false,
-    },
-    {
-      chave: "log",
-      acao: "master_manutencao_arquivar_log",
-      nome: "Arquivar o log de erros",
-      oQueFaz: "Um log de vários megabytes ninguém lê, porque achar o erro de hoje no meio de meses de histórico dá trabalho demais.",
-      efeito: "Renomeia o log atual com a data e começa um novo. Nada é apagado — a primeira linha do arquivo novo passa a ser o próximo erro real.",
-      botao: "Arquivar agora",
-      perigo: false,
-    },
-    {
-      chave: "email",
-      acao: "master_manutencao_email_teste",
-      nome: "Enviar um e-mail de teste",
-      oQueFaz: "O Diagnóstico testa se a senha do Gmail é válida. Isso não responde se a mensagem chega de fato.",
-      efeito: "Manda um e-mail real para o endereço conectado nesta conta. É o mesmo caminho que envia o token de cadastro e as notificações de admin.",
-      botao: "Enviar para mim",
-      perigo: false,
-    },
-  ];
-
-  return (
-    <div>
-      <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginBottom: 18, lineHeight: 1.7 }}>
-        Diferente do Diagnóstico: aqui cada botão <b>altera</b> alguma coisa. Nenhum deles toca em conta,
-        dinheiro ou credencial, e cada um fica registrado na auditoria com seu nome e a hora.
-      </div>
-
-      {ACOES.map((a) => {
-        const r = resultado[a.chave];
-        const emCurso = rodando === a.chave;
-        return (
-          <div key={a.chave} style={{
-            background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12,
-            padding: "16px 18px", marginBottom: 14,
-          }}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 8 }}>{a.nome}</div>
-            <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 6 }}>{a.oQueFaz}</div>
-            <div className="polaris-mono" style={{ fontSize: 11, color: T.text, lineHeight: 1.7, marginBottom: 14 }}>
-              <span style={{ color: T.faint }}>O que acontece: </span>{a.efeito}
-            </div>
-
-            <button
-              onClick={() => executar(a.chave, a.acao)}
-              disabled={rodando !== null}
-              data-testid={"botao-acao-" + a.chave}
-              className="polaris-mono"
-              style={{
-                background: "none", border: `1px solid ${T.accent}`, borderRadius: 8,
-                padding: "9px 16px", color: T.accent, fontSize: 12, fontWeight: 700,
-                cursor: rodando !== null ? "default" : "pointer",
-                opacity: rodando !== null && !emCurso ? 0.4 : 1,
-              }}
-            >
-              {emCurso ? "Executando…" : a.botao}
-            </button>
-
-            {r && (
-              <div className="polaris-mono" style={{
-                marginTop: 12, fontSize: 11.5, lineHeight: 1.7,
-                color: r.ok ? T.successDot : T.error,
-              }}>
-                {r.ok ? "✓ " : "✕ "}{r.texto}
-              </div>
-            )}
-          </div>
-        );
-      })}
-
-      <div className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, lineHeight: 1.7, marginTop: 18 }}>
-        Não existe aqui, de propósito: editar o config.php pelo navegador. Ele vive fora da pasta
-        pública justamente para que nada vindo da web o alcance. Para ação de risco de negócio o
-        caminho é outro — o Governed Executor, com política, aprovação e log imutável.
-      </div>
-    </div>
-  );
-}
-
 function AuditoriaView({ T, token }) {
   const [log, setLog] = useState(null);
   const [erro, setErro] = useState("");
@@ -4185,7 +4342,7 @@ function AuditoriaView({ T, token }) {
     fetch(POLARIS_API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-      body: JSON.stringify({ modulo: "security", acao: "ver_auditoria" }),
+      body: JSON.stringify({ acao: "ver_auditoria" }),
     })
       .then((r) => r.json())
       .then((data) => setLog(Array.isArray(data.log) ? data.log : []))
@@ -4241,7 +4398,7 @@ function AuditoriaView({ T, token }) {
 // pra ser a MESMA fonte de verdade tanto no painel de recursos quanto na
 // gaveta lateral (hambúrguer). Evita duplicar a lista/filtro em dois
 // lugares que poderiam ficar dessincronizados.
-function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado) {
+function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado) {
   return [
     { key: "painel", nome: "Painel", desc: "Visão geral do dia — quem está online agora", Icon: IconEngrenagem, apenasAdmin: false },
     { key: "conversar", nome: "Conversar", desc: "Voz, memória e capacidades do chat", Icon: IconVoz, apenasAdmin: false },
@@ -4253,10 +4410,15 @@ function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado) {
     { key: "guias", nome: "Guias", desc: "Passo a passo das suas tarefas", Icon: IconMemoria, apenasAdmin: false, precisaGuia: true },
     // Idem pra Jogos — só aparece pra quem tem a área 'jogos' liberada.
     { key: "jogos", nome: "Jogos", desc: "Mundo Simulado e Mundo Real (GPS)", Icon: IconVisao, apenasAdmin: false, precisaJogos: true },
-  ].filter((g) => (!g.apenasAdmin || souAdmin) && (!g.precisaGuia || (guiasDisponiveis || []).length > 0) && (!g.precisaJogos || (jogosLiberado && jogosLiberado.url)));
+    // Idem pro Live Location — mesmo mecanismo, área 'live-location'
+    // própria (não é o mesmo item de "Localização" dentro de Sistema,
+    // que é o app Android nativo — este aqui é o microserviço separado
+    // de mapa ao vivo). Grupo próprio, não misturado com "jogos".
+    { key: "live-location", nome: "Live Location", desc: "Mapa de localização ao vivo do ecossistema", Icon: IconLocalizacao, apenasAdmin: false, precisaLiveLocation: true },
+  ].filter((g) => (!g.apenasAdmin || souAdmin) && (!g.precisaGuia || (guiasDisponiveis || []).length > 0) && (!g.precisaJogos || (jogosLiberado && jogosLiberado.url)) && (!g.precisaLiveLocation || (liveLocationLiberado && liveLocationLiberado.url)));
 }
 
-function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, grupoInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onNovaConversa, onFalar, tourAutomatico, nucleoGenero, escolherNucleoGenero, onStatusKillSwitchMudou }) {
+function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, grupoInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onNovaConversa, onFalar, tourAutomatico, nucleoGenero, escolherNucleoGenero, onStatusKillSwitchMudou }) {
   const T = montarPaleta(tema, modo);
   const [vista, setVista] = useState(vistaInicial || "recursos"); // "recursos" | "historico" | "custos" | "notificacoes"
   // A gaveta lateral (hambúrguer) pode abrir o painel já dentro de um grupo
@@ -4800,6 +4962,18 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     carregarVozes();
     if (window.speechSynthesis) window.speechSynthesis.onvoiceschanged = carregarVozes;
   };
+  // Engrenagem de configurações pessoais (fora deste componente, no
+  // cabeçalho do chat) abre o painel já numa aba específica via
+  // vistaInicial="voz" — igual já acontecia com "notificacoes". Mas
+  // "Voz" tem um passo a mais de sempre (carregar a lista de vozes do
+  // navegador, feito por abrirSeletorVoz()) que só rodava quando a
+  // pessoa clicava o item dentro do painel já aberto. Sem isso aqui, a
+  // tela abriria certa mas vazia (nenhuma voz na lista) pra quem entrou
+  // pelo atalho da engrenagem. Só chama uma vez, no primeiro render
+  // deste painel — nada muda pro fluxo antigo (clique dentro do menu).
+  useEffect(() => {
+    if (vistaInicial === "voz") abrirSeletorVoz();
+  }, []);
   const escolherVoz = (nomeVoz) => {
     localStorage.setItem("polaris_voz_nome", nomeVoz);
     setVozSelecionada(nomeVoz);
@@ -4831,7 +5005,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     { grupo: "conversar", Icon: IconPerfilSecreto, nome: "Segurança", detalhe: "Como seu acesso e suas conversas são protegidos", acao: () => setVista("seguranca"), acaoLabel: "Ver segurança" },
     { grupo: "conversar", Icon: IconMultiusuario, nome: "Suporte", detalhe: "Precisa de ajuda? Fale direto com o time StarsPolaris", acao: () => setVista("suporte"), acaoLabel: "Ver suporte" },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Financeiro", detalhe: "Custos atuais e o que falta pra concluir o roadmap do projeto", acao: () => setVista("financeiro"), acaoLabel: "Ver financeiro", apenasAdmin: true },
-    { grupo: "negocio", Icon: IconFinanceiro, nome: "Dashboard Executivo", detalhe: "KPIs do negócio Macedo Stars — conversão, CAC, produção, estoque e mais", acao: () => setVista("dashboardExecutivo"), acaoLabel: "Ver dashboard", apenasAdmin: true },
+    { grupo: "negocio", Icon: IconFinanceiro, nome: "Dashboard Executivo", detalhe: "KPIs de Macedo Stars / Sentinel Premium — conversão, CAC, produção, estoque e mais", acao: () => setVista("dashboardExecutivo"), acaoLabel: "Ver dashboard", apenasAdmin: true },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Publicar nas redes sociais", detalhe: "Posta direto no WhatsApp, Instagram, TikTok, YouTube, Facebook, LinkedIn ou X", acao: () => setVista("publicarRedes"), acaoLabel: "Publicar", apenasAdmin: true },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Vendas por plataforma", detalhe: "Consulta vendas na Hotmart, Eduzz, Kiwify ou Monetizze", acao: () => setVista("vendasPlataforma"), acaoLabel: "Ver vendas", apenasAdmin: true },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Conectores de risco (Governed Executor)", detalhe: "Bling ERP, Mercado Pago, Z-API WhatsApp, WooCommerce — só via kernel de governança", acao: () => setVista("conectoresRisco"), acaoLabel: "Abrir", apenasAdmin: true },
@@ -4854,7 +5028,6 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     { grupo: "sistema", Icon: IconCusto, nome: "Gastos contínuos", detalhe: "Gasto por dia (não só hoje), com filtro de período e provedor — restrito ao Master Admin", acao: () => setVista("gastosContinuos"), acaoLabel: "Ver gastos", apenasAdmin: true, apenasMaster: true },
     { grupo: "sistema", Icon: IconCusto, nome: "Saldos de API", detalhe: "Saldo/crédito real por provedor, quando a API expõe isso — restrito ao Master Admin", acao: () => setVista("saldosApis"), acaoLabel: "Ver saldos", apenasAdmin: true, apenasMaster: true },
     { grupo: "sistema", Icon: IconFinanceiro, nome: "Controle do Sistema", detalhe: "Kill switch de emergência e modo teste/produção — restrito ao Master Admin", acao: () => setVista("controleSistema"), acaoLabel: "Abrir controle", apenasAdmin: true, apenasMaster: true },
-    { grupo: "sistema", Icon: IconEngrenagem, nome: "Painel de Ações", detalhe: "Limpar cache de código, arquivar log de erros, testar envio de e-mail — cada ação fica na auditoria, restrito ao Master Admin", acao: () => setVista("painelAcoes"), acaoLabel: "Abrir ações", apenasAdmin: true, apenasMaster: true },
     { grupo: "sistema", Icon: IconMencao, nome: "Auditoria", detalhe: "Log completo de ações administrativas, com filtro por pessoa e tipo de ação", acao: () => setVista("auditoria"), acaoLabel: "Ver log", apenasAdmin: true },
     // --- Guias passo a passo: um item por guia que essa pessoa tem
     // permissão de área pra ver — a lista já vem filtrada do backend
@@ -4873,6 +5046,14 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     ...(jogosLiberado && jogosLiberado.url ? [{
       grupo: "jogos", Icon: IconVisao, nome: "Área de Jogos", detalhe: "Mundo Simulado e Mundo Real (GPS), multiplayer ao vivo",
       acao: () => window.open(jogosLiberado.url + "?token=" + encodeURIComponent(token), "_blank", "noopener"), acaoLabel: "Abrir Área de Jogos",
+    }] : []),
+    // --- Live Location: mapa ao vivo, microserviço separado (não roda
+    // dentro do painel). Mesmo padrão de token na URL da Área de Jogos.
+    // Só existe esse item se o backend devolveu uma URL (ou seja, só
+    // quem tem a área 'live-location'). ---
+    ...(liveLocationLiberado && liveLocationLiberado.url ? [{
+      grupo: "live-location", Icon: IconLocalizacao, nome: "Live Location", detalhe: "Mapa de localização ao vivo do ecossistema",
+      acao: () => window.open(liveLocationLiberado.url + "?token=" + encodeURIComponent(token), "_blank", "noopener"), acaoLabel: "Abrir Live Location",
     }] : []),
   ];
   // "apenasMaster" é um segundo filtro, mais restrito que "apenasAdmin" —
@@ -4938,7 +5119,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tourAberto, tourPasso]);
 
-  const GRUPOS = polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado);
+  const GRUPOS = polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado);
 
 
 
@@ -5409,7 +5590,6 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         {vista === "gastosContinuos" && <GastosContinuosView T={PALETA_GELO_POLAR_FIXA} token={token} />}
         {vista === "saldosApis" && <SaldosApisView T={PALETA_GELO_POLAR_FIXA} token={token} />}
         {vista === "controleSistema" && <ControleSistemaView T={PALETA_GELO_POLAR_FIXA} token={token} onStatusKillSwitchMudou={onStatusKillSwitchMudou} />}
-        {vista === "painelAcoes" && <PainelAcoesView T={PALETA_GELO_POLAR_FIXA} token={token} />}
         {vista === "auditoria" && <AuditoriaView T={T} token={token} />}
         {vista === "gestaoadmins" && <GestaoAdminsView T={PALETA_GELO_POLAR_FIXA} token={token} />}
         {vista === "gestaoperfissecretos" && <GestaoPerfisSecretosView T={PALETA_GELO_POLAR_FIXA} token={token} />}
@@ -5825,7 +6005,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         )}
 
         {vista === "painelhome" && (
-          <PainelHomeView T={T} token={token} souAdmin={souAdmin} irParaCaixaFeedback={() => setVista("caixafeedback")} irParaLeads={() => setVista("leadsview")} />
+          <PainelHomeView T={T} token={token} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} irParaCaixaFeedback={() => setVista("caixafeedback")} irParaLeads={() => setVista("leadsview")} notificacoesProp={notificacoesProp} naoLidas={naoLidas} irParaNotificacoes={() => setVista("notificacoes")} irParaMeuPlano={() => setVista("meuplano")} irParaConversas={() => setVista("conversas")} />
         )}
 
         {vista === "leadsview" && (
@@ -6240,6 +6420,27 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   };
 
   const [showPainel, setShowPainel] = useState(false);
+  // Engrenagem de configurações pessoais — mesma pra qualquer nível de
+  // conta (Free, admin ou Master), sempre visível no cabeçalho, nunca
+  // dentro de /master. Só reúne atalhos pra telas que já existem dentro
+  // do painel (Aparência, Voz, Notificações, Biometria) — nenhuma
+  // lógica nova, cada uma continua sendo exatamente a mesma tela aberta
+  // do mesmo jeito de sempre (setVistaAoAbrirPainel + setShowPainel,
+  // igual o sino de notificações já fazia). Os itens continuam também
+  // dentro do menu principal (grupo "Conversar") — isso é um atalho
+  // adicional, não uma migração.
+  const [menuConfigAberto, setMenuConfigAberto] = useState(false);
+  const CONFIGS_PESSOAIS = [
+    { key: "aparencia", nome: "Aparência", Icon: IconSol },
+    { key: "voz", nome: "Voz", Icon: IconVoz },
+    { key: "notificacoes", nome: "Notificações", Icon: IconSino },
+    { key: "biometria", nome: "Biometria", Icon: IconCadeado },
+  ];
+  const abrirConfigPessoal = (key) => {
+    setMenuConfigAberto(false);
+    setVistaAoAbrirPainel(key);
+    setShowPainel(true);
+  };
   // Onboarding automático: primeiro login de verdade (nunca viu o tour
   // dos ursos) abre o painel direto na tela de recursos, com o tour já
   // se abrindo sozinho lá dentro — não depende da pessoa achar o botão.
@@ -6271,7 +6472,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   const verificarKillSwitch = useCallback(() => {
     fetch(POLARIS_API_URL, {
       method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-      body: JSON.stringify({ modulo: "security", acao: "master_kill_switch_status" }),
+      body: JSON.stringify({ acao: "master_kill_switch_status" }),
     }).then((r) => r.json()).then((data) => { if (data.ok) setKillSwitchInfo(data); }).catch(() => {});
   }, [token]);
   useEffect(() => {
@@ -6308,7 +6509,24 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         setComprandoUpgrade(false);
         return;
       }
-      window.location.href = data.checkout_url;
+      // BUG CORRIGIDO (404 real em produção ao trocar de plano): o
+      // backend (polaris_mp_criar_preferencia, em conectores.php) sempre
+      // devolveu a URL de pagamento na chave "url_pagamento" — é o mesmo
+      // nome usado em mp_criar_link_pagamento (ação do admin). Este
+      // trecho lia "checkout_url", uma chave que o backend nunca enviou.
+      // Com data.ok === true (checkout realmente criado com sucesso na
+      // MercadoPago) e data.checkout_url undefined, o navegador executava
+      // window.location.href = undefined — que o Chrome/Safari interpreta
+      // como navegar pro caminho relativo literal "undefined", inexistente
+      // no servidor: daí o 404. Não era problema de deploy/arquivo errado,
+      // era nome de campo divergente entre front e back nunca antes
+      // exercitado contra o MercadoPago real (só mock nesta sessão).
+      if (!data.url_pagamento) {
+        setErroUpgrade("Pagamento criado, mas sem link de redirecionamento. Tenta de novo em instantes.");
+        setComprandoUpgrade(false);
+        return;
+      }
+      window.location.href = data.url_pagamento;
     } catch (e) {
       setErroUpgrade("Falha de conexão. Tenta de novo.");
       setComprandoUpgrade(false);
@@ -6333,8 +6551,22 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "usuarios" }),
     })
-      .then((r) => r.json())
-      .then((data) => { setSouAdmin(!!data.admin); setSouMasterAdmin(!!data.master); setMeuNome(data.meu_nome || ""); setPodeEscolherModelo(!!data.pode_escolher_modelo); setSouPlano(data.plano || "free"); if (onNomeCarregado) onNomeCarregado(data.meu_nome); })
+      .then((r) => {
+        // BUG CORRIGIDO: antes fazia r.json() direto, sem olhar o status.
+        // Um 401 (token inválido/revogado) chega com corpo JSON válido
+        // ({error: '...'}, sem 'admin'/'plano'), e cada campo lido dessa
+        // resposta caía no fallback mais "normal" (souPlano virava "free"
+        // direto de data.plano || "free") — dava a impressão de uma conta
+        // Free de verdade, sem nunca ter passado por autenticação real.
+        // Agora um 401 aqui desloga na hora, igual o resto do app já faz
+        // pro chat (ver onAuthFailure em enviarAoPolaris).
+        if (r.status === 401) { onAuthFailure(); return null; }
+        return r.json();
+      })
+      .then((data) => {
+        if (!data) return;
+        setSouAdmin(!!data.admin); setSouMasterAdmin(!!data.master); setMeuNome(data.meu_nome || ""); setPodeEscolherModelo(!!data.pode_escolher_modelo); setSouPlano(data.plano || "free"); if (onNomeCarregado) onNomeCarregado(data.meu_nome);
+      })
       .catch(() => {});
   };
   useEffect(() => {
@@ -6391,9 +6623,23 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       .then((data) => setJogosLiberado(data && data.liberado ? { url: data.url } : null))
       .catch(() => setJogosLiberado(null));
   }, [token]);
+  // Idem pro Live Location — mesmo padrão exato, área 'live-location'
+  // própria (Padrão B: o próprio serviço confirma token+permissão de
+  // novo, direto com este polaris.php, via 'live_location_verificar_acesso').
+  const [liveLocationLiberado, setLiveLocationLiberado] = useState(null);
+  useEffect(() => {
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "live_location_disponivel" }),
+    })
+      .then((r) => r.json())
+      .then((data) => setLiveLocationLiberado(data && data.liberado ? { url: data.url } : null))
+      .catch(() => setLiveLocationLiberado(null));
+  }, [token]);
   // Mesma fonte de verdade usada dentro de PainelStatus — a gaveta lateral
   // (hambúrguer) só espelha essa lista, nunca reorganiza ou renomeia nada.
-  const gruposMenu = polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado);
+  const gruposMenu = polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado);
   // Migração: quem já tinha "dark"/"light" salvo do sistema antigo (sem
   // conta de temas nomeados) cai em Claro/lua ou Claro/sol — mesma cara de
   // antes, sem trocar a cara do app pra ninguém sem avisar. Gente nova
@@ -7329,13 +7575,45 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
               </span>
             )}
           </button>
-          <button
-            onClick={() => setMenuAberto(true)}
-            title="Menu"
-            style={{ background: T.panel, border: `1px solid ${T.border}`, borderRadius: 8, width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
-          >
-            <IconEngrenagem color={T.textIcon} />
-          </button>
+          <div style={{ position: "relative" }}>
+            <button
+              onClick={() => setMenuConfigAberto((v) => !v)}
+              title="Configurações pessoais"
+              aria-label="Configurações pessoais"
+              style={{ background: T.panel, border: `1px solid ${T.border}`, borderRadius: 8, width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+            >
+              <IconEngrenagem color={T.textIcon} />
+            </button>
+            {menuConfigAberto && (
+              <React.Fragment>
+                <div onClick={() => setMenuConfigAberto(false)} style={{ position: "fixed", inset: 0, zIndex: 40 }} />
+                <div style={{
+                  position: "absolute", top: 42, right: 0, zIndex: 41, minWidth: 190,
+                  background: T.panel, border: `1px solid ${T.border}`, borderRadius: 10,
+                  boxShadow: "0 8px 24px rgba(0,0,0,0.25)", padding: 6,
+                }}>
+                  <div className="polaris-mono" style={{ fontSize: 9.5, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", padding: "6px 10px 4px" }}>
+                    Configurações pessoais
+                  </div>
+                  {CONFIGS_PESSOAIS.map((c) => (
+                    <button
+                      key={c.key}
+                      onClick={() => abrirConfigPessoal(c.key)}
+                      className="polaris-mono"
+                      style={{
+                        width: "100%", display: "flex", alignItems: "center", gap: 9, padding: "9px 10px",
+                        border: "none", background: "transparent", borderRadius: 7, cursor: "pointer",
+                        fontSize: 12.5, color: T.text, textAlign: "left",
+                      }}
+                    >
+                      <c.Icon color={T.textIcon} />
+                      {c.nome}
+                    </button>
+                  ))}
+                </div>
+              </React.Fragment>
+            )}
+          </div>
           {costToday !== null && (
             <div className="polaris-mono" style={{ fontSize: 11, color: T.muted2, textAlign: "right", border: `1px solid ${T.border}`, borderRadius: 8, padding: "6px 10px" }}>
               Custo hoje<br />
@@ -7395,7 +7673,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         </div>
       )}
 
-      {showPainel && <PainelStatus onClose={() => { setShowPainel(false); setTourAutomatico(false); setGrupoAoAbrirPainel(null); }} costToday={costToday} token={token} tema={tema} modo={modo} setTema={setTema} setModo={setModo} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} grupoInicial={grupoAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} tourAutomatico={tourAutomatico} nucleoGenero={nucleoGenero} escolherNucleoGenero={escolherNucleoGenero} onStatusKillSwitchMudou={verificarKillSwitch} />}
+      {showPainel && <PainelStatus onClose={() => { setShowPainel(false); setTourAutomatico(false); setGrupoAoAbrirPainel(null); }} costToday={costToday} token={token} tema={tema} modo={modo} setTema={setTema} setModo={setModo} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} liveLocationLiberado={liveLocationLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} grupoInicial={grupoAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} tourAutomatico={tourAutomatico} nucleoGenero={nucleoGenero} escolherNucleoGenero={escolherNucleoGenero} onStatusKillSwitchMudou={verificarKillSwitch} />}
 
       {/* Barra fixa do kill switch (Master-only) — NUNCA escondida em
           submenu: aparece em qualquer tela, sempre que o kill switch
@@ -7415,7 +7693,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           <button
             onClick={async () => {
               try {
-                await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ modulo: "security", acao: "master_kill_switch_desativar" }) });
+                await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "master_kill_switch_desativar" }) });
               } catch (e) {}
               verificarKillSwitch();
             }}
@@ -8182,6 +8460,239 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   );
 }
 
+// --- CENTRAL MASTER: dashboard único, acessado direto por /master (ver
+// master/index.html, que só redireciona pra cá com ?master=1 — nenhuma
+// lógica nova, só um atalho de URL pro que já existe dentro de Sistema).
+// Cada aba abaixo é o MESMO componente já usado em PainelStatus — nada
+// foi reimplementado, só reagrupado. O caminho antigo (menu Sistema
+// dentro do app principal) continua existindo do jeito que sempre
+// esteve, sem nenhuma alteração. ---
+// Painel de Ações — Master Admin.
+// Separado do Diagnóstico de propósito: aquele é só leitura, pra você poder
+// apertar tudo sem medo quando algo quebrou. Aqui cada botão MUDA alguma
+// coisa, então cada um diz antes o que faz e deixa rastro na auditoria.
+// Três, e só três: a lista curta é a proteção.
+function PainelAcoesView({ T, token }) {
+  const [rodando, setRodando] = useState(null);   // chave da ação em curso
+  const [resultado, setResultado] = useState({}); // chave -> { ok, texto }
+
+  const executar = async (chave, acao) => {
+    setRodando(chave);
+    setResultado((r) => ({ ...r, [chave]: null }));
+    try {
+      const resp = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify({ modulo: "security", acao }),
+      });
+      // Se o servidor devolver uma página de erro em vez de JSON, o .json()
+      // estoura — e uma mensagem clara vale mais que a tela ficar muda.
+      let data;
+      try { data = await resp.json(); }
+      catch (e) { throw new Error("O servidor respondeu algo que não é JSON (HTTP " + resp.status + ")."); }
+      setResultado((r) => ({ ...r, [chave]: { ok: !!data.ok, texto: data.ok ? (data.mensagem || "Feito.") : (data.erro || "Não deu certo.") } }));
+    } catch (e) {
+      setResultado((r) => ({ ...r, [chave]: { ok: false, texto: e.message || "Falha ao falar com o servidor." } }));
+    }
+    setRodando(null);
+  };
+
+  const ACOES = [
+    {
+      chave: "opcache",
+      acao: "master_manutencao_opcache",
+      nome: "Limpar o cache de código",
+      oQueFaz: "O PHP guarda o código já compilado na memória. Depois de subir um arquivo novo, o servidor pode continuar servindo a versão velha até o cache expirar sozinho.",
+      efeito: "Força o servidor a reler os arquivos do disco. O próximo acesso fica um pouco mais lento e pronto.",
+      botao: "Limpar cache",
+      perigo: false,
+    },
+    {
+      chave: "log",
+      acao: "master_manutencao_arquivar_log",
+      nome: "Arquivar o log de erros",
+      oQueFaz: "Um log de vários megabytes ninguém lê, porque achar o erro de hoje no meio de meses de histórico dá trabalho demais.",
+      efeito: "Renomeia o log atual com a data e começa um novo. Nada é apagado — a primeira linha do arquivo novo passa a ser o próximo erro real.",
+      botao: "Arquivar agora",
+      perigo: false,
+    },
+    {
+      chave: "email",
+      acao: "master_manutencao_email_teste",
+      nome: "Enviar um e-mail de teste",
+      oQueFaz: "O Diagnóstico testa se a senha do Gmail é válida. Isso não responde se a mensagem chega de fato.",
+      efeito: "Manda um e-mail real para o endereço conectado nesta conta. É o mesmo caminho que envia o token de cadastro e as notificações de admin.",
+      botao: "Enviar para mim",
+      perigo: false,
+    },
+  ];
+
+  return (
+    <div>
+      <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginBottom: 18, lineHeight: 1.7 }}>
+        Diferente do Diagnóstico: aqui cada botão <b>altera</b> alguma coisa. Nenhum deles toca em conta,
+        dinheiro ou credencial, e cada um fica registrado na auditoria com seu nome e a hora.
+      </div>
+
+      {ACOES.map((a) => {
+        const r = resultado[a.chave];
+        const emCurso = rodando === a.chave;
+        return (
+          <div key={a.chave} style={{
+            background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12,
+            padding: "16px 18px", marginBottom: 14,
+          }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 8 }}>{a.nome}</div>
+            <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 6 }}>{a.oQueFaz}</div>
+            <div className="polaris-mono" style={{ fontSize: 11, color: T.text, lineHeight: 1.7, marginBottom: 14 }}>
+              <span style={{ color: T.faint }}>O que acontece: </span>{a.efeito}
+            </div>
+
+            <button
+              onClick={() => executar(a.chave, a.acao)}
+              disabled={rodando !== null}
+              data-testid={"botao-acao-" + a.chave}
+              className="polaris-mono"
+              style={{
+                background: "none", border: `1px solid ${T.accent}`, borderRadius: 8,
+                padding: "9px 16px", color: T.accent, fontSize: 12, fontWeight: 700,
+                cursor: rodando !== null ? "default" : "pointer",
+                opacity: rodando !== null && !emCurso ? 0.4 : 1,
+              }}
+            >
+              {emCurso ? "Executando…" : a.botao}
+            </button>
+
+            {r && (
+              <div className="polaris-mono" style={{
+                marginTop: 12, fontSize: 11.5, lineHeight: 1.7,
+                color: r.ok ? T.successDot : T.error,
+              }}>
+                {r.ok ? "✓ " : "✕ "}{r.texto}
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      <div className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, lineHeight: 1.7, marginTop: 18 }}>
+        Não existe aqui, de propósito: editar o config.php pelo navegador. Ele vive fora da pasta
+        pública justamente para que nada vindo da web o alcance. Para ação de risco de negócio o
+        caminho é outro — o Governed Executor, com política, aprovação e log imutável.
+      </div>
+    </div>
+  );
+}
+
+const CENTRAL_MASTER_ABAS = [
+  { key: "diagnostico", nome: "Diagnóstico", Icon: IconVisao, Comp: DiagnosticoView },
+  { key: "dashboardExecutivo", nome: "Dashboard Executivo", Icon: IconFinanceiro, Comp: DashboardExecutivoView },
+  { key: "gastosContinuos", nome: "Gastos Contínuos", Icon: IconCusto, Comp: GastosContinuosView },
+  { key: "saldosApis", nome: "Saldos de API", Icon: IconConector, Comp: SaldosApisView },
+  { key: "tarefasadmin", nome: "Painel de Tarefas", Icon: IconEditar, Comp: TarefasAdminView },
+  { key: "gestaoadmins", nome: "Gestão de Admins", Icon: IconMultiusuario, Comp: GestaoAdminsView },
+  { key: "niveisacao", nome: "Reclassificar Ações", Icon: IconCadeado, Comp: NiveisAcaoView },
+  { key: "controleSistema", nome: "Controle do Sistema", Icon: IconCadeado, Comp: ControleSistemaView },
+  { key: "painelAcoes", nome: "Painel de Ações", Icon: IconEngrenagem, Comp: PainelAcoesView },
+  { key: "auditoria", nome: "Auditoria", Icon: IconMemoria, Comp: AuditoriaView },
+  { key: "gestaoperfissecretos", nome: "Perfil Secreto", Icon: IconPerfilSecreto, Comp: GestaoPerfisSecretosView },
+];
+
+function CentralMasterView({ token, onSair }) {
+  const T = PALETA_GELO_POLAR_FIXA; // console oficial — visual fixo, não segue o tema pessoal de quem está logado
+  const [abaAtiva, setAbaAtiva] = useState(CENTRAL_MASTER_ABAS[0].key);
+  const abaAtual = CENTRAL_MASTER_ABAS.find((a) => a.key === abaAtiva) || CENTRAL_MASTER_ABAS[0];
+  const CompAtual = abaAtual.Comp;
+  const propsExtra = abaAtiva === "controleSistema" ? { onStatusKillSwitchMudou: () => {} } : {};
+
+  return (
+    <div style={{ minHeight: "100vh", display: "flex", background: T.bg, color: T.text }}>
+      <nav style={{ width: 236, flexShrink: 0, borderRight: `1px solid ${T.border}`, padding: "22px 12px", display: "flex", flexDirection: "column", gap: 4 }}>
+        <div style={{ padding: "0 10px 18px" }}>
+          <div className="polaris-titulo-premium" style={{ fontSize: 19, fontWeight: 700, letterSpacing: "0.04em" }}>CENTRAL MASTER</div>
+          <div className="polaris-mono" style={{ fontSize: 9.5, letterSpacing: "0.18em", color: T.muted, textTransform: "uppercase", marginTop: 3 }}>StarsPolaris · v2.5.0</div>
+        </div>
+        {CENTRAL_MASTER_ABAS.map((a) => {
+          const ativa = a.key === abaAtiva;
+          return (
+            <button key={a.key} onClick={() => setAbaAtiva(a.key)} className="polaris-mono" style={{
+              display: "flex", alignItems: "center", gap: 10, padding: "11px 12px", borderRadius: 9,
+              border: "none", cursor: "pointer", fontSize: 12.5, textAlign: "left",
+              background: ativa ? "rgba(184,147,90,0.14)" : "transparent",
+              color: ativa ? T.accent : T.muted,
+            }}>
+              <a.Icon color={ativa ? T.accent : T.muted} />
+              {a.nome}
+            </button>
+          );
+        })}
+        <div style={{ flex: 1 }} />
+        <button onClick={onSair} className="polaris-mono" style={{ background: "none", border: "none", color: T.faint, fontSize: 11.5, cursor: "pointer", padding: "10px 12px", textAlign: "left" }}>
+          ‹ Sair
+        </button>
+      </nav>
+      <main style={{ flex: 1, minWidth: 0, padding: "26px 32px", overflowY: "auto" }}>
+        <div style={{ maxWidth: 960 }}>
+          <div className="polaris-mono" style={{ fontSize: 10.5, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", marginBottom: 14 }}>{abaAtual.nome}</div>
+          <CompAtual T={T} token={token} {...propsExtra} />
+        </div>
+      </main>
+    </div>
+  );
+}
+
+// Porta de entrada de /master — confirma master_admin com o BACKEND antes
+// de mostrar qualquer coisa (nunca confia num campo vindo do próprio
+// navegador). Enquanto não responde, não mostra nem a casca da tela;
+// se não for Master (token inválido, admin comum, ou qualquer outra
+// coisa), mostra "Acesso restrito" e mais nada — a mesma ação 'usuarios'
+// que autentica o resto do app, sem endpoint novo.
+function CentralMasterGate({ token, onAuthFailure }) {
+  const [status, setStatus] = useState("verificando"); // verificando | negado | liberado
+
+  useEffect(() => {
+    let cancelado = false;
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "usuarios" }),
+    })
+      .then((r) => {
+        if (r.status === 401) { onAuthFailure(); return null; }
+        return r.json();
+      })
+      .then((data) => {
+        if (cancelado || !data) return;
+        setStatus(data.master ? "liberado" : "negado");
+      })
+      .catch(() => { if (!cancelado) setStatus("negado"); });
+    return () => { cancelado = true; };
+  }, [token]);
+
+  if (status === "verificando") {
+    return (
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#0B0E14" }}>
+        <div className="polaris-mono" style={{ color: "#7A8394", fontSize: 12.5 }}>Verificando acesso…</div>
+      </div>
+    );
+  }
+
+  if (status === "negado") {
+    return (
+      <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: 24, background: "#0B0E14" }}>
+        <IconCadeado color="#EDEAE3" size={36} />
+        <div style={{ fontSize: 15, color: "#EDEAE3", textAlign: "center" }}>Acesso restrito</div>
+        <div className="polaris-mono" style={{ fontSize: 12, color: "#7A8394", textAlign: "center", maxWidth: 320 }}>Esta área é exclusiva do Master Admin.</div>
+        <button onClick={() => { window.location.href = "index.html"; }} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: 8, padding: "11px 20px", color: "#12151A", fontWeight: 600, fontSize: 13, cursor: "pointer", marginTop: 6 }}>
+          Ir pro Polaris
+        </button>
+      </div>
+    );
+  }
+
+  return <CentralMasterView token={token} onSair={() => { window.location.href = "index.html"; }} />;
+}
+
 function App() {
   // --- Abertura do app: fundo em vídeo (o mesmo loop de galáxia do chat
   // — escuro, abstrato, sem texto cravado perto da borda, então nunca
@@ -8208,6 +8719,11 @@ function App() {
     return () => clearTimeout(t);
   }, [stage]);
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_STORAGE_KEY) || "");
+  // /master (master/index.html) redireciona pra cá com ?master=1 — único
+  // jeito de "acessar direto por URL" sem duplicar o app inteiro num
+  // segundo arquivo: mesmo index-integrado.html, só decide o que mostrar
+  // depois do login de acordo com esse parâmetro.
+  const modoMasterDireto = useMemo(() => new URLSearchParams(window.location.search).get("master") === "1", []);
   const [travado, setTravado] = useState(false);
   const [erroBiometria, setErroBiometria] = useState("");
   const [temBiometria, setTemBiometria] = useState(() => !!localStorage.getItem(BIOMETRIA_ID_KEY));
@@ -8371,6 +8887,11 @@ function App() {
     );
   }
 
+  // /master (ver master/index.html) redireciona pra cá com ?master=1 —
+  // única diferença de fluxo: em vez do chat principal, mostra a Central
+  // Master (gate de verdade contra o backend, não um "if" de tela).
+  if (modoMasterDireto) return <CentralMasterGate token={token} onAuthFailure={handleAuthFailure} />;
+
   return <Polaris token={token} onAuthFailure={handleAuthFailure} onActivity={resetIdleTimer} onAtivarBiometria={ativarBiometria} biometriaAtiva={temBiometria} erroBiometria={erroBiometria} onNomeCarregado={(nome) => nome && salvarContaLocal(token, nome)} />;
 }
 
@@ -8380,10 +8901,6 @@ root.render(<App />);
 // Registra o service worker — necessário pro navegador oferecer "instalar app"
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    // Relativo de propósito (deploy de teste em /3.0/) — registrado assim,
-    // o escopo do Service Worker vira automaticamente a própria pasta
-    // deste deploy (/ na raiz, /3.0/ dentro da pasta de teste), nunca o
-    // escopo do outro. Evita um SW de uma versão controlar a outra.
     navigator.serviceWorker.register("sw.js").catch(() => {});
   });
 }

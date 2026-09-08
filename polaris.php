@@ -179,6 +179,23 @@ if (!defined('LIVROS_FILE')) define('LIVROS_FILE', POLARIS_SECRETS_DIR . '/pedid
 // do sistema nunca era escrita. A função continua onde estava.
 if (!defined('AUDITORIA_FILE')) define('AUDITORIA_FILE', POLARIS_SECRETS_DIR . '/auditoria.json');
 
+// --- RECLASSIFICAR AÇÕES (veio da instalação da raiz, que tinha isso e o
+// repositório não) ---
+// Guarda só as ações que o Master mudou pela tela. O registro hardcoded no
+// código continua sendo o padrão; este arquivo é a exceção por cima dele.
+// Vazio = nada reclassificado, tudo como o código define.
+// Passa pelas portas de estado (estado.php) em vez do file_put_contents
+// solto da versão original — dois admins reclassificando ao mesmo tempo
+// não podem perder a alteração de um deles.
+if (!defined('NIVEL_ACAO_OVERRIDES_FILE')) define('NIVEL_ACAO_OVERRIDES_FILE', POLARIS_SECRETS_DIR . '/nivel-acao-overrides.json');
+function polaris_ler_nivel_acao_overrides() {
+    $dados = polaris_json_ler(NIVEL_ACAO_OVERRIDES_FILE);
+    return is_array($dados) ? $dados : [];
+}
+function polaris_salvar_nivel_acao_overrides($dados) {
+    return polaris_json_escrever(NIVEL_ACAO_OVERRIDES_FILE, $dados, JSON_PRETTY_PRINT);
+}
+
 // --- ERROR_LOG_FILE sobe pra cá pelo MESMO motivo, e a armadilha foi
 // reintroduzida por mim: as portas de estado (polaris_json_ler,
 // polaris_json_escrever, polaris_json_transacao) chamam polaris_log_error()
@@ -871,6 +888,14 @@ $ACOES_NIVEL_MINIMO = [
     'ver_perfil_secreto' => 'master',
     'apagar_perfil_secreto' => 'master',
 ];
+// Guarda o padrão do código separado, ANTES de aplicar as reclassificações
+// da tela — a tela mostra "padrão" e "atual" lado a lado, e a validação de
+// master_definir_nivel_acao usa esta cópia pra recusar nome de ação
+// inventado.
+$ACOES_NIVEL_MINIMO_PADRAO = $ACOES_NIVEL_MINIMO;
+// As reclassificações sobrescrevem o padrão. Só o que o Master de fato
+// mudou está no arquivo; o resto continua exatamente como o código define.
+$ACOES_NIVEL_MINIMO = array_merge($ACOES_NIVEL_MINIMO, polaris_ler_nivel_acao_overrides());
 $nivelExigidoAcao = $ACOES_NIVEL_MINIMO[$acaoSolicitada] ?? null;
 if ($nivelExigidoAcao === 'admin' && !$currentUserIsAdmin) {
     echo json_encode(['ok' => false, 'erro' => 'Só o admin pode fazer isso.']);
@@ -878,6 +903,54 @@ if ($nivelExigidoAcao === 'admin' && !$currentUserIsAdmin) {
 }
 if ($nivelExigidoAcao === 'master' && !$currentUserIsMasterAdmin) {
     echo json_encode(['ok' => false, 'erro' => 'Restrito ao Master Admin.']);
+    exit;
+}
+
+// --- Reclassificar ações: listar e definir (tela NiveisAcaoView) ---
+// FICA AQUI, e não junto das outras ações do Master lá em cima, por uma
+// razão medida: $ACOES_NIVEL_MINIMO e $ACOES_NIVEL_MINIMO_PADRAO só
+// existem a partir deste ponto do arquivo. Colocado antes, o listar
+// devolvia lista vazia e o definir não respondia nada — pego pelo
+// tests/niveis_acao_test.sh na primeira execução, não por leitura.
+// Veio da raiz. Não é "ação de manutenção" como as três abaixo: mexe em
+// QUEM PODE FAZER O QUÊ, então é a mais sensível deste arquivo inteiro.
+// Por isso a validação recusa qualquer nome de ação que não esteja no
+// registro do código — sem isso, daria pra gravar uma chave inventada no
+// arquivo de overrides e ela nunca corresponderia a ação nenhuma.
+if ($currentUserIsMasterAdmin && $acaoSolicitada === 'master_listar_niveis_acao') {
+    $listaNiveisAcao = [];
+    foreach ($ACOES_NIVEL_MINIMO_PADRAO as $nomeAcaoNivel => $nivelPadraoAcao) {
+        $listaNiveisAcao[] = [
+            'acao' => $nomeAcaoNivel,
+            'nivel_padrao' => $nivelPadraoAcao,
+            'nivel_atual' => $ACOES_NIVEL_MINIMO[$nomeAcaoNivel] ?? $nivelPadraoAcao,
+        ];
+    }
+    echo json_encode(['ok' => true, 'acoes' => $listaNiveisAcao]);
+    exit;
+}
+if ($currentUserIsMasterAdmin && $acaoSolicitada === 'master_definir_nivel_acao') {
+    $nomeAcaoDefinir = trim($corpoBrutoKillSwitch['nome_acao'] ?? '');
+    $novoNivelDefinir = trim($corpoBrutoKillSwitch['nivel'] ?? '');
+    if (!array_key_exists($nomeAcaoDefinir, $ACOES_NIVEL_MINIMO_PADRAO)) {
+        echo json_encode(['ok' => false, 'erro' => 'Ação desconhecida — só dá pra reclassificar ações já registradas.']);
+        exit;
+    }
+    if (!in_array($novoNivelDefinir, ['admin', 'master'], true)) {
+        echo json_encode(['ok' => false, 'erro' => 'Nível inválido — só admin ou master.']);
+        exit;
+    }
+    $overridesNivelAcao = polaris_ler_nivel_acao_overrides();
+    if ($novoNivelDefinir === $ACOES_NIVEL_MINIMO_PADRAO[$nomeAcaoDefinir]) {
+        // Voltou pro padrão do código: limpa o override em vez de guardar
+        // um valor redundante pra sempre.
+        unset($overridesNivelAcao[$nomeAcaoDefinir]);
+    } else {
+        $overridesNivelAcao[$nomeAcaoDefinir] = $novoNivelDefinir;
+    }
+    polaris_salvar_nivel_acao_overrides($overridesNivelAcao);
+    polaris_registrar_auditoria($currentUserSlug, 'master_definir_nivel_acao', "ação '{$nomeAcaoDefinir}' agora exige nível: {$novoNivelDefinir}");
+    echo json_encode(['ok' => true]);
     exit;
 }
 
