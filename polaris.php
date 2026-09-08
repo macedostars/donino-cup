@@ -579,6 +579,13 @@ if ($currentUser === null) {
                 'admin' => true,
                 'plano' => 'premium',
             ];
+            // Reclassificação (master_promover_admin/master_rebaixar_admin,
+            // mais abaixo) grava esse campo direto no registro do admin
+            // extra — sem esta linha, promover não teria efeito real: a
+            // pessoa continuaria admin comum mesmo com o arquivo dizendo
+            // master_admin:true. As duas metades vieram juntas da raiz; uma
+            // sem a outra é um botão que responde "feito" e não faz nada.
+            if (!empty($ae['master_admin'])) { $currentUser['master_admin'] = true; }
             break;
         }
     }
@@ -2024,6 +2031,104 @@ if (($body['acao'] ?? '') === 'master_revogar_admin') {
     exit;
 }
 
+// --- Restaurar admin revogado: reativa a MESMA credencial (token não
+// muda) — reverte exatamente o que master_revogar_admin fez. Se o prazo
+// de validade já tinha vencido antes ou durante a revogação, renova por
+// +90 dias (senão "restaurar" reativaria um token que continuaria
+// bloqueado por expiração, o que não é o que foi pedido). ---
+if (($body['acao'] ?? '') === 'master_restaurar_admin') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Ação não reconhecida.']);
+        exit;
+    }
+    $slugRestaurar = trim($body['slug'] ?? '');
+    $todosAdminsRestaurar = polaris_ler_admins_extra();
+    $achouRestaurar = false;
+    foreach ($todosAdminsRestaurar as &$aeRestaurar) {
+        if (($aeRestaurar['slug'] ?? null) === $slugRestaurar) {
+            $aeRestaurar['status'] = 'ativo';
+            unset($aeRestaurar['revogado_em']);
+            if (empty($aeRestaurar['expira_em']) || strtotime($aeRestaurar['expira_em']) < time()) {
+                $aeRestaurar['expira_em'] = date('Y-m-d H:i:s', strtotime('+90 days'));
+            }
+            $achouRestaurar = true;
+            break;
+        }
+    }
+    unset($aeRestaurar);
+    if (!$achouRestaurar) {
+        echo json_encode(['ok' => false, 'erro' => 'Admin não encontrado.']);
+        exit;
+    }
+    polaris_salvar_admins_extra($todosAdminsRestaurar);
+    polaris_registrar_auditoria($currentUserSlug, 'master_restaurar_admin', "restaurou admin: {$slugRestaurar}");
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// --- Reclassificação admin <-> master: só se aplica a admins criados via
+// master_criar_admin (arquivo admins-extra.json). Sócios fixos em
+// POLARIS_USERS (config.php) não são alteráveis daqui — aquele arquivo
+// vive fora da pasta pública e não é código que a web alcança. ---
+if (($body['acao'] ?? '') === 'master_promover_admin') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Ação não reconhecida.']);
+        exit;
+    }
+    $slugPromover = trim($body['slug'] ?? '');
+    $todosAdminsPromover = polaris_ler_admins_extra();
+    $achouPromover = false;
+    foreach ($todosAdminsPromover as &$aePromover) {
+        if (($aePromover['slug'] ?? null) === $slugPromover) {
+            $aePromover['master_admin'] = true;
+            $achouPromover = true;
+            break;
+        }
+    }
+    unset($aePromover);
+    if (!$achouPromover) {
+        echo json_encode(['ok' => false, 'erro' => 'Admin não encontrado.']);
+        exit;
+    }
+    polaris_salvar_admins_extra($todosAdminsPromover);
+    polaris_registrar_auditoria($currentUserSlug, 'master_promover_admin', "promoveu {$slugPromover} a Master Admin");
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'master_rebaixar_admin') {
+    if (!$currentUserIsMasterAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Ação não reconhecida.']);
+        exit;
+    }
+    $slugRebaixar = trim($body['slug'] ?? '');
+    // Nunca deixa a pessoa se rebaixar — ficaria sem conseguir desfazer
+    // sozinha. Mesma proteção de master_excluir_conta, mesmo motivo:
+    // ficar sem Master é um estado do qual não se sai pela web.
+    if ($slugRebaixar === $currentUserSlug) {
+        echo json_encode(['ok' => false, 'erro' => 'Você não pode rebaixar a si mesmo.']);
+        exit;
+    }
+    $todosAdminsRebaixar = polaris_ler_admins_extra();
+    $achouRebaixar = false;
+    foreach ($todosAdminsRebaixar as &$aeRebaixar) {
+        if (($aeRebaixar['slug'] ?? null) === $slugRebaixar) {
+            $aeRebaixar['master_admin'] = false;
+            $achouRebaixar = true;
+            break;
+        }
+    }
+    unset($aeRebaixar);
+    if (!$achouRebaixar) {
+        echo json_encode(['ok' => false, 'erro' => 'Admin não encontrado.']);
+        exit;
+    }
+    polaris_salvar_admins_extra($todosAdminsRebaixar);
+    polaris_registrar_auditoria($currentUserSlug, 'master_rebaixar_admin', "rebaixou {$slugRebaixar} a admin comum");
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
 // --- Admin gera acesso direto (pra vender ao vivo, sem pedir pra pessoa
 // preencher formulário) — já nasce aprovado, com token pronto pra copiar
 // e mandar por WhatsApp/e-mail na hora. ---
@@ -2725,6 +2830,7 @@ function polaris_diagnostico_lista_constantes() {
         ['nome' => 'POLARIS_USERS', 'tag' => 'OBRIGATÓRIA'],
         ['nome' => 'POLARIS_GUIAS', 'tag' => 'ESPECÍFICA: guias passo a passo'],
         ['nome' => 'POLARIS_JOGOS_URL', 'tag' => 'ESPECÍFICA: Área de Jogos'],
+        ['nome' => 'POLARIS_LIVE_LOCATION_URL', 'tag' => 'ESPECÍFICA: Live Location'],
         ['nome' => 'POLARIS_ENCRYPTION_KEY', 'tag' => 'OBRIGATÓRIA'],
         ['nome' => 'LIMITE_DIARIO_NAO_ADMIN', 'tag' => 'OBRIGATÓRIA'],
         ['nome' => 'POLARIS_SENHA_CODIGO', 'tag' => 'ESPECÍFICA: comando de voz "código"'],
@@ -4825,6 +4931,63 @@ if (($body['acao'] ?? '') === 'meu_plano') {
     exit;
 }
 
+// --- Resumo de atividade da PRÓPRIA pessoa (não é ação de admin): quantas
+// conversas ela já teve, qual foi a última, e há quantos dias seguidos ela
+// aparece. Veio da instalação da raiz junto com as três de reclassificação
+// de admin — todas ficaram de fora quando juntei as linhagens.
+//
+// Único bloco desta leva que fala com MySQL. Se o banco estiver fora, isto
+// estoura; o mesmo já valia na raiz, então não estou introduzindo o risco,
+// só registrando que ele existe.
+if (($body['acao'] ?? '') === 'meu_resumo_atividade') {
+    $pdoResumo = polaris_db();
+
+    $stmtTotalConversas = $pdoResumo->prepare('SELECT COUNT(*) FROM conversas WHERE usuario_slug = :slug');
+    $stmtTotalConversas->execute(['slug' => $currentUserSlug]);
+    $totalConversasResumo = (int) $stmtTotalConversas->fetchColumn();
+
+    $stmtUltimaConversa = $pdoResumo->prepare('SELECT titulo, atualizado_em FROM conversas WHERE usuario_slug = :slug ORDER BY atualizado_em DESC LIMIT 1');
+    $stmtUltimaConversa->execute(['slug' => $currentUserSlug]);
+    $ultimaConversaResumo = $stmtUltimaConversa->fetch();
+
+    // Streak de dias consecutivos: dias distintos (não timestamps) em que
+    // a pessoa mandou pelo menos uma mensagem, contados de trás pra
+    // frente a partir de hoje. Se ainda não mandou nada hoje, conta a
+    // partir de ontem — não zera o streak só porque o dia ainda não
+    // acabou (a pessoa pode mandar mensagem daqui a pouco).
+    $stmtDiasComAtividade = $pdoResumo->prepare(
+        'SELECT DISTINCT DATE(m.criado_em) AS dia FROM mensagens m
+         INNER JOIN conversas c ON c.conversa_id = m.conversa_id
+         WHERE c.usuario_slug = :slug ORDER BY dia DESC'
+    );
+    $stmtDiasComAtividade->execute(['slug' => $currentUserSlug]);
+    $diasComAtividadeResumo = array_column($stmtDiasComAtividade->fetchAll(), 'dia');
+
+    $diasConsecutivosResumo = 0;
+    $diaEsperadoResumo = new DateTime('today');
+    if (!in_array($diaEsperadoResumo->format('Y-m-d'), $diasComAtividadeResumo, true)) {
+        $diaEsperadoResumo->modify('-1 day');
+    }
+    foreach ($diasComAtividadeResumo as $diaStrResumo) {
+        if ($diaStrResumo === $diaEsperadoResumo->format('Y-m-d')) {
+            $diasConsecutivosResumo++;
+            $diaEsperadoResumo->modify('-1 day');
+        } elseif ($diaStrResumo < $diaEsperadoResumo->format('Y-m-d')) {
+            break;
+        }
+    }
+
+    echo json_encode([
+        'total_conversas' => $totalConversasResumo,
+        'ultima_conversa' => $ultimaConversaResumo ? [
+            'titulo' => $ultimaConversaResumo['titulo'],
+            'data' => date('Y-m-d H:i', strtotime($ultimaConversaResumo['atualizado_em'])),
+        ] : null,
+        'dias_consecutivos' => $diasConsecutivosResumo,
+    ]);
+    exit;
+}
+
 // --- Pedido de troca de plano: NÃO cobra nada nem muda o plano na hora —
 // só registra o pedido na mesma Caixa de feedback que o admin já usa
 // (FEEDBACK_ADMIN_FILE). Antes disso precisava de edição manual do
@@ -5083,6 +5246,60 @@ if (($body['acao'] ?? '') === 'jogo_verificar_acesso') {
     if (!polaris_usuario_tem_area($currentUser, POLARIS_AREA_JOGOS)) {
         polaris_registrar_auditoria($currentUserSlug, 'jogo_acesso_negado', '');
         echo json_encode(['ok' => false, 'erro' => 'Você não tem permissão para acessar a Área de Jogos.']);
+        exit;
+    }
+    echo json_encode(['ok' => true, 'nome' => $currentUser['nome'] ?? $currentUserSlug, 'slug' => $currentUserSlug]);
+    exit;
+}
+
+// ============================================================
+// LIVE LOCATION — mesmo mecanismo da Área de Jogos, area diferente
+// ============================================================
+// Estas duas acoes existiam na instalacao da RAIZ e ficaram de fora
+// quando eu juntei as duas linhagens. O efeito era invisivel no backend
+// e obvio na tela: o painel pergunta 'live_location_disponivel' antes de
+// desenhar o menu, nao recebia handler nenhum, e o item simplesmente nao
+// aparecia. Nada quebrava, nada ia pro log — a funcionalidade so nao
+// existia. Reportado como "o Live Location so tem no starspolaris.com".
+//
+// Nao e sistema paralelo: mesma permissao por 'areas' de
+// POLARIS_USERS/pre-cadastro, mesma polaris_usuario_tem_area(), mesmo
+// contrato de resposta dos jogos. A diferenca e so a area e a URL.
+//
+// TRANSPARENCIA, como estava escrito na raiz e continua valendo: a
+// segunda acao ('live_location_verificar_acesso') e a metade Polaris de
+// uma ponte. O servidor Node do live-location ainda usa o mecanismo
+// antigo (uma copia estatica de tokens no .env dele) e precisa ser
+// atualizado separadamente pra perguntar aqui, do jeito que
+// jogos/server/polaris-auth.js ja faz com 'jogo_verificar_acesso'.
+// Enquanto essa troca nao for feita do lado de la, esta acao existe e
+// ninguem a chama. Nao e gambiarra nem codigo morto: e uma ponta que
+// espera a outra. A diferenca pratica e grande — com a copia estatica,
+// token revogado continua valendo ate alguem atualizar a env var; com a
+// pergunta ao vivo, bloqueia na hora.
+if (!defined('POLARIS_AREA_LIVE_LOCATION')) define('POLARIS_AREA_LIVE_LOCATION', 'live-location');
+
+// --- Chamada pelo painel, pra decidir se mostra o item "Live Location"
+// no menu (e com qual URL) — mesmo padrão de jogos_disponiveis. ---
+if (($body['acao'] ?? '') === 'live_location_disponivel') {
+    $liberado = polaris_usuario_tem_area($currentUser, POLARIS_AREA_LIVE_LOCATION);
+    echo json_encode([
+        'liberado' => $liberado,
+        'url' => $liberado && defined('POLARIS_LIVE_LOCATION_URL') ? POLARIS_LIVE_LOCATION_URL : null,
+    ]);
+    exit;
+}
+
+// --- Chamada pelo SERVIDOR do live-location (não pelo navegador da
+// pessoa) — recebe o token dela via X-Polaris-Token, igual todo o resto
+// deste arquivo, e confirma token válido + área 'live-location'
+// liberada. Devolve nome/slug pro live-location já saber quem é a
+// pessoa, sem ela digitar de novo. Mesmo formato de resposta de
+// jogo_verificar_acesso — mesmo contrato, área diferente. ---
+if (($body['acao'] ?? '') === 'live_location_verificar_acesso') {
+    if (!polaris_usuario_tem_area($currentUser, POLARIS_AREA_LIVE_LOCATION)) {
+        polaris_registrar_auditoria($currentUserSlug, 'live_location_acesso_negado', '');
+        echo json_encode(['ok' => false, 'erro' => 'Você não tem permissão para acessar o Live Location.']);
         exit;
     }
     echo json_encode(['ok' => true, 'nome' => $currentUser['nome'] ?? $currentUserSlug, 'slug' => $currentUserSlug]);

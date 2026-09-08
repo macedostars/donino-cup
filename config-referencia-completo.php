@@ -101,6 +101,23 @@ define('POLARIS_GUIAS', [
 // 'jogo_verificar_acesso'.
 define('POLARIS_JOGOS_URL', 'https://SEU-SERVICO-DE-JOGOS.up.railway.app/jogos/');
 
+// --- Live Location — [ESPECÍFICA: só quem tem a área 'live-location' vê
+// o item no menu] ---
+// Mesmíssimo mecanismo da Área de Jogos acima, área diferente. É o
+// serviço Node do mapa ao vivo, que roda FORA desta hospedagem pela
+// mesma razão que o jogo: a HostGator não sustenta WebSocket, e o mapa
+// ao vivo é WebSocket por definição.
+//
+// Sem esta constante o item não aparece no menu de ninguém, mesmo pra
+// quem tem a área liberada — a ação 'live_location_disponivel' devolve
+// liberado:true com url:null, e o painel filtra item sem URL. Foi
+// exatamente esse o sintoma de "o Live Location só tem no Stars Polaris,
+// não no 3.0" quando a constante existia num config e não no outro.
+//
+// Lembrando que as duas instalações (raiz e 3.0) leem o MESMO config.php:
+// definir aqui vale pras duas de uma vez.
+define('POLARIS_LIVE_LOCATION_URL', 'https://SEU-SERVICO-LIVE-LOCATION.up.railway.app/');
+
 // --- Segurança / memória — [OBRIGATÓRIAS] ---
 // POLARIS_ENCRYPTION_KEY: criptografa o histórico de conversa salvo em
 // disco — usada em praticamente toda mensagem trocada, gere uma vez e

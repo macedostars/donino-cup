@@ -2935,7 +2935,13 @@ function AcessoDiretoView({ T, token }) {
       const resp = await fetch(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ acao: "criar_acesso_direto", nome, email }),
+        // O backend atende 'admin_criar_acesso_direto' — é esse o nome
+        // registrado em $ACOES_NIVEL_MINIMO e o único que tem handler. A
+        // tela mandava 'criar_acesso_direto' (sem o prefixo) desde sempre,
+        // então este botão nunca funcionou: a requisição não casava com
+        // handler nenhum, escorria pro fluxo de chat e voltava 400. Achado
+        // pela suíte que confere se toda ação da tela tem atendente.
+        body: JSON.stringify({ acao: "admin_criar_acesso_direto", nome, email }),
       });
       const data = await resp.json();
       if (data.ok) {

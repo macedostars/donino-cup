@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Contrato entre a tela e o backend: toda ação que o frontend chama tem
+# que existir do lado de cá.
+#
+# Esta suíte existe por causa de um erro meu, e é o tipo de erro que nada
+# mais neste repositório pegava. Ao juntar as duas linhagens (raiz e 3.0)
+# eu deixei cinco ações da raiz de fora — entre elas as duas do Live
+# Location. O efeito não era um erro: era ausência. O painel pergunta
+# 'live_location_disponivel' antes de desenhar o menu, não recebia
+# resposta de handler nenhum, e o item simplesmente não aparecia. Nada
+# quebrava, nada ia pro log de erro, nenhum teste falhava. A
+# funcionalidade só não existia — e só foi descoberta porque uma pessoa
+# olhou a tela e notou a falta.
+#
+# Teste estático de propósito: não sobe servidor, não precisa de token.
+# A pergunta é de existência, não de comportamento — quem cobre o
+# comportamento são as outras quinze suítes.
+#
+# Uso: bash tests/tela_backend_test.sh
+
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR" || exit 1
+
+FONTE="index-integrado.html"
+# Os pontos de entrada que atendem ação vinda da tela. Não é só o
+# polaris.php: cadastro e checkout têm os seus, e o Core roteia os dele.
+ATENDENTES="polaris.php cadastro.php checkout_self_service.php conectores.php"
+[ -d api/core ] && ATENDENTES="$ATENDENTES $(ls api/core/*.php 2>/dev/null | tr '\n' ' ')"
+
+echo "=== Toda ação chamada pela tela existe no backend ==="
+# Só o que vai mesmo pro corpo de uma requisição. Sem o filtro por
+# JSON.stringify, a extração pega também 'acao' usado como rótulo de
+# estado da própria tela (setConfirmandoReclassificar({acao:"promover"}),
+# por exemplo) e acusa órfã onde não há requisição nenhuma.
+ACOES=$(grep 'JSON.stringify' "$FONTE" | grep -oE 'acao: "[a-z_0-9]+"' | sed 's/acao: "//;s/"//' | sort -u)
+TOTAL=$(echo "$ACOES" | wc -l | tr -d ' ')
+echo "  (${TOTAL} ações distintas chamadas por $FONTE)"
+
+ORFAS=""
+for acao in $ACOES; do
+  if ! grep -qE "=== '${acao}'|'${acao}' *=>|\"${acao}\"" $ATENDENTES 2>/dev/null; then
+    ORFAS="$ORFAS $acao"
+  fi
+done
+check "nenhuma ação da tela ficou sem atendente" "" "$ORFAS"
+
+echo
+echo "=== As cinco que eu perdi na junção, nomeadas ==="
+# Nomear cada uma em vez de confiar só na varredura acima: se um dia a
+# extração por regex deixar de casar (mudou a forma de montar o corpo no
+# frontend, por exemplo), a varredura passa vazia e não acusa nada. Estas
+# linhas não dependem dela.
+for acao in live_location_disponivel live_location_verificar_acesso \
+            master_promover_admin master_rebaixar_admin master_restaurar_admin; do
+  check "$acao tem handler" "1" "$(grep -c "=== '${acao}'" polaris.php)"
+done
+check "meu_resumo_atividade tem handler" "1" "$(grep -c "=== 'meu_resumo_atividade'" polaris.php)"
+
+echo
+echo "=== Promover admin tem efeito real, não só grava no arquivo ==="
+# As duas metades vieram juntas da raiz. Sem a linha da autenticação, a
+# promoção grava master_admin:true e a pessoa continua admin comum — um
+# botão que responde "feito" e não faz nada.
+check "a auth do admin extra lê master_admin" "1" "$(grep -c "if (!empty(\$ae\['master_admin'\])) { \$currentUser\['master_admin'\] = true; }" polaris.php)"
+
+echo
+echo "=== O Live Location é area, não porta separada ==="
+check "usa a mesma polaris_usuario_tem_area dos jogos" "2" "$(grep -c 'polaris_usuario_tem_area($currentUser, POLARIS_AREA_LIVE_LOCATION)' polaris.php)"
+check "a constante da área existe" "1" "$(grep -c "define('POLARIS_AREA_LIVE_LOCATION'" polaris.php)"
+check "e a URL aparece no Diagnóstico de configuração" "1" "$(grep -c "POLARIS_LIVE_LOCATION_URL', 'tag'" polaris.php)"
+
+echo
+echo "=== O acesso direto manda o nome que o backend atende ==="
+# A tela mandava 'criar_acesso_direto' e o backend só atende
+# 'admin_criar_acesso_direto'. O botão nunca funcionou — nem aqui nem na
+# instalação da raiz, onde o mesmo par está em produção até hoje. Não dava
+# erro visível: a requisição escorria pro fluxo de chat e voltava 400.
+# São DOIS pontos que criam acesso direto (um manda 'email', outro manda
+# 'plano'). Um já usava o nome certo; o outro não — o que explica por que
+# ninguém percebeu antes: dependia de qual das duas telas a pessoa abrisse.
+check "os dois pontos usam admin_criar_acesso_direto" "2" "$(grep -c 'JSON.stringify({ acao: \"admin_criar_acesso_direto\"' index-integrado.html)"
+check "e não sobrou o nome antigo" "0" "$(grep -c 'acao: "criar_acesso_direto"' index-integrado.html)"
+
+resumo "Contrato tela <-> backend"
