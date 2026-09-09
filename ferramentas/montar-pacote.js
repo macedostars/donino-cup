@@ -43,6 +43,8 @@ const CONTEUDO = [
   ['sw.js',                            'sw.js',                            '3.0/'],
   ['icone-180.png',                    'icone-180.png',                    '3.0/'],
   ['icone-192.png',                    'icone-192.png',                    '3.0/'],
+  ['icone-512.png',                    'icone-512.png',                    '3.0/'],
+  ['icone-512-maskable.png',           'icone-512-maskable.png',           '3.0/'],
   ['videos/starspolaris-abertura.mp4', 'videos/starspolaris-abertura.mp4', '3.0/videos/'],
   ['polaris.php',                      'api/polaris.php',                  '3.0/api/'],
   ['estado.php',                       'api/estado.php',                   '3.0/api/'],
@@ -58,6 +60,17 @@ const JA_NO_SERVIDOR = [
   'videos/starspolaris-chat-bg.mp4',
   'mascote/',
 ];
+
+// Os três vídeos do mascote foram recomprimidos (metade do tamanho) e
+// PRECISAM ir junto desta vez, mesmo a pasta mascote/ estando declarada
+// como "já no servidor" — o que está lá agora é a versão antiga. O quarto
+// (nucleo-polaris.mp4) não é referenciado por nada e por isso não vai.
+const EXTRAS_DESTA_VEZ = [
+  ['mascote/nucleo-abertura-video.mp4', 'mascote/nucleo-abertura-video.mp4', '3.0/mascote/'],
+  ['mascote/nucleo-masculino.mp4',      'mascote/nucleo-masculino.mp4',      '3.0/mascote/'],
+  ['mascote/nucleo-feminino.mp4',       'mascote/nucleo-feminino.mp4',       '3.0/mascote/'],
+];
+CONTEUDO.push(...EXTRAS_DESTA_VEZ);
 
 // ------------------------------------------------------------------ deps
 // Só require/include com caminho literal em __DIR__ — que é como o
