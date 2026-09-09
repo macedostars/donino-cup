@@ -5560,7 +5560,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
             </div>
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.warn }}>Oi, eu sou o Polaris 👋</div>
-              <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs }}>Toca aqui e eu te explico cada parte do menu</div>
+              <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs }}>Toca aqui e eu te explico cada parte do menu</div>
             </div>
           </button>
         )}
@@ -5581,7 +5581,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
             }}
           >
             <span className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.accent }}>›</span>
-            <span className="polaris-mono" style={{ flex: 1, fontSize: T.tam.sm, color: T.muted }}>
+            <span style={{ flex: 1, fontSize: T.tam.sm, color: T.muted }}>
               Buscar tela, ação ou guia
             </span>
             <span className="polaris-mono" style={{
@@ -5607,7 +5607,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
                 {g.nome}
                 {grupoTemNovo(g.key) && <span style={{ width: 7, height: 7, borderRadius: T.raio.pill, background: T.premium, display: "inline-block" }} />}
               </div>
-              <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs }}>{g.desc}</div>
+              <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs }}>{g.desc}</div>
             </div>
             {g.key !== "painel" && <span style={{ color: T.faint, fontSize: T.tam.md }}>›</span>}
           </button>
@@ -6497,16 +6497,16 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
               </div>
               <div style={{ display: "flex", gap: T.esp.sm, width: "100%" }}>
                 {tourPasso > 0 && (
-                  <button onClick={() => setTourPasso((p) => p - 1)} className="polaris-mono" style={{ flex: 1, background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px", color: T.muted, fontSize: T.tam.sm, cursor: "pointer" }}>
+                  <button onClick={() => setTourPasso((p) => p - 1)} style={{ flex: 1, background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px", color: T.muted, fontSize: T.tam.sm, cursor: "pointer" }}>
                     ‹ Voltar
                   </button>
                 )}
                 {tourPasso < GUIA_TOUR.length - 1 ? (
-                  <button onClick={() => setTourPasso((p) => p + 1)} className="polaris-mono" style={{ flex: 1, background: T.accent, border: "none", borderRadius: T.raio.md, padding: "10px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+                  <button onClick={() => setTourPasso((p) => p + 1)} style={{ flex: 1, background: T.accent, border: "none", borderRadius: T.raio.md, padding: "10px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
                     Próximo ›
                   </button>
                 ) : (
-                  <button onClick={fecharTour} className="polaris-mono" style={{ flex: 1, background: T.accent, border: "none", borderRadius: T.raio.md, padding: "10px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+                  <button onClick={fecharTour} style={{ flex: 1, background: T.accent, border: "none", borderRadius: T.raio.md, padding: "10px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
                     Entendi ✓
                   </button>
                 )}
@@ -7996,7 +7996,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             </div>
             <div className="polaris-titulo-premium" style={{ fontSize: 26, fontWeight: 700 }}>POLARIS</div>
             {meuNome && (
-              <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.accent, marginTop: T.esp.xs, letterSpacing: "0.03em" }}>
+              <div style={{ fontSize: T.tam.xs, color: T.accent, marginTop: T.esp.xs, letterSpacing: "0.03em" }}>
                 {meuNome}
               </div>
             )}
@@ -8045,7 +8045,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                     <button
                       key={c.key}
                       onClick={() => abrirConfigPessoal(c.key)}
-                      className="polaris-mono"
+                     
                       style={{
                         width: "100%", display: "flex", alignItems: "center", gap: T.esp.sm, padding: "9px 10px",
                         border: "none", background: "transparent", borderRadius: T.raio.sm, cursor: "pointer",
@@ -8074,7 +8074,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                   <button
                     data-testid="trocar-de-conta"
                     onClick={() => { setMenuConfigAberto(false); onAuthFailure(); }}
-                    className="polaris-mono"
+                   
                     style={{
                       width: "100%", display: "flex", alignItems: "center", gap: T.esp.sm, padding: "9px 10px",
                       border: "none", background: "transparent", borderRadius: T.raio.sm, cursor: "pointer",
@@ -8087,7 +8087,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                   <button
                     data-testid="sair-da-conta"
                     onClick={() => { if (confirm("Sair dessa conta? Você pode entrar de novo com o mesmo ou outro token.")) { setMenuConfigAberto(false); onAuthFailure(); } }}
-                    className="polaris-mono"
+                   
                     style={{
                       width: "100%", display: "flex", alignItems: "center", gap: T.esp.sm, padding: "9px 10px",
                       border: "none", background: "transparent", borderRadius: T.raio.sm, cursor: "pointer",
@@ -8133,7 +8133,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             data-testid="botao-upgrade-chat"
             onClick={() => iniciarCheckoutUpgrade(PROXIMO_PLANO_UPGRADE[souPlano].id)}
             disabled={comprandoUpgrade}
-            className="polaris-mono"
+           
             style={{
               flexShrink: 0, background: T.accent, border: "none", borderRadius: T.raio.md, padding: "8px 14px",
               color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: comprandoUpgrade ? "default" : "pointer",
@@ -8145,7 +8145,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         </div>
       )}
       {erroUpgrade && (
-        <div className="polaris-mono" style={{ width: "100%", maxWidth: 480, fontSize: T.tam.xs, color: T.error, background: "rgba(193,68,60,0.1)", border: `1px solid ${T.error}`, borderRadius: T.raio.md, padding: "8px 12px", marginBottom: T.esp.sm }}>
+        <div style={{ width: "100%", maxWidth: 480, fontSize: T.tam.xs, color: T.error, background: "rgba(193,68,60,0.1)", border: `1px solid ${T.error}`, borderRadius: T.raio.md, padding: "8px 12px", marginBottom: T.esp.sm }}>
           {erroUpgrade}
         </div>
       )}
@@ -8153,7 +8153,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         <div
           data-testid="mensagem-retorno-upgrade"
           onClick={() => setMensagemRetornoUpgrade("")}
-          className="polaris-mono"
+         
           style={{ width: "100%", maxWidth: 480, fontSize: T.tam.xs, color: T.accent, background: "rgba(184,147,90,0.1)", border: `1px solid ${T.accent}`, borderRadius: T.raio.md, padding: "8px 12px", marginBottom: T.esp.sm, cursor: "pointer" }}
         >
           {mensagemRetornoUpgrade} <span style={{ opacity: 0.6 }}>(toca pra fechar)</span>
@@ -8258,7 +8258,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           </div>
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: T.tam.sm, fontWeight: 700, color: "#eaf4fb" }}>Oi, eu sou o Polaris 👋</div>
-            <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: "#8ea3ba", marginTop: T.esp.xs }}>Toca aqui e eu te explico cada parte do menu</div>
+            <div style={{ fontSize: T.tam.xs, color: "#8ea3ba", marginTop: T.esp.xs }}>Toca aqui e eu te explico cada parte do menu</div>
           </div>
         </button>
 
@@ -8276,7 +8276,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
               <g.Icon color="#eaf4fb" />
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: T.tam.md, fontWeight: 600, color: "#eaf4fb" }}>{g.nome}</div>
-                <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: "#8ea3ba", marginTop: T.esp.xs }}>{g.desc}</div>
+                <div style={{ fontSize: T.tam.xs, color: "#8ea3ba", marginTop: T.esp.xs }}>{g.desc}</div>
               </div>
               <span style={{ color: "#536a83", fontSize: T.tam.md }}>›</span>
             </button>
@@ -8291,7 +8291,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
               <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text }}>{conectorEditando.nome}</div>
               <button onClick={() => setConectorEditando(null)} style={{ background: "none", border: "none", cursor: "pointer" }}><IconFechar color={T.textIcon} /></button>
             </div>
-            <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.md }}>
+            <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.md }}>
               Suas credenciais ficam só com você, criptografadas — nem o admin lê direto.
             </div>
 
@@ -8303,12 +8303,12 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             )}
 
             {conectorEditando.chave === "google_sheets" && (
-              <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, marginBottom: T.esp.md, lineHeight: 1.6 }}>
+              <div style={{ fontSize: T.tam.xs, color: T.faint, marginBottom: T.esp.md, lineHeight: 1.6 }}>
                 Compartilha sua planilha (botão "Compartilhar") com o e-mail da conta de serviço que o admin configurou, com permissão de edição. Depois cola o ID da planilha aqui (a parte da URL entre "/d/" e "/edit").
               </div>
             )}
             {conectorEditando.chave === "gmail" && (
-              <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, marginBottom: T.esp.md, lineHeight: 1.6 }}>
+              <div style={{ fontSize: T.tam.xs, color: T.faint, marginBottom: T.esp.md, lineHeight: 1.6 }}>
                 Precisa ter a verificação em duas etapas ativada na sua conta Google. Depois, gera uma "senha de app" específica pro Polaris (link acima) — não é sua senha normal do Gmail.
               </div>
             )}
@@ -8940,7 +8940,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       {sugestoesPalavra.length > 0 && (
         <div style={{ width: "100%", maxWidth: 480, display: "flex", gap: T.esp.sm, marginTop: T.esp.sm, flexWrap: "wrap" }}>
           {sugestoesPalavra.map((p) => (
-            <button key={p} onClick={() => inserirPalavraSugerida(p)} className="polaris-mono" style={{
+            <button key={p} onClick={() => inserirPalavraSugerida(p)} style={{
               fontSize: T.tam.xs, padding: "6px 12px", borderRadius: T.raio.pill, cursor: "pointer",
               border: `1px solid ${T.accent}`, background: "rgba(184,147,90,0.12)", color: T.warn,
             }}>{p}</button>
@@ -8951,7 +8951,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       {textInput.length === 0 && sugestoesPalavra.length === 0 && (
         <div style={{ width: "100%", maxWidth: 480, display: "flex", gap: T.esp.sm, marginTop: T.esp.sm, flexWrap: "wrap" }}>
           {FRASES_COMUNS.map((f) => (
-            <button key={f} onClick={() => setTextInput(f + " ")} className="polaris-mono" style={{
+            <button key={f} onClick={() => setTextInput(f + " ")} style={{
               fontSize: T.tam.xs, padding: "6px 11px", borderRadius: T.raio.pill, cursor: "pointer",
               border: `1px solid ${T.border2}`, background: "transparent", color: T.muted,
             }}>{f}</button>
