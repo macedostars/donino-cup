@@ -2,7 +2,12 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<!-- maximum-scale saiu: ele bloqueia a pinça de aumentar. O iOS ignora
+     isso desde 2016, mas o Android obedece — e quem tem vista cansada
+     ficava sem poder aumentar a letra. viewport-fit=cover é o par do
+     safe-area-inset usado no CSS: sem ele, o env() devolve zero e a
+     folha continua passando por baixo da barra de gestos. -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>POLARIS — Central de Operações</title>
 
 <!-- PWA: permite instalar o Polaris na tela inicial -->
@@ -90,6 +95,53 @@
     100% { transform: rotate(35deg) translateX(240px); opacity: 0; }
   }
   .polaris-mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+
+  /* ============================================================
+     ESTRUTURA — o que era pixel fixo em estilo inline e por isso
+     nunca teve como responder ao tamanho da tela.
+     Regra: LAYOUT mora aqui, COR continua inline. A cor depende do
+     tema escolhido (são seis), e CSS não sabe qual é. O layout não
+     depende de tema nenhum, e é justamente o que precisava de
+     @media — que estilo inline não suporta.
+     ============================================================ */
+
+  /* A folha do painel: gaveta que sobe no celular, diálogo centrado
+     no computador. As 48 telas vivem dentro dela — era ela, sozinha,
+     que fazia o desktop parecer um celular esticado no meio do vazio. */
+  .polaris-folha-fundo { align-items: flex-end; }
+  .polaris-folha {
+    width: 100%;
+    max-width: 480px;
+    max-height: 80vh;
+    overflow-y: auto;
+    border-radius: 16px 16px 0 0;
+    /* O env() é o par do viewport-fit=cover lá em cima: sem os dois
+       juntos, a folha passa por baixo da barra de gestos do iPhone. */
+    padding: 18px 18px calc(28px + env(safe-area-inset-bottom, 0px));
+    animation: fadeUp 0.25s ease;
+  }
+  @media (min-width: 900px) {
+    .polaris-folha-fundo { align-items: center; }
+    .polaris-folha {
+      max-width: min(920px, 92vw);
+      max-height: 86vh;
+      border-radius: 16px;
+      padding: 26px 30px 30px;
+    }
+  }
+  @media (min-width: 1400px) {
+    .polaris-folha { max-width: 1040px; }
+  }
+
+  /* O topo do app desenha por baixo da barra de status no iPhone,
+     porque apple-mobile-web-app-status-bar-style é black-translucent.
+     Sem esta linha o cabeçalho fica atrás do relógio. */
+  .polaris-topo-seguro { padding-top: env(safe-area-inset-top, 0px); }
+
+  /* Alvo de toque: 44px é o mínimo que o dedo acerta sem erro. Vale
+     pra botão de verdade — selo e etiqueta continuam pequenos, que
+     ninguém toca neles. */
+  .polaris-toque { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
   /* Fonte de título premium/futurista (Tarefa 4) — só pra wordmark
      "POLARIS" e cabeçalhos de tela (login, chat, menu, dashboard,
      planos). Corpo de texto continua em Space Grotesk (já era a fonte
@@ -443,7 +495,29 @@ function montarPaleta(temaKey, modo) {
   const tema = TEMAS_NOMEADOS[temaKey] || TEMAS_NOMEADOS[TEMA_PADRAO];
   const paleta = tema[modo] || tema[MODO_PADRAO];
   const temGlow = typeof tema.glow === "object" ? !!tema.glow[modo] : !!tema.glow;
-  return { ...paleta, ...CORES_STATUS, _temaKey: temaKey, _modo: modo, _nomeTema: tema.nome, _glow: temGlow, _blur: !!tema.blur };
+  return {
+    ...paleta, ...CORES_STATUS,
+    // --- ESCALA ---------------------------------------------------
+    // Cor sempre veio daqui. Tamanho, espaço e raio não vinham de
+    // lugar nenhum: cada componente escolhia o seu, e o arquivo
+    // acumulou 24 tamanhos de fonte (com 10,5 · 11 · 11,5 · 12 · 12,5
+    // convivendo), 62 combinações de padding e 8 raios de borda.
+    //
+    // Meio ponto entre 11 e 11,5 o olho não distingue — mas o corpo
+    // sente que nada alinha e nada rima. Era isso o "embaraço visual",
+    // não a paleta.
+    //
+    // Cinco degraus, e a regra de qual usar:
+    //   xs  rótulo, selo, carimbo de hora, unidade
+    //   sm  texto corrido, campo, botão, linha de tabela
+    //   md  nome de item, título de bloco
+    //   lg  título de tela
+    //   xl  número que É a informação (saldo, percentual)
+    tam:  { xs: 11, sm: 13, md: 15, lg: 19, xl: 25 },
+    esp:  { xs: 4, sm: 8, md: 14, lg: 22, xl: 34 },
+    raio: { sm: 6, md: 10, pill: 999 },
+    _temaKey: temaKey, _modo: modo, _nomeTema: tema.nome, _glow: temGlow, _blur: !!tema.blur,
+  };
 }
 
 // Paleta Gelo Polar fixa (modo lua) — obrigatória em qualquer conteúdo
@@ -4608,7 +4682,7 @@ function PaletaComandos({ T, itens, grupos, aoFechar }) {
           width: "min(620px, 100%)",
           background: T.panel,
           border: `1px solid ${T.border}`,
-          borderRadius: 14,
+          borderRadius: T.raio.md,
           boxShadow: "0 24px 70px rgba(0,0,0,0.45)",
           overflow: "hidden",
           display: "flex", flexDirection: "column",
@@ -4616,7 +4690,7 @@ function PaletaComandos({ T, itens, grupos, aoFechar }) {
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 16px", borderBottom: `1px solid ${T.border}` }}>
-          <span className="polaris-mono" style={{ fontSize: 12, color: T.accent, letterSpacing: "0.1em" }}>›</span>
+          <span className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.accent, letterSpacing: "0.1em" }}>›</span>
           <input
             ref={campo}
             value={busca}
@@ -4627,17 +4701,17 @@ function PaletaComandos({ T, itens, grupos, aoFechar }) {
             className="polaris-mono"
             style={{
               flex: 1, background: "none", border: "none", outline: "none",
-              color: T.text, fontSize: 14,
+              color: T.text, fontSize: T.tam.md,
             }}
           />
-          <span className="polaris-mono" style={{ fontSize: 10, color: T.faint, whiteSpace: "nowrap" }}>
+          <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, whiteSpace: "nowrap" }}>
             esc pra fechar
           </span>
         </div>
 
         <div ref={listaRef} className="polaris-scroll" style={{ overflowY: "auto", padding: "6px 0" }}>
           {resultados.length === 0 && (
-            <div className="polaris-mono" style={{ padding: "22px 18px", fontSize: 12, color: T.muted, lineHeight: 1.7 }}>
+            <div className="polaris-mono" style={{ padding: "22px 18px", fontSize: T.tam.sm, color: T.muted, lineHeight: 1.7 }}>
               Nada com “{busca}”.
               <div style={{ color: T.faint, marginTop: 6 }}>
                 Tenta uma palavra do nome ou da descrição — “conta”, “log”, “pix”, “pontos”.
@@ -4662,12 +4736,12 @@ function PaletaComandos({ T, itens, grupos, aoFechar }) {
                 }}
               >
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 13.5, color: T.text, fontWeight: ativo ? 600 : 500 }}>
+                  <div style={{ fontSize: T.tam.md, color: T.text, fontWeight: ativo ? 600 : 500 }}>
                     {linha.it.nome}
                   </div>
                   {linha.it.detalhe && (
                     <div className="polaris-mono" style={{
-                      fontSize: 10.5, color: T.muted, marginTop: 2,
+                      fontSize: T.tam.xs, color: T.muted, marginTop: 2,
                       overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
                     }}>
                       {linha.it.detalhe}
@@ -4675,7 +4749,7 @@ function PaletaComandos({ T, itens, grupos, aoFechar }) {
                   )}
                 </div>
                 <div className="polaris-mono" style={{
-                  fontSize: 9.5, letterSpacing: "0.08em", textTransform: "uppercase",
+                  fontSize: T.tam.xs, letterSpacing: "0.08em", textTransform: "uppercase",
                   color: T.faint, whiteSpace: "nowrap",
                 }}>
                   {linha.grupo}
@@ -4687,7 +4761,7 @@ function PaletaComandos({ T, itens, grupos, aoFechar }) {
 
         <div className="polaris-mono" style={{
           padding: "8px 16px", borderTop: `1px solid ${T.border}`,
-          fontSize: 10, color: T.faint, display: "flex", gap: 14, flexWrap: "wrap",
+          fontSize: T.tam.xs, color: T.faint, display: "flex", gap: 14, flexWrap: "wrap",
         }}>
           <span>↑ ↓ navegar</span>
           <span>enter abrir</span>
@@ -5412,21 +5486,19 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
 
 
   return (
-    <div style={{
+    <div className="polaris-folha-fundo" style={{
       position: "fixed", inset: 0, background: "rgba(11,14,20,0.72)", backdropFilter: "blur(2px)",
-      display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 50,
+      display: "flex", justifyContent: "center", zIndex: 50,
     }} onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          width: "100%", maxWidth: 480, maxHeight: "80vh", overflowY: "auto",
           background: modo === "lua" ? "rgba(22,27,36,0.82)" : T.panel,
           backdropFilter: "blur(18px) saturate(150%)", WebkitBackdropFilter: "blur(18px) saturate(150%)",
-          borderTop: `1px solid ${T.border}`, borderLeft: `1px solid ${T.border}`, borderRight: `1px solid ${T.border}`,
-          borderRadius: "16px 16px 0 0", padding: "18px 18px 28px", animation: "fadeUp 0.25s ease",
+          border: `1px solid ${T.border}`,
           boxShadow: "0 -8px 40px rgba(0,0,0,0.35)",
         }}
-        className="polaris-scroll"
+        className="polaris-scroll polaris-folha"
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <div className="polaris-mono" style={{ fontSize: 11, letterSpacing: "0.2em", color: T.muted, textTransform: "uppercase" }}>
@@ -7863,7 +7935,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         </React.Fragment>
       )}
       {/* Header */}
-      <div style={{ width: "100%", maxWidth: 480, display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
+      <div className="polaris-topo-seguro" style={{ width: "100%", maxWidth: 480, display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
           <button
             onClick={() => setMenuAberto(true)}
@@ -8938,20 +9010,20 @@ function RecompensasView({ T, token, souAdmin }) {
     setOcupado(null);
   };
 
-  const caixa = { background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12, padding: "16px 18px", marginBottom: 14 };
-  const campo = { background: "none", border: `1px solid ${T.border}`, borderRadius: 6, padding: "7px 9px", color: T.text, fontSize: 11.5 };
+  const caixa = { background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "16px 18px", marginBottom: 14 };
+  const campo = { background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.sm, padding: "7px 9px", color: T.text, fontSize: T.tam.sm };
   const botao = (cor, on) => ({
-    background: "none", border: `1px solid ${cor}`, borderRadius: 8, padding: "8px 15px",
-    color: cor, fontSize: 11.5, fontWeight: 700, cursor: on ? "pointer" : "default", opacity: on ? 1 : 0.4,
+    background: "none", border: `1px solid ${cor}`, borderRadius: T.raio.md, padding: "8px 15px",
+    color: cor, fontSize: T.tam.sm, fontWeight: 700, cursor: on ? "pointer" : "default", opacity: on ? 1 : 0.4,
   });
 
-  if (carregando) return <div className="polaris-mono" style={{ fontSize: 12, color: T.muted, padding: 20 }}>Carregando…</div>;
+  if (carregando) return <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.muted, padding: 20 }}>Carregando…</div>;
 
   return (
     <div style={{ padding: "0 4px" }}>
-      {erro && <div className="polaris-mono" style={{ fontSize: 11.5, color: T.error, marginBottom: 12 }}>✕ {erro}</div>}
+      {erro && <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.error, marginBottom: 12 }}>✕ {erro}</div>}
       {aviso && (
-        <div className="polaris-mono" style={{ fontSize: 11.5, lineHeight: 1.7, marginBottom: 14, color: aviso.ok ? T.successDot : T.error }}>
+        <div className="polaris-mono" style={{ fontSize: T.tam.sm, lineHeight: 1.7, marginBottom: 14, color: aviso.ok ? T.successDot : T.error }}>
           {aviso.ok ? "✓ " : "✕ "}{aviso.texto}
         </div>
       )}
@@ -8959,10 +9031,10 @@ function RecompensasView({ T, token, souAdmin }) {
       {/* Saldo e resgate */}
       <div style={caixa}>
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 10 }}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: T.text }}>Meus pontos</div>
-          <div className="polaris-mono" style={{ fontSize: 20, color: T.accent, fontWeight: 700 }}>{saldo === null ? "—" : saldo}</div>
+          <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text }}>Meus pontos</div>
+          <div className="polaris-mono" style={{ fontSize: T.tam.lg, color: T.accent, fontWeight: 700 }}>{saldo === null ? "—" : saldo}</div>
         </div>
-        <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 14 }}>
+        <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.7, marginBottom: 14 }}>
           Pontos viram saldo extra — crédito de uso de IA, em reais. O servidor faz a conta na hora do
           resgate e devolve o valor exato; a tela não repete a taxa, justamente pra ela nunca discordar dele.
         </div>
@@ -8984,15 +9056,15 @@ function RecompensasView({ T, token, souAdmin }) {
 
       {/* Código de indicação */}
       <div style={caixa}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 8 }}>Meu código de indicação</div>
-        <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 12 }}>
+        <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text, marginBottom: 8 }}>Meu código de indicação</div>
+        <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.7, marginBottom: 12 }}>
           Um código só, seu, reutilizável pra quantas indicações você fizer — não é de uso único. Quem se
           cadastrar usando ele entra na sua lista abaixo.
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <div className="polaris-mono" style={{
-            fontSize: 15, fontWeight: 700, color: T.accent, letterSpacing: 1,
-            border: `1px dashed ${T.border}`, borderRadius: 8, padding: "8px 14px",
+            fontSize: T.tam.md, fontWeight: 700, color: T.accent, letterSpacing: 1,
+            border: `1px dashed ${T.border}`, borderRadius: T.raio.md, padding: "8px 14px",
           }}>
             {codigo || "—"}
           </div>
@@ -9007,14 +9079,14 @@ function RecompensasView({ T, token, souAdmin }) {
 
       {/* Minhas indicações */}
       <div style={caixa}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 10 }}>
-          Minhas indicações <span className="polaris-mono" style={{ fontSize: 11, color: T.faint, fontWeight: 400 }}>({minhas.length})</span>
+        <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text, marginBottom: 10 }}>
+          Minhas indicações <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, fontWeight: 400 }}>({minhas.length})</span>
         </div>
         {minhas.length === 0 ? (
-          <div className="polaris-mono" style={{ fontSize: 11, color: T.faint }}>Ninguém usou seu código ainda.</div>
+          <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint }}>Ninguém usou seu código ainda.</div>
         ) : (
           <div style={{ overflowX: "auto" }}>
-            <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, color: T.text }}>
+            <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: T.tam.xs, color: T.text }}>
               <tbody>
                 {minhas.map((i, n) => (
                   <tr key={n} style={{ borderBottom: `1px solid ${T.border}` }}>
@@ -9033,14 +9105,14 @@ function RecompensasView({ T, token, souAdmin }) {
 
       {souAdmin && (
         <>
-          <div style={{ fontSize: 12, fontWeight: 700, color: T.faint, margin: "22px 0 10px", letterSpacing: 0.5 }}>
+          <div style={{ fontSize: T.tam.sm, fontWeight: 700, color: T.faint, margin: "22px 0 10px", letterSpacing: 0.5 }}>
             SÓ ADMIN
           </div>
 
           {/* Cashback manual */}
           <div style={caixa}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 8 }}>Creditar pontos na mão</div>
-            <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 12 }}>
+            <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text, marginBottom: 8 }}>Creditar pontos na mão</div>
+            <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.7, marginBottom: 12 }}>
               Compra fora do fluxo automático, promoção ou compensação. Fica na auditoria com o motivo.
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
@@ -9066,18 +9138,18 @@ function RecompensasView({ T, token, souAdmin }) {
 
           {/* Todas as indicações */}
           <div style={caixa}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 8 }}>
-              Todas as indicações <span className="polaris-mono" style={{ fontSize: 11, color: T.faint, fontWeight: 400 }}>({(todas || []).length})</span>
+            <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text, marginBottom: 8 }}>
+              Todas as indicações <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, fontWeight: 400 }}>({(todas || []).length})</span>
             </div>
-            <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 12 }}>
+            <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.7, marginBottom: 12 }}>
               Confirmar a conversão credita os pontos pra quem indicou. É idempotente: a mesma indicação
               não paga duas vezes, mesmo se você clicar de novo.
             </div>
             {(todas || []).length === 0 ? (
-              <div className="polaris-mono" style={{ fontSize: 11, color: T.faint }}>Nenhuma indicação registrada ainda.</div>
+              <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint }}>Nenhuma indicação registrada ainda.</div>
             ) : (
               <div style={{ overflowX: "auto" }}>
-                <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, color: T.text }}>
+                <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: T.tam.xs, color: T.text }}>
                   <thead>
                     <tr style={{ color: T.faint, borderBottom: `1px solid ${T.border}` }}>
                       <th style={{ textAlign: "left", padding: "6px 8px 6px 0" }}>indicou</th>
@@ -9103,8 +9175,8 @@ function RecompensasView({ T, token, souAdmin }) {
                                       data-testid={"botao-converter-" + i.indicado_slug}
                                       className="polaris-mono"
                                       style={{
-                                        background: "none", border: `1px solid ${T.accent}`, borderRadius: 6,
-                                        padding: "4px 10px", color: T.accent, fontSize: 10.5, fontWeight: 700,
+                                        background: "none", border: `1px solid ${T.accent}`, borderRadius: T.raio.sm,
+                                        padding: "4px 10px", color: T.accent, fontSize: T.tam.xs, fontWeight: 700,
                                         cursor: ocupado === null ? "pointer" : "default", opacity: ocupado === null ? 1 : 0.4,
                                       }}>
                                 {ocupado === chave ? "confirmando…" : "confirmar conversão"}
@@ -9242,12 +9314,12 @@ function CartaoBrick({ T, token, valor, email, onPagar, onErro }) {
   return (
     <div>
       {estado === "carregando" && (
-        <div className="polaris-mono" style={{ fontSize: 11.5, color: T.muted, padding: "10px 0" }}>
+        <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.muted, padding: "10px 0" }}>
           Carregando o formulário seguro da MercadoPago…
         </div>
       )}
       {estado === "erro" && (
-        <div className="polaris-mono" style={{ fontSize: 11.5, color: T.error, lineHeight: 1.7, padding: "10px 0" }}>
+        <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.error, lineHeight: 1.7, padding: "10px 0" }}>
           ✕ {detalhe}
         </div>
       )}
@@ -9330,11 +9402,11 @@ function CobrancasView({ T, token }) {
     setOcupado(false);
   };
 
-  const caixa = { background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12, padding: "16px 18px", marginBottom: 14 };
-  const campo = { background: "none", border: `1px solid ${T.border}`, borderRadius: 6, padding: "7px 9px", color: T.text, fontSize: 11.5 };
+  const caixa = { background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "16px 18px", marginBottom: 14 };
+  const campo = { background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.sm, padding: "7px 9px", color: T.text, fontSize: T.tam.sm };
   const botao = (on) => ({
-    background: "none", border: `1px solid ${T.accent}`, borderRadius: 8, padding: "8px 15px",
-    color: T.accent, fontSize: 11.5, fontWeight: 700, cursor: on ? "pointer" : "default", opacity: on ? 1 : 0.4,
+    background: "none", border: `1px solid ${T.accent}`, borderRadius: T.raio.md, padding: "8px 15px",
+    color: T.accent, fontSize: T.tam.sm, fontWeight: 700, cursor: on ? "pointer" : "default", opacity: on ? 1 : 0.4,
   });
   const seletorPessoa = (v, set, testid) => (
     <select value={v} onChange={(e) => set(e.target.value)} data-testid={testid}
@@ -9365,7 +9437,7 @@ function CobrancasView({ T, token }) {
                   data-testid={"aba-cobranca-" + a.key}
                   className="polaris-mono"
                   style={{
-                    background: "none", borderRadius: 999, padding: "6px 14px", fontSize: 11.5, cursor: "pointer",
+                    background: "none", borderRadius: T.raio.pill, padding: "6px 14px", fontSize: T.tam.sm, cursor: "pointer",
                     border: aba === a.key ? `1px solid ${T.accent}` : `1px solid ${T.border}`,
                     color: aba === a.key ? T.accent : T.muted, fontWeight: aba === a.key ? 700 : 400,
                   }}>
@@ -9376,8 +9448,8 @@ function CobrancasView({ T, token }) {
 
       {aba === "link" && (
         <div style={caixa}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 8 }}>Link de pagamento de plano</div>
-          <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 14 }}>
+          <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text, marginBottom: 8 }}>Link de pagamento de plano</div>
+          <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.7, marginBottom: 14 }}>
             Gera um link da MercadoPago pra pessoa pagar um plano. Quando ela pagar, o webhook credita o
             saldo e troca o plano sozinho. Valor em branco usa o preço fechado do plano.
             Prazo em branco = link sem expiração.
@@ -9405,8 +9477,8 @@ function CobrancasView({ T, token }) {
 
       {aba === "pix" && (
         <div style={caixa}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 8 }}>Cobrança Pix</div>
-          <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 14 }}>
+          <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text, marginBottom: 8 }}>Cobrança Pix</div>
+          <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.7, marginBottom: 14 }}>
             Devolve o QR code e o copia-e-cola na hora. O e-mail é obrigatório — é para onde a MercadoPago
             manda a cobrança.
           </div>
@@ -9432,8 +9504,8 @@ function CobrancasView({ T, token }) {
 
       {aba === "checkout" && (
         <div style={caixa}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 8 }}>Checkout de itens</div>
-          <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 14 }}>
+          <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text, marginBottom: 8 }}>Checkout de itens</div>
+          <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.7, marginBottom: 14 }}>
             Vários itens num link só — é o caminho pra loja. Item sem valor maior que zero o servidor
             descarta sozinho.
           </div>
@@ -9459,7 +9531,7 @@ function CobrancasView({ T, token }) {
               {ckItens.length > 1 && (
                 <button onClick={() => setCkItens((x) => x.filter((_, i) => i !== n))}
                         className="polaris-mono"
-                        style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: 6, padding: "6px 10px", color: T.muted, fontSize: 11, cursor: "pointer" }}>
+                        style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.sm, padding: "6px 10px", color: T.muted, fontSize: T.tam.xs, cursor: "pointer" }}>
                   −
                 </button>
               )}
@@ -9469,7 +9541,7 @@ function CobrancasView({ T, token }) {
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
             <button onClick={() => setCkItens((x) => [...x, { titulo: "", quantidade: 1, valor_unitario: "" }])}
                     className="polaris-mono"
-                    style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: 8, padding: "8px 14px", color: T.muted, fontSize: 11.5, cursor: "pointer" }}>
+                    style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "8px 14px", color: T.muted, fontSize: T.tam.sm, cursor: "pointer" }}>
               + item
             </button>
             <button onClick={() => executar({
@@ -9486,7 +9558,7 @@ function CobrancasView({ T, token }) {
                     style={botao(!ocupado && !!ckPessoa && ckItens.some((i) => parseFloat(i.valor_unitario) > 0))}>
               {ocupado ? "Gerando…" : "Gerar checkout"}
             </button>
-            <span className="polaris-mono" style={{ fontSize: 11, color: T.faint }}>
+            <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint }}>
               total R$ {ckItens.reduce((s, i) => s + (parseFloat(i.valor_unitario) || 0) * (parseInt(i.quantidade, 10) || 1), 0).toFixed(2)}
             </span>
           </div>
@@ -9496,8 +9568,8 @@ function CobrancasView({ T, token }) {
 
       {aba === "cartao" && (
         <div style={caixa}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 8 }}>Cobrança no cartão</div>
-          <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 14 }}>
+          <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text, marginBottom: 8 }}>Cobrança no cartão</div>
+          <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.7, marginBottom: 14 }}>
             Os campos do cartão são desenhados pela própria MercadoPago, dentro de iframes dela. O número e o
             CVV não passam por este servidor em momento nenhum — o que chega aqui é um token de uso único.
             É isso que mantém a hospedagem fora do escopo PCI.
@@ -9532,7 +9604,7 @@ function CobrancasView({ T, token }) {
                     Preencher o cartão — R$ {Number(valorFinal || 0).toFixed(2)}
                   </button>
                   {!pronto && (
-                    <div className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, marginTop: 8 }}>
+                    <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, marginTop: 8 }}>
                       Escolhe a pessoa e o e-mail primeiro. O valor em branco usa o preço fechado do plano.
                     </div>
                   )}
@@ -9541,11 +9613,11 @@ function CobrancasView({ T, token }) {
             }
             return (
               <div>
-                <div className="polaris-mono" style={{ fontSize: 11.5, color: T.text, marginBottom: 12 }}>
+                <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.text, marginBottom: 12 }}>
                   Cobrando <b>R$ {Number(valorFinal).toFixed(2)}</b> de {ctPessoa} · plano {ctPlano}
                   <button onClick={() => setCtAberto(false)}
                           className="polaris-mono"
-                          style={{ marginLeft: 10, background: "none", border: `1px solid ${T.border}`, borderRadius: 6, padding: "4px 10px", color: T.muted, fontSize: 10.5, cursor: "pointer" }}>
+                          style={{ marginLeft: 10, background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.sm, padding: "4px 10px", color: T.muted, fontSize: T.tam.xs, cursor: "pointer" }}>
                     trocar
                   </button>
                 </div>
@@ -9584,20 +9656,20 @@ function CobrancasView({ T, token }) {
       )}
 
       {erro && (
-        <div className="polaris-mono" style={{ fontSize: 11.5, color: T.error, lineHeight: 1.7, marginBottom: 14, wordBreak: "break-word" }}>
+        <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.error, lineHeight: 1.7, marginBottom: 14, wordBreak: "break-word" }}>
           ✕ {erro}
         </div>
       )}
 
       {resultado && (
         <div style={{ ...caixa, border: `1px solid ${T.successDot}` }}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: T.successDot, marginBottom: 10 }}>Criado</div>
+          <div style={{ fontSize: T.tam.sm, fontWeight: 700, color: T.successDot, marginBottom: 10 }}>Criado</div>
 
           {resultado.status && (
-            <div className="polaris-mono" style={{ fontSize: 12, marginBottom: 12, lineHeight: 1.7 }}>
+            <div className="polaris-mono" style={{ fontSize: T.tam.sm, marginBottom: 12, lineHeight: 1.7 }}>
               <span style={{ color: T.faint }}>situação: </span>
               <b style={{ color: resultado.status === "approved" ? T.successDot : T.accent }}>{resultado.status}</b>
-              <div style={{ fontSize: 10.5, color: T.faint, marginTop: 4 }}>
+              <div style={{ fontSize: T.tam.xs, color: T.faint, marginTop: 4 }}>
                 {resultado.status === "approved"
                   ? "Aprovada na hora. Quem credita o saldo e troca o plano é o webhook, não esta tela."
                   : "Ainda em análise da MercadoPago. Nada foi creditado — o webhook credita quando (e se) ela aprovar."}
@@ -9607,30 +9679,30 @@ function CobrancasView({ T, token }) {
                     {resultado.qr_code_base64 && (
             <div style={{ marginBottom: 12 }}>
               <img src={"data:image/png;base64," + resultado.qr_code_base64} alt="QR code do Pix"
-                   style={{ width: 190, height: 190, background: "#fff", padding: 8, borderRadius: 8 }} />
+                   style={{ width: 190, height: 190, background: "#fff", padding: 8, borderRadius: T.raio.md }} />
             </div>
           )}
           {resultado.qr_code_copia_cola && (
             <div style={{ marginBottom: 12 }}>
-              <div className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, marginBottom: 4 }}>copia e cola:</div>
+              <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, marginBottom: 4 }}>copia e cola:</div>
               <div className="polaris-mono" style={{
-                fontSize: 10.5, color: T.text, background: T.panel, border: `1px solid ${T.border}`,
-                borderRadius: 6, padding: "8px 10px", wordBreak: "break-all", lineHeight: 1.5,
+                fontSize: T.tam.xs, color: T.text, background: T.panel, border: `1px solid ${T.border}`,
+                borderRadius: T.raio.sm, padding: "8px 10px", wordBreak: "break-all", lineHeight: 1.5,
               }}>
                 {resultado.qr_code_copia_cola}
               </div>
               <button onClick={() => navigator.clipboard && navigator.clipboard.writeText(resultado.qr_code_copia_cola)}
                       className="polaris-mono"
-                      style={{ marginTop: 6, background: "none", border: `1px solid ${T.border}`, borderRadius: 6, padding: "5px 11px", color: T.muted, fontSize: 10.5, cursor: "pointer" }}>
+                      style={{ marginTop: 6, background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.sm, padding: "5px 11px", color: T.muted, fontSize: T.tam.xs, cursor: "pointer" }}>
                 Copiar código
               </button>
             </div>
           )}
           {(resultado.init_point || resultado.link) && (
             <div style={{ marginBottom: 10 }}>
-              <div className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, marginBottom: 4 }}>link:</div>
+              <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, marginBottom: 4 }}>link:</div>
               <a href={resultado.init_point || resultado.link} target="_blank" rel="noreferrer"
-                 className="polaris-mono" style={{ fontSize: 11, color: T.accent, wordBreak: "break-all" }}>
+                 className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.accent, wordBreak: "break-all" }}>
                 {resultado.init_point || resultado.link}
               </a>
             </div>
@@ -9639,12 +9711,12 @@ function CobrancasView({ T, token }) {
           {/* A resposta crua fica disponível: quando algo der errado com a
               MercadoPago, é ela que responde, não a minha versão dela. */}
           <details style={{ marginTop: 8 }}>
-            <summary className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, cursor: "pointer" }}>
+            <summary className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, cursor: "pointer" }}>
               resposta completa da MercadoPago
             </summary>
             <pre className="polaris-mono" style={{
-              fontSize: 10, color: T.muted, background: T.panel, border: `1px solid ${T.border}`,
-              borderRadius: 6, padding: 10, marginTop: 6, overflowX: "auto", lineHeight: 1.5,
+              fontSize: T.tam.xs, color: T.muted, background: T.panel, border: `1px solid ${T.border}`,
+              borderRadius: T.raio.sm, padding: 10, marginTop: 6, overflowX: "auto", lineHeight: 1.5,
             }}>{JSON.stringify(resultado, null, 2)}</pre>
           </details>
         </div>
@@ -9652,14 +9724,14 @@ function CobrancasView({ T, token }) {
 
       {/* Histórico */}
       <div style={caixa}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 10 }}>
-          Links e checkouts gerados <span className="polaris-mono" style={{ fontSize: 11, color: T.faint, fontWeight: 400 }}>({links.length})</span>
+        <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text, marginBottom: 10 }}>
+          Links e checkouts gerados <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, fontWeight: 400 }}>({links.length})</span>
         </div>
         {links.length === 0 ? (
-          <div className="polaris-mono" style={{ fontSize: 11, color: T.faint }}>Nenhum ainda.</div>
+          <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint }}>Nenhum ainda.</div>
         ) : (
           <div style={{ overflowX: "auto" }}>
-            <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, color: T.text }}>
+            <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: T.tam.xs, color: T.text }}>
               <thead>
                 <tr style={{ color: T.faint, borderBottom: `1px solid ${T.border}` }}>
                   <th style={{ textAlign: "left", padding: "6px 8px 6px 0" }}>quando</th>
@@ -9685,7 +9757,7 @@ function CobrancasView({ T, token }) {
         )}
       </div>
 
-      <div className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, lineHeight: 1.7, marginTop: 4 }}>
+      <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, lineHeight: 1.7, marginTop: 4 }}>
         <b>Sobre o cartão:</b> os campos são da MercadoPago, dentro de iframes dela. O número e o CVV não
         chegam a este servidor — só um token de uso único. Se a aba disser que falta configurar, é a
         MERCADOPAGO_PUBLIC_KEY que não está no config.php; ela é pública por definição e diferente do
@@ -9766,15 +9838,15 @@ function MonitoramentoView({ T, token }) {
   };
 
   if (carregando && !dados) {
-    return <div className="polaris-mono" style={{ fontSize: 12, color: T.muted, padding: 20 }}>Carregando o checklist…</div>;
+    return <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.muted, padding: 20 }}>Carregando o checklist…</div>;
   }
   if (erro && !dados) {
-    return <div className="polaris-mono" style={{ fontSize: 12, color: T.error, padding: 20 }}>✕ {erro}</div>;
+    return <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.error, padding: 20 }}>✕ {erro}</div>;
   }
   if (!dados) return null;
 
   const barra = (pct, cor) => (
-    <div style={{ height: 6, borderRadius: 3, background: T.border, overflow: "hidden", flex: 1 }}>
+    <div style={{ height: 6, borderRadius: T.raio.sm, background: T.border, overflow: "hidden", flex: 1 }}>
       <div style={{ height: "100%", width: pct + "%", background: cor, transition: "width .25s" }} />
     </div>
   );
@@ -9783,26 +9855,26 @@ function MonitoramentoView({ T, token }) {
     <div style={{ padding: "0 4px" }}>
       {/* Progresso geral: o número que responde "falta muito?" sem ler nada */}
       <div style={{
-        background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12,
+        background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md,
         padding: "16px 18px", marginBottom: 18,
       }}>
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 10 }}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: T.text }}>Plano de Execução</div>
-          <div className="polaris-mono" style={{ fontSize: 12, color: T.accent, fontWeight: 700 }}>
+          <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text }}>Plano de Execução</div>
+          <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.accent, fontWeight: 700 }}>
             {dados.percentual_geral}%
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
           {barra(dados.percentual_geral, dados.percentual_geral === 100 ? T.successDot : T.accent)}
         </div>
-        <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7 }}>
+        <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.7 }}>
           {dados.total_concluidos} de {dados.total_itens} itens concluídos, em {(dados.secoes || []).length} etapas.
           Instalação de câmeras, NVR, rede e a vistoria de conformidade.
         </div>
       </div>
 
       {erro && (
-        <div className="polaris-mono" style={{ fontSize: 11.5, color: T.error, marginBottom: 12 }}>✕ {erro}</div>
+        <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.error, marginBottom: 12 }}>✕ {erro}</div>
       )}
 
       {(dados.secoes || []).map((secao) => {
@@ -9810,7 +9882,7 @@ function MonitoramentoView({ T, token }) {
         const completa = secao.percentual === 100;
         return (
           <div key={secao.id} style={{
-            border: `1px solid ${completa ? T.successDot : T.border}`, borderRadius: 12,
+            border: `1px solid ${completa ? T.successDot : T.border}`, borderRadius: T.raio.md,
             marginBottom: 10, overflow: "hidden",
           }}>
             <div
@@ -9818,10 +9890,10 @@ function MonitoramentoView({ T, token }) {
               style={{ padding: "13px 16px", cursor: "pointer", background: T.panelAlt }}
             >
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 8 }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: completa ? T.successDot : T.text }}>
+                <div style={{ fontSize: T.tam.sm, fontWeight: 700, color: completa ? T.successDot : T.text }}>
                   {completa ? "✓ " : ""}{secao.titulo}
                 </div>
-                <div className="polaris-mono" style={{ fontSize: 11, color: T.faint, whiteSpace: "nowrap" }}>
+                <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, whiteSpace: "nowrap" }}>
                   {secao.itens.filter((i) => i.concluido).length}/{secao.itens.length}
                 </div>
               </div>
@@ -9841,19 +9913,19 @@ function MonitoramentoView({ T, token }) {
                           onClick={() => !emCurso && marcar(secao.id, item, !item.concluido)}
                           data-testid={"monit-item-" + chave}
                           style={{
-                            width: 17, height: 17, minWidth: 17, marginTop: 1, borderRadius: 4,
+                            width: 17, height: 17, minWidth: 17, marginTop: 1, borderRadius: T.raio.sm,
                             border: `1px solid ${item.concluido ? T.successDot : T.border2 || T.border}`,
                             background: item.concluido ? T.successDot : "none",
                             cursor: emCurso ? "wait" : "pointer",
                             display: "flex", alignItems: "center", justifyContent: "center",
-                            color: T.panelAlt, fontSize: 11, fontWeight: 700, opacity: emCurso ? 0.4 : 1,
+                            color: T.panelAlt, fontSize: T.tam.xs, fontWeight: 700, opacity: emCurso ? 0.4 : 1,
                           }}
                         >
                           {item.concluido ? "✓" : ""}
                         </div>
                         <div style={{ flex: 1 }}>
                           <div className="polaris-mono" style={{
-                            fontSize: 11.5, lineHeight: 1.65,
+                            fontSize: T.tam.sm, lineHeight: 1.65,
                             color: item.concluido ? T.muted : T.text,
                             textDecoration: item.concluido ? "line-through" : "none",
                           }}>
@@ -9861,12 +9933,12 @@ function MonitoramentoView({ T, token }) {
                           </div>
 
                           {item.concluido && item.marcado_por && (
-                            <div className="polaris-mono" style={{ fontSize: 10, color: T.faint, marginTop: 3 }}>
+                            <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, marginTop: 3 }}>
                               {item.marcado_por} · {item.marcado_em}
                             </div>
                           )}
                           {item.observacao && (
-                            <div className="polaris-mono" style={{ fontSize: 10.5, color: T.muted, marginTop: 4, lineHeight: 1.6 }}>
+                            <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, marginTop: 4, lineHeight: 1.6 }}>
                               <span style={{ color: T.faint }}>obs: </span>{item.observacao}
                             </div>
                           )}
@@ -9881,8 +9953,8 @@ function MonitoramentoView({ T, token }) {
                                 data-testid="monit-campo-obs"
                                 className="polaris-mono"
                                 style={{
-                                  background: "none", border: `1px solid ${T.border}`, borderRadius: 6,
-                                  padding: "6px 8px", color: T.text, fontSize: 11, width: "100%", maxWidth: 420,
+                                  background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.sm,
+                                  padding: "6px 8px", color: T.text, fontSize: T.tam.xs, width: "100%", maxWidth: 420,
                                 }}
                               />
                               <div style={{ marginTop: 6 }}>
@@ -9891,8 +9963,8 @@ function MonitoramentoView({ T, token }) {
                                   disabled={emCurso || !obsTexto.trim()}
                                   className="polaris-mono"
                                   style={{
-                                    background: "none", border: `1px solid ${T.accent}`, borderRadius: 6,
-                                    padding: "5px 11px", color: T.accent, fontSize: 10.5, fontWeight: 700,
+                                    background: "none", border: `1px solid ${T.accent}`, borderRadius: T.raio.sm,
+                                    padding: "5px 11px", color: T.accent, fontSize: T.tam.xs, fontWeight: 700,
                                     cursor: obsTexto.trim() ? "pointer" : "default",
                                     opacity: obsTexto.trim() ? 1 : 0.4, marginRight: 6,
                                   }}
@@ -9903,8 +9975,8 @@ function MonitoramentoView({ T, token }) {
                                   onClick={() => { setObsAberta(null); setObsTexto(""); }}
                                   className="polaris-mono"
                                   style={{
-                                    background: "none", border: `1px solid ${T.border}`, borderRadius: 6,
-                                    padding: "5px 11px", color: T.muted, fontSize: 10.5, cursor: "pointer",
+                                    background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.sm,
+                                    padding: "5px 11px", color: T.muted, fontSize: T.tam.xs, cursor: "pointer",
                                   }}
                                 >
                                   Cancelar
@@ -9915,7 +9987,7 @@ function MonitoramentoView({ T, token }) {
                             <div
                               onClick={() => { setObsAberta(chave); setObsTexto(item.observacao || ""); }}
                               className="polaris-mono"
-                              style={{ fontSize: 10, color: T.faint, marginTop: 4, cursor: "pointer", display: "inline-block" }}
+                              style={{ fontSize: T.tam.xs, color: T.faint, marginTop: 4, cursor: "pointer", display: "inline-block" }}
                             >
                               {item.observacao ? "editar observação" : "+ observação"}
                             </div>
@@ -9931,7 +10003,7 @@ function MonitoramentoView({ T, token }) {
         );
       })}
 
-      <div className="polaris-mono" style={{ fontSize: 10.5, color: T.faint, lineHeight: 1.7, marginTop: 16 }}>
+      <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, lineHeight: 1.7, marginTop: 16 }}>
         A lista de itens é fixa — vem do Plano de Execução e não se edita por aqui. O que fica guardado é o
         status de cada item, quem marcou, quando, e a observação. Cada marcação vai pra auditoria.
         <br />
@@ -9984,31 +10056,31 @@ function LimpezaArquivadosView({ T, token }) {
   };
 
   const botao = (cor) => ({
-    background: "none", border: `1px solid ${cor}`, borderRadius: 8,
-    padding: "9px 16px", color: cor, fontSize: 12, fontWeight: 700,
+    background: "none", border: `1px solid ${cor}`, borderRadius: T.raio.md,
+    padding: "9px 16px", color: cor, fontSize: T.tam.sm, fontWeight: 700,
     cursor: ocupado ? "default" : "pointer", opacity: ocupado ? 0.4 : 1, marginRight: 8,
   });
 
   return (
     <div style={{
-      background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: 12,
+      background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md,
       padding: "16px 18px", marginBottom: 14,
     }}>
-      <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 8 }}>
+      <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text, marginBottom: 8 }}>
         Limpar os logs já arquivados
       </div>
-      <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 6 }}>
+      <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.7, marginBottom: 6 }}>
         Arquivar nunca apaga — renomeia com a data e começa um novo. O efeito colateral é que os
         <span style={{ color: T.accent }}> error.log-2026-…</span> se acumulam para sempre, e em hospedagem
         compartilhada disco tem cota.
       </div>
-      <div className="polaris-mono" style={{ fontSize: 11, color: T.text, lineHeight: 1.7, marginBottom: 14 }}>
+      <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.text, lineHeight: 1.7, marginBottom: 14 }}>
         <span style={{ color: T.faint }}>O que acontece: </span>
         primeiro só conta e lista o que passou do prazo, sem tocar em nada. O botão de apagar só aparece
         depois, com a lista na sua frente.
       </div>
 
-      <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, marginBottom: 12 }}>
+      <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: 12 }}>
         Apagar arquivados com mais de{" "}
         <input
           type="number" min="7" max="365" value={dias}
@@ -10016,8 +10088,8 @@ function LimpezaArquivadosView({ T, token }) {
           data-testid="campo-dias-limpeza"
           className="polaris-mono"
           style={{
-            background: "none", border: `1px solid ${T.border}`, borderRadius: 6,
-            padding: "4px 6px", color: T.text, fontSize: 11, width: 58, margin: "0 4px",
+            background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.sm,
+            padding: "4px 6px", color: T.text, fontSize: T.tam.xs, width: 58, margin: "0 4px",
           }}
         />{" "}
         dias <span style={{ color: T.faint }}>(mínimo 7)</span>
@@ -10030,13 +10102,13 @@ function LimpezaArquivadosView({ T, token }) {
 
       {ensaio && (
         <div style={{ marginTop: 14 }}>
-          <div className="polaris-mono" style={{ fontSize: 11.5, color: T.text, lineHeight: 1.7, marginBottom: 10 }}>
+          <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.text, lineHeight: 1.7, marginBottom: 10 }}>
             {ensaio.mensagem}
           </div>
           {ensaio.total > 0 && (
             <>
               <div style={{ maxHeight: 190, overflowY: "auto", marginBottom: 12 }}>
-                <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: 10.5, color: T.muted }}>
+                <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: T.tam.xs, color: T.muted }}>
                   <tbody>
                     {ensaio.candidatos.map((c) => (
                       <tr key={c.pasta + "/" + c.arquivo} style={{ borderBottom: `1px solid ${T.border}` }}>
@@ -10056,8 +10128,8 @@ function LimpezaArquivadosView({ T, token }) {
               </button>
               <button onClick={() => setEnsaio(null)} disabled={ocupado}
                       className="polaris-mono" style={{
-                        background: "none", border: `1px solid ${T.border}`, borderRadius: 8,
-                        padding: "9px 16px", color: T.muted, fontSize: 12, cursor: "pointer",
+                        background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.md,
+                        padding: "9px 16px", color: T.muted, fontSize: T.tam.sm, cursor: "pointer",
                       }}>
                 Deixar como está
               </button>
@@ -10068,7 +10140,7 @@ function LimpezaArquivadosView({ T, token }) {
 
       {feito && (
         <div className="polaris-mono" style={{
-          marginTop: 12, fontSize: 11.5, lineHeight: 1.7,
+          marginTop: 12, fontSize: T.tam.sm, lineHeight: 1.7,
           color: feito.ok ? T.successDot : T.error,
         }}>
           {feito.ok ? "✓ " : "✕ "}{feito.texto}
@@ -10155,17 +10227,17 @@ function ZonaContasView({ T, token }) {
 
   return (
     <div style={{
-      background: T.panelAlt, border: `1px solid ${T.error}`, borderRadius: 12,
+      background: T.panelAlt, border: `1px solid ${T.error}`, borderRadius: T.raio.md,
       padding: "16px 18px", marginTop: 22,
     }}>
-      <div style={{ fontSize: 14, fontWeight: 700, color: T.error, marginBottom: 8 }}>
+      <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.error, marginBottom: 8 }}>
         Excluir uma conta
       </div>
-      <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 6 }}>
+      <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.7, marginBottom: 6 }}>
         Apaga a pessoa e tudo que é dela: acesso, memória das conversas, mensagens no banco, conectores,
         contatos, arquivos enviados, pontos, saldo, localizações e perfil secreto.
       </div>
-      <div className="polaris-mono" style={{ fontSize: 11, color: T.text, lineHeight: 1.7, marginBottom: 14 }}>
+      <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.text, lineHeight: 1.7, marginBottom: 14 }}>
         <span style={{ color: T.faint }}>Não é desfazível. </span>
         A auditoria <b>não</b> é apagada — é o registro de quem fez o quê, e some junto não serviria pra nada.
         Fica gravada também uma certidão com o inventário do que saiu (nome, e-mail, plano, quantos lugares,
@@ -10178,8 +10250,8 @@ function ZonaContasView({ T, token }) {
           data-testid="botao-abrir-contas"
           className="polaris-mono"
           style={{
-            background: "none", border: `1px solid ${T.error}`, borderRadius: 8,
-            padding: "9px 16px", color: T.error, fontSize: 12, fontWeight: 700, cursor: "pointer",
+            background: "none", border: `1px solid ${T.error}`, borderRadius: T.raio.md,
+            padding: "9px 16px", color: T.error, fontSize: T.tam.sm, fontWeight: 700, cursor: "pointer",
           }}
         >
           Ver as contas
@@ -10187,16 +10259,16 @@ function ZonaContasView({ T, token }) {
       )}
 
       {aberto && carregando && (
-        <div className="polaris-mono" style={{ fontSize: 11.5, color: T.muted }}>Carregando…</div>
+        <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.muted }}>Carregando…</div>
       )}
 
       {aberto && erro && (
-        <div className="polaris-mono" style={{ fontSize: 11.5, color: T.error, lineHeight: 1.7 }}>✕ {erro}</div>
+        <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.error, lineHeight: 1.7 }}>✕ {erro}</div>
       )}
 
       {aberto && contas && (
         <div style={{ overflowX: "auto" }}>
-          <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, color: T.text }}>
+          <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: T.tam.xs, color: T.text }}>
             <thead>
               <tr style={{ color: T.faint, borderBottom: `1px solid ${T.border}` }}>
                 <th style={celula}>Pessoa</th>
@@ -10239,8 +10311,8 @@ function ZonaContasView({ T, token }) {
                           data-testid="campo-confirmar-exclusao"
                           className="polaris-mono"
                           style={{
-                            background: "none", border: `1px solid ${T.border}`, borderRadius: 6,
-                            padding: "6px 8px", color: T.text, fontSize: 11, width: 150, marginBottom: 6,
+                            background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.sm,
+                            padding: "6px 8px", color: T.text, fontSize: T.tam.xs, width: 150, marginBottom: 6,
                           }}
                         />
                         <div>
@@ -10250,8 +10322,8 @@ function ZonaContasView({ T, token }) {
                             data-testid="botao-confirmar-exclusao"
                             className="polaris-mono"
                             style={{
-                              background: "none", border: `1px solid ${T.error}`, borderRadius: 6,
-                              padding: "6px 12px", color: T.error, fontSize: 11, fontWeight: 700,
+                              background: "none", border: `1px solid ${T.error}`, borderRadius: T.raio.sm,
+                              padding: "6px 12px", color: T.error, fontSize: T.tam.xs, fontWeight: 700,
                               cursor: digitado.trim() === c.slug && !excluindo ? "pointer" : "default",
                               opacity: digitado.trim() === c.slug && !excluindo ? 1 : 0.35,
                               marginRight: 8,
@@ -10263,8 +10335,8 @@ function ZonaContasView({ T, token }) {
                             onClick={() => { setAlvo(null); setDigitado(""); }}
                             className="polaris-mono"
                             style={{
-                              background: "none", border: `1px solid ${T.border}`, borderRadius: 6,
-                              padding: "6px 12px", color: T.muted, fontSize: 11, cursor: "pointer",
+                              background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.sm,
+                              padding: "6px 12px", color: T.muted, fontSize: T.tam.xs, cursor: "pointer",
                             }}
                           >
                             Cancelar
@@ -10277,8 +10349,8 @@ function ZonaContasView({ T, token }) {
                         data-testid={"botao-excluir-" + c.slug}
                         className="polaris-mono"
                         style={{
-                          background: "none", border: `1px solid ${T.border}`, borderRadius: 6,
-                          padding: "6px 12px", color: T.muted, fontSize: 11, cursor: "pointer",
+                          background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.sm,
+                          padding: "6px 12px", color: T.muted, fontSize: T.tam.xs, cursor: "pointer",
                         }}
                       >
                         Excluir
@@ -10294,7 +10366,7 @@ function ZonaContasView({ T, token }) {
 
       {feito && (
         <div className="polaris-mono" style={{
-          marginTop: 12, fontSize: 11.5, lineHeight: 1.7,
+          marginTop: 12, fontSize: T.tam.sm, lineHeight: 1.7,
           color: feito.ok ? T.successDot : T.error,
         }}>
           {feito.ok ? "✓ " : "✕ "}{feito.texto}
@@ -10302,10 +10374,10 @@ function ZonaContasView({ T, token }) {
       )}
 
       <div style={{ marginTop: 20, paddingTop: 16, borderTop: `1px solid ${T.border}` }}>
-        <div style={{ fontSize: 13, fontWeight: 700, color: T.text, marginBottom: 6 }}>
+        <div style={{ fontSize: T.tam.sm, fontWeight: 700, color: T.text, marginBottom: 6 }}>
           Contas já excluídas
         </div>
-        <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.7, marginBottom: 12 }}>
+        <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.7, marginBottom: 12 }}>
           Cada exclusão grava uma certidão: quem era, quem mandou excluir, quando, e o inventário do que
           saiu. Sem nenhum conteúdo dentro — nem memória, nem mensagem, nem credencial.
           Não existe botão de apagar certidão, de propósito: poder apagar o registro de que apagou algo
@@ -10318,30 +10390,30 @@ function ZonaContasView({ T, token }) {
             data-testid="botao-ver-certidoes"
             className="polaris-mono"
             style={{
-              background: "none", border: `1px solid ${T.border}`, borderRadius: 8,
-              padding: "8px 14px", color: T.muted, fontSize: 11.5, cursor: "pointer",
+              background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.md,
+              padding: "8px 14px", color: T.muted, fontSize: T.tam.sm, cursor: "pointer",
             }}
           >
             Ver o histórico
           </button>
         ) : certCarregando ? (
-          <div className="polaris-mono" style={{ fontSize: 11.5, color: T.muted }}>Carregando…</div>
+          <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.muted }}>Carregando…</div>
         ) : certErro ? (
-          <div className="polaris-mono" style={{ fontSize: 11.5, color: T.error }}>✕ {certErro}</div>
+          <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.error }}>✕ {certErro}</div>
         ) : certs && certs.length === 0 ? (
-          <div className="polaris-mono" style={{ fontSize: 11.5, color: T.faint }}>
+          <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.faint }}>
             Nenhuma conta foi excluída até agora.
           </div>
         ) : (
           <div>
             {(certs || []).map((c) => (
               <div key={c.arquivo} style={{
-                border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px 12px", marginBottom: 8,
+                border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px 12px", marginBottom: 8,
               }}>
                 <div
                   onClick={() => setCertAberta(certAberta === c.arquivo ? null : c.arquivo)}
                   className="polaris-mono"
-                  style={{ display: "flex", justifyContent: "space-between", gap: 10, cursor: "pointer", fontSize: 11.5 }}
+                  style={{ display: "flex", justifyContent: "space-between", gap: 10, cursor: "pointer", fontSize: T.tam.sm }}
                 >
                   <span style={{ color: T.text }}>
                     {c.corrompida
@@ -10352,7 +10424,7 @@ function ZonaContasView({ T, token }) {
                 </div>
 
                 {certAberta === c.arquivo && !c.corrompida && (
-                  <div className="polaris-mono" style={{ fontSize: 11, color: T.muted, lineHeight: 1.8, marginTop: 10 }}>
+                  <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.8, marginTop: 10 }}>
                     <div><span style={{ color: T.faint }}>identificador: </span>{c.slug}</div>
                     <div><span style={{ color: T.faint }}>origem: </span>{c.origem} · <span style={{ color: T.faint }}>plano: </span>{c.plano}</div>
                     {c.conta_criada_em && <div><span style={{ color: T.faint }}>conta criada em: </span>{c.conta_criada_em}</div>}
