@@ -97,4 +97,26 @@
 # compartilhada o mesmo arquivo pode ter INode diferente de um servidor
 # pro outro, e aí o ETag muda sem o arquivo ter mudado — o navegador
 # rebaixa tudo de novo achando que é versão nova. MTime + Size é estável.
+# ---------------------------------------------------------------------------
+# Compressão
+# ---------------------------------------------------------------------------
+# Outro assunto que cache, e por isso está num bloco separado: cache é sobre
+# NÃO pedir de novo; compressão é sobre o pedido pesar menos quando ele
+# acontece. As duas coisas somam.
+#
+# O que compensa: texto. O index.html tem 682 KB de HTML+JS e comprime pra
+# cerca de 136 KB — cinco vezes menos, medido num Apache de verdade. Isso
+# vale na PRIMEIRA abertura de cada pessoa, que é justamente a que o cache
+# não ajuda.
+#
+# O que NÃO entra na lista, de propósito: mp4, png, webp, woff2. Já são
+# formatos comprimidos; passar deflate por cima gasta CPU do servidor
+# compartilhado e devolve arquivo do mesmo tamanho, às vezes maior.
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/plain text/xml text/css
+  AddOutputFilterByType DEFLATE text/javascript application/javascript application/x-javascript
+  AddOutputFilterByType DEFLATE application/json application/manifest+json
+  AddOutputFilterByType DEFLATE image/svg+xml
+</IfModule>
+
 FileETag MTime Size
