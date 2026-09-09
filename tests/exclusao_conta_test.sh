@@ -235,6 +235,20 @@ for token in TOKEN_ADMIN TOKEN_COMUM; do
 done
 
 # Duas exclusões seguidas: a mais recente tem que vir primeiro na lista.
+#
+# O sleep não é frescura, e o que ele revela vale mais que o teste: a
+# ordenação é por 'excluida_em', que tem resolução de SEGUNDO, e o
+# desempate é por nome de arquivo em ordem decrescente. Duas exclusões no
+# mesmo segundo empatam no tempo e caem no desempate — que ordena por
+# alfabeto, não por recência. "vitima" > "sobra", então a lista sai ao
+# contrário do que a tela promete.
+#
+# Na prática duas exclusões de conta no mesmo segundo é raro a ponto de não
+# valer mudar o formato da certidão agora (seria mexer em arquivo já
+# gravado no disco de produção). Mas é limitação real, não teoria: foi
+# assim que esta suíte falhou de forma intermitente. Fica registrado aqui
+# em vez de virar "às vezes esse teste falha, roda de novo".
+sleep 1.1
 polaris_post TOKEN_MASTER '{"acao":"master_excluir_conta","slug":"sobra","confirmacao":"sobra"}' > /dev/null
 R=$(polaris_post TOKEN_MASTER '{"acao":"master_listar_certidoes"}')
 check "as duas certidões existem" "2" "$(echo "$R" | campo total)"

@@ -58,7 +58,14 @@ echo "=== Também dá pra achar sem saber do atalho ==="
 # Atalho que só quem já conhece descobre não resolve o problema de
 # ninguém. Duas portas visíveis: no painel e na gaveta.
 check "botão no painel" "1" "$(grep -c 'data-testid="abrir-paleta"' "$FONTE")"
-check "e entrada na gaveta do hambúrguer" "1" "$(grep -c '<span className="polaris-mono" style={{ flex: 1, fontSize: 12, color: "#9fb6c6" }}>Buscar</span>' "$FONTE")"
+# Este check já pregou uma peça: ele fixava a STRING INTEIRA do style
+# inline, "fontSize: 12" incluído. Quando a escala tipográfica entrou e o 12
+# virou T.tam.sm, o teste acusou que a entrada da gaveta tinha sumido — e ela
+# estava lá, do lado, intacta. Teste que trava estilo em vez de comportamento
+# mente nas duas direções: passa com a coisa quebrada se o estilo continuar
+# igual, e falha com a coisa certa se o estilo mudar. Agora o que ele afirma
+# é o que importa: existe uma porta na gaveta, com nome próprio.
+check "e entrada na gaveta do hambúrguer" "1" "$(grep -c 'data-testid="gaveta-abrir-paleta"' "$FONTE")"
 
 echo
 echo "=== O guia completo existe e está inteiro ==="
