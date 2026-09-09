@@ -1,0 +1,11 @@
+{
+  "name": "polaris-backend-v2-tools",
+  "private": true,
+  "description": "Ferramentas de build locais (não afeta o app em produção, que continua sendo HTML/PHP estático servido direto). O build usa ferramentas/compilar-index.js; scripts/compilar-producao.js é o ancestral dele, mantido como registro de onde a ideia nasceu e da medição original (788ms de Babel no navegador).",
+  "devDependencies": {
+    "@babel/standalone": "^7.28.4"
+  },
+  "scripts": {
+    "build": "node ferramentas/compilar-index.js index-integrado.html index.html"
+  }
+}

@@ -50,6 +50,10 @@ const CONTEUDO = [
   ['estado.php',                       'api/estado.php',                   '3.0/api/'],
   ['conectores.php',                   'api/conectores.php',               '3.0/api/'],
   ['guias/app-guia-completo.html',     'guias/app-guia-completo.html',     'raiz do site'],
+  // O atalho /master. O código cita master/index.html em três lugares e o
+  // arquivo não existia nesta linha do projeto — /master dava 404. Veio da
+  // outra linha na unificação; é um redirecionador de 1,4 KB, não um app.
+  ['master/index.html',                'master/index.html',                'raiz do site, pasta master/'],
   // O FUNIL DE VENDA. Estes quatro existiam no repositório e ficavam de
   // fora de todo pacote: a cada implantação o app subia e a porta de
   // entrada do cliente não. O estado deles no servidor era desconhecido.

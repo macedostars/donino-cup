@@ -1,0 +1,106 @@
+<?php
+declare(strict_types=1);
+
+// governed-executor/php/config.php — REFERÊNCIA ANOTADA
+// ========================================================
+// Este NÃO substitui o config.php real do pacote — o config.php real
+// (dentro do ZIP governedexecutorFINALv2.7.zip, em governed-executor/
+// php/config.php) já não tem nenhum segredo hardcoded: ele só lê
+// getenv() em runtime. Este arquivo aqui é só a explicação de cada
+// env var que você precisa CRIAR NO PAINEL DO SERVIDOR antes de rodar
+// qualquer coisa — nome, pra que serve, sem nenhum valor real.
+//
+// O config.php real (não mexer, subir como está) é:
+//
+//   return [
+//       'db' => [
+//           'host'     => getenv('GE_DB_HOST') ?: '127.0.0.1',
+//           'port'     => getenv('GE_DB_PORT') ?: '3306',
+//           'name'     => getenv('GE_DB_NAME') ?: 'governed_executor',
+//           'user'     => getenv('GE_DB_USER') ?: 'ge_app',
+//           'password' => getenv('GE_DB_PASSWORD') ?: 'TROQUE_ESTA_SENHA',
+//           'charset'  => 'utf8mb4',
+//       ],
+//   ];
+//
+// Se GE_DB_PASSWORD não for criada no painel, ele cai no fallback
+// 'TROQUE_ESTA_SENHA' — ou seja, a env var é OBRIGATÓRIA na prática,
+// não é só recomendada.
+
+// ============================================================
+// ENV VARS OBRIGATÓRIAS — banco do próprio kernel (sempre necessárias)
+// ============================================================
+// GE_DB_HOST      — endereço do servidor MySQL/MariaDB (ex.: localhost
+//                    ou o host interno do provedor de banco).
+// GE_DB_PORT      — porta do MySQL/MariaDB (padrão 3306).
+// GE_DB_NAME      — nome do banco de dados dedicado ao governed-executor
+//                    (schema criado a partir das 8 migrations em
+//                    governed-executor/sql/01_*.sql até 08_*.sql,
+//                    aplicadas NESSA ORDEM antes de qualquer teste).
+// GE_DB_USER      — usuário MySQL com permissão nesse banco.
+// GE_DB_PASSWORD  — senha desse usuário. Sem essa env var, o código
+//                    cai no fallback inseguro 'TROQUE_ESTA_SENHA' —
+//                    trate como obrigatória.
+
+// ============================================================
+// ENV VARS POR CONECTOR — só crie a de um conector quando for
+// ativar aquele conector específico (nenhuma delas é lida pelo
+// kernel em si, só pelo respectivo Connector.php quando chamado)
+// ============================================================
+// --- BlingConnector (marcado "real" no pacote) ---
+// BLING_ACCESS_TOKEN       — token de acesso da API do Bling.
+//
+// --- MercadoPagoConnector (marcado "real") ---
+// MERCADOPAGO_ACCESS_TOKEN — access token da conta MercadoPago.
+//
+// --- ZApiConnector (marcado "real") ---
+// ZAPI_INSTANCE            — ID da instância Z-API (WhatsApp).
+// ZAPI_TOKEN               — token da instância Z-API.
+// ZAPI_CLIENT_TOKEN        — client-token de segurança da Z-API.
+//
+// --- WooCommerceConnector (marcado "real") ---
+// WOOCOMMERCE_BASE_URL     — URL base da loja WooCommerce.
+// WOOCOMMERCE_CONSUMER_KEY — consumer key da API REST do WooCommerce.
+// WOOCOMMERCE_CONSUMER_SECRET — consumer secret correspondente.
+//
+// --- SocialConnector (marcado "molde" — nunca testado contra API real) ---
+// WHATSAPP_TOKEN           — token da API oficial do WhatsApp (se/quando
+//                             o molde for ligado a um provedor real).
+// WHATSAPP_PHONE_NUMBER_ID — ID do número de telefone associado.
+// INSTAGRAM_TOKEN          — token da API do Instagram (idem, molde).
+// INSTAGRAM_USER_ID        — ID do usuário/página do Instagram.
+//
+// --- MarketplaceConnector (marcado "molde") ---
+// ML_ACCESS_TOKEN          — access token do Mercado Livre (idem, molde).
+//
+// --- PixConnector (marcado "molde") ---
+// PIX_PSP_BASE_URL         — URL base do PSP (provedor de Pix) escolhido.
+// PIX_PSP_CLIENT_ID        — client ID desse PSP.
+// PIX_PSP_CLIENT_SECRET    — client secret desse PSP.
+// PIX_PSP_CERT_PATH        — caminho do certificado exigido pelo PSP
+//                             (quando o PSP exigir mTLS).
+//
+// --- BaaSConnector (marcado "molde" — provedor de Banking-as-a-Service
+//     ainda não escolhido) ---
+// BAAS_CONTA_ID            — ID da conta no BaaS escolhido.
+// BAAS_CLIENT_ID           — client ID desse BaaS.
+// BAAS_CLIENT_SECRET       — client secret desse BaaS.
+// BAAS_BASE_URL            — URL base da API desse BaaS.
+
+// ============================================================
+// ORDEM DE SUBIDA (resumo — ver checklist completo à parte)
+// ============================================================
+// 1. Subir a pasta governed-executor/ inteira (vinda do ZIP
+//    governedexecutorFINALv2.7.zip) na raiz do servidor, ao lado de
+//    polaris-secrets/ e fora da pasta pública.
+// 2. Criar as 5 env vars GE_DB_* no painel do servidor.
+// 3. Aplicar as 8 migrations SQL, em ordem numérica (01 a 08).
+// 4. Rodar, via SSH, nesta ordem:
+//      php php/tools/secret_scan.php
+//      php php/tools/verify_kill_switch.php
+//      tests/GatewayIntegrationTest.php
+//    Colar a saída real de cada um de volta — nada é marcado como
+//    implantado sem essa saída real.
+// 5. Só depois disso criar as env vars de conector (BLING_*,
+//    MERCADOPAGO_*, etc.) — uma de cada vez, só quando for ativar
+//    aquele conector específico.

@@ -75,6 +75,7 @@ rodar "Tour do ecossistema"           tests/tour_test.sh
 rodar "Vídeos do núcleo"               tests/nucleo_video_test.sh
 rodar "Funil de venda"                 tests/funil_venda_test.sh
 rodar "Alvos de toque e cabeçalho"    tests/alvos_toque_test.sh
+rodar "Log de webhook"                 tests/webhook_log_test.sh
 
 echo ""
 echo "================= RESUMO ================="

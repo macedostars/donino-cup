@@ -1,0 +1,61 @@
+diff --git a/polaris.php b/polaris.php
+index 164be54..2e69480 100644
+--- a/polaris.php
++++ b/polaris.php
+@@ -4531,6 +4531,56 @@ if (($body['acao'] ?? '') === 'jogo_verificar_acesso') {
+     exit;
+ }
+ 
++// ============================================================
++// LIVE LOCATION — Padrão B: verificação em tempo real, mesmo mecanismo
++// da Área de Jogos acima (copiado quase literalmente, mesma lógica de
++// gate por 'areas'). Substitui o padrão anterior do microserviço
++// (cópia estática de token em POLARIS_TOKENS_JSON no .env dele) — aqui
++// não existe cópia nenhuma: cada verificação é uma pergunta real,
++// nesse exato momento, contra POLARIS_USERS/pré-cadastro. Token
++// revogado aqui bloqueia na hora, sem esperar ninguém atualizar env var.
++//
++// IMPORTANTE (transparência, não escondido): estas duas ações ficam
++// PRONTAS aqui, mas o servidor Node do live-location ainda usa o
++// mecanismo antigo (POLARIS_TOKENS_JSON) - ele precisa ser atualizado
++// separadamente pra chamar 'live_location_verificar_acesso' em vez de
++// consultar a cópia local, do mesmo jeito que
++// polaris-live-location/jogos/server/polaris-auth.js já faz com
++// 'jogo_verificar_acesso'. Enquanto essa troca não for feita do lado
++// do live-location, essas ações existem mas não são chamadas por
++// ninguém ainda - não são gambiarra, são a metade Polaris de uma ponte
++// que só fica completa quando a outra metade (fora deste repositório)
++// também mudar.
++// ============================================================
++define('POLARIS_AREA_LIVE_LOCATION', 'live-location');
++
++// --- Chamada pelo painel, pra decidir se mostra o item "Live Location"
++// no menu (e com qual URL) — mesmo padrão de jogos_disponiveis. ---
++if (($body['acao'] ?? '') === 'live_location_disponivel') {
++    $liberado = polaris_usuario_tem_area($currentUser, POLARIS_AREA_LIVE_LOCATION);
++    echo json_encode([
++        'liberado' => $liberado,
++        'url' => $liberado && defined('POLARIS_LIVE_LOCATION_URL') ? POLARIS_LIVE_LOCATION_URL : null,
++    ]);
++    exit;
++}
++
++// --- Chamada pelo SERVIDOR do live-location (não pelo navegador da
++// pessoa) — recebe o token dela via X-Polaris-Token, igual todo o resto
++// deste arquivo, e confirma token válido + área 'live-location'
++// liberada. Devolve nome/slug pro live-location já saber quem é a
++// pessoa, sem ela digitar de novo. Mesmo formato de resposta de
++// jogo_verificar_acesso — mesmo contrato, área diferente. ---
++if (($body['acao'] ?? '') === 'live_location_verificar_acesso') {
++    if (!polaris_usuario_tem_area($currentUser, POLARIS_AREA_LIVE_LOCATION)) {
++        polaris_registrar_auditoria($currentUserSlug, 'live_location_acesso_negado', '');
++        echo json_encode(['ok' => false, 'erro' => 'Você não tem permissão para acessar o Live Location.']);
++        exit;
++    }
++    echo json_encode(['ok' => true, 'nome' => $currentUser['nome'] ?? $currentUserSlug, 'slug' => $currentUserSlug]);
++    exit;
++}
++
+ // Cache de áudio das frases fixas do sistema (ver catálogo dentro da ação
+ // 'gerar_voz' abaixo) — arquivos .mp3 já gerados, reaproveitados em vez de
+ // chamar a ElevenLabs de novo pra sempre a mesma frase. Não é conteúdo

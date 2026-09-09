@@ -1,0 +1,38 @@
+<?php
+declare(strict_types=1);
+
+// ============================================================
+// env-local.php.example — FALLBACK pra hosts sem painel de env var
+// ============================================================
+// Por que isso existe: sem SSH, você não tem como rodar
+// "export GE_DB_HOST=..." antes de chamar os scripts. E a maioria dos
+// planos de hospedagem compartilhada (HostGator incluso) só tem painel
+// de variável de ambiente pra apps Node.js/Python, não pra PHP puro.
+// Antes de usar este arquivo, confira no cPanel se existe algo chamado
+// "Environment Variables" — se existir, use ele e IGNORE este arquivo.
+// Se não existir (mais provável), use este fallback.
+//
+// Como usar:
+// 1. Copie este arquivo pra "env-local.php" (sem ".example") dentro de
+//    governed-executor/php/ — MESMA pasta onde já está o config.php.
+//    Local final: governed-executor/php/env-local.php
+// 2. Preencha os 5 valores reais abaixo (host/porta/nome/usuário/senha
+//    do banco que você criou no cPanel > MySQL Databases).
+// 3. Adicione UMA linha no topo de governed-executor/php/config.php,
+//    logo depois de "declare(strict_types=1);" — ver instrução exata
+//    no README.md deste pacote. Essa linha só faz o config.php carregar
+//    este arquivo SE ele existir — em qualquer outro ambiente (CI local,
+//    outro servidor) que não tenha env-local.php, nada muda.
+//
+// Segurança: este arquivo fica dentro de governed-executor/php/, que é
+// a mesma pasta não-pública onde o config.php original já vive (fora
+// de public_html, nunca alcançável por URL) — mesmo nível de proteção
+// que o projeto já tinha antes, não é uma exposição nova.
+//
+// NUNCA suba este arquivo pro Git — ele fica só no servidor.
+
+putenv('GE_DB_HOST=SEU_HOST_MYSQL_AQUI');       // geralmente "localhost" no cPanel
+putenv('GE_DB_PORT=3306');
+putenv('GE_DB_NAME=SEU_BANCO_AQUI');            // ex.: usuario_governed_executor
+putenv('GE_DB_USER=SEU_USUARIO_MYSQL_AQUI');    // ex.: usuario_ge_app
+putenv('GE_DB_PASSWORD=SUA_SENHA_REAL_AQUI');

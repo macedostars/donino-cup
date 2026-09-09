@@ -1,0 +1,451 @@
+GOVERNED EXECUTOR — OS 8 SQLs, EM ORDEM, PRA COLAR NA ABA "SQL" DO phpMyAdmin
+================================================================================
+Cole um bloco de cada vez (do BEGIN ao END daquele arquivo), clique em
+"Executar", confirme que deu certo, só depois vá pro próximo. NÃO cole os
+8 de uma vez só.
+
+STATUS: 01 a 06 já aplicados com sucesso. 07 foi CORRIGIDO (usuário real
+serg6465_polaris-mysql em vez de ge_app, sem CREATE USER — já criado via
+Database Wizard). 08 já aplicado com sucesso.
+
+
+================================================================================
+ARQUIVO: 01_kernel_identity.sql  —  BEGIN
+================================================================================
+-- 01_kernel_identity.sql
+-- Kernel de governança — identidade de agente e conectores.
+-- Requer MySQL 8.0+/MariaDB 10.6+. InnoDB, utf8mb4.
+
+CREATE TABLE IF NOT EXISTS agents (
+    id                BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name              VARCHAR(120) NOT NULL,
+    owner             VARCHAR(120) NOT NULL,
+    purpose           VARCHAR(255) NOT NULL,
+    is_active         TINYINT(1) NOT NULL DEFAULT 1,
+    kill_switch_active TINYINT(1) NOT NULL DEFAULT 0,
+    created_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS connectors (
+    id                    BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name                  VARCHAR(80) NOT NULL UNIQUE,
+    category              ENUM('commerce','finance','social','media','device','analytics') NOT NULL,
+    owner                 VARCHAR(120) NOT NULL,
+    purpose               VARCHAR(255) NOT NULL,
+    allowed_actions       JSON NOT NULL,
+    forbidden_actions     JSON NOT NULL,
+    auth_method           VARCHAR(60) NOT NULL,
+    token_lifetime_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 60,
+    approval_level        ENUM('none','required') NOT NULL DEFAULT 'required',
+    logging_requirements  VARCHAR(255) NOT NULL DEFAULT 'full',
+    revocation_method     VARCHAR(120) NOT NULL,
+    mode_supported        ENUM('test','live','both') NOT NULL DEFAULT 'both',
+    kill_switch_active    TINYINT(1) NOT NULL DEFAULT 0,
+    created_at            DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Credenciais de agente por conector: curta duração, escopo declarado, revogáveis.
+-- Nunca compartilhadas entre agentes (1 credencial = 1 agente + 1 conector).
+CREATE TABLE IF NOT EXISTS agent_credentials (
+    id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    agent_id      BIGINT UNSIGNED NOT NULL,
+    connector_id  BIGINT UNSIGNED NOT NULL,
+    token_hash    CHAR(64) NOT NULL UNIQUE,
+    scope         JSON NOT NULL,
+    mode          ENUM('test','live') NOT NULL DEFAULT 'test',
+    expires_at    DATETIME NOT NULL,
+    revoked_at    DATETIME NULL,
+    created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_ac_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE CASCADE,
+    CONSTRAINT fk_ac_connector FOREIGN KEY (connector_id) REFERENCES connectors(id) ON DELETE CASCADE,
+    INDEX idx_ac_expires (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+================================================================================
+ARQUIVO: 01_kernel_identity.sql  —  END
+================================================================================
+
+================================================================================
+ARQUIVO: 02_policy_approval.sql  —  BEGIN
+================================================================================
+-- 02_policy_approval.sql
+
+CREATE TABLE IF NOT EXISTS policy_rules (
+    id                 BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    connector_id       BIGINT UNSIGNED NULL, -- NULL = regra global
+    action             VARCHAR(80) NOT NULL,
+    risk_level         ENUM('low','medium','high') NOT NULL,
+    requires_approval  TINYINT(1) NOT NULL DEFAULT 0,
+    blocked            TINYINT(1) NOT NULL DEFAULT 0, -- bloqueio de política, independente de risco
+    created_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_pr_connector FOREIGN KEY (connector_id) REFERENCES connectors(id) ON DELETE CASCADE,
+    UNIQUE KEY uq_connector_action (connector_id, action)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS approval_requests (
+    id             BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    session_id     CHAR(36) NOT NULL,
+    agent_id       BIGINT UNSIGNED NOT NULL,
+    connector_id   BIGINT UNSIGNED NOT NULL,
+    action         VARCHAR(80) NOT NULL,
+    params_summary TEXT NOT NULL,
+    risk_level     ENUM('low','medium','high') NOT NULL,
+    mode           ENUM('test','live') NOT NULL,
+    status         ENUM('pending','approved','rejected','expired') NOT NULL DEFAULT 'pending',
+    requested_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    decided_by     VARCHAR(120) NULL,
+    decided_at     DATETIME NULL,
+    decision_reason VARCHAR(500) NULL,
+    CONSTRAINT fk_ar_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE CASCADE,
+    CONSTRAINT fk_ar_connector FOREIGN KEY (connector_id) REFERENCES connectors(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Kill switch: global, por agente, ou por conector. Ativação instantânea nega
+-- tudo dentro do escopo, mesmo requests já aprovados anteriormente.
+CREATE TABLE IF NOT EXISTS kill_switch_log (
+    id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    scope         ENUM('global','agent','connector') NOT NULL,
+    target_id     BIGINT UNSIGNED NULL,
+    active        TINYINT(1) NOT NULL,
+    activated_by  VARCHAR(120) NOT NULL,
+    reason        VARCHAR(500) NOT NULL,
+    created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Estado atual do kill switch global (linha única, id fixo = 1).
+CREATE TABLE IF NOT EXISTS kill_switch_global (
+    id      TINYINT UNSIGNED PRIMARY KEY DEFAULT 1,
+    active  TINYINT(1) NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT INTO kill_switch_global (id, active) VALUES (1, 0)
+ON DUPLICATE KEY UPDATE id = id;
+
+================================================================================
+ARQUIVO: 02_policy_approval.sql  —  END
+================================================================================
+
+================================================================================
+ARQUIVO: 03_audit_sessions.sql  —  BEGIN
+================================================================================
+-- 03_audit_sessions.sql
+
+CREATE TABLE IF NOT EXISTS executor_sessions (
+    session_id  CHAR(36) PRIMARY KEY,
+    agent_id    BIGINT UNSIGNED NOT NULL,
+    mode        ENUM('test','live') NOT NULL,
+    started_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ended_at    DATETIME NULL,
+    CONSTRAINT fk_es_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- audit_logs_ge é IMUTÁVEL (ver 04_policies.sql). Cobre os 11 campos exigidos:
+-- agent identity, session ID, timestamp, input summary, policy decision,
+-- connector, tool, approval status, output summary, final result, erro.
+CREATE TABLE IF NOT EXISTS audit_logs_ge (
+    id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    session_id       CHAR(36) NOT NULL,
+    agent_id         BIGINT UNSIGNED NOT NULL,
+    connector_id     BIGINT UNSIGNED NULL,
+    action            VARCHAR(80) NOT NULL,
+    input_summary     TEXT NOT NULL,
+    policy_decision   VARCHAR(80) NOT NULL,
+    tool_used         VARCHAR(80) NOT NULL,
+    approval_status   VARCHAR(20) NOT NULL,
+    output_summary    TEXT NULL,
+    final_result      ENUM('success','failure','blocked') NOT NULL,
+    error_detail      TEXT NULL,
+    created_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_alge_session (session_id),
+    INDEX idx_alge_agent (agent_id),
+    INDEX idx_alge_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+================================================================================
+ARQUIVO: 03_audit_sessions.sql  —  END
+================================================================================
+
+================================================================================
+ARQUIVO: 04_policies.sql  —  BEGIN
+================================================================================
+-- 04_policies.sql
+
+DELIMITER $$
+
+DROP TRIGGER IF EXISTS trg_alge_no_update$$
+CREATE TRIGGER trg_alge_no_update
+BEFORE UPDATE ON audit_logs_ge
+FOR EACH ROW
+BEGIN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_logs_ge é imutável: UPDATE não permitido';
+END$$
+
+DROP TRIGGER IF EXISTS trg_alge_no_delete$$
+CREATE TRIGGER trg_alge_no_delete
+BEFORE DELETE ON audit_logs_ge
+FOR EACH ROW
+BEGIN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_logs_ge é imutável: DELETE não permitido';
+END$$
+
+DROP TRIGGER IF EXISTS trg_approval_no_reopen$$
+CREATE TRIGGER trg_approval_no_reopen
+BEFORE UPDATE ON approval_requests
+FOR EACH ROW
+BEGIN
+    IF OLD.status IN ('approved','rejected') AND NEW.status = 'pending' THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'approval_requests decididos não podem voltar a pending';
+    END IF;
+END$$
+
+DELIMITER ;
+
+================================================================================
+ARQUIVO: 04_policies.sql  —  END
+================================================================================
+
+================================================================================
+ARQUIVO: 05_seed_connectors.sql  —  BEGIN
+================================================================================
+-- 05_seed_connectors.sql
+
+INSERT INTO connectors (name, category, owner, purpose, allowed_actions, forbidden_actions, auth_method, token_lifetime_minutes, approval_level, logging_requirements, revocation_method, mode_supported) VALUES
+('mercadolivre', 'commerce', 'Sérgio Henrique', 'Consultar e atualizar anúncios/pedidos no Mercado Livre',
+    JSON_ARRAY('list_orders','get_order','update_price','answer_question'),
+    JSON_ARRAY('delete_listing','change_bank_account'),
+    'oauth2_refresh_token', 60, 'required', 'full', 'revoke_refresh_token_at_ml_console', 'both'),
+
+('pix_transfer', 'finance', 'Sérgio Henrique', 'Consultar saldo e iniciar transferências PIX via PSP',
+    JSON_ARRAY('check_balance','get_transaction','create_pix_charge','send_pix'),
+    JSON_ARRAY('change_pix_keys','close_account'),
+    'oauth2_client_credentials_mtls', 15, 'required', 'full', 'revoke_certificate_at_psp', 'both'),
+
+('whatsapp_business', 'social', 'Sérgio Henrique', 'Enviar mensagens e templates via WhatsApp Business Cloud API',
+    JSON_ARRAY('send_template_message','send_session_message','read_conversation'),
+    JSON_ARRAY('broadcast_unsolicited','change_business_profile'),
+    'bearer_system_user_token', 60, 'required', 'full', 'revoke_system_user_token_meta', 'both'),
+
+('instagram_graph', 'social', 'Sérgio Henrique', 'Publicar conteúdo e ler métricas via Instagram Graph API',
+    JSON_ARRAY('publish_post','read_insights','reply_comment'),
+    JSON_ARRAY('delete_post','change_account_settings'),
+    'bearer_long_lived_token', 60, 'required', 'full', 'revoke_token_meta_dev_console', 'both')
+ON DUPLICATE KEY UPDATE purpose = VALUES(purpose);
+
+-- Regras de política por conector. Ações não listadas aqui são tratadas como
+-- alto risco por padrão (fail-closed) pelo PolicyEngine — ver php/PolicyEngine.php.
+INSERT INTO policy_rules (connector_id, action, risk_level, requires_approval, blocked)
+SELECT id, 'list_orders', 'low', 0, 0 FROM connectors WHERE name='mercadolivre'
+UNION ALL SELECT id, 'get_order', 'low', 0, 0 FROM connectors WHERE name='mercadolivre'
+UNION ALL SELECT id, 'answer_question', 'medium', 0, 0 FROM connectors WHERE name='mercadolivre'
+UNION ALL SELECT id, 'update_price', 'high', 1, 0 FROM connectors WHERE name='mercadolivre'
+UNION ALL SELECT id, 'delete_listing', 'high', 1, 1 FROM connectors WHERE name='mercadolivre'
+
+UNION ALL SELECT id, 'check_balance', 'low', 0, 0 FROM connectors WHERE name='pix_transfer'
+UNION ALL SELECT id, 'get_transaction', 'low', 0, 0 FROM connectors WHERE name='pix_transfer'
+UNION ALL SELECT id, 'create_pix_charge', 'medium', 1, 0 FROM connectors WHERE name='pix_transfer'
+UNION ALL SELECT id, 'send_pix', 'high', 1, 0 FROM connectors WHERE name='pix_transfer'
+UNION ALL SELECT id, 'change_pix_keys', 'high', 1, 1 FROM connectors WHERE name='pix_transfer'
+
+UNION ALL SELECT id, 'read_conversation', 'low', 0, 0 FROM connectors WHERE name='whatsapp_business'
+UNION ALL SELECT id, 'send_session_message', 'medium', 1, 0 FROM connectors WHERE name='whatsapp_business'
+UNION ALL SELECT id, 'send_template_message', 'high', 1, 0 FROM connectors WHERE name='whatsapp_business'
+UNION ALL SELECT id, 'broadcast_unsolicited', 'high', 1, 1 FROM connectors WHERE name='whatsapp_business'
+
+UNION ALL SELECT id, 'read_insights', 'low', 0, 0 FROM connectors WHERE name='instagram_graph'
+UNION ALL SELECT id, 'reply_comment', 'medium', 1, 0 FROM connectors WHERE name='instagram_graph'
+UNION ALL SELECT id, 'publish_post', 'high', 1, 0 FROM connectors WHERE name='instagram_graph'
+UNION ALL SELECT id, 'delete_post', 'high', 1, 1 FROM connectors WHERE name='instagram_graph'
+ON DUPLICATE KEY UPDATE risk_level = VALUES(risk_level);
+
+================================================================================
+ARQUIVO: 05_seed_connectors.sql  —  END
+================================================================================
+
+================================================================================
+ARQUIVO: 06_seed_connectors_stack_real.sql  —  BEGIN
+================================================================================
+-- 06_seed_connectors_stack_real.sql
+-- Conectores do STACK REAL em uso na Macedo Stars / Stars Polaris, em vez
+-- dos conectores-molde (Mercado Livre, Pix genérico, WhatsApp Business Cloud,
+-- Instagram Graph) que vieram no pacote original — nenhum deles corresponde
+-- ao que a operação usa hoje (WooCommerce, Mercado Pago, Bling, Z-API).
+-- Os conectores-molde continuam no banco (05_seed_connectors.sql), servindo
+-- de referência de padrão para quando outro provedor entrar.
+
+INSERT INTO connectors (name, category, owner, purpose, allowed_actions, forbidden_actions, auth_method, token_lifetime_minutes, approval_level, logging_requirements, revocation_method, mode_supported) VALUES
+
+('bling_erp', 'finance', 'Sérgio Henrique', 'Consultar pedidos/estoque e emitir/baixar/cancelar NF-e no Bling (plano Cavalo) — fiscal/ERP',
+    JSON_ARRAY('consultar_pedido','consultar_estoque','listar_nfe','emitir_nfe','baixar_pedido','ajustar_estoque','cancelar_nfe'),
+    JSON_ARRAY('excluir_produto','alterar_dados_cadastrais_empresa'),
+    'oauth2_refresh_token', 60, 'required', 'full', 'revoke_at_bling_console', 'both'),
+
+('mercado_pago', 'finance', 'Sérgio Henrique', 'Consultar pagamentos, criar preferência de checkout e estornar pagamento (Mercado Pago PJ)',
+    JSON_ARRAY('consultar_pagamento','listar_pagamentos','criar_preferencia','estornar_pagamento'),
+    JSON_ARRAY('alterar_conta_bancaria_recebimento','alterar_dados_conta'),
+    'bearer_access_token', 30, 'required', 'full', 'revoke_token_at_mp_console', 'both'),
+
+('zapi_whatsapp', 'social', 'Sérgio Henrique', 'Ler conversas e enviar mensagens via Z-API (atendimento WhatsApp)',
+    JSON_ARRAY('ler_conversa','enviar_mensagem','enviar_mensagem_template'),
+    JSON_ARRAY('desconectar_instancia','alterar_configuracao_instancia'),
+    'client_token_z_api', 60, 'required', 'full', 'revoke_client_token_z_api_console', 'both'),
+
+('woocommerce', 'commerce', 'Sérgio Henrique', 'Consultar pedidos, atualizar estoque/preço e criar cupom na loja WooCommerce',
+    JSON_ARRAY('listar_pedidos','consultar_pedido','atualizar_estoque','atualizar_preco','criar_cupom'),
+    JSON_ARRAY('excluir_produto','alterar_metodo_pagamento_loja'),
+    'consumer_key_secret', 60, 'required', 'full', 'revoke_rest_api_key_wp_admin', 'both')
+
+ON DUPLICATE KEY UPDATE purpose = VALUES(purpose);
+
+-- Regras de política. Ação não listada aqui = alto risco por padrão
+-- (fail-closed no PolicyEngine).
+INSERT INTO policy_rules (connector_id, action, risk_level, requires_approval, blocked)
+SELECT id, 'consultar_pedido', 'low', 0, 0 FROM connectors WHERE name='bling_erp'
+UNION ALL SELECT id, 'consultar_estoque', 'low', 0, 0 FROM connectors WHERE name='bling_erp'
+UNION ALL SELECT id, 'listar_nfe', 'low', 0, 0 FROM connectors WHERE name='bling_erp'
+UNION ALL SELECT id, 'baixar_pedido', 'medium', 1, 0 FROM connectors WHERE name='bling_erp'
+UNION ALL SELECT id, 'emitir_nfe', 'high', 1, 0 FROM connectors WHERE name='bling_erp'
+UNION ALL SELECT id, 'ajustar_estoque', 'high', 1, 0 FROM connectors WHERE name='bling_erp'
+UNION ALL SELECT id, 'cancelar_nfe', 'high', 1, 1 FROM connectors WHERE name='bling_erp'
+
+UNION ALL SELECT id, 'consultar_pagamento', 'low', 0, 0 FROM connectors WHERE name='mercado_pago'
+UNION ALL SELECT id, 'listar_pagamentos', 'low', 0, 0 FROM connectors WHERE name='mercado_pago'
+UNION ALL SELECT id, 'criar_preferencia', 'medium', 1, 0 FROM connectors WHERE name='mercado_pago'
+UNION ALL SELECT id, 'estornar_pagamento', 'high', 1, 0 FROM connectors WHERE name='mercado_pago'
+
+UNION ALL SELECT id, 'ler_conversa', 'low', 0, 0 FROM connectors WHERE name='zapi_whatsapp'
+UNION ALL SELECT id, 'enviar_mensagem', 'medium', 1, 0 FROM connectors WHERE name='zapi_whatsapp'
+UNION ALL SELECT id, 'enviar_mensagem_template', 'high', 1, 0 FROM connectors WHERE name='zapi_whatsapp'
+
+UNION ALL SELECT id, 'listar_pedidos', 'low', 0, 0 FROM connectors WHERE name='woocommerce'
+UNION ALL SELECT id, 'consultar_pedido', 'low', 0, 0 FROM connectors WHERE name='woocommerce'
+UNION ALL SELECT id, 'atualizar_estoque', 'medium', 1, 0 FROM connectors WHERE name='woocommerce'
+UNION ALL SELECT id, 'atualizar_preco', 'high', 1, 0 FROM connectors WHERE name='woocommerce'
+UNION ALL SELECT id, 'criar_cupom', 'medium', 1, 0 FROM connectors WHERE name='woocommerce'
+
+ON DUPLICATE KEY UPDATE risk_level = VALUES(risk_level);
+
+================================================================================
+ARQUIVO: 06_seed_connectors_stack_real.sql  —  END
+================================================================================
+
+================================================================================
+ARQUIVO: 07_runtime_account.sql  —  BEGIN
+================================================================================
+-- 07_runtime_account.sql — CORRIGIDO pra esta hospedagem (HostGator, sem CREATE USER via SQL)
+--
+-- Substitui a prática de rodar o app com uma conta de privilégio total por
+-- uma conta de privilégio mínimo (o item pendente do VALIDATION_ROADMAP.md:
+-- "trocar conta de banco root de teste por conta com privilégio mínimo,
+-- replicando o padrão do projeto de câmeras").
+--
+-- DIFERENÇA da versão original: o original assumia CREATE USER via SQL
+-- (mysql -u root). Esta hospedagem bloqueia CREATE USER fora do painel —
+-- por isso o usuário já foi criado manualmente via Database Wizard do
+-- cPanel ('serg6465_polaris-mysql', com ALL PRIVILEGES). O que falta é
+-- exatamente o que este arquivo faz: tirar o ALL PRIVILEGES e dar só o
+-- necessário — REVOKE + os GRANTs específicos abaixo continuam sendo SQL
+-- comum, sem CREATE USER, então rodam normalmente pelo phpMyAdmin.
+--
+-- ANTES DE RODAR: confirme o host exato do usuário. O Database Wizard do
+-- cPanel normalmente usa '@localhost' (mesmo padrão do original) — se o
+-- seu caso for diferente, troque 'localhost' abaixo pelo host real. Pra
+-- conferir, rode primeiro:
+--   SHOW GRANTS FOR 'serg6465_polaris-mysql'@'localhost';
+-- Se der erro "no such grant", o host não é 'localhost' — veja em
+-- cPanel > MySQL Databases qual host aparece pro usuário.
+
+-- Remove o ALL PRIVILEGES que o Database Wizard concedeu por padrão.
+REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'serg6465_polaris-mysql'@'localhost';
+
+-- Cada GRANT abaixo corresponde exatamente ao que o código PHP faz hoje
+-- (mapeado lendo INSERT/UPDATE/DELETE em php/*.php) — nunca ALL PRIVILEGES.
+
+-- agents: cria (AgentManager::create) e atualiza kill switch por agente
+GRANT SELECT, INSERT, UPDATE ON governed_executor.agents TO 'serg6465_polaris-mysql'@'localhost';
+
+-- connectors: só leitura do contrato + atualização do kill switch por conector
+-- (o cadastro do conector em si é feito por SQL de seed, por um admin, não pelo app)
+GRANT SELECT, UPDATE ON governed_executor.connectors TO 'serg6465_polaris-mysql'@'localhost';
+
+-- agent_credentials: emite (INSERT) e revoga (UPDATE revoked_at) — nunca DELETE
+GRANT SELECT, INSERT, UPDATE ON governed_executor.agent_credentials TO 'serg6465_polaris-mysql'@'localhost';
+
+-- policy_rules: só leitura — política é definida por SQL de seed, nunca pelo app
+GRANT SELECT ON governed_executor.policy_rules TO 'serg6465_polaris-mysql'@'localhost';
+
+-- approval_requests: cria pendência (INSERT) e decide (UPDATE status/decided_by)
+GRANT SELECT, INSERT, UPDATE ON governed_executor.approval_requests TO 'serg6465_polaris-mysql'@'localhost';
+
+-- kill_switch_global: só ativa/desativa (UPDATE) — a linha única já existe via seed
+GRANT SELECT, UPDATE ON governed_executor.kill_switch_global TO 'serg6465_polaris-mysql'@'localhost';
+
+-- kill_switch_log: só grava histórico (INSERT) — nunca UPDATE/DELETE, é trilha de auditoria
+GRANT SELECT, INSERT ON governed_executor.kill_switch_log TO 'serg6465_polaris-mysql'@'localhost';
+
+-- audit_logs_ge: só SELECT + INSERT. O trigger em 04_policies.sql já bloqueia
+-- UPDATE/DELETE a nível de banco — negar o privilégio aqui também é defesa em
+-- profundidade (o app nunca deveria sequer TENTAR alterar/apagar um log,
+-- então ele não deveria nem ter permissão de tentar). Sem este REVOKE, o
+-- usuário do wizard (ALL PRIVILEGES) tinha DROP/ALTER na tabela — ou seja,
+-- conseguia apagar o trigger de imutabilidade ou a tabela inteira, driblando
+-- essa proteção por completo. É o ponto mais concreto de por que isso
+-- importa de verdade, não é burocracia.
+GRANT SELECT, INSERT ON governed_executor.audit_logs_ge TO 'serg6465_polaris-mysql'@'localhost';
+
+-- executor_sessions: nenhum privilégio concedido. Nenhuma classe PHP grava
+-- nela hoje (grep em php/*.php não encontrou uso) — só existe no schema pra
+-- uso futuro. Conceder acesso a uma tabela que o código não usa violaria o
+-- próprio princípio de privilégio mínimo. Revisitar quando houver
+-- rastreamento de sessão implementado de fato.
+
+FLUSH PRIVILEGES;
+
+-- Conferência do resultado (rode depois, compare com a lista de GRANTs acima):
+-- SHOW GRANTS FOR 'serg6465_polaris-mysql'@'localhost';
+
+================================================================================
+ARQUIVO: 07_runtime_account.sql  —  END
+================================================================================
+
+================================================================================
+ARQUIVO: 08_seed_connector_baas_molde.sql  —  BEGIN
+================================================================================
+-- 08_seed_connector_baas_molde.sql
+-- Conector-MOLDE do futuro provedor BaaS (Polaris Ledger). Registrado
+-- desativado por padrão (não aparece pro Gateway até você trocar
+-- 'baas_provedor' pelo nome real depois de decidir o provedor).
+--
+-- Como usar depois de decidir o provedor:
+--   1. Rode: UPDATE connectors SET name = 'celcoin' WHERE name = 'baas_provedor';
+--      (ou 'dock', ou o nome que fizer sentido)
+--   2. Ajuste os campos de BaaSConnector.php pra API real
+--   3. Registre BAAS_BASE_URL, BAAS_CLIENT_ID, BAAS_CLIENT_SECRET,
+--      BAAS_CONTA_ID no ge-env.php
+
+INSERT INTO connectors (name, category, owner, purpose, allowed_actions, forbidden_actions, auth_method, token_lifetime_minutes, approval_level, logging_requirements, revocation_method, mode_supported) VALUES
+
+('baas_provedor', 'finance', 'Sérgio Henrique', 'MOLDE — conta digital via BaaS (Polaris Ledger): saldo, extrato, cobrança e pagamento Pix, boleto. Provedor final ainda não escolhido.',
+    JSON_ARRAY('consultar_saldo','consultar_extrato','consultar_transacao','criar_cobranca_pix','cancelar_cobranca','criar_boleto','pagar_pix'),
+    JSON_ARRAY('alterar_titularidade_conta','excluir_conta','alterar_limite_sem_aprovacao'),
+    'oauth2_client_credentials', 30, 'required', 'full', 'revoke_client_secret_at_provider_console', 'both')
+
+ON DUPLICATE KEY UPDATE purpose = VALUES(purpose);
+
+-- Regras de risco. pagar_pix é o único que tira dinheiro de verdade da
+-- conta — por isso é 'high' + aprovação obrigatória, sem exceção, igual
+-- ao padrão já usado em estornar_pagamento (Mercado Pago) e cancelar_nfe
+-- (Bling). Ação não listada aqui = alto risco por padrão (fail-closed).
+INSERT INTO policy_rules (connector_id, action, risk_level, requires_approval, blocked)
+SELECT id, 'consultar_saldo', 'low', 0, 0 FROM connectors WHERE name='baas_provedor'
+UNION ALL SELECT id, 'consultar_extrato', 'low', 0, 0 FROM connectors WHERE name='baas_provedor'
+UNION ALL SELECT id, 'consultar_transacao', 'low', 0, 0 FROM connectors WHERE name='baas_provedor'
+UNION ALL SELECT id, 'criar_cobranca_pix', 'medium', 1, 0 FROM connectors WHERE name='baas_provedor'
+UNION ALL SELECT id, 'cancelar_cobranca', 'medium', 1, 0 FROM connectors WHERE name='baas_provedor'
+UNION ALL SELECT id, 'criar_boleto', 'medium', 1, 0 FROM connectors WHERE name='baas_provedor'
+UNION ALL SELECT id, 'pagar_pix', 'high', 1, 0 FROM connectors WHERE name='baas_provedor'
+
+ON DUPLICATE KEY UPDATE risk_level = VALUES(risk_level);
+
+================================================================================
+ARQUIVO: 08_seed_connector_baas_molde.sql  —  END
+================================================================================

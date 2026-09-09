@@ -51,6 +51,35 @@ if (!defined('POLARIS_SECRETS_DIR')) {
     define('POLARIS_SECRETS_DIR', dirname($polarisConectoresConfigEncontrado));
 }
 
+// ------------------------------------------------------------
+// LOG DE WEBHOOK — metadado, nunca o corpo.
+//
+// Achado de segurança real, corrigido na outra linha do projeto e
+// trazido pra cá na unificação: este arquivo gravava o corpo CRU do
+// webhook. Payload da Meta (WhatsApp/Instagram/Facebook) traz nome,
+// telefone e o texto da mensagem de uma pessoa de verdade — tudo isso ia
+// em claro pra um arquivo que nunca rotacionava. Fica fora do
+// public_html, então não era baixável pela web; ainda assim é dado
+// pessoal acumulando sem prazo, em backup e ao alcance do suporte da
+// hospedagem.
+//
+// O caminho aqui NÃO é o da origem. Lá era __DIR__ . '/../../polaris-secrets',
+// dois níveis fixos — que funciona na raiz e quebra calado na instalação
+// /3.0/, onde o segredo fica três níveis acima. POLARIS_SECRETS_DIR já
+// resolve as duas profundidades, e é o que este projeto usa em todo o
+// resto. Portada a lógica, não o caminho.
+if (!defined('WEBHOOK_LOG_FILE'))        define('WEBHOOK_LOG_FILE', POLARIS_SECRETS_DIR . '/webhook-recebido.log');
+if (!defined('WEBHOOK_LOG_MAX_BYTES'))   define('WEBHOOK_LOG_MAX_BYTES', 512 * 1024);
+if (!defined('WEBHOOK_LOG_MAX_LINHAS'))  define('WEBHOOK_LOG_MAX_LINHAS', 1000);
+function polaris_webhook_log_append($linha) {
+    if (file_exists(WEBHOOK_LOG_FILE) && @filesize(WEBHOOK_LOG_FILE) > WEBHOOK_LOG_MAX_BYTES) {
+        $linhasAtuais = @file(WEBHOOK_LOG_FILE, FILE_IGNORE_NEW_LINES) ?: [];
+        $linhasMantidas = array_slice($linhasAtuais, -WEBHOOK_LOG_MAX_LINHAS);
+        @file_put_contents(WEBHOOK_LOG_FILE, implode("\n", $linhasMantidas) . "\n", LOCK_EX);
+    }
+    @file_put_contents(WEBHOOK_LOG_FILE, date('c') . ' | ' . $linha . "\n", FILE_APPEND | LOCK_EX);
+}
+
 header('Content-Type: application/json; charset=utf-8');
 
 function polaris_conector_configurado($constante) {
@@ -1092,14 +1121,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
     // sempre registra a tentativa na auditoria (não só no log de
     // arquivo, que ninguém olha no dia a dia).
     if (!polaris_mp_verificar_assinatura($mpXSignature, $mpXRequestId, $mpDataId)) {
-        @file_put_contents(POLARIS_SECRETS_DIR . '/webhook-recebido.log', date('c') . ' | MP assinatura inválida, ignorado | data_id=' . $mpDataId . "\n", FILE_APPEND);
+        polaris_webhook_log_append('MP assinatura inválida, ignorado | data_id=' . $mpDataId);
         polaris_registrar_auditoria('webhook-mercadopago', 'mp_assinatura_invalida', "Notificação de pagamento com assinatura ausente ou inválida, data_id={$mpDataId} — NÃO creditado.", 'webhook');
         http_response_code(401);
         exit;
     }
 
     $pagamento = polaris_mp_buscar_pagamento($mpDataId);
-    @file_put_contents(POLARIS_SECRETS_DIR . '/webhook-recebido.log', date('c') . ' | MP payment ' . $mpDataId . ' | status=' . ($pagamento['status'] ?? '?') . "\n", FILE_APPEND);
+    polaris_webhook_log_append('MP payment ' . $mpDataId . ' | status=' . ($pagamento['status'] ?? '?'));
 
     // Falha segura #2: assinatura bateu, mas a API da MercadoPago não
     // devolveu um pagamento de verdade pra esse ID — nunca credita.
@@ -1151,7 +1180,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
         // de pagamento (confirmado pela própria MercadoPago) é visto.
         $statusIdempotencia = polaris_mp_ja_processado_ou_marca($paymentIdReal);
         if ($statusIdempotencia === 'duplicado') {
-            @file_put_contents(POLARIS_SECRETS_DIR . '/webhook-recebido.log', date('c') . " | MP payment {$paymentIdReal} | reenvio, já processado antes — ignorado\n", FILE_APPEND);
+            polaris_webhook_log_append("MP payment {$paymentIdReal} | reenvio, já processado antes — ignorado");
             echo json_encode(['ok' => true]);
             exit;
         }
@@ -1187,8 +1216,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['acao'])) {
     // Mensagem recebida via webhook (WhatsApp/Instagram/Facebook) — só
     // registra por enquanto, processamento real entra quando a credencial
     // estiver configurada e o fluxo for ligado ao polaris.php.
+    // NUNCA grava o corpo em claro — ver polaris_webhook_log_append lá em
+    // cima. Só o suficiente pra saber que algo chegou e correlacionar
+    // depois: plataforma, quantas entradas, tamanho e um hash do corpo.
     $corpoWebhook = file_get_contents('php://input');
-    @file_put_contents(POLARIS_SECRETS_DIR . '/webhook-recebido.log', date('c') . ' | ' . $corpoWebhook . "\n", FILE_APPEND);
+    $metaWebhook = json_decode($corpoWebhook, true);
+    $plataformaWebhook = is_array($metaWebhook) ? (string) ($metaWebhook['object'] ?? 'desconhecido') : 'desconhecido';
+    $qtdEntradasWebhook = (is_array($metaWebhook) && is_array($metaWebhook['entry'] ?? null)) ? count($metaWebhook['entry']) : 0;
+    $hashWebhook = substr(hash('sha256', $corpoWebhook), 0, 16);
+    polaris_webhook_log_append("Webhook Meta recebido | plataforma={$plataformaWebhook} | entradas={$qtdEntradasWebhook} | tamanho=" . strlen($corpoWebhook) . "b | hash={$hashWebhook}");
     echo json_encode(['ok' => true]);
     exit;
 }
