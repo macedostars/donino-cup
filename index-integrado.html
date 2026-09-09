@@ -296,6 +296,12 @@ const VOZES_ELEVENLABS_UI = {
 // Pior: como a raiz TEM os mesmos arquivos, carregava e ninguém via erro
 // nenhum. O resto do arquivo sempre usou relativo; estes sete eram os
 // únicos fora do padrão. Mesma regra que o sw.js já documenta pra si.
+// Relógios de segurança da capa de abertura da Chamada (ver o efeito de
+// mostrarAberturaVideo): sem metadados em 8s, o vídeo não vai vir — revela
+// o núcleo. Com metadados, espera a duração real mais uma folga.
+const ABERTURA_SEM_METADADOS_MS = 8000;
+const ABERTURA_FOLGA_MS = 1500;
+
 const NUCLEO_VIDEO_POR_GENERO = {
   masculino: "mascote/nucleo-masculino.mp4",
   feminino: "mascote/nucleo-feminino.mp4",
@@ -6659,6 +6665,11 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   // é CSS; nunca recriado por troca de estado (fica montado o tempo todo
   // que a Chamada estiver aberta, sem cortes).
   const nucleoVideoRef = useRef(null);
+  // O loop do núcleo não tinha rede: se o arquivo não sobe (foi o que
+  // derrubou a v12) ou o codec não passa, o núcleo virava um círculo
+  // preto e nada avisava. Aqui ele cai pro urso, que é o mesmo rosto e
+  // já está em cache desde o splash.
+  const [nucleoVideoFalhou, setNucleoVideoFalhou] = useState(false);
   // Vídeo de abertura da Chamada (globo + voz, mascote/nucleo-abertura-
   // video.mp4) — toca UMA VEZ, sem loop, por cima do núcleo assim que a
   // Chamada abre; ao terminar (onEnded), some e revela o loop contínuo de
@@ -7254,7 +7265,13 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   // qualquer outra tela com voz própria assumir.
   useEffect(() => {
     pararTodaVozAtiva();
-    setMostrarAberturaVideo(chamadaAberta);
+    setNucleoVideoFalhou(false);
+    // Sob prefers-reduced-motion o loop do núcleo já não roda (regra do
+    // .polaris-avatar-decor). O vídeo de abertura escapava dessa regra:
+    // quem pediu MENOS movimento levava o MAIS movimento que existe no
+    // app, com som, e depois ficava olhando um núcleo parado que parece
+    // defeito. Agora os dois seguem a mesma regra.
+    setMostrarAberturaVideo(chamadaAberta && !polaris_reduced_motion_ativo());
   }, [chamadaAberta, pararTodaVozAtiva]);
 
   // Reforço do play() com som, dentro do mesmo gesto real (mesmo padrão
@@ -7267,6 +7284,29 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     if (!v) return;
     v.currentTime = 0;
     v.play().catch(() => {});
+
+    // A capa de abertura tinha DUAS saídas: 'ended' (terminou) e 'error'
+    // (falhou). Faltava a terceira, que é a que trava de verdade: NÃO
+    // COMEÇOU. play() recusado, ou 1,4 MB pendurado em rede ruim — nesses
+    // casos nenhum dos dois eventos dispara, a capa fica em zIndex 2 por
+    // cima do núcleo com o primeiro quadro congelado, e a Chamada só sai
+    // disso se a pessoa fechar e abrir de novo.
+    //
+    // Um relógio resolve, e é melhor que 'stalled': stalled dispara à toa
+    // no meio da reprodução em celular, e cortaria o vídeo de quem está
+    // vendo ele funcionar. O relógio só age quando o fim não chegou.
+    // Se o vídeo for pausado por ir pro segundo plano, o relógio revela o
+    // núcleo antes da hora — é troca aceitável: núcleo à mostra é o
+    // estado bom, capa congelada é o estado ruim.
+    let relogio = setTimeout(() => setMostrarAberturaVideo(false), ABERTURA_SEM_METADADOS_MS);
+    const aoSaberDuracao = () => {
+      clearTimeout(relogio);
+      const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration * 1000 : 0;
+      relogio = setTimeout(() => setMostrarAberturaVideo(false), dur + ABERTURA_FOLGA_MS);
+    };
+    v.addEventListener("loadedmetadata", aoSaberDuracao);
+    if (v.readyState >= 1) aoSaberDuracao(); // metadados já chegaram antes do listener
+    return () => { clearTimeout(relogio); v.removeEventListener("loadedmetadata", aoSaberDuracao); };
   }, [mostrarAberturaVideo]);
 
   // FASE 5 — AudioContext/autoplay: a voz nativa (speechSynthesis) e o
@@ -8516,7 +8556,9 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                 data-genero-atual={nucleoGenero}
                 src={NUCLEO_VIDEO_POR_GENERO[nucleoGenero] || NUCLEO_VIDEO_POR_GENERO.masculino}
                 muted loop playsInline preload="auto"
+                onError={() => setNucleoVideoFalhou(true)}
                 style={{
+                  display: nucleoVideoFalhou ? "none" : "block",
                   width: "100%", height: "100%", objectFit: "cover",
                   // O globo é o "rosto" do Polaris agora (sem foto de urso
                   // por cima) — em SPEAKING, brilho/saturação sobem em
@@ -8529,6 +8571,14 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                   transition: `filter ${nucleoVideoCfg.transitionMs}ms ease-out`,
                 }}
               />
+              {nucleoVideoFalhou && (
+                <img
+                  src="urso-mascote.png"
+                  alt=""
+                  data-testid="polaris-nucleo-reserva"
+                  style={{ width: "100%", height: "100%", objectFit: "contain", padding: "12%" }}
+                />
+              )}
               {mostrarAberturaVideo && (
                 <video
                   ref={aberturaVideoRef}

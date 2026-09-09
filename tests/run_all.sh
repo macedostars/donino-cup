@@ -72,6 +72,7 @@ rodar "Cache do .htaccess"               tests/htaccess_cache_test.sh
 rodar "Pacote de implantação"          tests/pacote_test.sh
 rodar "Portas visíveis"                 tests/portas_visiveis_test.sh
 rodar "Tour do ecossistema"           tests/tour_test.sh
+rodar "Vídeos do núcleo"               tests/nucleo_video_test.sh
 
 echo ""
 echo "================= RESUMO ================="
