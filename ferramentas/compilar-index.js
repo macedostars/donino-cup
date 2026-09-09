@@ -52,9 +52,15 @@ if (abre !== fecha) erros.push(`script desbalanceado: ${abre} aberturas, ${fecha
 // ele não dá erro: como a raiz tem os mesmos arquivos, carrega calado, da
 // instalação errada. Foram sete assim, achados só quando alguém olhou.
 // Agora não passa: o build recusa antes de virar arquivo pra subir.
-const absolutos = [...new Set(
-  (novo.match(/"\/(?:mascote|videos|guias|api)\/[^"]*"/g) || [])
-)];
+// A primeira versão desta trava listava quatro pastas: mascote, videos,
+// guias e api. Uma varredura de mutação mostrou o buraco — "/urso-mascote.png"
+// mora na RAIZ, não numa dessas pastas, e passava batido com o mesmo defeito
+// exato. Agora a regra é por natureza do arquivo, não por pasta: qualquer
+// caminho absoluto para mídia ou manifesto é recusado, esteja onde estiver.
+const absolutos = [...new Set([
+  ...(novo.match(/"\/(?:mascote|videos|guias|api)\/[^"]*"/g) || []),
+  ...(novo.match(/"\/[^"\/][^"]*\.(?:png|jpe?g|webp|gif|svg|ico|mp4|webm|ogg|json|woff2?)"/g) || []),
+])];
 if (absolutos.length) {
   erros.push('caminho de midia absoluto (quebra na instalacao /3.0/): ' + absolutos.join(', '));
 }

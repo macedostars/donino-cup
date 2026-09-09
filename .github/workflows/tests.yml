@@ -1,25 +1,135 @@
-name: Tests
+# Dois portões automáticos a cada push. Nada mais.
+#
+# 1) TESTES — as 25 suítes contra o PHP real, mais o relatório de cobertura.
+# 2) SAÚDE  — linter nativo do PHP e varredura dirigida, sem instalar nada.
+#
+# Não há passo de deploy aqui de propósito: a implantação deste projeto é
+# upload manual pra hospedagem compartilhada, e automatizar isso exigiria
+# guardar credencial de FTP no GitHub. O CI para onde a decisão humana
+# começa — ele diz se o pacote PODE subir, não sobe.
+#
+# Por que não CodeQL: o CodeQL não analisa PHP, e o backend é 7.700 linhas
+# de PHP. O front é JSX embutido num .html, que o extrator de JavaScript
+# também não lê. Ligar aqui daria selo verde e zero análise — pior que não
+# ter, porque dá sensação de cobertura. O que entra no lugar está em
+# ferramentas/varredura.sh, e mira os riscos que ESTE projeto já teve.
+
+name: Testes e saúde
 
 on:
   push:
-    branches: [main, claude/**]
+    branches: [main, "claude/**"]
   pull_request:
 
+# Push novo cancela a execução anterior do mesmo ramo — não faz sentido
+# esperar o resultado de um commit que já foi substituído.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
-  test:
+  testes:
+    name: Testes e cobertura
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup PHP
+      - name: Preparar PHP
         uses: shivammathur/setup-php@v2
         with:
           php-version: "8.2"
           extensions: pdo, pdo_mysql, openssl, json, mbstring
           coverage: none
 
-      # A suíte não precisa de banco: polaris_db() só conecta quando uma
-      # ação usa banco, e nenhuma das ações cobertas usa. O servidor de
-      # teste é o próprio php -S, subido por tests/lib.sh.
-      - name: Rodar toda a suíte (tests/run_all.sh)
-        run: bash tests/run_all.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # O compilador precisa do Babel. É a única dependência de build.
+      - name: Instalar dependência de build
+        run: npm install --no-audit --no-fund @babel/standalone
+
+      # A suíte não precisa de banco: polaris_db() só conecta quando alguma
+      # ação usa banco, e nenhuma das cobertas usa. O servidor é o próprio
+      # php -S, subido por tests/lib.sh contra uma pasta de segredos
+      # descartável — nada do que está sob teste é simulado.
+      # O index.html é artefato de build e NÃO está no repositório (está no
+      # .gitignore — o que se versiona é o JSX). Depois do checkout ele não
+      # existe, e tanto as suítes quanto o montador precisam dele. Sem este
+      # passo o CI falha no primeiro push: testado justamente escondendo o
+      # arquivo e rodando tudo, que foi como o erro apareceu.
+      - name: Compilar o index.html
+        run: node ferramentas/compilar-index.js index-integrado.html index.html
+
+      - name: Rodar as 25 suítes
+        run: bash tests/run_all.sh | tee /tmp/suites.log
+
+      - name: Relatório de cobertura
+        if: always()
+        run: |
+          node ferramentas/cobertura.js --resumo-github
+          {
+            echo '## Suítes'
+            echo ''
+            echo '```'
+            tail -40 /tmp/suites.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar o log das suítes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-testes
+          path: /tmp/suites.log
+          retention-days: 14
+
+  saude:
+    name: Saúde e segurança
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # A varredura usa `git grep` para procurar credencial versionada.
+          # Com o clone raso padrão ela olharia só o commit atual — o que
+          # basta para o que ela precisa saber: o que está no código AGORA.
+          fetch-depth: 1
+
+      - name: Preparar PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          coverage: none
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Instalar dependência de build
+        run: npm install --no-audit --no-fund @babel/standalone
+
+      # php -l em todo arquivo, segredo versionado, inventário de função
+      # perigosa, o compilado passando nas travas e o pacote fechando as
+      # dependências. Erro de sintaxe no polaris.php derruba a API com 500
+      # e corpo vazio — foi assim que a v12 caiu, sem nada pegando antes.
+      - name: Compilar o index.html
+        run: node ferramentas/compilar-index.js index-integrado.html index.html
+
+      - name: Varredura
+        run: bash ferramentas/varredura.sh | tee /tmp/varredura.log
+
+      - name: Resumo da varredura
+        if: always()
+        run: |
+          {
+            echo '## Varredura de saúde'
+            echo ''
+            echo '```'
+            cat /tmp/varredura.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
