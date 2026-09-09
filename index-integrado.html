@@ -211,8 +211,13 @@
      TODO o conteúdo de #root, incluindo este bloco) — não precisa de
      nenhuma lógica extra pra remover. Aparece na hora, antes de React,
      Babel ou qualquer coisa terminar de baixar/rodar, então a pessoa
-     nunca vê tela branca — já é a Frente 1a (urso real na abertura) e o
-     alívio visual da Frente 2 (performance) ao mesmo tempo. */
+     nunca vê tela branca.
+     Tentei tirar o splash daqui de dentro pra manter o <img> do urso
+     vivo no documento e evitar o segundo download da imagem. Medido na
+     bancada: não muda nada. Sem Cache-Control/ETag na resposta, o
+     navegador refaz o pedido pra cada <img> novo com a mesma URL, esteja
+     o primeiro vivo ou não. O que resolve o urso é o tamanho do arquivo
+     (600x600 pra mostrar em 96px) e cabeçalho de cache no servidor. */
   #splash-abertura {
     min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 14px; padding: 24px; text-align: center;
@@ -10728,7 +10733,15 @@ function FundoGalaxia({ visivel, escurecer }) {
     <React.Fragment>
       <video
         ref={videoRef}
-        autoPlay muted loop playsInline preload="auto" aria-hidden="true"
+        muted loop playsInline preload="none" aria-hidden="true"
+        // preload="none" e sem autoPlay, de propósito. O elemento fica
+        // montado desde o começo, mas quem manda baixar é o play() do
+        // efeito abaixo, na primeira vez que alguém pede o fundo. Duas
+        // consequências, as duas queridas: não disputa banda com o vídeo
+        // de abertura no primeiro segundo, e quem usa o app no modo sol
+        // (onde este fundo nunca aparece) não baixa 2,9 MB à toa. Com
+        // preload="auto" o navegador começava a puxar no mount, mesmo
+        // sem ninguém nunca mostrar.
         src="videos/starspolaris-chat-bg.mp4"
         style={{
           position: "fixed", inset: 0, width: "100vw", height: "100vh",
@@ -10807,12 +10820,14 @@ function App() {
   // dados de usuário chegam DEPOIS via useEffect dentro de Polaris sem
   // travar a tela) — então não tem o que "esperar" além do tempo fixo da
   // intro.
-  const INTRO_DURACAO_MS = 3200;
+  // 10s = a duração real de videos/starspolaris-abertura.mp4 (10,005s,
+  // 24 fps). Este é o teto e o fallback: quem manda de verdade é o
+  // onEnded do vídeo, que chega alguns quadros antes. Se o vídeo não
+  // carregar (404, codec, o que for), o onError corta na hora — ninguém
+  // fica 10 segundos olhando pra tela preta por causa de um arquivo que
+  // não veio. E um toque na tela pula.
+  const INTRO_DURACAO_MS = 10000;
   const [stage, setStage] = useState("intro"); // 'intro' | 'app'
-  // A intro pede o fundo de galáxia (o mesmo <video> único da raiz) —
-  // não renderiza vídeo nenhum aqui dentro. Fica no topo, fora de
-  // qualquer return condicional: hook não pode entrar e sair.
-  useFundoGalaxia(stage === "intro", 0.25);
   useEffect(() => {
     if (stage !== "intro") return;
     const t = setTimeout(() => setStage("app"), INTRO_DURACAO_MS);
@@ -10943,26 +10958,46 @@ function App() {
 
   if (stage === "intro") {
     return (
-      <div className="polaris-stage-video" style={{ position: "fixed", inset: 0, background: "transparent", overflow: "hidden", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
-        {/* Fundo: loop de galáxia (mesmo vídeo do fundo do chat) — escuro,
-            abstrato, sem texto cravado perto da borda, então "cover" tela
-            cheia nunca corta nada de importante em nenhuma proporção de
-            tela (ao contrário do vídeo de intro anterior, que tinha
-            logo/texto compostos nele mesmo e não tinha como controlar o
-            enquadramento). "POLARIS" e a barra de carregando abaixo são
-            texto/CSS por cima, não cravados em vídeo nenhum.
-            O vídeo e o escurecido NÃO estão aqui dentro: são o elemento
-            único do AppRaiz, pedido pelo useFundoGalaxia lá em cima. Por
-            isso este container é transparente — se pintasse #0a0f18 ele
-            taparia o vídeo, que fica atrás (z-index negativo). A cor de
-            base contra flash branco mora no próprio <video>. */}
-        <div style={{ position: "relative", display: "flex", flexDirection: "column", alignItems: "center", gap: 14, padding: 24 }}>
+      <div
+        className="polaris-stage-video"
+        onClick={() => setStage("app")}
+        style={{ position: "fixed", inset: 0, background: "#0a0f18", overflow: "hidden", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+      >
+        {/* Animação de abertura do Stars Polaris: campo de estrelas, a
+            Polaris acendendo, e o mergulho no núcleo. Toca UMA VEZ (sem
+            loop) — é uma progressão com fim, não um fundo. Não tem texto
+            cravado no vídeo: "POLARIS" e a barra de carregando abaixo são
+            texto/CSS por cima, então dá pra reposicionar sem ter que
+            gerar vídeo novo.
+            É outro arquivo, não o fundo de galáxia do chat — e o
+            elemento vive aqui dentro, desmontando junto com a intro.
+            Uma requisição, uma vez, e some. */}
+        <video
+          autoPlay muted playsInline preload="auto" aria-hidden="true"
+          src="videos/starspolaris-abertura.mp4"
+          onEnded={() => setStage("app")}
+          onError={() => setStage("app")}
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+        />
+        {/* Escurecido geral. O contraste do texto nos últimos segundos —
+            quando o núcleo fica branco no centro exato onde "POLARIS"
+            está escrito, em #EDEAE3 — é resolvido por sombra no próprio
+            texto, logo abaixo. Já tentei um véu radial escuro aqui: lê
+            bem, mas aparece como uma mancha circular por cima da
+            animação. A sombra no texto não suja o vídeo. */}
+        <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.26)" }} />
+        <div style={{ position: "relative", display: "flex", flexDirection: "column", alignItems: "center", gap: 14, padding: 24, textShadow: "0 1px 3px rgba(4,8,14,0.75), 0 2px 26px rgba(4,8,14,0.9)" }}>
           <div className="polaris-titulo-premium" style={{ fontSize: 34, fontWeight: 700, color: "#EDEAE3" }}>POLARIS</div>
-          <div className="polaris-mono" style={{ fontSize: 10, letterSpacing: "0.14em", color: "#9DBBD1" }}>STARSPOLARIS</div>
+          {/* Estes dois cinzas são mais claros do que os do resto do app
+              de propósito: aqui o fundo não é escuro o tempo todo. Nos
+              últimos segundos o núcleo abre um clarão branco embaixo
+              exatamente destas duas linhas, e o cinza original (#9DBBD1 /
+              #7A8394) sumia dentro dele. */}
+          <div className="polaris-mono" style={{ fontSize: 10, letterSpacing: "0.14em", color: "#DCEAF4" }}>STARSPOLARIS</div>
           <div style={{ width: 180, height: 3, borderRadius: 999, background: "rgba(90,170,230,0.18)", overflow: "hidden", marginTop: 10 }}>
             <div style={{ height: "100%", background: "linear-gradient(90deg, #5AAAE6, #B8935A)", animation: `polarisBarraCarregando ${INTRO_DURACAO_MS}ms linear forwards` }} />
           </div>
-          <div className="polaris-mono" style={{ fontSize: 11, color: "#7A8394" }}>Carregando…</div>
+          <div className="polaris-mono" style={{ fontSize: 11, color: "#C3D2DE" }}>Carregando… · toque para pular</div>
         </div>
       </div>
     );
