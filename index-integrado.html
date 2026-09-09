@@ -7083,6 +7083,13 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     setModoState(novoModo);
     localStorage.setItem(modoKey(token), novoModo);
   };
+  // Fundo em vídeo da tela de conversa — só no modo escuro (lua). O vídeo
+  // (galáxia) é escuro por natureza; nos 7 temas em modo claro (sol) o
+  // texto é escuro sobre fundo claro — colocar esse fundo atrás quebraria
+  // o contraste em vez de só competir com ele, então nem entra nesse caso,
+  // mantém o T.bg sólido normal de sempre.
+  // É um PEDIDO, não um <video>: o elemento é único e vive no AppRaiz.
+  useFundoGalaxia(modo === "lua", 0.15);
   const recognitionRef = useRef(null);
   const scrollRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -7919,21 +7926,6 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       display: "flex", flexDirection: "column", alignItems: "center", padding: "28px 16px 16px",
       transition: "background 0.25s ease, color 0.25s ease",
     }}>
-      {/* Fundo em vídeo da tela de conversa — só no modo escuro (lua). O
-          vídeo (galáxia) é escuro por natureza; nos 7 temas em modo claro
-          (sol) o texto é escuro sobre fundo claro — colocar esse fundo
-          atrás quebraria o contraste em vez de só competir com ele, então
-          nem entra nesse caso, mantém o T.bg sólido normal de sempre. */}
-      {modo === "lua" && (
-        <React.Fragment>
-          <video
-            autoPlay muted loop playsInline
-            src="videos/starspolaris-chat-bg.mp4"
-            style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", objectFit: "cover", zIndex: -1 }}
-          />
-          <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.15)", zIndex: -1 }} />
-        </React.Fragment>
-      )}
       {/* Header */}
       <div className="polaris-topo-seguro" style={{ width: "100%", maxWidth: 480, display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
@@ -10683,6 +10675,120 @@ function CentralMasterGate({ token, onAuthFailure }) {
   return <CentralMasterView token={token} onSair={() => { window.location.href = "index.html"; }} />;
 }
 
+// --- Fundo de galáxia: UM <video> só, para as duas telas ------------------
+// A abertura (intro) e o fundo do chat no modo lua sempre usaram o MESMO
+// arquivo: videos/starspolaris-chat-bg.mp4 (~2,9 MB). Reaproveitar o asset
+// é certo; o problema era que existiam DOIS elementos <video> diferentes
+// apontando pro mesmo src, em pontos distintos da árvore (a intro no App,
+// o fundo dentro do Polaris). Cada elemento abre a sua própria requisição:
+// numa abertura só, medida aqui, os mesmos 2,9 MB desciam DUAS vezes
+// (5,9 MB de mídia num acesso). Depender do cache HTTP pra colar os dois
+// não resolve de verdade — o host compartilhado hoje não manda
+// Cache-Control nenhum pra /videos, então não existe cache pra acertar.
+//
+// Agora existe UM elemento, montado uma vez na raiz (AppRaiz) e nunca
+// desmontado. Quem quiser o fundo não renderiza vídeo: chama
+// useFundoGalaxia(ativo, escurecer) e o que muda é opacidade + play/pause.
+// O src nunca troca e o elemento nunca sai do DOM, então é uma requisição
+// e um decode por sessão, com ou sem cabeçalho de cache no servidor.
+//
+// O registro é por id (não um valor único) de propósito: na troca
+// intro -> chat os dois pedem no MESMO commit, e no React o efeito do
+// filho (Polaris, pedindo "ligado") roda ANTES do efeito do pai (App,
+// soltando o pedido da intro). Com um valor só, o pai apagaria o pedido do
+// filho e o fundo sumia justamente na transição. Com mapa de pedidos, some
+// só quando o último pedido cai.
+const FundoGalaxiaCtx = React.createContext(null);
+let fundoGalaxiaSeq = 0;
+
+function useFundoGalaxia(ativo, escurecer) {
+  const pedir = React.useContext(FundoGalaxiaCtx);
+  const idRef = useRef(null);
+  if (idRef.current === null) idRef.current = ++fundoGalaxiaSeq;
+  useEffect(() => {
+    if (!pedir) return undefined;
+    const id = idRef.current;
+    pedir(id, ativo ? (escurecer || 0) : null);
+    return () => pedir(id, null);
+  }, [pedir, ativo, escurecer]);
+}
+
+function FundoGalaxia({ visivel, escurecer }) {
+  const videoRef = useRef(null);
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    // Pausar quando ninguém está mostrando: o elemento continua montado
+    // (o download não se perde), só para de decodificar quadro a quadro
+    // atrás de uma tela que ninguém vê — isso é bateria em celular.
+    if (visivel) { const p = v.play(); if (p && p.catch) p.catch(() => {}); }
+    else v.pause();
+  }, [visivel]);
+  return (
+    <React.Fragment>
+      <video
+        ref={videoRef}
+        autoPlay muted loop playsInline preload="auto" aria-hidden="true"
+        src="videos/starspolaris-chat-bg.mp4"
+        style={{
+          position: "fixed", inset: 0, width: "100vw", height: "100vh",
+          // z-index -1, não -2: o body tem uma camada de estrelas em
+          // body::before, também em z-index -1. Em -2 o vídeo ficaria ATRÁS
+          // das estrelas e elas apareceriam por cima da galáxia — mudança
+          // de visual que ninguém pediu. Empatando em -1, quem decide é a
+          // ordem na árvore: body::before vem antes do #root, então o vídeo
+          // pinta por cima, que é exatamente como o fundo do chat sempre
+          // foi. O escurecido logo abaixo empata de novo e, vindo depois,
+          // fica por cima do vídeo — mesmo par de camadas de antes.
+          objectFit: "cover", zIndex: -1, pointerEvents: "none",
+          // Cor de base do próprio elemento: cobre o intervalo entre o
+          // primeiro pixel pintado da página e o primeiro quadro
+          // decodificado do vídeo, sem depender do fundo do body.
+          background: "#0a0f18",
+          opacity: visivel ? 1 : 0,
+          transition: "opacity 0.3s ease",
+        }}
+      />
+      <div style={{
+        position: "fixed", inset: 0, zIndex: -1, pointerEvents: "none",
+        background: `rgba(0,0,0,${escurecer})`,
+        opacity: visivel ? 1 : 0,
+        transition: "opacity 0.3s ease",
+      }} />
+    </React.Fragment>
+  );
+}
+
+// Raiz de verdade da árvore: segura o único <video> e distribui o pedido.
+function AppRaiz() {
+  const [pedidos, setPedidos] = useState({});
+  const pedir = useCallback((id, valor) => {
+    setPedidos((atual) => {
+      if (valor === null) {
+        if (!(id in atual)) return atual;
+        const novo = Object.assign({}, atual);
+        delete novo[id];
+        return novo;
+      }
+      if (atual[id] === valor) return atual;
+      return Object.assign({}, atual, { [id]: valor });
+    });
+  }, []);
+  const valores = Object.keys(pedidos).map((k) => pedidos[k]);
+  const visivel = valores.length > 0;
+  // Dois pedidos ao mesmo tempo (só acontece no meio da transição): vale o
+  // mais escuro, que é o da intro — evita clarear por um quadro.
+  const escurecer = visivel ? Math.max.apply(null, valores) : 0;
+  return (
+    <React.Fragment>
+      <FundoGalaxia visivel={visivel} escurecer={escurecer} />
+      <FundoGalaxiaCtx.Provider value={pedir}>
+        <App />
+      </FundoGalaxiaCtx.Provider>
+    </React.Fragment>
+  );
+}
+
 function App() {
   // --- Abertura do app: fundo em vídeo (o mesmo loop de galáxia do chat
   // — escuro, abstrato, sem texto cravado perto da borda, então nunca
@@ -10703,6 +10809,10 @@ function App() {
   // intro.
   const INTRO_DURACAO_MS = 3200;
   const [stage, setStage] = useState("intro"); // 'intro' | 'app'
+  // A intro pede o fundo de galáxia (o mesmo <video> único da raiz) —
+  // não renderiza vídeo nenhum aqui dentro. Fica no topo, fora de
+  // qualquer return condicional: hook não pode entrar e sair.
+  useFundoGalaxia(stage === "intro", 0.25);
   useEffect(() => {
     if (stage !== "intro") return;
     const t = setTimeout(() => setStage("app"), INTRO_DURACAO_MS);
@@ -10833,20 +10943,19 @@ function App() {
 
   if (stage === "intro") {
     return (
-      <div className="polaris-stage-video" style={{ position: "fixed", inset: 0, background: "#0a0f18", overflow: "hidden", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+      <div className="polaris-stage-video" style={{ position: "fixed", inset: 0, background: "transparent", overflow: "hidden", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
         {/* Fundo: loop de galáxia (mesmo vídeo do fundo do chat) — escuro,
             abstrato, sem texto cravado perto da borda, então "cover" tela
             cheia nunca corta nada de importante em nenhuma proporção de
             tela (ao contrário do vídeo de intro anterior, que tinha
             logo/texto compostos nele mesmo e não tinha como controlar o
             enquadramento). "POLARIS" e a barra de carregando abaixo são
-            texto/CSS por cima, não cravados em vídeo nenhum. */}
-        <video
-          autoPlay muted loop playsInline aria-hidden="true"
-          src="videos/starspolaris-chat-bg.mp4"
-          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
-        />
-        <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.25)" }} />
+            texto/CSS por cima, não cravados em vídeo nenhum.
+            O vídeo e o escurecido NÃO estão aqui dentro: são o elemento
+            único do AppRaiz, pedido pelo useFundoGalaxia lá em cima. Por
+            isso este container é transparente — se pintasse #0a0f18 ele
+            taparia o vídeo, que fica atrás (z-index negativo). A cor de
+            base contra flash branco mora no próprio <video>. */}
         <div style={{ position: "relative", display: "flex", flexDirection: "column", alignItems: "center", gap: 14, padding: 24 }}>
           <div className="polaris-titulo-premium" style={{ fontSize: 34, fontWeight: 700, color: "#EDEAE3" }}>POLARIS</div>
           <div className="polaris-mono" style={{ fontSize: 10, letterSpacing: "0.14em", color: "#9DBBD1" }}>STARSPOLARIS</div>
@@ -10886,7 +10995,7 @@ function App() {
 }
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<App />);
+root.render(<AppRaiz />);
 
 // Registra o service worker — necessário pro navegador oferecer "instalar app"
 if ("serviceWorker" in navigator) {
