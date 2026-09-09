@@ -8039,7 +8039,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
               <React.Fragment>
                 <div onClick={() => setMenuConfigAberto(false)} style={{ position: "fixed", inset: 0, zIndex: 40 }} />
                 <div style={{
-                  position: "absolute", top: 42, right: 0, zIndex: 41, minWidth: 190,
+                  position: "absolute", top: 42, right: 0, zIndex: 41, minWidth: 212,
                   background: T.panel, border: `1px solid ${T.border}`, borderRadius: T.raio.md,
                   boxShadow: "0 8px 24px rgba(0,0,0,0.25)", padding: T.esp.sm,
                 }}>
@@ -8061,6 +8061,47 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                       {c.nome}
                     </button>
                   ))}
+
+                  {/* Sair e trocar de conta.
+                      Onde estavam: o "Sair" morava no fundo do painel, dentro de
+                      uma vista específica, em texto pequeno vermelho — quatro
+                      toques pra achar. E "trocar de conta" não existia como ação
+                      nenhuma, mesmo o app já guardando várias contas.
+                      Aqui é um toque, no mesmo lugar onde a pessoa já mexe no que
+                      é dela.
+                      Os dois chamam a MESMA função (onAuthFailure): sair já cai na
+                      tela de entrada com as contas salvas listadas, então trocar de
+                      conta É sair e escolher outra. O que muda é a intenção, e é
+                      por isso que só um pergunta antes — trocar de conta se desfaz
+                      em um toque, e perguntar ali só atrapalharia quem faz isso
+                      várias vezes por dia. O do painel continua onde estava. */}
+                  <div style={{ height: 1, background: T.border, margin: `${T.esp.sm}px 0` }} />
+                  <button
+                    data-testid="trocar-de-conta"
+                    onClick={() => { setMenuConfigAberto(false); onAuthFailure(); }}
+                    className="polaris-mono"
+                    style={{
+                      width: "100%", display: "flex", alignItems: "center", gap: T.esp.sm, padding: "9px 10px",
+                      border: "none", background: "transparent", borderRadius: T.raio.sm, cursor: "pointer",
+                      fontSize: T.tam.sm, color: T.accent, textAlign: "left",
+                    }}
+                  >
+                    <IconMultiusuario color={T.accent} />
+                    Trocar de conta
+                  </button>
+                  <button
+                    data-testid="sair-da-conta"
+                    onClick={() => { if (confirm("Sair dessa conta? Você pode entrar de novo com o mesmo ou outro token.")) { setMenuConfigAberto(false); onAuthFailure(); } }}
+                    className="polaris-mono"
+                    style={{
+                      width: "100%", display: "flex", alignItems: "center", gap: T.esp.sm, padding: "9px 10px",
+                      border: "none", background: "transparent", borderRadius: T.raio.sm, cursor: "pointer",
+                      fontSize: T.tam.sm, color: T.errorSoft, textAlign: "left",
+                    }}
+                  >
+                    <IconFechar color={T.errorSoft} />
+                    Sair
+                  </button>
                 </div>
               </React.Fragment>
             )}
