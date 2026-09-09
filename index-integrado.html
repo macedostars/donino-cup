@@ -248,6 +248,12 @@ const { useState, useRef, useEffect, useCallback, useMemo } = React;
 //   md  nome de item, título de bloco
 //   lg  título de tela
 //   xl  número que É a informação (saldo, percentual)
+// Alvo mínimo de toque. A Apple pede 44pt, o Android 48dp — 44 é o piso
+// que atende as duas. Medido antes: 23 dos 30 controles ficavam abaixo,
+// o menor com 15px de altura, e era o "Sair". Erro de toque em botão
+// destrutivo vira pedido de reembolso.
+const ALVO = 44;
+
 const TAM  = { xs: 11, sm: 13, md: 15, lg: 19, xl: 25 };
 const ESP  = { xs: 4, sm: 8, md: 14, lg: 22, xl: 34 };
 // Quatro degraus, não três. O 14 (balão de mensagem, cartão grande) é um
@@ -2325,7 +2331,8 @@ function GastosContinuosView({ T, token }) {
             onClick={() => setDias(p.dias)}
             className="polaris-mono"
             style={{
-              padding: "6px 12px", borderRadius: T.raio.pill, fontSize: T.tam.xs, cursor: "pointer",
+              padding: `0 ${T.esp.md}px`, minHeight: ALVO, borderRadius: T.raio.pill, fontSize: T.tam.xs, cursor: "pointer",
+              display: "inline-flex", alignItems: "center", justifyContent: "center",
               border: `1px solid ${dias === p.dias ? T.accent : T.border2}`,
               background: dias === p.dias ? "rgba(184,147,90,0.16)" : "transparent",
               color: dias === p.dias ? T.accent : T.muted3,
@@ -5557,16 +5564,16 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: T.esp.sm }}>
             {vista !== "recursos" && (
-              <button onClick={() => setVista("recursos")} className="polaris-mono" style={{ background: "none", border: "none", color: T.accent, fontSize: T.tam.xs, cursor: "pointer", letterSpacing: "0.05em" }}>
+              <button onClick={() => setVista("recursos")} className="polaris-mono" style={{ background: "none", border: "none", color: T.accent, fontSize: T.tam.xs, cursor: "pointer", letterSpacing: "0.05em", minHeight: ALVO, minWidth: ALVO, padding: `0 ${T.esp.sm}px` }}>
                 VOLTAR
               </button>
             )}
             {vista === "recursos" && !grupoAtivo && onSair && (
-              <button onClick={() => { if (confirm("Sair dessa conta? Você pode entrar de novo com o mesmo ou outro token.")) onSair(); }} className="polaris-mono" style={{ background: "none", border: "none", color: T.errorSoft, fontSize: T.tam.xs, cursor: "pointer", letterSpacing: "0.05em" }}>
+              <button onClick={() => { if (confirm("Sair dessa conta? Você pode entrar de novo com o mesmo ou outro token.")) onSair(); }} className="polaris-mono" style={{ background: "none", border: "none", color: T.errorSoft, fontSize: T.tam.xs, cursor: "pointer", letterSpacing: "0.05em", minHeight: ALVO, minWidth: ALVO, padding: `0 ${T.esp.sm}px` }}>
                 SAIR
               </button>
             )}
-            <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", padding: T.esp.xs }}>
+            <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", padding: T.esp.xs, minWidth: ALVO, minHeight: ALVO, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
               <IconFechar color={T.textIcon} />
             </button>
           </div>
@@ -5600,7 +5607,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
             data-testid="abrir-paleta"
             style={{
               width: "100%", display: "flex", alignItems: "center", gap: T.esp.sm,
-              padding: "10px 12px", marginBottom: T.esp.md,
+              padding: "10px 12px", minHeight: ALVO, marginBottom: T.esp.md,
               background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md,
               cursor: "pointer", textAlign: "left",
             }}
@@ -5621,7 +5628,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
             key={g.key}
             onClick={() => { if (g.key === "painel") { marcarItemVisto("Painel"); setVista("painelhome"); } else { setGrupoAtivo(g.key); } }}
             style={{
-              width: "100%", display: "flex", alignItems: "center", gap: T.esp.md, padding: "13px 4px",
+              width: "100%", display: "flex", alignItems: "center", gap: T.esp.md, padding: "13px 4px", minHeight: ALVO,
               borderBottom: i < GRUPOS.length - 1 ? `1px solid ${T.borderSoft}` : "none",
               background: "none", border: "none", cursor: "pointer", textAlign: "left",
             }}
@@ -6044,7 +6051,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
                 <option value="plus">Plus</option>
                 <option value="premium">Premium Empresarial</option>
               </select>
-              <button onClick={gerarAcessoDireto} disabled={gerandoAcesso} className="polaris-mono" style={{ width: "100%", background: T.accent, border: "none", borderRadius: T.raio.md, padding: "10px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+              <button onClick={gerarAcessoDireto} disabled={gerandoAcesso} className="polaris-mono" style={{ width: "100%", background: T.accent, border: "none", borderRadius: T.raio.md, padding: "10px", minHeight: ALVO, color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
                 {gerandoAcesso ? "Gerando..." : "Gerar token agora"}
               </button>
               {tokenGeradoDireto && (
@@ -6271,7 +6278,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
                 <input value={novaMetricaRanking} onChange={(e) => setNovaMetricaRanking(e.target.value)} placeholder="Métrica (ex: visualizações)" style={{ flex: 1, background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "10px 12px", color: T.text, fontSize: T.tam.sm, outline: "none" }} />
                 <input value={novoValorRanking} onChange={(e) => setNovoValorRanking(e.target.value)} placeholder="Valor (ex: 100k/mês)" style={{ flex: 1, background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "10px 12px", color: T.text, fontSize: T.tam.sm, outline: "none" }} />
               </div>
-              <button onClick={salvarNovoRanking} disabled={salvandoRanking} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: T.raio.md, padding: "10px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+              <button onClick={salvarNovoRanking} disabled={salvandoRanking} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: T.raio.md, padding: "10px", minHeight: ALVO, color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
                 {salvandoRanking ? "Salvando…" : "+ Adicionar registro"}
               </button>
             </div>
@@ -6483,7 +6490,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
                   onClick={() => { try { onFalar(`${GUIA_TOUR[tourPasso].ursao} ... ${GUIA_TOUR[tourPasso].ursinho}`); } catch (e) {} }}
                   title="Ouvir de novo"
                   className="polaris-mono"
-                  style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "4px 8px", color: T.muted, fontSize: T.tam.sm, cursor: "pointer", display: "inline-flex", alignItems: "center" }}
+                  style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: `0 ${T.esp.sm}px`, minHeight: ALVO, minWidth: ALVO, color: T.muted, fontSize: T.tam.sm, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center" }}
                 >
                   <IconAudioOn color={T.muted} />
                 </button>
@@ -6554,16 +6561,16 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
               </div>
               <div style={{ display: "flex", gap: T.esp.sm, width: "100%" }}>
                 {tourPasso > 0 && (
-                  <button onClick={() => setTourPasso((p) => p - 1)} style={{ flex: 1, background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px", color: T.muted, fontSize: T.tam.sm, cursor: "pointer" }}>
+                  <button onClick={() => setTourPasso((p) => p - 1)} style={{ flex: 1, background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px", minHeight: ALVO, color: T.muted, fontSize: T.tam.sm, cursor: "pointer" }}>
                     ‹ Voltar
                   </button>
                 )}
                 {tourPasso < GUIA_TOUR.length - 1 ? (
-                  <button onClick={() => setTourPasso((p) => p + 1)} style={{ flex: 1, background: T.accent, border: "none", borderRadius: T.raio.md, padding: "10px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+                  <button onClick={() => setTourPasso((p) => p + 1)} style={{ flex: 1, background: T.accent, border: "none", borderRadius: T.raio.md, padding: "10px", minHeight: ALVO, color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
                     Próximo ›
                   </button>
                 ) : (
-                  <button onClick={fecharTour} style={{ flex: 1, background: T.accent, border: "none", borderRadius: T.raio.md, padding: "10px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+                  <button onClick={fecharTour} style={{ flex: 1, background: T.accent, border: "none", borderRadius: T.raio.md, padding: "10px", minHeight: ALVO, color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
                     Entendi ✓
                   </button>
                 )}
@@ -8056,14 +8063,26 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       transition: "background 0.25s ease, color 0.25s ease",
     }}>
       {/* Header */}
-      <div className="polaris-topo-seguro" style={{ width: "100%", maxWidth: 480, display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: T.esp.sm }}>
-        <div style={{ display: "flex", alignItems: "flex-start", gap: T.esp.sm }}>
+      {/* Em 360px os dois grupos somavam mais que a largura e o da direita
+          transbordava 3px pra fora da janela. A primeira correção deixou o
+          lado esquerdo encolher — e cortou "POLARIS" pela metade. Trocar
+          rolagem lateral por nome de marca picotado é piorar, então:
+
+          o cabeçalho QUEBRA A LINHA. Com os botões no alvo de 44px o
+          conteúdo simplesmente não cabe numa linha só em 360px, e não há
+          arranjo que faça caber sem espremer alguma coisa. Em tela larga
+          nada muda (sobra espaço, wrap não dispara); em tela estreita os
+          ícones descem para a segunda linha, alinhados à direita, e o
+          título fica inteiro. O rótulo "CENTRAL DE OPERAÇÕES" ganha
+          reticências como último recurso — é rótulo, não é a marca. */}
+      <div className="polaris-topo-seguro" style={{ width: "100%", maxWidth: 480, display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-start", gap: T.esp.sm, marginBottom: T.esp.sm }}>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: T.esp.sm, minWidth: 0 }}>
           <button
             onClick={() => setMenuAberto(true)}
             title="Menu"
             aria-label="Abrir menu"
             style={{
-              width: 40, height: 40, borderRadius: T.raio.md, background: T.panel,
+              width: ALVO, height: ALVO, borderRadius: T.raio.md, background: T.panel,
               border: `1px solid ${T.border}`, cursor: "pointer", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
               marginTop: T.esp.xs,
             }}
@@ -8074,15 +8093,15 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             onClick={() => { setVistaAoAbrirPainel("meuperfil"); setShowPainel(true); }}
             title="Meu perfil"
             style={{
-              width: 40, height: 40, borderRadius: T.raio.pill, background: meuAvatarUrl ? `url(${meuAvatarUrl}) center/cover` : T.panel,
+              width: ALVO, height: ALVO, borderRadius: T.raio.pill, background: meuAvatarUrl ? `url(${meuAvatarUrl}) center/cover` : T.panel,
               border: `1px solid ${T.border}`, cursor: "pointer", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
               fontSize: T.tam.md, color: T.muted, marginTop: T.esp.xs,
             }}
           >
             {!meuAvatarUrl && (meuNome ? meuNome.charAt(0).toUpperCase() : "👤")}
           </button>
-          <div style={{ textAlign: "left" }}>
-            <div className="polaris-mono" style={{ fontSize: T.tam.xs, letterSpacing: "0.28em", color: T.muted2, textTransform: "uppercase", marginBottom: T.esp.sm }}>
+          <div style={{ textAlign: "left", minWidth: 0 }}>
+            <div className="polaris-mono" style={{ fontSize: T.tam.xs, letterSpacing: "0.28em", color: T.muted2, textTransform: "uppercase", marginBottom: T.esp.sm, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               Central de operações
             </div>
             <div className="polaris-titulo-premium" style={{ fontSize: 26, fontWeight: 700 }}>POLARIS</div>
@@ -8093,17 +8112,17 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             )}
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: T.esp.sm }}>
+        <div style={{ display: "flex", alignItems: "center", gap: T.esp.sm, flexShrink: 0, marginLeft: "auto" }}>
           <button
             onClick={() => setModo(modo === "lua" ? "sol" : "lua")}
             title={modo === "lua" ? "Modo dia (sol)" : "Modo noite (lua)"}
-            style={{ background: T.panel, border: `1px solid ${T.border}`, borderRadius: T.raio.md, width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+            style={{ background: T.panel, border: `1px solid ${T.border}`, borderRadius: T.raio.md, width: ALVO, height: ALVO, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
           >
             {modo === "lua" ? <IconSol color={T.textIcon} /> : <IconLua color={T.textIcon} />}
           </button>
           <button
             onClick={() => { setVistaAoAbrirPainel("notificacoes"); setShowPainel(true); }}
-            style={{ background: T.panel, border: `1px solid ${T.border}`, borderRadius: T.raio.md, width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", position: "relative" }}
+            style={{ background: T.panel, border: `1px solid ${T.border}`, borderRadius: T.raio.md, width: ALVO, height: ALVO, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", position: "relative" }}
           >
             <IconSino color={T.textIcon} />
             {naoLidas > 0 && (
@@ -8117,7 +8136,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
               onClick={() => setMenuConfigAberto((v) => !v)}
               title="Configurações pessoais"
               aria-label="Configurações pessoais"
-              style={{ background: T.panel, border: `1px solid ${T.border}`, borderRadius: T.raio.md, width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+              style={{ background: T.panel, border: `1px solid ${T.border}`, borderRadius: T.raio.md, width: ALVO, height: ALVO, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
             >
               <IconEngrenagem color={T.textIcon} />
             </button>
@@ -8317,7 +8336,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: T.esp.md }}>
           <div className="polaris-mono" style={{ fontSize: T.tam.xs, letterSpacing: "0.22em", color: "#4fc3f7", textTransform: "uppercase" }}>Menu</div>
-          <button onClick={() => setMenuAberto(false)} title="Fechar" aria-label="Fechar menu" style={{ background: "none", border: "none", cursor: "pointer", padding: T.esp.xs }}>
+          <button onClick={() => setMenuAberto(false)} title="Fechar" aria-label="Fechar menu" style={{ background: "none", border: "none", cursor: "pointer", padding: T.esp.xs, minWidth: ALVO, minHeight: ALVO, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
             <IconFechar color="#eaf4fb" />
           </button>
         </div>
@@ -8327,7 +8346,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           onClick={() => { setMenuAberto(false); setPaletaAoAbrirPainel(true); setShowPainel(true); }}
           style={{
             width: "100%", display: "flex", alignItems: "center", gap: T.esp.sm,
-            padding: "10px 12px", marginBottom: T.esp.md,
+            padding: "10px 12px", minHeight: ALVO, marginBottom: T.esp.md,
             background: "rgba(79,195,247,0.08)", border: "1px solid rgba(79,195,247,0.25)",
             borderRadius: T.raio.md, cursor: "pointer", textAlign: "left",
           }}
@@ -8359,7 +8378,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
               key={g.key}
               onClick={() => abrirGrupoNoPainel(g.key)}
               style={{
-                width: "100%", display: "flex", alignItems: "center", gap: T.esp.md, padding: "13px 4px",
+                width: "100%", display: "flex", alignItems: "center", gap: T.esp.md, padding: "13px 4px", minHeight: ALVO,
                 borderBottom: i < gruposMenu.length - 1 ? "1px solid rgba(148,189,219,0.10)" : "none",
                 background: "none", border: "none", cursor: "pointer", textAlign: "left",
               }}
@@ -8437,7 +8456,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         onClick={() => setChamadaAberta(true)}
         className="polaris-mono"
         style={{
-          display: "flex", alignItems: "center", gap: T.esp.sm, fontSize: T.tam.xs, padding: "7px 15px", borderRadius: T.raio.pill,
+          display: "flex", alignItems: "center", justifyContent: "center", gap: T.esp.sm, fontSize: T.tam.xs, padding: `0 ${T.esp.lg}px`, minHeight: ALVO, borderRadius: T.raio.pill,
           border: `1px solid ${T.accent}`, background: "rgba(184,147,90,0.1)", color: T.warn, cursor: "pointer", marginTop: T.esp.xs,
         }}
       >
@@ -8482,7 +8501,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
               {isError ? "⚠ Instabilidade detectada" : "Central de Inteligência — Chamada"}
             </div>
             <button onClick={() => setChamadaAberta(false)} className="polaris-mono" style={{
-              display: "flex", alignItems: "center", gap: T.esp.sm, fontSize: T.tam.xs, padding: "7px 13px", borderRadius: T.raio.pill,
+              display: "flex", alignItems: "center", gap: T.esp.sm, fontSize: T.tam.xs, padding: `0 ${T.esp.md}px`, minHeight: ALVO, borderRadius: T.raio.pill,
               border: "1px solid rgba(90,170,230,0.35)", background: "rgba(90,170,230,0.08)", color: "#DCEAF5", cursor: "pointer",
             }}>
               💬 Voltar ao chat
@@ -8648,7 +8667,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", justifyContent: "center" }}>
               {supportsSpeech && (
                 <button onClick={toggleContinuousMode} className="polaris-mono" style={{
-                  fontSize: T.tam.xs, padding: "5px 11px", borderRadius: T.raio.pill,
+                  fontSize: T.tam.xs, padding: `0 ${T.esp.md}px`, minHeight: ALVO, borderRadius: T.raio.pill,
                   border: continuousMode ? "1px solid #C1443C" : "1px solid rgba(90,170,230,0.3)",
                   background: continuousMode ? "rgba(193,68,60,0.15)" : "rgba(90,170,230,0.08)",
                   color: continuousMode ? "#F0A69E" : "#9DBBD1", cursor: "pointer",
@@ -8658,7 +8677,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
               )}
               <button onClick={toggleRespostaAudio} className="polaris-mono" style={{
                 display: "flex", alignItems: "center", gap: T.esp.xs,
-                fontSize: T.tam.xs, padding: "5px 11px", borderRadius: T.raio.pill,
+                fontSize: T.tam.xs, padding: `0 ${T.esp.md}px`, minHeight: ALVO, borderRadius: T.raio.pill,
                 border: respostaAudio ? "1px solid #B8935A" : "1px solid rgba(90,170,230,0.3)",
                 background: respostaAudio ? "rgba(184,147,90,0.15)" : "rgba(90,170,230,0.08)",
                 color: respostaAudio ? "#D9BC8C" : "#9DBBD1", cursor: "pointer",
@@ -8671,9 +8690,9 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                 value={textInput}
                 onChange={(e) => setTextInput(e.target.value)}
                 placeholder="Ou digite aqui…"
-                style={{ flex: 1, background: "rgba(10,16,24,0.6)", border: "1px solid rgba(90,170,230,0.3)", borderRadius: T.raio.md, padding: "11px 14px", color: "#EAF4FA", fontSize: T.tam.sm, outline: "none", boxSizing: "border-box" }}
+                style={{ flex: 1, background: "rgba(10,16,24,0.6)", border: "1px solid rgba(90,170,230,0.3)", borderRadius: T.raio.md, padding: "11px 14px", minHeight: ALVO, color: "#EAF4FA", fontSize: T.tam.sm, outline: "none", boxSizing: "border-box" }}
               />
-              <button type="submit" style={{ background: "#5AAAE6", border: "none", borderRadius: T.raio.md, padding: "0 16px", color: "#0A1018", fontWeight: 600, cursor: "pointer" }}>➤</button>
+              <button type="submit" style={{ background: "#5AAAE6", border: "none", borderRadius: T.raio.md, padding: "0 16px", minHeight: ALVO, minWidth: ALVO, color: "#0A1018", fontWeight: 600, cursor: "pointer" }}>➤</button>
             </form>
           </div>
         </div>
@@ -8733,7 +8752,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       <div style={{ display: "flex", gap: T.esp.sm, margin: "10px 0 18px", alignItems: "center", flexWrap: "wrap", justifyContent: "center" }}>
         {supportsSpeech && (
           <button onClick={toggleContinuousMode} style={{
-            display: "flex", alignItems: "center", gap: T.esp.xs, fontSize: T.tam.xs, padding: "4px 10px", borderRadius: T.raio.pill,
+            display: "flex", alignItems: "center", justifyContent: "center", gap: T.esp.xs, fontSize: T.tam.xs, padding: `0 ${T.esp.md}px`, minHeight: ALVO, borderRadius: T.raio.pill,
             border: continuousMode ? `1px solid ${T.error}` : `1px solid ${T.border2}`,
             background: continuousMode ? "rgba(193,68,60,0.15)" : "transparent",
             color: continuousMode ? T.errorSoft : T.muted3, letterSpacing: "0.03em", cursor: "pointer",
@@ -8742,7 +8761,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           </button>
         )}
         <button onClick={toggleRespostaAudio} style={{
-          display: "flex", alignItems: "center", gap: T.esp.xs, fontSize: T.tam.xs, padding: "4px 10px", borderRadius: T.raio.pill,
+          display: "flex", alignItems: "center", justifyContent: "center", gap: T.esp.xs, fontSize: T.tam.xs, padding: `0 ${T.esp.md}px`, minHeight: ALVO, borderRadius: T.raio.pill,
           border: respostaAudio ? `1px solid ${T.accent}` : `1px solid ${T.border2}`,
           background: respostaAudio ? "rgba(184,147,90,0.15)" : "transparent",
           color: respostaAudio ? T.warn : T.muted3, letterSpacing: "0.03em", cursor: "pointer",
@@ -8894,7 +8913,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         )}
         <div style={{ position: "relative" }}>
           <button type="button" onClick={() => { setShowMaisMenu((v) => !v); setShowConectoresMenu(false); setShowAgentesMenu(false); setShowModelosMenu(false); }} title="Mais opções" style={{
-            background: T.panelAlt, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "0 12px", height: 40,
+            background: T.panelAlt, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "0 12px", height: ALVO, minWidth: ALVO,
             display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
           }}><IconMais color={T.textIcon} /></button>
 
@@ -9029,11 +9048,11 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           }}
         />
         <button type="button" onClick={ouvirTextoDigitado} title="Ouvir o que digitei" disabled={!textInput.trim()} style={{
-          background: T.panelAlt, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "0 12px", height: 40, alignSelf: "flex-end",
+          background: T.panelAlt, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "0 12px", height: ALVO, minWidth: ALVO, alignSelf: "flex-end",
           display: "flex", alignItems: "center", justifyContent: "center", cursor: textInput.trim() ? "pointer" : "default", opacity: textInput.trim() ? 1 : 0.4,
         }}><IconAudioOn color={T.textIcon} /></button>
         <button type="button" onClick={submitText} style={{
-          background: T.accent, border: "none", borderRadius: T.raio.md, padding: "0 14px", height: 40, alignSelf: "flex-end",
+          background: T.accent, border: "none", borderRadius: T.raio.md, padding: "0 14px", height: ALVO, minWidth: ALVO, alignSelf: "flex-end",
           display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontSize: T.tam.md,
         }}>➤</button>
       </div>
@@ -9042,7 +9061,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         <div style={{ width: "100%", maxWidth: 480, display: "flex", gap: T.esp.sm, marginTop: T.esp.sm, flexWrap: "wrap" }}>
           {sugestoesPalavra.map((p) => (
             <button key={p} onClick={() => inserirPalavraSugerida(p)} style={{
-              fontSize: T.tam.xs, padding: "6px 12px", borderRadius: T.raio.pill, cursor: "pointer",
+              fontSize: T.tam.xs, padding: `0 ${T.esp.md}px`, minHeight: ALVO, borderRadius: T.raio.pill, cursor: "pointer",
               border: `1px solid ${T.accent}`, background: "rgba(184,147,90,0.12)", color: T.warn,
             }}>{p}</button>
           ))}
@@ -9053,7 +9072,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         <div style={{ width: "100%", maxWidth: 480, display: "flex", gap: T.esp.sm, marginTop: T.esp.sm, flexWrap: "wrap" }}>
           {FRASES_COMUNS.map((f) => (
             <button key={f} onClick={() => setTextInput(f + " ")} style={{
-              fontSize: T.tam.xs, padding: "6px 11px", borderRadius: T.raio.pill, cursor: "pointer",
+              fontSize: T.tam.xs, padding: `0 ${T.esp.md}px`, minHeight: ALVO, borderRadius: T.raio.pill, cursor: "pointer",
               border: `1px solid ${T.border2}`, background: "transparent", color: T.muted,
             }}>{f}</button>
           ))}

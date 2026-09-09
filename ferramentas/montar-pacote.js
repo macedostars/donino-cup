@@ -50,6 +50,16 @@ const CONTEUDO = [
   ['estado.php',                       'api/estado.php',                   '3.0/api/'],
   ['conectores.php',                   'api/conectores.php',               '3.0/api/'],
   ['guias/app-guia-completo.html',     'guias/app-guia-completo.html',     'raiz do site'],
+  // O FUNIL DE VENDA. Estes quatro existiam no repositório e ficavam de
+  // fora de todo pacote: a cada implantação o app subia e a porta de
+  // entrada do cliente não. O estado deles no servidor era desconhecido.
+  // cadastro.php mora na RAIZ do site (procura o config 1 ou 2 níveis
+  // acima); checkout_self_service.php mora em api/ (2 ou 3 níveis) — ver
+  // tests/profundidade_config_test.sh, que já cobra essa diferença.
+  ['planos.html',                      'planos.html',                      'raiz do site'],
+  ['cadastro.php',                     'cadastro.php',                     'raiz do site'],
+  ['checkout_self_service.php',        'api/checkout_self_service.php',    '3.0/api/'],
+  ['termos/index.html',                'termos/index.html',                'raiz do site, pasta termos/'],
   ['.htaccess',                        'htaccess.txt',                     'raiz E 3.0, renomeado'],
 ];
 
