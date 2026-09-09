@@ -69,6 +69,7 @@ rodar "Contrato tela <-> backend"      tests/tela_backend_test.sh
 rodar "Busca de comando e Guia"        tests/busca_guia_test.sh
 rodar "Concorrência no caminho de dinheiro" tests/concorrencia_dinheiro_test.sh
 rodar "Cache do .htaccess"               tests/htaccess_cache_test.sh
+rodar "Pacote de implantação"          tests/pacote_test.sh
 
 echo ""
 echo "================= RESUMO ================="
