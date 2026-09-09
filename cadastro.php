@@ -47,10 +47,15 @@ header('Access-Control-Allow-Headers: Content-Type');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { exit; }
 
-define('PRECADASTROS_FILE', POLARIS_SECRETS_DIR_CADASTRO . '/pre-cadastros.json');
+// Guardas: estas três constantes também são definidas no polaris.php e no
+// checkout_self_service.php, sempre protegidas. Aqui estavam nuas — hoje
+// não dá erro porque cadastro.php é entrada isolada, mas é exatamente a
+// forma que quebra no dia em que dois arquivos passarem a ser carregados
+// juntos, que é o que aconteceu ao juntar as linhagens.
+if (!defined('PRECADASTROS_FILE')) define('PRECADASTROS_FILE', POLARIS_SECRETS_DIR_CADASTRO . '/pre-cadastros.json');
 // Mesma versão de referência usada na Parte 3 (página /termos e checkbox
 // de aceite) — se o Termo mudar de versão, atualiza aqui também.
-define('TERMO_VERSAO', '2026-08-04');
+if (!defined('TERMO_VERSAO')) define('TERMO_VERSAO', '2026-08-04');
 
 function polaris_ler_precadastros_pub() {
     return polaris_json_ler(PRECADASTROS_FILE);
@@ -68,7 +73,7 @@ function polaris_slug_pub($nome) {
 // --- Detecção de cadastro em massa (mesmo IP mandando muito pedido) —
 // avisa no mural de notificações do Polaris, com o IP pra rastrear.
 // Reaproveita o mesmo arquivo de notificações do polaris.php. ---
-define('NOTIFICACOES_FILE', POLARIS_SECRETS_DIR_CADASTRO . '/notificacoes.json');
+if (!defined('NOTIFICACOES_FILE')) define('NOTIFICACOES_FILE', POLARIS_SECRETS_DIR_CADASTRO . '/notificacoes.json');
 define('TENTATIVAS_CADASTRO_FILE', POLARIS_SECRETS_DIR_CADASTRO . '/tentativas-cadastro.json');
 function polaris_detectar_ataque_cadastro() {
     $ip = $_SERVER['REMOTE_ADDR'] ?? 'desconhecido';

@@ -47,7 +47,15 @@ else
 fi
 # Padrões de credencial real em arquivo versionado. Os arquivos de teste
 # usam chaves de brinquedo declaradas em tests/lib.sh, e ficam de fora.
-VAZOU=$(git grep -InE "(APP_USR-[0-9]{6,}|sk_live_[A-Za-z0-9]{10,}|AIza[0-9A-Za-z_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)" -- . ':!tests/*' 2>/dev/null | head -5)
+# Procura no que está RASTREADO **e** no que ainda não está. A primeira
+# versão usava só `git grep`, que enxerga apenas arquivo no índice — e por
+# isso disse "VARREDURA OK" no exato minuto em que uma chave real da Google
+# Maps tinha acabado de ser copiada pra dentro do repositório e ainda não
+# commitada. A varredura precisa ver o disco, não a foto do índice.
+PADRAO='(APP_USR-[0-9]{6,}|sk_live_[A-Za-z0-9]{10,}|AIza[0-9A-Za-z_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
+VAZOU=$( { git grep -InE "$PADRAO" -- . ':!tests/*' 2>/dev/null;
+           git ls-files --others --exclude-standard -z 2>/dev/null \
+             | xargs -0 -r grep -InHE "$PADRAO" 2>/dev/null; } | grep -v "^tests/" | head -5)
 if [ -n "$VAZOU" ]; then falhou "possível credencial real versionada:"; echo "$VAZOU" | sed 's/^/      /'
 else ok "nenhum padrão de credencial real encontrado"; fi
 
@@ -62,6 +70,21 @@ if [ "$PERIGO" -gt 0 ]; then git grep -InE "(^|[^>[:alnum:]_])(eval|shell_exec|p
 # unserialize em entrada de usuário é a porta clássica de injeção de objeto
 UNSER=$(git grep -InE "unserialize\s*\(\s*\\\$" -- "*.php" 2>/dev/null | wc -l | tr -d ' ')
 if [ "$UNSER" -gt 0 ]; then falhou "unserialize() sobre variável — porta de injeção de objeto"; else ok "nenhum unserialize() sobre variável"; fi
+
+echo ""
+echo "=== 3b. Nada de 'deletar-depois' no pacote ==="
+# O kit do Governed Executor traz 5 PHP de validação em validacao-web/, SEM
+# autenticação nenhuma: rodam teste de integração, varredura de segredo e
+# verificação do kill switch pra quem abrir a URL. Eles são subidos à mão
+# durante a implantação do GE e o único freio é o nome do arquivo dizer
+# "deletar depois". Nunca podem entrar no pacote automático — se entrarem,
+# viram endpoint aberto em produção sem ninguém decidir isso.
+NO_PACOTE=$(grep -cE "deletar-depois|validacao-web" ferramentas/montar-pacote.js 2>/dev/null)
+if [ "$NO_PACOTE" -gt 0 ]; then
+  falhou "o montador está incluindo arquivo 'deletar-depois' — PHP sem autenticação"
+else
+  ok "nenhum 'deletar-depois' no pacote ($(ls deploy-governed-executor/validacao-web/deletar-depois-*.php 2>/dev/null | wc -l | tr -d ' ') existem no repositório, todos fora do zip de entrega)"
+fi
 
 echo ""
 echo "=== 4. O compilado gera e passa nas travas ==="

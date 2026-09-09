@@ -49,6 +49,19 @@ const CONTEUDO = [
   ['polaris.php',                      'api/polaris.php',                  '3.0/api/'],
   ['estado.php',                       'api/estado.php',                   '3.0/api/'],
   ['conectores.php',                   'api/conectores.php',               '3.0/api/'],
+  // Dependência de TEMPO DE EXECUÇÃO, não de require: o polaris.php roda
+  // este arquivo com proc_open, num sandbox (open_basedir, disable_functions,
+  // allow_url_fopen=0, ulimit). Faltando ele, polaris_sandbox_conector()
+  // devolve null e o chamador CAI NO CAMINHO DIRETO — a ação do conector
+  // roda sem o sandbox, em silêncio. O fallback existe pra hospedagem sem
+  // proc_open; worker ausente é indistinguível disso.
+  ['conector-worker.php',              'api/conector-worker.php',          '3.0/api/'],
+  // O próprio polaris.php declara 'api/fases.php' como ARQUIVO PRINCIPAL
+  // no painel de diagnóstico (lista tamanho e data de cada um pra conferir
+  // se produção bate com o deploy). Declarado principal e nunca enviado: o
+  // diagnóstico reportaria 'existe: false' pra sempre. Resolve o config nas
+  // duas profundidades — conferido, e coberto por profundidade_config_test.
+  ['fases.php',                        'api/fases.php',                    '3.0/api/'],
   ['guias/app-guia-completo.html',     'guias/app-guia-completo.html',     'raiz do site'],
   // O atalho /master. O código cita master/index.html em três lugares e o
   // arquivo não existia nesta linha do projeto — /master dava 404. Veio da
@@ -97,9 +110,22 @@ function dependenciasPhp(arqRel) {
   const abs = path.join(RAIZ, arqRel);
   if (!fs.existsSync(abs)) return [];
   const txt = fs.readFileSync(abs, 'utf8').replace(/^[ \t]*\/\/.*$/gm, '');
-  const re = /(?:require|include)(?:_once)?\s*(?:\(\s*)?__DIR__\s*\.\s*'\/([A-Za-z0-9_.\/-]+\.php)'/g;
   const achados = new Set();
-  let m; while ((m = re.exec(txt)) !== null) achados.add(m[1]);
+  // require/include — a dependência óbvia
+  const reReq = /(?:require|include)(?:_once)?\s*(?:\(\s*)?__DIR__\s*\.\s*'\/([A-Za-z0-9_.\/-]+\.php)'/g;
+  let m; while ((m = reReq.exec(txt)) !== null) achados.add(m[1]);
+  // E a que NINGUÉM via: script executado em tempo de execução, por
+  // proc_open/exec/shell_exec. O polaris.php roda o conector-worker.php
+  // assim, dentro de um sandbox — e por não ser um require, ficava fora do
+  // fecho. Faltando no servidor, o sandbox some sem ninguém notar.
+  //
+  // Casa por LINHA, e só onde há contexto de execução: a primeira versão
+  // desta regra olhava qualquer __DIR__ . '/x.php' e passou a acusar os
+  // candidatos de config ('../../polaris-secrets/config.php') como
+  // dependência faltando. Precisão importa mais que abrangência aqui —
+  // um montador que recusa por engano vira um montador que se desliga.
+  const reExec = /(?:escapeshellarg|proc_open|shell_exec|passthru|popen|\bexec)\s*\([^\n]*__DIR__\s*\.\s*'\/([A-Za-z0-9_.\/-]+\.php)'/g;
+  while ((m = reExec.exec(txt)) !== null) achados.add(m[1]);
   return [...achados];
 }
 

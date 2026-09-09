@@ -1,11 +1,24 @@
 #!/usr/bin/env bash
-# O endereço que o navegador usa de verdade — nas DUAS implantações.
+# As DUAS portas de entrada, nas DUAS implantações.
 #
 # Por que esta suíte existe: todas as anteriores batiam em
-# /api/polaris.php. O navegador NUNCA chama esse endereço. O index faz
-# fetch("api/core/router.php"), e o router é que encaminha. Testávamos um
-# caminho que ninguém percorre, e por isso dois defeitos passaram direto
-# até produção — um deles quebrando a instalação 3.0 inteira.
+# /api/polaris.php montado à mão. Aqui a árvore é montada como no servidor
+# e a mesma bateria roda nas duas profundidades — foi assim que dois
+# defeitos de caminho apareceram, um deles quebrando a 3.0 inteira.
+#
+# ATENÇÃO AO QUE O NAVEGADOR CHAMA HOJE (conferido, não suposto):
+# POLARIS_API_URL = "api/polaris.php". O Core (api/core/router.php) existe,
+# é a frente única projetada pro ecossistema, e está DORMENTE: o commit
+# 7733266 apontou o front pro polaris.php porque a instalação da raiz não
+# tem api/core/, e "api/polaris.php" existe nas duas. Ligar o Core de volta
+# é uma linha, no dia em que Store/Bank entrarem.
+#
+# Esta suíte cobre os dois: o router (pra que continue correto quando for
+# ligado) e o polaris.php direto (que é o caminho de hoje, do navegador e
+# do app nativo). O cabeçalho já afirmou o contrário — que o navegador
+# chamava o router — e continuou afirmando por um mês depois da troca. Um
+# teste que descreve errado a arquitetura engana mais do que ajuda, então
+# a conferência abaixo trava a porta real contra o texto.
 #
 # Aqui a árvore é montada como no servidor, e a mesma bateria roda nas
 # duas profundidades: a raiz (public_html/api/) e a pasta 3.0
@@ -77,6 +90,18 @@ bateria() {
   cod="$(polaris_status 'TOKEN_COMUM' '{"acao":"rewards_resgatar","pontos":0}')"
   check "[${nome}] polaris.php direto também responde" "200" "$cod"
 }
+
+echo ""
+echo "=== A porta que o navegador chama de verdade ==="
+# Sem isto, o front pode voltar pro Core (ou ir pra um terceiro endereço)
+# e este arquivo continuaria descrevendo outra coisa — foi exatamente o que
+# aconteceu entre 08/09 e hoje.
+# ROOT_DIR só nasce dentro das funções da lib.sh, e estas conferências
+# rodam antes de qualquer servidor subir — então é calculado aqui.
+RAIZ_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+FRENTE=$(grep -oP 'const POLARIS_API_URL = "\K[^"]+' "$RAIZ_REPO/index-integrado.html")
+check "o front aponta pro polaris.php" "api/polaris.php" "$FRENTE"
+check "e o Core continua existindo, dormente" "8" "$(ls "$RAIZ_REPO"/api/core/*.php 2>/dev/null | wc -l | tr -d ' ')"
 
 subir_app_completo 8821 "" || exit 1
 bateria "raiz"
