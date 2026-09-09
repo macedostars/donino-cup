@@ -5477,11 +5477,30 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     { grupo: "Conversar", apenasAdmin: false, ursao: "Aqui é onde a gente conversa de verdade — voz, memória, gerar imagem e vídeo, meu perfil, contatos, versículo do dia, e um agente sênior se você quiser uma resposta mais especializada.", ursinho: "Posso falar com você por voz também, ou só digitando?" },
     { grupo: "Negócio", apenasAdmin: true, ursao: "Aqui fica o financeiro (editável direto na tela) e o blog público — onde você publica novidades pra fora.", ursinho: "Só quem é admin mexe aqui, né?" },
     { grupo: "Pessoas", apenasAdmin: true, ursao: "Aqui você gerencia quem tem acesso — aprova pedidos, gera acesso direto pra vender ao vivo, manda mensagem pra todos de uma vez.", ursinho: "E dá pra falar com todo mundo de uma vez só daqui?" },
-    { grupo: "Sistema", apenasAdmin: true, ursao: "Aqui fica o histórico de todo mundo, localização, fotos e vídeos gerados, e a caixa de feedback que as pessoas te mandam.", ursinho: "Uau, tudo isso junto?" },
+    { grupo: "Sistema", apenasAdmin: true, ursao: "Aqui fica o histórico de todo mundo, a localização pelo app Android, fotos e vídeos gerados, e a caixa de feedback que as pessoas te mandam.", ursinho: "Uau, tudo isso junto?" },
+    // Os três abaixo seguem exatamente as mesmas condições do menu (ver
+    // polarisGruposMenu): quem não tem guia liberado, jogos ou live
+    // location não vê o grupo — e portanto não deve ouvir o tour
+    // explicando uma tela que não existe pra ele.
+    { grupo: "Guias", apenasAdmin: false, precisaGuia: true, ursao: "Aqui ficam os passo a passo das suas tarefas — cada guia é uma receita pronta, pra você não ter que lembrar a ordem das coisas.", ursinho: "E se eu esquecer no meio, posso voltar?" },
+    { grupo: "Jogos", apenasAdmin: false, precisaJogos: true, ursao: "Tem dois mundos aqui: o Simulado, que roda inteiro na tela, e o Real, que usa o GPS do seu aparelho pra valer.", ursinho: "Então eu preciso sair de casa pra jogar o segundo?" },
+    // "Live Location" é o microserviço de mapa ao vivo, coisa diferente
+    // da "Localização" que mora dentro de Sistema (essa é o app Android
+    // nativo). O passo diz isso com todas as letras justamente porque os
+    // dois nomes se parecem.
+    { grupo: "Live Location", apenasAdmin: false, precisaLiveLocation: true, ursao: "Este é o mapa ao vivo do ecossistema inteiro, num lugar só. Não confunde com a Localização lá do Sistema — aquela é o app Android; esta aqui é o mapa em tempo real.", ursinho: "Ah, então são dois mapas diferentes mesmo." },
+    // Último passo de propósito: o tour termina abrindo a porta do
+    // núcleo, que é onde o Polaris deixa de ser tela e vira conversa.
+    { grupo: "Chamada", apenasAdmin: false, ursao: "E aqui é o meu núcleo. Você toca uma vez e a gente conversa de voz, sem digitar nada — eu escuto, penso e respondo enquanto você faz outra coisa.", ursinho: "É só tocar naquele botão lá em cima?" },
   ];
   // Quem não é admin nem vê os grupos Negócio/Pessoas/Sistema no menu —
   // não faz sentido o tour explicar telas que a pessoa não tem acesso.
-  const GUIA_TOUR = GUIA_TOUR_BASE.filter((passo) => !passo.apenasAdmin || souAdmin);
+  const GUIA_TOUR = GUIA_TOUR_BASE.filter((passo) =>
+    (!passo.apenasAdmin || souAdmin) &&
+    (!passo.precisaGuia || (guiasDisponiveis || []).length > 0) &&
+    (!passo.precisaJogos || (jogosLiberado && jogosLiberado.url)) &&
+    (!passo.precisaLiveLocation || (liveLocationLiberado && liveLocationLiberado.url))
+  );
 
   // Onboarding automático: gente nova (primeiro login, sem
   // "polaris_tour_visto" salvo) recebe o tour sozinho, sem precisar achar
@@ -6463,6 +6482,38 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
                   <IconAudioOn color={T.muted} />
                 </button>
               )}
+            </div>
+
+            {/* O urso grande. Nos passos comuns é a MESMA imagem do splash
+                (urso-mascote.png, 39 KB), que o navegador já baixou antes
+                de a pessoa chegar aqui — não acrescenta um byte. No passo
+                da Chamada ele ganha vida: só ali toca o vídeo do núcleo,
+                o mesmo arquivo que a Chamada abre um toque depois. Só
+                nesse passo porque são 1,4 MB, e quem chegou ao fim do
+                tour já mostrou que quer ver — no primeiro login o tour
+                abre sozinho, e aí ninguém paga por um vídeo que não pediu. */}
+            <div style={{ display: "flex", justifyContent: "center", marginBottom: T.esp.md }}>
+              <div style={{
+                width: 116, height: 116, borderRadius: T.raio.pill, overflow: "hidden",
+                background: T.panelAlt, display: "flex", alignItems: "center", justifyContent: "center",
+                border: `1px solid ${T.accent}`, boxShadow: "0 0 28px rgba(184,147,90,0.28)", flexShrink: 0,
+              }}>
+                {GUIA_TOUR[tourPasso].grupo === "Chamada" ? (
+                  <video
+                    src={NUCLEO_VIDEO_POR_GENERO[nucleoGenero] || NUCLEO_VIDEO_POR_GENERO.masculino}
+                    autoPlay muted loop playsInline
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                    onError={(e) => { e.target.style.display = "none"; e.target.parentElement.textContent = "🐻"; }}
+                  />
+                ) : (
+                  <img
+                    src="urso-mascote.png"
+                    alt=""
+                    style={{ width: "88%", height: "88%", objectFit: "contain" }}
+                    onError={(e) => { e.target.style.display = "none"; e.target.parentElement.textContent = "🐻"; }}
+                  />
+                )}
+              </div>
             </div>
 
             {/* Diálogo entre os dois ursos — Ursão explica, Ursinho reage.
