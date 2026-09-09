@@ -6904,10 +6904,22 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       body: JSON.stringify({ acao: "master_kill_switch_status" }),
     }).then((r) => r.json()).then((data) => { if (data.ok) setKillSwitchInfo(data); }).catch(() => {});
   }, [token]);
+  // 2 minutos, não 30 segundos. O kill switch não é dado que muda sozinho:
+  // ele muda quando ALGUÉM aperta o botão, e quem aperta é master admin —
+  // e a tela "Controle do Sistema" já chama verificarKillSwitch() na mão
+  // logo depois de ativar ou desativar, sem esperar poll nenhum. O relógio
+  // aqui existe só pro caso de OUTRO master admin ter apertado em outra
+  // máquina; nesse caso, saber em até 2 minutos é igualmente suficiente.
+  //
+  // A conta que motivou a mudança: este relógio só roda pra master admin,
+  // e rodava 120 vezes por hora, por aba aberta, pra sempre. Somado ao de
+  // notificações (60/h), eram 180 requisições por hora em cada aba parada,
+  // em hospedagem compartilhada. Agora são 90.
+  const KILL_SWITCH_INTERVALO_MS = 120000;
   useEffect(() => {
     if (!souMasterAdmin) return;
     verificarKillSwitch();
-    const intervaloKs = setInterval(verificarKillSwitch, 30000);
+    const intervaloKs = setInterval(verificarKillSwitch, KILL_SWITCH_INTERVALO_MS);
     return () => clearInterval(intervaloKs);
   }, [souMasterAdmin, verificarKillSwitch]);
   const [meuNome, setMeuNome] = useState("");
