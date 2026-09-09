@@ -46,6 +46,18 @@ if (/text\/babel|babel\.min\.js/.test(novo)) erros.push('sobrou Babel no arquivo
 if (!/React\.createElement/.test(novo)) erros.push('nao gerou React.createElement');
 const abre = (novo.match(/<script/g)||[]).length, fecha = (novo.match(/<\/script>/g)||[]).length;
 if (abre !== fecha) erros.push(`script desbalanceado: ${abre} aberturas, ${fecha} fechamentos`);
+// Caminho de mídia com barra na frente aponta pra raiz do domínio, sempre.
+// Este mesmo arquivo roda em DUAS instalações — a raiz e /3.0/ — e na 3.0
+// um "/mascote/x.png" ia buscar a mídia da raiz. O pior desse defeito é que
+// ele não dá erro: como a raiz tem os mesmos arquivos, carrega calado, da
+// instalação errada. Foram sete assim, achados só quando alguém olhou.
+// Agora não passa: o build recusa antes de virar arquivo pra subir.
+const absolutos = [...new Set(
+  (novo.match(/"\/(?:mascote|videos|guias|api)\/[^"]*"/g) || [])
+)];
+if (absolutos.length) {
+  erros.push('caminho de midia absoluto (quebra na instalacao /3.0/): ' + absolutos.join(', '));
+}
 if (erros.length) { console.error('FALHOU:\n  ' + erros.join('\n  ')); process.exit(1); }
 
 console.log('compilado:', novo.length, 'bytes');

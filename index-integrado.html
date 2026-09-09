@@ -270,9 +270,15 @@ const VOZES_ELEVENLABS_UI = {
 // mascote/nucleo-{masculino,feminino}.mp4). Reação de voz por cima
 // (AVATAR_VIVO_CONFIG.scene.nucleoVideo) é a mesma pros dois, independe
 // de qual vídeo está tocando.
+// Caminho RELATIVO, sem barra na frente. Este arquivo roda em duas
+// instalações — a raiz e /3.0/ — e uma barra na frente aponta sempre pra
+// raiz do domínio, então na 3.0 ele ia buscar a mídia da instalação errada.
+// Pior: como a raiz TEM os mesmos arquivos, carregava e ninguém via erro
+// nenhum. O resto do arquivo sempre usou relativo; estes sete eram os
+// únicos fora do padrão. Mesma regra que o sw.js já documenta pra si.
 const NUCLEO_VIDEO_POR_GENERO = {
-  masculino: "/mascote/nucleo-masculino.mp4",
-  feminino: "/mascote/nucleo-feminino.mp4",
+  masculino: "mascote/nucleo-masculino.mp4",
+  feminino: "mascote/nucleo-feminino.mp4",
 };
 // Card de upgrade perto de "Custo hoje" (Tarefa 2) — próximo degrau e
 // preço de cada plano. Mesmos valores de $PLANOS_PRECOS_BRL em
@@ -1486,12 +1492,14 @@ function FamiliaUrsosNaNeve() {
   // Família: pai (maior) → mãe → 3 filhotes (decrescente). Fotos reais da
   // família de ursos (fundo removido de verdade, não SVG/emoji) — cada
   // papel usa uma foto distinta, pra não ficar a mesma pose clonada 5x.
+  // Caminho relativo, sem barra na frente — ver o comentário do
+  // NUCLEO_VIDEO_POR_GENERO lá em cima.
   const ursos = [
-    { tamanho: 46, atraso: 0, duracao: 10, top: 14, espelhado: false, img: "/mascote/urso-mini-pai.png" },
-    { tamanho: 38, atraso: 1.4, duracao: 10, top: 34, espelhado: true, img: "/mascote/urso-mini-mae.png" },
-    { tamanho: 24, atraso: 2.3, duracao: 10, top: 52, espelhado: false, img: "/mascote/urso-mini-filhote1.png" },
-    { tamanho: 20, atraso: 3.1, duracao: 10, top: 66, espelhado: true, img: "/mascote/urso-mini-filhote2.png" },
-    { tamanho: 18, atraso: 3.8, duracao: 10, top: 78, espelhado: false, img: "/mascote/urso-mini-pai.png" },
+    { tamanho: 46, atraso: 0, duracao: 10, top: 14, espelhado: false, img: "mascote/urso-mini-pai.png" },
+    { tamanho: 38, atraso: 1.4, duracao: 10, top: 34, espelhado: true, img: "mascote/urso-mini-mae.png" },
+    { tamanho: 24, atraso: 2.3, duracao: 10, top: 52, espelhado: false, img: "mascote/urso-mini-filhote1.png" },
+    { tamanho: 20, atraso: 3.1, duracao: 10, top: 66, espelhado: true, img: "mascote/urso-mini-filhote2.png" },
+    { tamanho: 18, atraso: 3.8, duracao: 10, top: 78, espelhado: false, img: "mascote/urso-mini-pai.png" },
   ];
   return (
     <div style={{ position: "relative", width: "100%", height: 110, overflow: "hidden", marginTop: 14 }}>
