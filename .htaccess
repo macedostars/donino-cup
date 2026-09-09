@@ -1,0 +1,100 @@
+# ---------------------------------------------------------------------------
+# Cache do StarsPolaris — Apache (cPanel/HostGator)
+# ---------------------------------------------------------------------------
+# Coloque este arquivo na RAIZ de cada implantação: uma cópia na raiz do
+# site e outra dentro de /3.0/ (as regras são por extensão de arquivo, o
+# mesmo conteúdo serve nas duas). Subdiretórios herdam automaticamente,
+# então api/, guias/, videos/ e mascote/ ficam cobertos pela cópia acima
+# deles.
+#
+# ATENÇÃO ANTES DE SUBIR: se já existir um .htaccess na raiz do site
+# (loja, WordPress, redirecionamento de domínio — qualquer coisa), NÃO
+# substitua. Cole este conteúdo no FIM do que já está lá. Um .htaccess
+# trocado por engano derruba o site inteiro com erro 500, e não é um erro
+# que aparece só pra você.
+#
+# Tudo aqui está dentro de <IfModule>. Se o módulo não existir no
+# servidor, as linhas são ignoradas em vez de derrubar o site.
+#
+# ---------------------------------------------------------------------------
+# A REGRA QUE MANDA NESTE ARQUIVO
+# ---------------------------------------------------------------------------
+# A implantação aqui é feita trocando arquivos pelo cPanel, com o MESMO
+# NOME (a conferência de subida é comparação de bytes). Ou seja: não
+# existe nome novo a cada versão pra "furar" o cache do navegador. Então
+# nada que muda a cada subida pode ficar guardado por tempo longo — quem
+# já tem a versão velha nunca receberia a nova.
+#
+# Por isso a divisão abaixo não é por "estático x dinâmico", é por
+# COM QUE FREQUÊNCIA O ARQUIVO É TROCADO:
+#
+#   muda a cada subida  ->  no-cache (confere sempre, mas 304 em vez de
+#                           baixar de novo: ~300 bytes no lugar de 660 KB)
+#   troca de vez em     ->  max-age curto
+#   quando
+#   quase nunca troca   ->  max-age longo (só os vídeos, que são os
+#   e é pesado              arquivos grandes de verdade)
+#
+# SE VOCÊ TROCAR UM VÍDEO: renomeie o arquivo (ex.:
+# starspolaris-abertura-2.mp4) e atualize o src no index.html. Sobrescrever
+# com o mesmo nome faz quem já abriu o app continuar vendo o vídeo antigo
+# por até 7 dias. Para os outros tipos isso não é problema — eles conferem
+# a cada abertura.
+# ---------------------------------------------------------------------------
+
+<IfModule mod_headers.c>
+
+  # -- O app, os guias, o manifest: conferir SEMPRE ------------------------
+  # no-cache não quer dizer "não guarde". Quer dizer "pode guardar, mas
+  # pergunte antes de usar". Com o Last-Modified que o Apache já manda
+  # sozinho, um index.html que não mudou volta como 304 Not Modified —
+  # algumas centenas de bytes no lugar dos 660 KB. E uma subida nova chega
+  # na hora, sem ninguém precisar limpar cache.
+  <FilesMatch "\.(html|htm|json|webmanifest)$">
+    Header always set Cache-Control "no-cache"
+  </FilesMatch>
+
+  # -- Service worker: conferir SEMPRE, sem exceção ------------------------
+  # Service worker guardado é a armadilha mais cara que este projeto já
+  # pagou (ver o cabeçalho do sw.js: o splash fantasma que ninguém
+  # conseguia limpar). Um sw.js velho continua servindo arquivo velho
+  # mesmo depois de "limpar cache" no navegador, porque o cache dele é
+  # outra API. Este arquivo nunca fica guardado.
+  <FilesMatch "^sw\.js$">
+    Header always set Cache-Control "no-cache, no-store, must-revalidate"
+  </FilesMatch>
+
+  # -- API e qualquer PHP: nunca guardar -----------------------------------
+  # Resposta de API guardada devolve saldo velho, sessão velha, permissão
+  # velha. no-store é o único aceitável aqui.
+  <FilesMatch "\.php$">
+    Header always set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+    Header always set Pragma "no-cache"
+  </FilesMatch>
+
+  # -- Imagens, ícones e fontes: 1 dia -------------------------------------
+  # Trocam de vez em quando (o urso acabou de ser trocado). Um dia é curto
+  # o bastante pra uma correção chegar rápido e longo o bastante pra
+  # segunda abertura do mesmo dia não pagar nada.
+  <FilesMatch "\.(png|jpe?g|gif|webp|svg|ico|woff2?|ttf|eot)$">
+    Header always set Cache-Control "public, max-age=86400"
+  </FilesMatch>
+
+  # -- Vídeos: 7 dias ------------------------------------------------------
+  # São os arquivos pesados de verdade (1,4 MB a 2,9 MB cada) e os que
+  # menos mudam. É daqui que sai a maior parte da economia da segunda
+  # abertura. Leia o aviso sobre renomear, lá em cima.
+  <FilesMatch "\.(mp4|webm|m4v|ogv)$">
+    Header always set Cache-Control "public, max-age=604800"
+  </FilesMatch>
+
+</IfModule>
+
+# ---------------------------------------------------------------------------
+# ETag estável
+# ---------------------------------------------------------------------------
+# O padrão do Apache inclui o INode do arquivo no ETag. Em hospedagem
+# compartilhada o mesmo arquivo pode ter INode diferente de um servidor
+# pro outro, e aí o ETag muda sem o arquivo ter mudado — o navegador
+# rebaixa tudo de novo achando que é versão nova. MTime + Size é estável.
+FileETag MTime Size

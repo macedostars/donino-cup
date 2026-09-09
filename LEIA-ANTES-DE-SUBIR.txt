@@ -65,6 +65,32 @@ COMO SUBIR
 4. Confirmar permissão de leitura/execução normal nos arquivos .php
    (mesma permissão que a raiz já usa hoje, nada especial).
 
+5. O .htaccess (cache do navegador) — LEIA ANTES DE COPIAR.
+
+   O arquivo .htaccess do repositório manda o navegador guardar as coisas
+   pesadas (vídeos, imagens) e conferir sempre as que mudam a cada subida
+   (index.html, sw.js, PHP). Sem ele, cada abertura do app baixa tudo de
+   novo. Medido: segunda abertura cai de 3.751 KB para 140 KB.
+
+   Ele precisa de UMA CÓPIA na raiz do site e OUTRA dentro de 3.0/. As
+   regras são por extensão de arquivo, então o mesmo conteúdo serve nas
+   duas. Subpastas (api/, guias/, videos/, mascote/) herdam da cópia
+   acima delas, não precisam de uma própria.
+
+   ATENÇÃO: se JÁ EXISTIR um .htaccess na raiz do site — loja, WordPress,
+   redirecionamento de domínio, qualquer coisa — NÃO SUBSTITUA. Abra o que
+   está lá, vá até o fim e cole o conteúdo novo depois. Trocar um
+   .htaccess por engano derruba o site inteiro com erro 500, e o erro não
+   aparece só pra você: aparece pra todo mundo, na hora.
+
+   Como conferir que pegou, sem ferramenta nenhuma: abra o app, aperte F12
+   -> aba Rede (Network), recarregue, e olhe a coluna Tamanho. Na segunda
+   abertura os vídeos e o urso têm que aparecer como "(disk cache)" ou
+   "(memory cache)" em vez de um número em KB.
+
+   Se der 500 depois de subir: apague o .htaccess pelo cPanel e o site
+   volta na hora. Nenhuma outra coisa precisa ser desfeita.
+
 
 DEPOIS DE SUBIR — TESTE POR MÓDULO
 -------------------------------------
