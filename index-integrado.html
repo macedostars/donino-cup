@@ -712,7 +712,7 @@ function LoginGate({ onUnlock, contasSalvas }) {
         </div>
       </div>
 
-      <div className="polaris-mono" style={{ fontSize: TAM.xs, letterSpacing: "0.32em", color: "#6B7280", textTransform: "uppercase", marginBottom: ESP.sm }}>
+      <div style={{ fontSize: TAM.xs, letterSpacing: "0.32em", color: "#6B7280", textTransform: "uppercase", marginBottom: ESP.sm }}>
         Acesso restrito
       </div>
       <div className="polaris-titulo-premium" style={{ fontSize: 32, fontWeight: 700, marginBottom: ESP.xs }}>POLARIS</div>
@@ -729,7 +729,6 @@ function LoginGate({ onUnlock, contasSalvas }) {
                 key={c.token}
                 type="button"
                 onClick={() => entrarComToken(c.token)}
-                className="polaris-mono"
                 style={{
                   background: "#161B24", border: "1px solid #2A3342", borderRadius: RAIO.md, padding: "13px 16px",
                   color: "#EDEAE3", fontSize: TAM.md, cursor: "pointer", textAlign: "left", display: "flex", alignItems: "center", justifyContent: "space-between",
@@ -742,7 +741,6 @@ function LoginGate({ onUnlock, contasSalvas }) {
             <button
               type="button"
               onClick={() => setMostrarOutraConta(true)}
-              className="polaris-mono"
               style={{ background: "none", border: "none", color: "#7A8394", fontSize: TAM.xs, cursor: "pointer", padding: "6px 0" }}
             >
               + Entrar com outro token
@@ -792,7 +790,6 @@ function LoginGate({ onUnlock, contasSalvas }) {
               <button
                 type="button"
                 onClick={() => setMostrarOutraConta(false)}
-                className="polaris-mono"
                 style={{ background: "none", border: "none", color: "#7A8394", fontSize: TAM.xs, cursor: "pointer", padding: "4px 0" }}
               >
                 ‹ Ver contas salvas
@@ -801,7 +798,6 @@ function LoginGate({ onUnlock, contasSalvas }) {
             <button
               type="button"
               onClick={() => { setModoEmail(true); setError(""); }}
-              className="polaris-mono"
               style={{ background: "none", border: "none", color: "#7A8394", fontSize: TAM.xs, cursor: "pointer", padding: "4px 0", display: "block" }}
             >
               Prefiro entrar com e-mail e senha
@@ -845,7 +841,6 @@ function LoginGate({ onUnlock, contasSalvas }) {
               <button
                 type="button"
                 onClick={() => { setModoEmail(false); setError(""); }}
-                className="polaris-mono"
                 style={{ background: "none", border: "none", color: "#7A8394", fontSize: TAM.xs, cursor: "pointer", padding: "4px 0" }}
               >
                 ‹ Prefiro usar o token
