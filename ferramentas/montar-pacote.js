@@ -61,10 +61,13 @@ const JA_NO_SERVIDOR = [
   'mascote/',
 ];
 
-// Os três vídeos do mascote foram recomprimidos (metade do tamanho) e
-// PRECISAM ir junto desta vez, mesmo a pasta mascote/ estando declarada
-// como "já no servidor" — o que está lá agora é a versão antiga. O quarto
-// (nucleo-polaris.mp4) não é referenciado por nada e por isso não vai.
+// Os três vídeos do mascote foram recomprimidos (metade do tamanho) e vão
+// junto mesmo com a pasta mascote/ declarada como "já no servidor", porque
+// o que está lá pode ser a versão antiga. Continuam indo até haver certeza
+// de que a versão nova subiu — mandar de novo custa upload; não mandar
+// custa um núcleo quebrado, que é o erro caro. Quem já subiu a v15 pode
+// pular esses três arquivos: o LEIA diz isso. O quarto (nucleo-polaris.mp4)
+// não é referenciado por nada e por isso não vai.
 const EXTRAS_DESTA_VEZ = [
   ['mascote/nucleo-abertura-video.mp4', 'mascote/nucleo-abertura-video.mp4', '3.0/mascote/'],
   ['mascote/nucleo-masculino.mp4',      'mascote/nucleo-masculino.mp4',      '3.0/mascote/'],
