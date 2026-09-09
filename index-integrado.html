@@ -10835,11 +10835,27 @@ function App() {
   // fica 10 segundos olhando pra tela preta por causa de um arquivo que
   // não veio. E um toque na tela pula.
   const INTRO_DURACAO_MS = 10000;
+  // A abertura tem DUAS fases, e elas não podem aparecer juntas.
+  //
+  // Fase 1 (0 a 4s): só a animação e a marca. É o "iniciar".
+  // Fase 2 (4s ao fim): entra a barra e o "Carregando…". É o "carregar".
+  //
+  // Antes as duas nasciam no mesmo quadro, e a abertura virava uma tela de
+  // espera com o vídeo de enfeite atrás. São coisas diferentes: uma é a
+  // marca se apresentando, a outra é o app avisando que ainda não está
+  // pronto. Separadas no tempo, cada uma diz uma coisa só.
+  //
+  // 4s não é número redondo à toa: é logo depois da Polaris acender no
+  // vídeo (por volta de 3,2s), que é o ponto alto da animação. O aviso
+  // entra depois do momento, não por cima dele.
+  const CARREGANDO_ATRASO_MS = 4000;
   const [stage, setStage] = useState("intro"); // 'intro' | 'app'
+  const [mostrarCarregando, setMostrarCarregando] = useState(false);
   useEffect(() => {
     if (stage !== "intro") return;
     const t = setTimeout(() => setStage("app"), INTRO_DURACAO_MS);
-    return () => clearTimeout(t);
+    const t2 = setTimeout(() => setMostrarCarregando(true), CARREGANDO_ATRASO_MS);
+    return () => { clearTimeout(t); clearTimeout(t2); };
   }, [stage]);
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_STORAGE_KEY) || "");
   // /master (master/index.html) redireciona pra cá com ?master=1 — único
@@ -10974,9 +10990,9 @@ function App() {
         {/* Animação de abertura do Stars Polaris: campo de estrelas, a
             Polaris acendendo, e o mergulho no núcleo. Toca UMA VEZ (sem
             loop) — é uma progressão com fim, não um fundo. Não tem texto
-            cravado no vídeo: "POLARIS" e a barra de carregando abaixo são
-            texto/CSS por cima, então dá pra reposicionar sem ter que
-            gerar vídeo novo.
+            cravado no vídeo: a marca e a barra de carregando abaixo são
+            texto/CSS por cima, então dá pra reposicionar — e escalonar no
+            tempo, ver CARREGANDO_ATRASO_MS — sem ter que gerar vídeo novo.
             É outro arquivo, não o fundo de galáxia do chat — e o
             elemento vive aqui dentro, desmontando junto com a intro.
             Uma requisição, uma vez, e some. */}
@@ -11002,10 +11018,26 @@ function App() {
               exatamente destas duas linhas, e o cinza original (#9DBBD1 /
               #7A8394) sumia dentro dele. */}
           <div className="polaris-mono" style={{ fontSize: 10, letterSpacing: "0.14em", color: "#DCEAF4" }}>STARSPOLARIS</div>
-          <div style={{ width: 180, height: 3, borderRadius: 999, background: "rgba(90,170,230,0.18)", overflow: "hidden", marginTop: 10 }}>
-            <div style={{ height: "100%", background: "linear-gradient(90deg, #5AAAE6, #B8935A)", animation: `polarisBarraCarregando ${INTRO_DURACAO_MS}ms linear forwards` }} />
+          {/* A segunda fase. O bloco fica SEMPRE montado, só invisível até a
+              hora — se entrasse e saísse da árvore, a marca acima subiria e
+              desceria no meio da animação, que é justamente o tipo de
+              solavanco que a separação existe pra evitar. O que muda é
+              opacidade, e opacidade não mexe em layout.
+              O preenchimento da barra é que nasce na hora: assim ele começa
+              do zero em vez de já aparecer pela metade, e a duração é o que
+              SOBRA da intro — a barra termina junto com ela, e não antes. */}
+          <div style={{
+            display: "flex", flexDirection: "column", alignItems: "center", gap: 14,
+            opacity: mostrarCarregando ? 1 : 0,
+            transition: "opacity 0.6s ease",
+          }}>
+            <div style={{ width: 180, height: 3, borderRadius: 999, background: "rgba(90,170,230,0.18)", overflow: "hidden", marginTop: 10 }}>
+              {mostrarCarregando && (
+                <div style={{ height: "100%", background: "linear-gradient(90deg, #5AAAE6, #B8935A)", animation: `polarisBarraCarregando ${INTRO_DURACAO_MS - CARREGANDO_ATRASO_MS}ms linear forwards` }} />
+              )}
+            </div>
+            <div className="polaris-mono" style={{ fontSize: 11, color: "#C3D2DE" }}>Carregando… · toque para pular</div>
           </div>
-          <div className="polaris-mono" style={{ fontSize: 11, color: "#C3D2DE" }}>Carregando… · toque para pular</div>
         </div>
       </div>
     );
