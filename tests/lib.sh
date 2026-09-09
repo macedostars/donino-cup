@@ -36,8 +36,24 @@ check() {
 #   <tmp>/polaris-secrets/config.php
 #   <tmp>/public_html/api/polaris.php
 #
+# Porta ocupada mente feio. Se alguma outra coisa já responde na porta, o
+# laço de espera lá embaixo dá por pronto na primeira volta e a suíte
+# inteira roda contra o servidor errado — o que aconteceu de verdade: um
+# "python3 -m http.server" esquecido na 8795 devolveu 501 em todo POST e
+# a suíte de perfis secretos acusou 22 falhas, nenhuma delas real. Custa
+# uma linha conferir antes.
+porta_ocupada() {
+  local porta="$1"
+  if curl -s -o /dev/null --max-time 1 "http://127.0.0.1:${porta}/" 2>/dev/null; then
+    echo "FALHA: a porta ${porta} já está ocupada por outro processo — derrube ele antes de rodar os testes" >&2
+    return 0
+  fi
+  return 1
+}
+
 subir_polaris() {
   local porta="$1"
+  porta_ocupada "$porta" && return 1
   ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   FIXTURE="$(mktemp -d)"
   mkdir -p "$FIXTURE/polaris-secrets" "$FIXTURE/public_html/api"
@@ -141,6 +157,7 @@ resumo() {
 # dizem procurar em várias profundidades, mas ninguém tinha verificado.
 subir_app_completo() {
   local porta="$1" sub="${2:-}"
+  porta_ocupada "$porta" && return 1
   ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   FIXTURE="$(mktemp -d)"
 
