@@ -144,4 +144,53 @@ POLARIS_RAIZ="$CLONE" node "$MONTADOR" teste "$SAIDA9" > /dev/null 2>&1
 check "montador recusa link sem alvo" "1" "$?"
 rm -rf "$CLONE" "$SAIDA9"
 
+echo ""
+echo "=== Arquivo faltando não pode virar 500 em branco ==="
+# Relato real: "o link do cadastro vai direto pro 500". Causa: o
+# estado.php da RAIZ do site não subiu (ele vai em DOIS lugares, raiz e
+# api/). Um require de irmão que não existe mata o PHP antes de qualquer
+# saída — o navegador recebe 500 com ZERO byte, sem uma palavra do que
+# faltou, e o dono do site fica olhando pra uma página vazia.
+#
+# O pacote já entrega o arquivo nos dois lugares e o montador tem trava
+# pra isso. Esta parte prova a OUTRA metade: quando o arquivo faltar por
+# qualquer motivo (upload parcial, cópia manual, restauração de backup),
+# a página tem que DIZER o que faltou.
+PORTA_500=8853
+porta_ocupada "$PORTA_500" && exit 1
+FIX500="$(mktemp -d)"
+mkdir -p "$FIX500/polaris-secrets" "$FIX500/public_html"
+cp "$RAIZ"/*.php "$FIX500/public_html/" 2>/dev/null
+cat > "$FIX500/polaris-secrets/config.php" <<'PHPC500'
+<?php
+define('ALLOWED_ORIGIN', 'http://127.0.0.1');
+define('POLARIS_ENCRYPTION_KEY', '01234567890123456789012345678901');
+define('POLARIS_USERS', []);
+PHPC500
+php -S "127.0.0.1:${PORTA_500}" -t "$FIX500/public_html" > "$FIX500/log" 2>&1 &
+PID500=$!
+for _ in $(seq 1 40); do curl -s -o /dev/null --max-time 1 "http://127.0.0.1:${PORTA_500}/cadastro.php" && break; sleep 0.25; done
+
+check "com estado.php no lugar, o cadastro abre" "200" \
+  "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORTA_500}/cadastro.php")"
+
+mv "$FIX500/public_html/estado.php" "$FIX500/public_html/estado.php.fora"
+CORPO500="$(curl -s "http://127.0.0.1:${PORTA_500}/cadastro.php")"
+check "sem ele, ainda responde 500"        "500" \
+  "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORTA_500}/cadastro.php")"
+check "mas NÃO em branco"                  "nao" "$([ -z "$CORPO500" ] && echo sim || echo nao)"
+check "e diz o arquivo que falta"          "1"   "$(echo "$CORPO500" | grep -c 'estado.php')"
+check "e diz que ele vai em dois lugares"  "1"   "$(echo "$CORPO500" | grep -c 'DOIS lugares')"
+# O caminho absoluto do servidor (/home2/...) não pode vazar numa página
+# pública — só o nome da pasta basta pra achar o arquivo.
+check "sem vazar o caminho do servidor"    "0"   "$(echo "$CORPO500" | grep -c '/home')"
+mv "$FIX500/public_html/estado.php.fora" "$FIX500/public_html/estado.php"
+
+# As outras três portas de entrada têm o mesmo require e o mesmo risco.
+for porta_php in checkout_self_service.php conectores.php polaris.php; do
+  check "$porta_php também checa antes de exigir" "1" \
+    "$(grep -c 'Falta o arquivo estado.php' "$RAIZ/$porta_php")"
+done
+kill "$PID500" 2>/dev/null; rm -rf "$FIX500"
+
 resumo "Jornada de uma conta nova"

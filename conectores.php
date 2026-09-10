@@ -22,6 +22,21 @@
 // polaris.php — então precisa das portas tanto quanto ele. Enquanto tinha
 // cópias próprias do jeito antigo, a correção do gasto duplo valia na
 // SAÍDA do dinheiro e não valia na ENTRADA, que é justamente aqui.
+// Um require de irmão que não existe mata o PHP antes de qualquer saída:
+// o navegador recebe 500 com ZERO byte, sem uma palavra do que faltou.
+// Foi assim que o cadastro caiu depois de um upload em que o estado.php
+// da RAIZ do site ficou pra trás (ele vai em DOIS lugares: raiz e api/).
+//
+// A checagem fica ANTES do require, e o require continua literal de
+// propósito: o montador do pacote lê justamente essa linha pra fechar o
+// fecho de dependências. Esconder o caminho numa variável cegaria a
+// trava que existe pra impedir este mesmo erro.
+if (!file_exists(__DIR__ . '/estado.php')) {
+    http_response_code(500);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['error' => 'Falta o arquivo estado.php na pasta "' . basename(__DIR__) . '" do site. Ele vai em DOIS lugares no pacote: a raiz e api/ — suba a cópia da raiz.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
 require_once __DIR__ . '/estado.php';
 
 // Mesmo resolvedor de api/core/identidade.php e polaris.php — primeiro
