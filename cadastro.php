@@ -55,7 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { exit; }
 if (!defined('PRECADASTROS_FILE')) define('PRECADASTROS_FILE', POLARIS_SECRETS_DIR_CADASTRO . '/pre-cadastros.json');
 // Mesma versão de referência usada na Parte 3 (página /termos e checkbox
 // de aceite) — se o Termo mudar de versão, atualiza aqui também.
-if (!defined('TERMO_VERSAO')) define('TERMO_VERSAO', '2026-08-04');
+if (!defined('TERMO_VERSAO')) define('TERMO_VERSAO', '2026-09-10');
 
 function polaris_ler_precadastros_pub() {
     return polaris_json_ler(PRECADASTROS_FILE);

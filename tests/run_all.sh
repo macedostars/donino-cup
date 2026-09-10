@@ -79,6 +79,7 @@ rodar "Log de webhook"                 tests/webhook_log_test.sh
 rodar "Landing do funil"               tests/landing_test.sh
 rodar "Preço do plano na tela"        tests/preco_plano_test.sh
 rodar "Versão e data de build"        tests/versao_build_test.sh
+rodar "Termo LGPD e cookies"          tests/lgpd_termos_test.sh
 
 echo ""
 echo "================= RESUMO ================="

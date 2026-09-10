@@ -55,12 +55,57 @@
     color: #c7c9d1;
   }
   a { color: #7ba7d8; }
+  .destaque {
+    background: #12161f;
+    border: 1px solid #2a3342;
+    border-left: 3px solid #b8935a;
+    padding: 14px 16px;
+    border-radius: 6px;
+    margin: 18px 0;
+  }
+  .destaque strong { color: #d8c19a; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 14px;
+    font-size: 0.94rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 9px 10px;
+    border-bottom: 1px solid #24262e;
+    vertical-align: top;
+  }
+  th { color: #9a9ca6; font-weight: 600; }
+  .rolagem { overflow-x: auto; }
+  code {
+    background: #1c1f27;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 0.9em;
+  }
+  @media (max-width: 420px) {
+    main { padding: 24px 16px 64px; }
+    h1 { font-size: 1.3rem; }
+  }
 </style>
 </head>
 <body>
 <main>
   <h1>Termo de Uso, Coleta de Dados e Aceite de Permissões</h1>
-  <p class="subtitulo">Ecossistema StarsPolaris — Macedo Stars · Versão de referência: 04/08/2026</p>
+  <p class="subtitulo">Ecossistema StarsPolaris — Macedo Stars · Versão de referência: <strong>10/09/2026</strong> (substitui a de 04/08/2026)</p>
+
+  <div class="destaque">
+    <strong>O que mudou nesta versão.</strong> Foram acrescentadas as cláusulas
+    que faltavam para um serviço cobrado por assinatura: consentimento
+    específico para localização em tempo real e para o monitoramento de menor
+    (seção 5), prazos de guarda e descarte de cada tipo de dado (seção 7),
+    a lista de quem recebe dado seu fora daqui e a transferência internacional
+    (seção 8), as bases legais de cada tratamento (seção 6), o uso de cookies
+    (seção 5.6) e o canal para exercer seus direitos, com prazo de resposta
+    (seção 10). Quem aceitou a versão de 04/08/2026 será solicitado a aceitar
+    esta — o aceite anterior não é transferido automaticamente.
+  </div>
 
   <h2>1. Objetivo deste termo</h2>
   <p>Este documento reúne, num único lugar, tudo o que o Polaris coleta, processa e armazena sobre cada pessoa que o utiliza — substituindo a necessidade de consultar documentos separados por função. O objetivo é dar transparência completa antes de qualquer uso, e formalizar o aceite explícito de cada usuário sobre o que está sendo coletado e por quê.</p>
@@ -68,42 +113,170 @@
   <h2>2. Quem está sujeito a este termo</h2>
   <p>Toda pessoa com token de acesso ao Polaris — administrador (Master ou comum), sócio, colaborador, ou usuário convidado — independentemente do nível de permissão que possua dentro do sistema.</p>
 
-  <h2>3. Dados coletados, por função</h2>
+  <h2>3. Quem é o controlador dos dados</h2>
+  <p><strong>Macedo Stars</strong> é a controladora dos dados tratados no ecossistema StarsPolaris: é ela quem decide o que é coletado, para quê e por quanto tempo. Todas as decisões descritas neste documento são dela.</p>
 
-  <h3>3.1 Núcleo do assistente (voz, texto, memória)</h3>
+  <h2>4. Encarregado pelo tratamento de dados</h2>
+  <p>O papel de encarregado (o "DPO" da LGPD, art. 41) é exercido pelo <strong>Master Admin do StarsPolaris</strong>. É a ele que você fala para exercer qualquer direito desta seção 10, pelos canais listados lá.</p>
+  <!-- Se e quando houver um e-mail dedicado de privacidade, basta descomentar
+       a linha abaixo e preencher. Enquanto não houver, os canais dentro do
+       aplicativo (seção 10) são o canal oficial — e funcionam hoje. Não
+       publique aqui um endereço que ninguém lê: canal que não responde é
+       pior que canal nenhum, inclusive perante a ANPD. -->
+  <!-- <p>Também pelo e-mail: <a href="mailto:PREENCHER">PREENCHER</a></p> -->
+
+  <h2>5. Dados coletados, por função</h2>
+
+  <h3>5.1 Núcleo do assistente (voz, texto, memória)</h3>
   <ul>
     <li>Conteúdo das mensagens de voz e texto trocadas com o assistente — finalidade: gerar resposta, manter contexto da conversa</li>
     <li>Memória de fatos de longo prazo por pessoa (armazenada criptografada) — finalidade: personalizar respostas futuras</li>
     <li>Histórico de conversas (quando o recurso de busca por tópico estiver ativo) — finalidade: permitir que a própria pessoa localize conversas anteriores por assunto</li>
   </ul>
+  <p>O conteúdo das conversas é enviado a provedores de inteligência artificial para que a resposta seja gerada. Isso implica transferência internacional — veja a seção 8. Os prazos de guarda e de descarte estão na seção 7.</p>
 
-  <h3>3.2 Multiusuário e perfis</h3>
+  <h3>5.2 Multiusuário e perfis</h3>
   <ul>
     <li>Identidade do usuário, papel/permissão associada — finalidade: controle de acesso (RBAC) e auditoria</li>
     <li>Campo "Sobre mim" (quando preenchido) — finalidade: personalização; sempre acessível por Master admin, para controle, não acessível nem por outro admin, exceto o próprio usuário</li>
-    <li>Localização (quando o recurso de mapa está em uso) — finalidade: exibição no painel de localização entre usuários</li>
   </ul>
 
-  <h3>3.3 Mídia gerada (imagem e vídeo)</h3>
+  <h3>5.3 Localização em tempo real</h3>
+  <p>Esta é a coleta mais sensível do ecossistema e por isso está descrita à parte, com detalhe.</p>
+
+  <div class="destaque">
+    <strong>Nada de localização é coletado sem que você ligue.</strong> A
+    posição só começa a ser enviada depois que você autoriza o acesso à
+    localização no seu próprio aparelho <em>e</em> ativa o recurso dentro do
+    aplicativo. Negar ou revogar essa permissão a qualquer momento não
+    bloqueia nenhuma outra função do StarsPolaris.
+  </div>
+
+  <p><strong>O que é coletado:</strong> latitude, longitude e o instante da leitura. Conforme o recurso em uso, também a direção do deslocamento e a precisão informada pelo aparelho. Nunca é coletado endereço digitado, contato da agenda ou conteúdo de outro aplicativo.</p>
+
+  <p><strong>Por quanto tempo fica guardado:</strong> o sistema guarda apenas a <em>última</em> posição conhecida de cada pessoa — cada nova leitura substitui a anterior. <strong>Não existe histórico de trajeto</strong>: não é possível, nem para o Master Admin, reconstruir por onde alguém andou. No serviço de mapa ao vivo, a posição vive apenas na memória do servidor enquanto a sessão está aberta, e desaparece quando você desconecta ou quando o serviço reinicia — nada é gravado em disco.</p>
+
+  <p><strong>Quem vê:</strong> a exibição no painel de localização é restrita a administradores. Usuário comum não vê a posição de ninguém.</p>
+
+  <p><strong>Como desligar:</strong> desative o recurso dentro do aplicativo, ou revogue a permissão de localização nas configurações do seu aparelho. A partir daí nada mais é enviado, e a última posição guardada deixa de ser atualizada; para apagá-la, use o canal da seção 10.</p>
+
+  <h3>5.4 Monitoramento de menor e área segura</h3>
+  <p>O StarsPolaris permite que um responsável seja avisado quando uma pessoa <strong>expressamente cadastrada como menor sob sua responsabilidade</strong> entra ou sai de uma área segura previamente definida (um ponto no mapa e um raio em metros).</p>
+
+  <div class="destaque">
+    <strong>Consentimento específico e destacado (LGPD, art. 14).</strong> O
+    tratamento de dados de criança e adolescente só ocorre mediante
+    consentimento específico e em destaque dado por pelo menos um dos pais ou
+    pelo responsável legal, e sempre no melhor interesse do menor. Cadastrar
+    alguém como menor monitorado é uma ação deliberada do responsável, feita
+    fora do aplicativo, na configuração do serviço — não é padrão, não é
+    automática e não se aplica a nenhum adulto. Um adulto que ative o próprio
+    modo de segurança <strong>nunca</strong> passa a ser monitorado por
+    terceiro em razão disso.
+  </div>
+
+  <p><strong>O que o aviso contém e para onde vai:</strong> uma mensagem de WhatsApp para o telefone do responsável, com o nome do menor e o nome da área ("chegou em Casa", "saiu de Casa"). Nada além disso: nem coordenada, nem mapa, nem histórico. O envio passa por um serviço de mensageria — veja a seção 8.</p>
+  <p>O aviso é disparado apenas na <em>transição</em> (ao entrar e ao sair). Permanecer dentro da área não gera mensagem repetida.</p>
+  <p><strong>Se o serviço de mensageria não estiver configurado, nenhum aviso é enviado</strong> — e o restante do sistema segue funcionando normalmente. A notificação é um recurso adicional, nunca uma condição de uso.</p>
+
+  <h3>5.5 Mídia gerada (imagem e vídeo)</h3>
   <ul>
     <li>Prompt de geração e o arquivo resultante — finalidade: entregar o conteúdo solicitado; moderação prévia</li>
     <li>Metadados de geração (data, custo, solicitante) — finalidade: controle de custo e auditoria</li>
   </ul>
 
-  <h3>3.4 Conectores de negócio</h3>
+  <h3>5.6 Cookies e armazenamento local do navegador</h3>
+  <p>O StarsPolaris usa o armazenamento do seu navegador (<code>localStorage</code> e cookies) para duas coisas, e só para elas:</p>
+  <ul>
+    <li><strong>Manter você conectado</strong> e lembrar preferências suas de exibição (tema, última tela aberta, aviso de cookies já respondido) — sem isso você precisaria entrar de novo a cada clique;</li>
+    <li><strong>Processar a assinatura</strong>: durante a compra, o meio de pagamento pode gravar cookies próprios, necessários para concluir a transação e prevenir fraude.</li>
+  </ul>
+  <p>Não usamos cookies de publicidade, de perfil comportamental nem de rastreamento entre sites. Você pode apagar tudo isso a qualquer momento nas configurações do navegador; a consequência é ter de entrar de novo e reconfigurar preferências.</p>
+
+  <h3>5.7 Conectores de negócio</h3>
   <ul>
     <li>Dados de pedido, pagamento, estoque e comunicação processados via conector — finalidade: execução das integrações comerciais</li>
     <li>Credenciais de acesso aos conectores — armazenadas fora do controle de versão, isoladas em ambiente de segredo</li>
   </ul>
 
-  <h3>3.5 Segurança e governança</h3>
+  <h3>5.8 Segurança e governança</h3>
   <ul>
     <li>Logs de acesso, IP, user-agent, tentativas de login — finalidade: bloqueio de força bruta, auditoria</li>
     <li>Trilha de auditoria de ações sensíveis — toda ação sensível é registrada, sem exclusão silenciosa</li>
     <li>Rastreamento de tarefa (início, pausa, conclusão), quando aplicável — finalidade: medir tempo e desempenho; acesso restrito ao Master Admin</li>
   </ul>
 
-  <h2>4. Como os dados são protegidos</h2>
+  <h2>6. Com que base legal cada dado é tratado</h2>
+  <p>A LGPD exige que todo tratamento tenha uma hipótese legal (art. 7º). As nossas:</p>
+  <div class="rolagem">
+  <table>
+    <tr><th>Dado</th><th>Base legal</th></tr>
+    <tr><td>Conversas, memória, mídia gerada</td><td>Execução do contrato (art. 7º, V) — é o serviço contratado</td></tr>
+    <tr><td>Cadastro, cobrança e nota</td><td>Execução do contrato e cumprimento de obrigação legal (art. 7º, II e V)</td></tr>
+    <tr><td>Localização em tempo real</td><td><strong>Consentimento</strong> (art. 7º, I), revogável a qualquer momento</td></tr>
+    <tr><td>Monitoramento de menor e área segura</td><td><strong>Consentimento específico e destacado do responsável</strong> (art. 14, §1º)</td></tr>
+    <tr><td>Logs de acesso, auditoria, antifraude</td><td>Legítimo interesse e obrigação legal (art. 7º, IX e II)</td></tr>
+    <tr><td>Cookies essenciais e de pagamento</td><td>Execução do contrato (art. 7º, V)</td></tr>
+  </table>
+  </div>
+  <p>Onde a base é consentimento, recusar não impede o uso do resto do serviço — apenas aquele recurso deixa de funcionar.</p>
+
+  <h2>7. Por quanto tempo guardamos, e como descartamos</h2>
+  <div class="rolagem">
+  <table>
+    <tr><th>Dado</th><th>Prazo</th><th>O que acontece no fim</th></tr>
+    <tr>
+      <td><strong>Histórico de conversas</strong></td>
+      <td>Enquanto a conta existir. Mensagem que você exclui vai para uma lixeira e fica <strong>30 dias</strong>.</td>
+      <td>Passados os 30 dias, a mensagem é apagada de vez do arquivo criptografado, sem volta e sem cópia. A limpeza roda sozinha sempre que o histórico é aberto.</td>
+    </tr>
+    <tr>
+      <td>Memória de longo prazo</td>
+      <td>Enquanto a conta existir, ou até você pedir a exclusão</td>
+      <td>Apagada do arquivo criptografado</td>
+    </tr>
+    <tr>
+      <td>Imagens e vídeos gerados</td>
+      <td>Mesma lixeira de <strong>30 dias</strong> após a exclusão</td>
+      <td>O registro e o arquivo no servidor são removidos</td>
+    </tr>
+    <tr>
+      <td>Última posição de localização</td>
+      <td>Substituída a cada nova leitura; no mapa ao vivo, só enquanto a sessão está aberta</td>
+      <td>Sobrescrita ou descartada da memória. Não há histórico a descartar.</td>
+    </tr>
+    <tr>
+      <td>Logs de acesso e trilha de auditoria</td>
+      <td>Mantidos enquanto necessários à segurança e ao cumprimento de obrigação legal</td>
+      <td>A trilha de auditoria não é apagável por dentro do sistema — inclusive para o Master Admin. É assim de propósito: auditoria que se apaga não é auditoria.</td>
+    </tr>
+    <tr>
+      <td>Dados fiscais e de cobrança</td>
+      <td>Pelo prazo exigido pela legislação fiscal, mesmo após o encerramento da conta</td>
+      <td>Descartados ao fim do prazo legal</td>
+    </tr>
+  </table>
+  </div>
+
+  <h3>7.1 Quando a conta é encerrada</h3>
+  <p>A exclusão de conta segue uma ordem deliberada: <strong>primeiro o acesso é derrubado</strong>, e só então os dados são removidos — para que nada seja lido enquanto a exclusão acontece. São apagados o login, a memória, o histórico, as mídias, as tarefas e os registros vinculados.</p>
+  <p>Ao final é emitida uma <strong>certidão de exclusão</strong>: um registro com a data, o inventário do que foi removido e o volume apagado — <em>sem nenhum conteúdo</em> dos dados excluídos. Ela existe para provar a você e a terceiros que a exclusão ocorreu, e, como a trilha de auditoria, não pode ser apagada por dentro do sistema.</p>
+  <p>Permanecem apenas os dados que a lei obriga a guardar (nota fiscal, registro de pagamento), e a própria certidão.</p>
+
+  <h2>8. Com quem seus dados são compartilhados, e transferência internacional</h2>
+  <p>O StarsPolaris não vende dado seu, nem cede dado para publicidade de terceiros. Mas ele funciona apoiado em serviços externos, e parte deles fica fora do Brasil (LGPD, art. 33):</p>
+  <div class="rolagem">
+  <table>
+    <tr><th>Para quem</th><th>O que vai</th><th>Por quê</th></tr>
+    <tr><td>Provedores de inteligência artificial (Anthropic, OpenAI, Google, ElevenLabs) — <strong>exterior</strong></td><td>O conteúdo da conversa e o prompt de geração</td><td>Gerar a resposta, a imagem, o vídeo ou a voz que você pediu</td></tr>
+    <tr><td>Meio de pagamento (Mercado Pago)</td><td>Dados da transação</td><td>Processar a assinatura e prevenir fraude</td></tr>
+    <tr><td>Serviço de mensageria WhatsApp — <strong>exterior</strong></td><td>Nome e o texto do aviso</td><td>Enviar o aviso de área segura ao responsável (seção 5.4)</td></tr>
+    <tr><td>Conectores que <em>você</em> ativar (Instagram, Telegram, Discord, Bling, WooCommerce, plataformas de venda e afins)</td><td>Só o que aquela integração exige</td><td>Executar a integração que você mesmo ligou. Conector desligado não recebe nada.</td></tr>
+  </table>
+  </div>
+  <p>Nenhum desses recebe sua senha nem seu token de acesso. As credenciais de cada integração ficam fora do código publicado e fora da pasta pública do servidor.</p>
+
+  <h2>9. Como os dados são protegidos</h2>
   <ul>
     <li>Memória de longo prazo criptografada (AES-256, com verificação de integridade HMAC)</li>
     <li>Controle de acesso por papel (RBAC)</li>
@@ -111,24 +284,51 @@
     <li>Bloqueio automático de força bruta, expiração de token, modo teste/produção segregado</li>
     <li>Credenciais de conectores fora do repositório de código e da pasta pública do servidor</li>
     <li>Sigilo hierárquico: existência do nível Master Admin nunca é revelada a níveis inferiores</li>
+    <li>Todo acesso trafega por HTTPS; chamada em texto puro é recusada, não redirecionada</li>
   </ul>
 
-  <h2>5. O que cada nível de acesso pode ver</h2>
+  <h2>10. Seus direitos, e como exercê-los</h2>
+  <p>A LGPD (art. 18) garante a você, sobre os seus dados:</p>
+  <ul>
+    <li><strong>Confirmação e acesso</strong> — saber se tratamos dados seus e obter cópia deles</li>
+    <li><strong>Correção</strong> de dado incompleto, inexato ou desatualizado</li>
+    <li><strong>Anonimização, bloqueio ou eliminação</strong> de dado desnecessário, excessivo ou tratado fora da lei</li>
+    <li><strong>Portabilidade</strong> a outro fornecedor, mediante requisição</li>
+    <li><strong>Eliminação dos dados tratados com base no seu consentimento</strong> — inclusive a localização</li>
+    <li><strong>Informação sobre com quem compartilhamos</strong> seus dados (a seção 8 já responde isso)</li>
+    <li><strong>Informação sobre a consequência de negar consentimento</strong> — e o direito de negar</li>
+    <li><strong>Revogação do consentimento</strong>, a qualquer momento, de forma tão simples quanto foi dá-lo</li>
+    <li><strong>Revisão de decisão automatizada</strong> que afete seus interesses (art. 20)</li>
+  </ul>
+
+  <div class="destaque">
+    <strong>Canal para exercer qualquer um destes direitos — inclusive a exclusão dos seus dados:</strong>
+    <ul>
+      <li>Dentro do aplicativo, em <strong>Suporte</strong> (menu → Conversar → Suporte); ou</li>
+      <li>Dentro do aplicativo, em <strong>Falar com o admin</strong>, que envia a mensagem direto ao responsável.</li>
+    </ul>
+    Os dois chegam ao encarregado (seção 4). <strong>Prazo de resposta:</strong>
+    respondemos em até <strong>15 dias</strong> contados do seu pedido. Se o
+    pedido for de exclusão, a resposta acompanha a certidão de exclusão
+    descrita na seção 7.1. Se por algum motivo não pudermos atender, dizemos
+    qual é o motivo — a lei não admite recusa sem justificativa.
+    <br /><br />
+    Se você não concordar com a nossa resposta, pode reclamar à
+    <strong>ANPD — Autoridade Nacional de Proteção de Dados</strong>
+    (<a href="https://www.gov.br/anpd" target="_blank" rel="noopener">gov.br/anpd</a>).
+  </div>
+
+  <h2>11. O que cada nível de acesso pode ver</h2>
   <ul>
     <li><strong>Master Admin</strong>: acesso completo — perfis secretos, dados financeiros, histórico de qualquer usuário e com permissão em todo ecossistema.</li>
     <li><strong>Admin comum</strong>: painel de administração, sem perfis secretos nem nível Master</li>
     <li><strong>Usuário/sócio operacional</strong>: própria memória e histórico; funções liberadas conforme permissão específica; sem dado financeiro do negócio nem histórico de terceiros, salvo permissão explícita</li>
   </ul>
 
-  <h2>6. Direitos da pessoa titular dos dados</h2>
-  <ul>
-    <li>Solicitar exclusão da própria memória de longo prazo</li>
-    <li>Solicitar acesso ao que está armazenado sobre si</li>
-    <li>Ser informada sobre nova finalidade de uso de dado não prevista aqui, antes de entrar em vigor</li>
-  </ul>
-
-  <h2>7. Aceite</h2>
+  <h2>12. Aceite e mudanças neste termo</h2>
   <p>Ao utilizar o Polaris com um token de acesso ativo, a pessoa declara ciência e concordância com a coleta e o processamento de dados descritos neste termo, conforme o nível de acesso concedido a ela.</p>
+  <p>O aceite é registrado com <strong>data, hora e a versão exata</strong> do termo aceito. Quando o termo mudar de versão, o aceite anterior não é transferido: será solicitado um novo aceite, e você continua podendo consultar a versão que assinou.</p>
+  <p>Consentimentos específicos — localização (5.3) e monitoramento de menor (5.4) — são dados <strong>à parte</strong> do aceite geral e podem ser revogados isoladamente, sem afetar o restante do serviço.</p>
 
   <p class="aviso">Este documento não substitui orientação jurídica formal — recomenda-se revisão por advogado especializado em LGPD/proteção de dados antes de uso definitivo com terceiros.</p>
 </main>
