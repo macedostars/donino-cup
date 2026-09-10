@@ -3758,7 +3758,7 @@ function NotificacoesView({ T, souAdmin, token, notificacoesProp, marcarComoLida
 // numa conversa mostra o conteúdo completo aqui mesmo, com um botão pra
 // continuar batendo papo a partir dela (fecha o painel e carrega as
 // mensagens na tela principal, mantendo o mesmo conversa_id). ---
-function ConversasView({ T, token, onAbrirConversa, onNovaConversa }) {
+function ConversasView({ T, token, onAbrirConversa, onNovaConversa, onConversaApagada }) {
   const [conversas, setConversas] = useState([]);
   const [busca, setBusca] = useState("");
   const [carregando, setCarregando] = useState(true);
@@ -3771,6 +3771,30 @@ function ConversasView({ T, token, onAbrirConversa, onNovaConversa }) {
   const [renomeandoId, setRenomeandoId] = useState(null);
   const [tituloEditado, setTituloEditado] = useState("");
   const [salvandoTitulo, setSalvandoTitulo] = useState(false);
+
+  // Apagar pede confirmação na própria linha, não num alert do navegador:
+  // apagar conversa não tem desfazer, e um clique sem querer no lixo custa
+  // o histórico inteiro daquele assunto.
+  const [confirmandoApagarId, setConfirmandoApagarId] = useState(null);
+  const [apagandoId, setApagandoId] = useState(null);
+
+  const apagarConversa = (id) => {
+    setApagandoId(id);
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "apagar_conversa", id }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!data.ok) { setErro(data.erro || "Não consegui apagar."); return; }
+        setConversas((atuais) => atuais.filter((x) => x.id !== id));
+        setConfirmandoApagarId(null);
+        if (onConversaApagada) onConversaApagada(id);
+      })
+      .catch(() => setErro("Falha ao falar com o servidor."))
+      .finally(() => setApagandoId(null));
+  };
 
   const comecarRenomear = (c) => { setRenomeandoId(c.id); setTituloEditado(c.titulo || ""); setErro(""); };
   const cancelarRenomear = () => { setRenomeandoId(null); setTituloEditado(""); };
@@ -3943,6 +3967,49 @@ function ConversasView({ T, token, onAbrirConversa, onNovaConversa }) {
               >
                 ✎
               </button>
+              {confirmandoApagarId === c.id ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => apagarConversa(c.id)}
+                    disabled={apagandoId === c.id}
+                    aria-label={`Confirmar apagar ${c.titulo}`}
+                    style={{
+                      flexShrink: 0, minHeight: ALVO, padding: "0 10px", background: T.error,
+                      border: "none", borderRadius: T.raio.md, color: "#12151A",
+                      cursor: "pointer", fontSize: T.tam.xs, fontWeight: 600, whiteSpace: "nowrap",
+                    }}
+                  >
+                    {apagandoId === c.id ? "…" : "Apagar"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmandoApagarId(null)}
+                    aria-label="Cancelar"
+                    style={{
+                      flexShrink: 0, minHeight: ALVO, minWidth: ALVO, background: "none",
+                      border: `1px solid ${T.border}`, borderRadius: T.raio.md, color: T.muted,
+                      cursor: "pointer", fontSize: T.tam.sm,
+                    }}
+                  >
+                    ✕
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => { setConfirmandoApagarId(c.id); setErro(""); }}
+                  title="Apagar esta conversa"
+                  aria-label={`Apagar ${c.titulo}`}
+                  style={{
+                    flexShrink: 0, minHeight: ALVO, minWidth: ALVO, background: "none",
+                    border: `1px solid ${T.border}`, borderRadius: T.raio.md, color: T.muted,
+                    cursor: "pointer", fontSize: T.tam.sm,
+                  }}
+                >
+                  🗑
+                </button>
+              )}
             </div>
           )
         ))}
@@ -4938,7 +5005,7 @@ function PaletaComandos({ T, itens, grupos, aoFechar }) {
   );
 }
 
-function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, grupoInicial, paletaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onNovaConversa, onFalar, onParar, tourAutomatico, nucleoGenero, escolherNucleoGenero, onStatusKillSwitchMudou }) {
+function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, grupoInicial, paletaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onConversaApagada, onNovaConversa, onFalar, onParar, tourAutomatico, nucleoGenero, escolherNucleoGenero, onStatusKillSwitchMudou }) {
   const T = montarPaleta(tema, modo);
   const [vista, setVista] = useState(vistaInicial || "recursos"); // "recursos" | "historico" | "custos" | "notificacoes"
   // A gaveta lateral (hambúrguer) pode abrir o painel já dentro de um grupo
@@ -6627,7 +6694,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
           <AcessoDiretoView T={T} token={token} />
         )}
         {vista === "conversas" && (
-          <ConversasView T={T} token={token} onAbrirConversa={onAbrirConversa} onNovaConversa={onNovaConversa} />
+          <ConversasView T={T} token={token} onAbrirConversa={onAbrirConversa} onNovaConversa={onNovaConversa} onConversaApagada={onConversaApagada} />
         )}
         {vista === "minhatarefa" && (
           <MinhaTarefaView T={T} token={token} />
@@ -8051,6 +8118,22 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   }, [token]);
 
   // Só carrega quando a pessoa pede.
+  // Conversa apagada some da tela e da memória. Sem isto, a que estava
+  // aberta continuaria na tela como se existisse, e o botão "Continuar"
+  // seguiria oferecendo uma conversa que já não está no servidor.
+  const aoApagarConversa = useCallback((id) => {
+    setUltimaConversa((atual) => {
+      if (!atual || atual.id !== id) return atual;
+      lembrarConversaAtiva(token, null);
+      return null;
+    });
+    setConversaIdAtual((atual) => {
+      if (atual !== id) return atual;
+      setMessages([]);
+      return null;
+    });
+  }, [token]);
+
   const continuarUltimaConversa = useCallback(() => {
     if (!ultimaConversa) return;
     fetch(POLARIS_API_URL, {
@@ -8560,7 +8643,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         </div>
       )}
 
-      {showPainel && <PainelStatus onClose={() => { setShowPainel(false); setTourAutomatico(false); setGrupoAoAbrirPainel(null); setPaletaAoAbrirPainel(false); }} costToday={costToday} token={token} tema={tema} modo={modo} setTema={setTema} setModo={setModo} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} liveLocationLiberado={liveLocationLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} grupoInicial={grupoAoAbrirPainel} paletaInicial={paletaAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} onParar={pararTodaVozAtiva} tourAutomatico={tourAutomatico} nucleoGenero={nucleoGenero} escolherNucleoGenero={escolherNucleoGenero} onStatusKillSwitchMudou={verificarKillSwitch} />}
+      {showPainel && <PainelStatus onClose={() => { setShowPainel(false); setTourAutomatico(false); setGrupoAoAbrirPainel(null); setPaletaAoAbrirPainel(false); }} costToday={costToday} token={token} tema={tema} modo={modo} setTema={setTema} setModo={setModo} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} liveLocationLiberado={liveLocationLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} grupoInicial={grupoAoAbrirPainel} paletaInicial={paletaAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} onParar={pararTodaVozAtiva} onConversaApagada={aoApagarConversa} tourAutomatico={tourAutomatico} nucleoGenero={nucleoGenero} escolherNucleoGenero={escolherNucleoGenero} onStatusKillSwitchMudou={verificarKillSwitch} />}
 
       {/* Barra fixa do kill switch (Master-only) — NUNCA escondida em
           submenu: aparece em qualquer tela, sempre que o kill switch

@@ -73,4 +73,40 @@ check "corta título longo em vez de recusar" "1" \
 check "renomear vai pra auditoria" "1" \
   "$(grep -c "polaris_registrar_auditoria(\$currentUserSlug, 'conversa_renomeada'" "$RAIZ/polaris.php")"
 
-resumo "Conversas: início limpo e renomear"
+echo ""
+echo "=== Apagar conversa, também como no Claude ==="
+# Sem isto a única saída era apagar mensagem por mensagem — e o termo de
+# uso promete eliminação a pedido do titular (seção 10). Prometer e não ter
+# o botão é pior que não prometer.
+check "a ação existe no backend"      "1" "$(grep -c "=== 'apagar_conversa'" "$RAIZ/polaris.php")"
+check "confere o dono antes de apagar" "1" \
+  "$(grep -c 'SELECT conversa_id FROM conversas WHERE conversa_id = :id AND usuario_slug = :slug' "$RAIZ/polaris.php")"
+# Mensagens primeiro, conversa depois: ao contrário, uma falha no meio
+# deixaria mensagens órfãs — invisíveis na tela e impossíveis de apagar
+# pela interface, porque toda checagem de dono passa por um JOIN.
+check "apaga as mensagens antes"      "1" "$(grep -c 'DELETE FROM mensagens WHERE conversa_id = :id' "$RAIZ/polaris.php")"
+check "e as duas numa transação"      "1" "$(grep -c 'beginTransaction();' "$RAIZ/polaris.php")"
+check "com volta atrás se falhar"     "1" "$(grep -c 'rollBack();' "$RAIZ/polaris.php")"
+check "recusa sem id"  "Informe qual conversa." \
+  "$(polaris_post TOKEN_COMUM '{"acao":"apagar_conversa","id":""}' | campo erro)"
+check "a auditoria guarda o inventário, não o conteúdo" "1" \
+  "$(grep -c "'conversa_apagada', \"conversa={\$idConversaApagar} mensagens={\$quantasMensagens}\"" "$RAIZ/polaris.php")"
+
+echo ""
+echo "=== E apagar não deixa fantasma na tela ==="
+# A conversa apagada não pode continuar aberta nem sendo oferecida pelo
+# botão "Continuar" — seria um convite pra algo que não existe mais.
+check "a tela avisa quem apagou"       "1" "$(grep -c 'if (onConversaApagada) onConversaApagada(id)' "$FONTE")"
+check "o app limpa a lembrança"        "1" "$(grep -c 'const aoApagarConversa = useCallback' "$FONTE")"
+check "some da lista sem recarregar"   "1" "$(grep -c 'setConversas((atuais) => atuais.filter' "$FONTE")"
+
+echo ""
+echo "=== Apagar pede confirmação na própria linha ==="
+# Não tem desfazer: um clique sem querer no lixo custa o histórico inteiro
+# daquele assunto. E confirmação na linha, não num alert do navegador.
+check "existe o passo de confirmação" "1" "$(grep -c 'const \[confirmandoApagarId, setConfirmandoApagarId\]' "$FONTE")"
+check "o lixo só pergunta"            "1" "$(grep -c 'onClick={() => { setConfirmandoApagarId(c.id); setErro(""); }}' "$FONTE")"
+check "quem apaga é o segundo toque"  "1" "$(grep -c 'onClick={() => apagarConversa(c.id)}' "$FONTE")"
+check "e dá pra desistir"             "1" "$(grep -c 'onClick={() => setConfirmandoApagarId(null)}' "$FONTE")"
+
+resumo "Conversas: início limpo, renomear e apagar"

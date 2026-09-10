@@ -5707,6 +5707,59 @@ if (($body['acao'] ?? '') === 'historico_conversas') {
 // adivinhado; com os dois, um id que não é seu simplesmente não casa
 // nenhuma linha, e a resposta é a mesma de conversa inexistente, sem
 // revelar que ela existe.
+// Apagar uma conversa inteira — as mensagens e o registro dela.
+//
+// Sem isto, a única saída era apagar mensagem por mensagem, e o termo de
+// uso promete eliminação a pedido do titular (seção 10). Prometer e não
+// ter o botão é pior que não prometer.
+//
+// A ORDEM IMPORTA: as mensagens primeiro, a conversa depois. Ao contrário,
+// uma falha no meio deixaria mensagens órfãs apontando pra uma conversa
+// que não existe mais — invisíveis na tela e impossíveis de apagar pela
+// interface, porque toda checagem de dono passa por um JOIN com conversas.
+// Como as duas remoções são uma coisa só do ponto de vista de quem pediu,
+// vão numa transação: ou as duas acontecem, ou nenhuma.
+if (($body['acao'] ?? '') === 'apagar_conversa') {
+    $idConversaApagar = trim($body['id'] ?? '');
+    if ($idConversaApagar === '') {
+        echo json_encode(['ok' => false, 'erro' => 'Informe qual conversa.']);
+        exit;
+    }
+
+    $pdoApagarConversa = polaris_db();
+    // Confere o dono ANTES de apagar qualquer coisa: id de outra pessoa
+    // recebe a mesma resposta de conversa inexistente, sem revelar nada.
+    $stmtDonoConversa = $pdoApagarConversa->prepare(
+        'SELECT conversa_id FROM conversas WHERE conversa_id = :id AND usuario_slug = :slug'
+    );
+    $stmtDonoConversa->execute(['id' => $idConversaApagar, 'slug' => $currentUserSlug]);
+    if (!$stmtDonoConversa->fetchColumn()) {
+        echo json_encode(['ok' => false, 'erro' => 'Conversa não encontrada.']);
+        exit;
+    }
+
+    try {
+        $pdoApagarConversa->beginTransaction();
+        $stmtMsgs = $pdoApagarConversa->prepare('DELETE FROM mensagens WHERE conversa_id = :id');
+        $stmtMsgs->execute(['id' => $idConversaApagar]);
+        $quantasMensagens = $stmtMsgs->rowCount();
+        $pdoApagarConversa->prepare('DELETE FROM conversas WHERE conversa_id = :id AND usuario_slug = :slug')
+            ->execute(['id' => $idConversaApagar, 'slug' => $currentUserSlug]);
+        $pdoApagarConversa->commit();
+    } catch (Throwable $eApagarConversa) {
+        if ($pdoApagarConversa->inTransaction()) $pdoApagarConversa->rollBack();
+        polaris_log_error('Falha ao apagar a conversa ' . $idConversaApagar . ': ' . $eApagarConversa->getMessage());
+        echo json_encode(['ok' => false, 'erro' => 'Não consegui apagar agora. Nada foi removido.']);
+        exit;
+    }
+
+    // A auditoria guarda o inventário, nunca o conteúdo — mesma regra da
+    // certidão de exclusão de conta.
+    polaris_registrar_auditoria($currentUserSlug, 'conversa_apagada', "conversa={$idConversaApagar} mensagens={$quantasMensagens}");
+    echo json_encode(['ok' => true, 'mensagens_apagadas' => $quantasMensagens]);
+    exit;
+}
+
 if (($body['acao'] ?? '') === 'renomear_conversa') {
     $idConversaRenomear = trim($body['id'] ?? '');
     $tituloNovoConversa = trim($body['titulo'] ?? '');
