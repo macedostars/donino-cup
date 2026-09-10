@@ -98,4 +98,44 @@ for t in "Central de Monitoramento" "Cobranças" "Recompensas" "Painel de Açõe
 done
 check "e as telas novas estão no mapa" "" "$TELAS_FALTANDO"
 
+echo ""
+echo "=== Todo guia da pasta sobe no pacote ==="
+# O pacote levava UM guia — o app-guia-completo.html — e a pasta tem 33. O
+# catálogo do backend aponta cada item do menu "Guias" pra /guias/<slug>.html,
+# então 32 deles davam 404 na cara de quem clicava. A lista de conteúdo do
+# montador era escrita à mão, e quem acrescentou os guias não voltou nela.
+RAIZ_G="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+NA_PASTA=$(ls "$RAIZ_G"/guias/*.html 2>/dev/null | wc -l | tr -d ' ')
+SAIDA_G="$(mktemp -d)"
+node "$RAIZ_G/ferramentas/montar-pacote.js" teste "$SAIDA_G" > /dev/null 2>&1
+NO_PACOTE=$(ls "$SAIDA_G"/pacote/guias/*.html 2>/dev/null | wc -l | tr -d ' ')
+echo "  (na pasta: ${NA_PASTA} · no pacote: ${NO_PACOTE})"
+check "todos os guias vão no pacote" "$NA_PASTA" "$NO_PACOTE"
+check "e a imagem que eles pedem"    "sim" \
+  "$([ -f "$SAIDA_G/pacote/guias/assets/familia-ursos-guia.png" ] && echo sim || echo nao)"
+rm -rf "$SAIDA_G"
+
+echo ""
+echo "=== O montador varre a pasta, não mantém lista ==="
+# Lista à mão foi exatamente o que falhou. Conteúdo novo tem que entrar
+# sozinho — o montador já deriva as dependências do próprio código.
+check "varre guias/" "1" "$(grep -c 'const GUIAS_DA_PASTA = fs.existsSync' "$RAIZ_G/ferramentas/montar-pacote.js")"
+check "e varre guias/assets/" "1" "$(grep -c 'const ASSETS_GUIAS = fs.existsSync' "$RAIZ_G/ferramentas/montar-pacote.js")"
+
+echo ""
+echo "=== E RECUSA fechar se algum guia ficar de fora ==="
+CLONE_G="$(mktemp -d)"; cp -r "$RAIZ_G"/. "$CLONE_G/" 2>/dev/null
+python3 - "$CLONE_G" <<'PYSED'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1] + '/ferramentas/montar-pacote.js')
+s = p.read_text(encoding='utf-8')
+alvo = "  CONTEUDO.push([`guias/${arq}`, `guias/${arq}`, 'raiz do site, pasta guias/']);"
+assert alvo in s, 'a varredura de guias sumiu do montador'
+p.write_text(s.replace(alvo, "  if (arq !== 'app-conversar.html') " + alvo.strip(), 1), encoding='utf-8')
+PYSED
+SAIDA_G2="$(mktemp -d)"
+POLARIS_RAIZ="$CLONE_G" node "$CLONE_G/ferramentas/montar-pacote.js" teste "$SAIDA_G2" > /dev/null 2>&1
+check "recusou montar (código de saída 1)" "1" "$?"
+rm -rf "$CLONE_G" "$SAIDA_G2"
+
 resumo "Busca de comando e Guia completo"

@@ -68,7 +68,7 @@ const CONTEUDO = [
   // diagnóstico reportaria 'existe: false' pra sempre. Resolve o config nas
   // duas profundidades — conferido, e coberto por profundidade_config_test.
   ['fases.php',                        'api/fases.php',                    'raiz E 3.0'],
-  ['guias/app-guia-completo.html',     'guias/app-guia-completo.html',     'raiz do site'],
+  // Os guias entram logo abaixo, VARRIDOS DA PASTA — ver GUIAS_DA_PASTA.
   // O atalho /master. O código cita master/index.html em três lugares e o
   // arquivo não existia nesta linha do projeto — /master dava 404. Veio da
   // outra linha na unificação; é um redirecionador de 1,4 KB, não um app.
@@ -134,6 +134,32 @@ const EXTRAS_DESTA_VEZ = [
   ['mascote/nucleo-feminino.mp4',       'mascote/nucleo-feminino.mp4',       '3.0/mascote/'],
 ];
 CONTEUDO.push(...EXTRAS_DESTA_VEZ);
+
+// ------------------------------------------------------------- os guias
+// O pacote levava UM guia: o app-guia-completo.html. A pasta tem 33, e o
+// catálogo do backend (POLARIS_GUIAS, no config.php) aponta cada item do
+// menu "Guias" pra /guias/<slug>.html. Trinta e dois deles nunca subiam —
+// a pessoa clicava no guia e caía num 404. Foi o relato: "os guias não
+// estão aparecendo completos".
+//
+// Varre a pasta em vez de manter lista. Lista escrita à mão foi
+// exatamente o que falhou: quem acrescentou os 32 guias não voltou aqui
+// pra registrar cada um, e nada avisou. O montador já deriva as
+// dependências do próprio código; guia é conteúdo, e conteúdo novo tem
+// que entrar sozinho.
+const GUIAS_DA_PASTA = fs.existsSync(path.join(RAIZ, 'guias'))
+  ? fs.readdirSync(path.join(RAIZ, 'guias')).filter((f) => f.endsWith('.html')).sort()
+  : [];
+for (const arq of GUIAS_DA_PASTA) {
+  CONTEUDO.push([`guias/${arq}`, `guias/${arq}`, 'raiz do site, pasta guias/']);
+}
+// E o que os guias pedem de imagem (a família de ursos do cabeçalho).
+const ASSETS_GUIAS = fs.existsSync(path.join(RAIZ, 'guias/assets'))
+  ? fs.readdirSync(path.join(RAIZ, 'guias/assets')).sort()
+  : [];
+for (const arq of ASSETS_GUIAS) {
+  CONTEUDO.push([`guias/assets/${arq}`, `guias/assets/${arq}`, 'raiz do site, pasta guias/assets/']);
+}
 
 // ------------------------------------------------------------------ deps
 // Só require/include com caminho literal em __DIR__ — que é como o
@@ -278,6 +304,26 @@ for (const a of assetsDaLanding()) {
   if (!fs.existsSync(path.join(RAIZ, a))) { erros.push(`asset pedido pela landing nao existe no repositorio: ${a}`); continue; }
   if (!cobre(a)) erros.push(`asset pedido pela landing nem enviado nem declarado: ${a}`);
 }
+// 3e) TODO guia da pasta entra no pacote, e o que ele pede junto.
+// A regra existe porque a lista escrita a mao ja falhou aqui: o pacote
+// levava 1 dos 33 guias e nada avisava. Agora a varredura preenche
+// sozinha, e esta conferencia garante que ela nao pare de preencher.
+if (fs.existsSync(path.join(RAIZ, 'guias'))) {
+  const naPasta = fs.readdirSync(path.join(RAIZ, 'guias')).filter((f) => f.endsWith('.html'));
+  for (const g of naPasta) {
+    if (!enviados.has(`guias/${g}`)) erros.push(`o guia guias/${g} existe na pasta e nao vai no pacote`);
+  }
+  // Cada guia pede a imagem do cabecalho por caminho absoluto.
+  for (const g of naPasta) {
+    const txt = fs.readFileSync(path.join(RAIZ, 'guias', g), 'utf8');
+    const re = /(?:src|href)="\/(guias\/[A-Za-z0-9_.\/-]+)"/g;
+    let m;
+    while ((m = re.exec(txt)) !== null) {
+      if (!enviados.has(m[1])) erros.push(`guias/${g} pede /${m[1]} e o pacote nao entrega esse arquivo`);
+    }
+  }
+}
+
 // 3d) LINK ABSOLUTO tem que ter alvo. Toda pagina do funil aponta pra
 // caminhos como '/planos.html' e '/index.html'; se o pacote nao entrega
 // aquele arquivo NA RAIZ do site, o cliente clica e cai num 404 — e o pior
