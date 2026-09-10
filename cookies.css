@@ -1,0 +1,82 @@
+/* Barra de consentimento de cookies — usada por planos.html, cadastro.php
+   e landing.html.
+ 
+   POR QUE ESTE ARQUIVO EXISTE
+   A barra nasceu embutida no planos.html. Replicar o bloco nas outras duas
+   páginas daria três cópias do mesmo CSS e da mesma lógica — e três cópias
+   de uma regra de consentimento é o pior lugar possível pra divergência:
+   basta uma delas ficar pra trás numa mudança de termo pra registrar
+   consentimento que não corresponde ao texto que a pessoa leu. Uma fonte só.
+ 
+   AS CORES VÊM DA PÁGINA, NÃO DAQUI
+   planos.html e cadastro.php compartilham a mesma paleta (dourado sobre
+   azul-petróleo). A landing.html tem paleta própria (turquesa sobre
+   azul-marinho). Impor uma cor única deixaria a barra estrangeira numa das
+   duas. Então a estrutura e o comportamento são idênticos, e cada página
+   declara os seus tokens --ck-*; os valores abaixo são o padrão de quem
+   não declarar nada. */
+
+.polaris-cookies {
+  position: fixed; left: 0; right: 0; bottom: 0;
+  /* Abaixo do overlay de checkout do planos.html, que usa 50. Quem está no
+     meio do pagamento não pode ter a barra por cima do formulário. */
+  z-index: 40;
+  background: var(--ck-painel, #161B24);
+  border-top: 1px solid var(--ck-borda, #2A3342);
+  box-shadow: 0 -8px 24px rgba(6, 10, 16, 0.5);
+  padding: 14px 16px calc(14px + env(safe-area-inset-bottom));
+  font-family: inherit;
+  display: none;
+}
+.polaris-cookies.aberta { display: block; }
+
+.polaris-cookies .ck-inner {
+  max-width: 760px; margin: 0 auto;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 14px; flex-wrap: wrap;
+}
+.polaris-cookies p {
+  margin: 0; flex: 1 1 260px; min-width: 0;
+  font-size: 12.5px; line-height: 1.55;
+  color: var(--ck-texto-fraco, #8A8F98);
+}
+.polaris-cookies a { color: var(--ck-destaque, #B8935A); text-decoration: underline; }
+
+.polaris-cookies .ck-botoes { display: flex; gap: 10px; flex-shrink: 0; }
+/* 44px é o piso de alvo de toque do resto do ecossistema (Apple 44pt /
+   Android 48dp). Botão de consentimento abaixo disso vira clique errado, e
+   clique errado em consentimento é o pior lugar pra ter um. */
+.polaris-cookies button {
+  min-height: 44px; padding: 12px 18px; border-radius: 8px;
+  font-family: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer;
+  white-space: nowrap;
+}
+.polaris-cookies .ck-aceitar {
+  background: var(--ck-destaque, #B8935A); border: none;
+  color: var(--ck-destaque-texto, #12151A);
+}
+.polaris-cookies .ck-aceitar:hover { filter: brightness(1.08); }
+.polaris-cookies .ck-essenciais {
+  background: none; border: 1px solid var(--ck-borda, #2A3342);
+  color: var(--ck-texto-fraco, #8A8F98); font-weight: 500;
+}
+.polaris-cookies .ck-essenciais:hover { color: var(--ck-texto, #EDEAE3); }
+
+/* Em tela estreita os botões passam a ocupar a linha inteira, lado a lado —
+   nada de botão espremido na quina.
+   O reset do flex do parágrafo NÃO é enfeite: em modo coluna o flex-basis
+   passa a valer como ALTURA, e o "flex: 1 1 260px" de cima fazia a barra
+   ocupar 345px de um celular de 360px — quase metade da tela, para um
+   aviso. Com o reset, 182px. */
+@media (max-width: 520px) {
+  .polaris-cookies .ck-inner { flex-direction: column; align-items: stretch; gap: 12px; }
+  .polaris-cookies p { flex: 0 1 auto; }
+  .polaris-cookies .ck-botoes { width: 100%; }
+  .polaris-cookies .ck-botoes button { flex: 1 1 0; padding: 12px 10px; }
+}
+
+/* O deslizar é enfeite; quem pediu menos movimento não recebe movimento. */
+@media (prefers-reduced-motion: no-preference) {
+  .polaris-cookies.aberta { animation: ck-subir 0.28s ease-out; }
+  @keyframes ck-subir { from { transform: translateY(100%); } to { transform: translateY(0); } }
+}

@@ -18,7 +18,7 @@ MONTADOR="$RAIZ/ferramentas/montar-pacote.js"
 
 echo "=== Os quatro arquivos do funil estão no montador ==="
 for arq in planos.html cadastro.php checkout_self_service.php termos/index.html; do
-  check "$arq no pacote" "1" "$(grep -c "'$arq'" "$MONTADOR")"
+  check "$arq no pacote" "1" "$(grep -cE "^ *\\['$arq', *'" "$MONTADOR")"
 done
 
 echo ""

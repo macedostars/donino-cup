@@ -4,6 +4,8 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>StarsPolaris — Sobre o assistente</title>
+<link rel="stylesheet" href="/cookies.css" />
+<script src="/cookies.js" defer></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
@@ -12,6 +14,15 @@
     --text: #f1f6fb; --muted: #93a8bd; --faint: #5c7284;
     --teal: #4fd8c4; --teal-soft: rgba(79,216,196,0.10);
     --gold: #d4af7a;
+
+    /* Tokens da barra de cookies (cookies.css). A barra é a mesma das outras
+       páginas; aqui ela veste a paleta desta, que é a única diferente. */
+    --ck-painel: #101a29;
+    --ck-borda: #1c2c3f;
+    --ck-texto: #f1f6fb;
+    --ck-texto-fraco: #93a8bd;
+    --ck-destaque: #4fd8c4;
+    --ck-destaque-texto: #06202a;
   }
   body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; line-height:1.7; }
   .wrap { max-width:640px; margin:0 auto; padding:0 24px; }

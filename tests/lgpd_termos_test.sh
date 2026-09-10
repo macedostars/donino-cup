@@ -33,7 +33,7 @@ VERSAO_ISO=$(echo "$VERSAO_DOC" | awk -F/ '{print $3"-"$2"-"$1}')
 VERSAO_CAD=$(grep -o "define('TERMO_VERSAO', '[^']*')" "$RAIZ/cadastro.php" | grep -o '[0-9-]\{10\}')
 check "o documento declara uma versão" "sim" "$([ -n "$VERSAO_DOC" ] && echo sim || echo nao)"
 check "cadastro.php grava a mesma"     "$VERSAO_ISO" "$VERSAO_CAD"
-check "o banner de cookies usa a mesma" "$VERSAO_ISO" "$(grep -o "COOKIES_TERMO_VERSAO = '[^']*'" "$PLANOS" | grep -o '[0-9-]\{10\}')"
+check "o banner de cookies usa a mesma" "$VERSAO_ISO" "$(grep -o "TERMO_VERSAO = '[^']*'" "$RAIZ/cookies.js" | grep -o '[0-9-]\{10\}')"
 
 echo ""
 echo "=== 1. Localização em tempo real: consentimento explícito ==="
@@ -106,31 +106,92 @@ for par in "api.anthropic.com:Anthropic" "api.openai.com:OpenAI" "api.mercadopag
 done
 
 echo ""
-echo "=== Banner de cookies no planos.html ==="
-check "a barra existe"               "1" "$(grep -c 'id="barraCookies"' "$PLANOS")"
-check 'botão "Aceitar Todos"'        "1" "$(grep -c '>Aceitar Todos<' "$PLANOS")"
-check "link para os termos"          "1" "$(grep -c 'class="cookies"' "$PLANOS")"
-check "aponta para /termos"          "2" "$(grep -o 'href="/termos"' "$PLANOS" | wc -l | tr -d ' ')"
-check "salva no localStorage"        "1" "$(grep -c "localStorage.setItem(COOKIES_CHAVE" "$PLANOS")"
-check "lê o que salvou"              "1" "$(grep -c "localStorage.getItem(COOKIES_CHAVE" "$PLANOS")"
-echo "  --- e não quebra onde o localStorage não existe:"
+echo "=== O e-mail do encarregado está publicado ==="
+check "na seção do encarregado" "sim" "$(presente "$TERMO" 'mailto:contatostarspolaris@gmail.com')"
+# Adianta pouco estar só na seção 4: quem quer exercer um direito vai
+# procurar na seção de direitos, e é lá que o art. 18 §1 pede o meio.
+check "e na seção de direitos"  "2" "$(grep -o 'mailto:contatostarspolaris@gmail.com' "$TERMO" | wc -l | tr -d ' ')"
+check "nada de placeholder"     "0" "$(grep -c 'PREENCHER' "$TERMO")"
+
+echo ""
+echo "=== Barra de cookies: UMA fonte, três páginas ==="
+CSS="$RAIZ/cookies.css"; JS="$RAIZ/cookies.js"
+check "cookies.css existe" "sim" "$([ -f "$CSS" ] && echo sim || echo nao)"
+check "cookies.js existe"  "sim" "$([ -f "$JS" ] && echo sim || echo nao)"
+# Três cópias de uma declaração de privacidade divergem — basta uma ficar
+# pra trás numa mudança de termo pra registrar consentimento que não
+# corresponde ao texto que a pessoa leu. Por isso o texto e a lógica vivem
+# num arquivo só, e nenhuma página pode ter uma cópia própria.
+for pag in planos.html cadastro.php landing.html; do
+  check "$pag carrega o CSS comum" "1" "$(grep -c 'href="/cookies.css"' "$RAIZ/$pag")"
+  check "$pag carrega o JS comum"  "1" "$(grep -c 'src="/cookies.js"' "$RAIZ/$pag")"
+  check "$pag sem cópia própria"   "0" "$(grep -c 'polaris_cookies_consentimento' "$RAIZ/$pag")"
+done
+
+echo ""
+echo "=== O conteúdo da barra ==="
+check 'botão "Aceitar Todos"'      "1" "$(grep -c '>Aceitar Todos<' "$JS")"
+check 'botão "Só os essenciais"'   "1" "$(grep -c '>Só os essenciais<' "$JS")"
+check "link para /termos"          "1" "$(grep -c 'href="/termos"' "$JS")"
+check "fala de assinatura"         "sim" "$(presente "$JS" 'processar a assinatura')"
+check "salva no localStorage"      "1" "$(grep -c 'localStorage.setItem(CHAVE' "$JS")"
+check "lê o que salvou"            "1" "$(grep -c 'localStorage.getItem(CHAVE' "$JS")"
+check "grava a versão do termo"    "$VERSAO_ISO" "$(grep -o "TERMO_VERSAO = '[^']*'" "$JS" | grep -o '[0-9-]\{10\}')"
+
+echo ""
+echo "=== E não quebra onde o localStorage não existe ==="
 # Janela anônima e webview restrita fazem localStorage LANÇAR, não devolver
 # null. Sem try/catch, um aviso de cookies derruba a página de venda.
-check "leitura protegida por try"    "1" "$(grep -c 'try { return JSON.parse(localStorage.getItem' "$PLANOS")"
-check "escrita protegida por try"    "1" "$(grep -A2 'function responderCookies' "$PLANOS" | grep -c 'try {')"
-echo "  --- e cabe na tela:"
-check "empilha abaixo de 520px"      "1" "$(grep -c '@media (max-width: 520px)' "$PLANOS")"
+check "leitura protegida por try" "1" "$(grep -A5 'function ler()' "$JS" | grep -c 'try {')"
+check "escrita protegida por try" "1" "$(grep -A2 'function gravar(' "$JS" | grep -c 'try {')"
+
+echo ""
+echo "=== E cabe na tela ==="
+check "empilha abaixo de 520px"       "1" "$(grep -c '@media (max-width: 520px)' "$CSS")"
 # Em coluna, flex-basis vira ALTURA: sem este reset a barra ocupava 345px
 # de um celular de 360px — quase metade da tela, para um aviso.
-check "reset do flex-basis em coluna" "1" "$(grep -c '.cookies p { flex: 0 1 auto; }' "$PLANOS")"
-check "alvo de toque de 44px"        "1" "$(grep -c 'min-height: 44px; padding: 12px 18px' "$PLANOS")"
-check "fica abaixo do checkout"      "1" "$(grep -c 'z-index: 40;' "$PLANOS")"
-check "respeita quem pediu menos movimento" "1" "$(grep -c 'prefers-reduced-motion: no-preference' "$PLANOS")"
+check "reset do flex-basis em coluna" "1" "$(grep -c '.polaris-cookies p { flex: 0 1 auto; }' "$CSS")"
+check "alvo de toque de 44px"         "1" "$(grep -c 'min-height: 44px;' "$CSS")"
+check "abaixo do checkout (z-index)"  "1" "$(grep -c 'z-index: 40;' "$CSS")"
+check "checkout segue acima (50)"     "1" "$(grep -c 'z-index: 50;' "$RAIZ/planos.html")"
+check "respeita quem pediu menos movimento" "1" "$(grep -c 'prefers-reduced-motion: no-preference' "$CSS")"
+check "devolve o espaço do rodapé"    "1" "$(grep -c 'function ajustarEspaco' "$JS")"
+
+echo ""
+echo "=== A cor vem da página, a estrutura não ==="
+# planos e cadastro partilham a paleta dourada; a landing é turquesa. Impor
+# uma cor única deixaria a barra estrangeira numa das duas — então só as
+# cores variam, por token.
+for token in ck-painel ck-borda ck-destaque ck-texto-fraco; do
+  check "cookies.css lê --$token da página" "sim" "$(presente "$CSS" "var(--$token,")"
+  check "landing declara --$token"          "1"   "$(grep -c -- "--$token:" "$RAIZ/landing.html")"
+done
+# planos e cadastro não declaram nada: ficam com o padrão, que já é a paleta deles.
+check "planos usa o padrão"   "0" "$(grep -c -- '--ck-painel:' "$RAIZ/planos.html")"
+check "cadastro usa o padrão" "0" "$(grep -c -- '--ck-painel:' "$RAIZ/cadastro.php")"
 
 echo ""
 echo "=== E os dois sobem no pacote ==="
 MONTADOR="$RAIZ/ferramentas/montar-pacote.js"
 check "termos/index.html no montador" "1" "$(grep -c "'termos/index.html'," "$MONTADOR")"
-check "planos.html no montador"       "1" "$(grep -c "\['planos.html'," "$MONTADOR")"
+check "planos.html no montador"       "1" "$(grep -c "\['planos.html', *'planos.html'," "$MONTADOR")"
+check "cookies.css no montador"       "1" "$(grep -c "\['cookies.css'," "$MONTADOR")"
+check "cookies.js no montador"        "1" "$(grep -c "\['cookies.js'," "$MONTADOR")"
+SAIDA="$(mktemp -d)"; node "$MONTADOR" teste "$SAIDA" > /dev/null 2>&1
+for arq in cookies.css cookies.js planos.html cadastro.php landing.html termos/index.html; do
+  check "saiu no pacote: $arq" "sim" "$([ -f "$SAIDA/pacote/$arq" ] && echo sim || echo nao)"
+done
+rm -rf "$SAIDA"
+
+echo ""
+echo "=== O montador recusa página com meia barra ==="
+# Carregar o CSS sem o JS mostra o aviso e não grava a escolha: consentimento
+# que não é registrado é pior que aviso nenhum.
+CLONE="$(mktemp -d)"; cp -r "$RAIZ"/. "$CLONE/" 2>/dev/null
+sed -i 's|<script src="/cookies.js" defer></script>||' "$CLONE/landing.html"
+SAIDA2="$(mktemp -d)"
+POLARIS_RAIZ="$CLONE" node "$MONTADOR" teste "$SAIDA2" > /dev/null 2>&1
+check "recusou montar (código de saída 1)" "1" "$?"
+rm -rf "$CLONE" "$SAIDA2"
 
 resumo "Termo LGPD e consentimento de cookies"

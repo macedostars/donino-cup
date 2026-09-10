@@ -88,6 +88,13 @@ const CONTEUDO = [
   ['landing/urso-hero.png',            'landing/urso-hero.png',            'raiz do site, pasta landing/'],
   ['landing/urso-seguranca.png',       'landing/urso-seguranca.png',       'raiz do site, pasta landing/'],
   ['landing/urso-suporte.png',         'landing/urso-suporte.png',         'raiz do site, pasta landing/'],
+  // A barra de consentimento de cookies, compartilhada pelas TRES paginas do
+  // funil (planos, cadastro, landing). Uma fonte so: tres copias de uma
+  // declaracao de privacidade divergem, e basta uma ficar pra tras numa
+  // mudanca de termo pra registrar consentimento que nao corresponde ao
+  // texto que a pessoa leu.
+  ['cookies.css',                      'cookies.css',                      'raiz do site'],
+  ['cookies.js',                       'cookies.js',                       'raiz do site'],
   ['.htaccess',                        'htaccess.txt',                     'raiz E 3.0, renomeado'],
 ];
 
@@ -207,6 +214,20 @@ for (const a of assetsDaLanding()) {
   if (!fs.existsSync(path.join(RAIZ, a))) { erros.push(`asset pedido pela landing nao existe no repositorio: ${a}`); continue; }
   if (!cobre(a)) erros.push(`asset pedido pela landing nem enviado nem declarado: ${a}`);
 }
+// 3c) toda pagina que pede /cookies.css ou /cookies.js tem que leva-los.
+// A barra e o registro do consentimento: pagina que carrega o CSS e nao o JS
+// mostra o aviso e nao grava a escolha — pior que nao ter aviso nenhum.
+for (const pagina of ['planos.html', 'cadastro.php', 'landing.html']) {
+  const abs = path.join(RAIZ, pagina);
+  if (!fs.existsSync(abs)) continue;
+  const txt = fs.readFileSync(abs, 'utf8');
+  const pedeCss = txt.includes('href="/cookies.css"');
+  const pedeJs = txt.includes('src="/cookies.js"');
+  if (pedeCss !== pedeJs) erros.push(`${pagina} pede so metade da barra de cookies (css=${pedeCss}, js=${pedeJs}) — o aviso apareceria sem gravar a escolha`);
+  if (pedeCss && !cobre('cookies.css')) erros.push(`${pagina} pede /cookies.css e ele nao vai no pacote`);
+  if (pedeJs && !cobre('cookies.js')) erros.push(`${pagina} pede /cookies.js e ele nao vai no pacote`);
+}
+
 if (fs.existsSync(path.join(RAIZ, 'landing.html'))) {
   const htmlLanding = fs.readFileSync(path.join(RAIZ, 'landing.html'), 'utf8');
   if (/href="#"/.test(htmlLanding)) erros.push('landing.html tem link morto (href="#") — o CTA nao leva a lugar nenhum');
@@ -315,6 +336,8 @@ const passos = [
   ['A landing abre', 'Abra `SEU-SITE/landing.html`.', 'As quatro imagens carregam (o urso no topo, o de seguranca, o de suporte e o simbolo do menu). Nenhum quadrado vazio.'],
   ['A landing leva ao funil', 'Na landing, clique em "Criar uma conta", volte, clique em "Assinar um plano", volte, clique em "Termo de Uso".', 'Levam a `/cadastro.php`, `/planos.html` e `/termos`. Nenhum recarrega a propria pagina — isso e o link morto voltando.'],
   ['O funil de compra abre', 'Em `/planos.html`, clique em "Comprar" num plano.', 'O overlay de checkout abre e pede os dados. (Ir ate o pagamento de verdade e o passo seguinte, com chave de producao.)'],
+  ['O aviso de cookies aparece', 'Numa janela anonima, abra `SEU-SITE/landing.html`, depois `/planos.html`, depois `/cadastro.php`.', 'A barra sobe no rodape das TRES. Na landing ela e turquesa; nas outras duas, dourada — mesma barra, cada uma na paleta da sua pagina. Clique em "Aceitar Todos": ela some e nao volta ao recarregar. Nenhuma delas pode cobrir o botao principal da pagina.'],
+  ['O termo abre e esta na versao nova', 'Abra `SEU-SITE/termos/`.', 'O subtitulo diz "Versao de referencia: 10/09/2026". Confira que a secao 10 traz o canal de contato e o e-mail do encarregado — e um pedido de titular chega por ali.'],
   ['O guia abre', 'Abra `SEU-SITE/guias/app-guia-completo.html`.', 'A pagina abre. Ela e citada de dentro do app.'],
   ['O atalho do master', 'Abra `SEU-SITE/master/`.', 'Redireciona. Antes deste pacote dava 404 nesta linha do projeto.'],
   ['O nucleo nao trava', 'Entre e abra a Chamada com o Polaris.', 'A capa de abertura sai sozinha. Se o video nao carregar, ela sai em 8 segundos assim mesmo — o que nao pode e a capa ficar para sempre.'],
