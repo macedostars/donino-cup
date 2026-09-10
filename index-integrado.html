@@ -4851,7 +4851,7 @@ function PaletaComandos({ T, itens, grupos, aoFechar }) {
   );
 }
 
-function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, grupoInicial, paletaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onNovaConversa, onFalar, tourAutomatico, nucleoGenero, escolherNucleoGenero, onStatusKillSwitchMudou }) {
+function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, grupoInicial, paletaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onNovaConversa, onFalar, onParar, tourAutomatico, nucleoGenero, escolherNucleoGenero, onStatusKillSwitchMudou }) {
   const T = montarPaleta(tema, modo);
   const [vista, setVista] = useState(vistaInicial || "recursos"); // "recursos" | "historico" | "custos" | "notificacoes"
   // A gaveta lateral (hambúrguer) pode abrir o painel já dentro de um grupo
@@ -5575,6 +5575,12 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     if (!tourAberto || !onFalar || !GUIA_TOUR[tourPasso]) return;
     const passo = GUIA_TOUR[tourPasso];
     try { onFalar(`${passo.ursao} ... ${passo.ursinho}`); } catch (e) {}
+    // A limpeza faltava, e era ela que segurava a voz dentro do tour.
+    // Sem isto, avançar um passo ou FECHAR o tour não calava nada: a fala
+    // do passo anterior seguia até o fim, e como cada passo dispara um
+    // pedido novo, clicar rápido em "Próximo" enfileirava um discurso que
+    // continuava tocando por cima da tela seguinte.
+    return () => { if (onParar) { try { onParar(); } catch (e) {} } };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tourAberto, tourPasso]);
 
@@ -6749,7 +6755,14 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   // todo o app — toda vez que uma nova vai começar (aqui ou em qualquer
   // outra tela), para explicitamente as outras primeiro, nunca conta com
   // troca de tela/desmontagem de componente pra isso acontecer sozinho.
+  // Número do pedido de voz mais recente. Quem pede voz guarda o seu; se
+  // ele já não for o atual quando a resposta chegar, a resposta é
+  // descartada em vez de tocar. Ver speak().
+  const pedidoVozRef = useRef(0);
   const pararTodaVozAtiva = useCallback(() => {
+    // Invalida o que estiver a caminho ANTES de parar o que já toca —
+    // senão o pedido em voo chega logo depois e recomeça a falar.
+    pedidoVozRef.current++;
     if (window.speechSynthesis) window.speechSynthesis.cancel();
     if (audioElRef.current) audioElRef.current.pause();
     if (aberturaVideoRef.current) aberturaVideoRef.current.pause();
@@ -7544,6 +7557,16 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     // ativa — incluindo o áudio embutido do vídeo de abertura da Chamada —
     // antes de começar esta.
     pararTodaVozAtiva();
+    // PEDIDO DE VOZ TEM PRAZO DE VALIDADE.
+    // Isto aqui é uma ida ao servidor (ação 'gerar_voz'), e o áudio chega
+    // segundos depois. Nesse meio-tempo a pessoa pode ter fechado o tour,
+    // trocado de passo ou saído da tela — e o áudio chegava assim mesmo e
+    // começava a falar sozinho, por cima do que ela estivesse fazendo. Era
+    // o "fica falando no meio": a resposta de um pedido que já não
+    // interessava mais. pararTodaVozAtiva() sozinho não resolve, porque
+    // ele para o que JÁ toca, não o que ainda está a caminho.
+    const meuPedido = ++pedidoVozRef.current;
+    const aindaVale = () => meuPedido === pedidoVozRef.current;
     desbloquearAudio();
     const vozId = localStorage.getItem("polaris_voz_elevenlabs") || "lairjose";
     setStatus("speaking");
@@ -7554,7 +7577,9 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         body: JSON.stringify({ acao: "gerar_voz", texto: text, voz: vozId }),
       });
       if (!resp.ok) throw new Error("voz_api_falhou");
+      if (!aindaVale()) { setStatus("idle"); return; }
       const blob = await resp.blob();
+      if (!aindaVale()) { setStatus("idle"); return; }
       const url = URL.createObjectURL(blob);
       const audioEl = audioElRef.current || new Audio();
       audioElRef.current = audioEl;
@@ -7578,6 +7603,9 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       // Fallback silencioso: se ElevenLabs falhar (rede, cota, chave não
       // configurada — 503 é o caso normal hoje), cai pro navegador.
       console.warn("Voz ElevenLabs indisponível, usando voz nativa:", err);
+      // Mesma regra no caminho de reserva: voz nativa também não pode
+      // começar depois que o pedido perdeu a validade.
+      if (!aindaVale()) { setStatus("idle"); return; }
       speakNativo(text);
     }
   }, [restartIfContinuous, iniciarAnaliseAudio, pararLipSync, speakNativo, desbloquearAudio, token, pararTodaVozAtiva]);
@@ -8317,7 +8345,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         </div>
       )}
 
-      {showPainel && <PainelStatus onClose={() => { setShowPainel(false); setTourAutomatico(false); setGrupoAoAbrirPainel(null); setPaletaAoAbrirPainel(false); }} costToday={costToday} token={token} tema={tema} modo={modo} setTema={setTema} setModo={setModo} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} liveLocationLiberado={liveLocationLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} grupoInicial={grupoAoAbrirPainel} paletaInicial={paletaAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} tourAutomatico={tourAutomatico} nucleoGenero={nucleoGenero} escolherNucleoGenero={escolherNucleoGenero} onStatusKillSwitchMudou={verificarKillSwitch} />}
+      {showPainel && <PainelStatus onClose={() => { setShowPainel(false); setTourAutomatico(false); setGrupoAoAbrirPainel(null); setPaletaAoAbrirPainel(false); }} costToday={costToday} token={token} tema={tema} modo={modo} setTema={setTema} setModo={setModo} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} liveLocationLiberado={liveLocationLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} grupoInicial={grupoAoAbrirPainel} paletaInicial={paletaAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} onParar={pararTodaVozAtiva} tourAutomatico={tourAutomatico} nucleoGenero={nucleoGenero} escolherNucleoGenero={escolherNucleoGenero} onStatusKillSwitchMudou={verificarKillSwitch} />}
 
       {/* Barra fixa do kill switch (Master-only) — NUNCA escondida em
           submenu: aparece em qualquer tela, sempre que o kill switch

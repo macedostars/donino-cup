@@ -57,4 +57,23 @@ check "vídeo só no passo da Chamada" "1" "$(echo "$BLOCO" | grep -c 'grupo ===
 check "um único <video> no tour"     "1" "$(echo "$BLOCO" | grep -c '<video')"
 check "nos demais passos, imagem"    "1" "$(echo "$BLOCO" | grep -c 'src="urso-mascote.png"')"
 
+echo ""
+echo "=== O tour para de falar quando deixa de ser o tour ==="
+# Relato do dono: "o tour fica falando no meio". Duas causas, as duas de
+# assincronia — o efeito que dispara a fala não tinha limpeza, então
+# avançar um passo ou FECHAR o tour não calava nada; e cada fala é uma ida
+# ao servidor ('gerar_voz'), cuja resposta chegava segundos depois e
+# começava a tocar mesmo já sem tour nenhum na tela.
+check "o efeito da fala tem limpeza"  "1" "$(grep -c 'return () => { if (onParar)' "$FONTE")"
+check "o componente recebe onParar"   "1" "$(grep -c 'onFalar, onParar,' "$FONTE")"
+check "e quem chama passa a função"   "1" "$(grep -c 'onParar={pararTodaVozAtiva}' "$FONTE")"
+
+echo ""
+echo "=== E voz que chega tarde não toca ==="
+# Parar o que já toca não basta: o pedido em voo chega depois e recomeça.
+check "existe número de pedido"       "1" "$(grep -c 'const pedidoVozRef = useRef(0)' "$FONTE")"
+check "parar a voz invalida o que vem" "1" "$(grep -A5 'const pararTodaVozAtiva = useCallback' "$FONTE" | grep -c 'pedidoVozRef.current++')"
+check "confere depois de cada espera"  "3" "$(grep -c 'if (!aindaVale()) { setStatus("idle"); return; }' "$FONTE")"
+check "e a voz de reserva também"     "1" "$(grep -B2 'speakNativo(text);' "$FONTE" | grep -c 'aindaVale()')"
+
 resumo "Tour do ecossistema"

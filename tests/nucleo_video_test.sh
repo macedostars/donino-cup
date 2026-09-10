@@ -60,4 +60,43 @@ echo "=== Quem pede menos movimento recebe menos movimento ==="
 check "a capa respeita reduced-motion" "1" "$(grep -c 'chamadaAberta && !polaris_reduced_motion_ativo()' "$FONTE")"
 check "o loop respeita reduced-motion" "1" "$([ "$(grep -c 'polaris_reduced_motion_ativo()' "$FONTE")" -ge 3 ] && echo 1 || echo 0)"
 
+echo ""
+echo "=== O laço do núcleo emenda sem salto ==="
+# Relato do dono: "o núcleo tem um loop que trava e volta". Não era o
+# código — era o arquivo. O vídeo original era uma animação de UMA VEZ: o
+# núcleo se formando (0-4s) e depois o orbe montado girando. Emendar o fim
+# de volta no começo mostrava o orbe montado virar o clarão inicial de
+# repente, e a volta pro zero travava porque os 10s inteiros tinham UM
+# único quadro-chave — o decodificador reprocessava tudo na emenda.
+RAIZ_NV="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if ! command -v ffprobe > /dev/null 2>&1; then
+  echo "  PULADO — sem ffprobe nesta máquina; as conferências de arquivo precisam dele."
+else
+  for g in masculino feminino; do
+    V="$RAIZ_NV/mascote/nucleo-$g.mp4"
+    # Um quadro-chave por segundo: voltar pro zero passa a ser barato.
+    CHAVES=$(ffprobe -v error -select_streams v -show_entries frame=key_frame -of csv=p=0 "$V" 2>/dev/null | grep -c "^1")
+    check "$g: mais de um quadro-chave" "sim" "$([ "${CHAVES:-0}" -ge 3 ] && echo sim || echo nao)"
+    # A emenda tem que caber dentro do movimento normal do vídeo. Comparar
+    # com zero não diria nada: um orbe girando muda de um quadro pro outro
+    # o tempo todo. O que não pode é a emenda destoar disso.
+    ffmpeg -loglevel error -ss 2.0   -i "$V" -frames:v 1 -y /tmp/nv_m1.png 2>/dev/null
+    ffmpeg -loglevel error -ss 2.042 -i "$V" -frames:v 1 -y /tmp/nv_m2.png 2>/dev/null
+    ffmpeg -loglevel error -i "$V" -vf "select=eq(n\,0)" -frames:v 1 -y /tmp/nv_p.png 2>/dev/null
+    ffmpeg -loglevel error -sseof -0.05 -i "$V" -frames:v 1 -y /tmp/nv_u.png 2>/dev/null
+    RAZAO=$(python3 -c "
+from PIL import Image, ImageChops
+def d(x,y):
+    a=Image.open(x).convert('RGB'); b=Image.open(y).convert('RGB').resize(a.size)
+    px=list(ImageChops.difference(a,b).getdata()); return sum(max(p) for p in px)/len(px)
+viz=max(d('/tmp/nv_m1.png','/tmp/nv_m2.png'), 0.1)
+print(round(d('/tmp/nv_u.png','/tmp/nv_p.png')/viz, 1))
+" 2>/dev/null)
+    echo "  (${g}: a emenda é ${RAZAO}x o movimento normal entre quadros)"
+    check "$g: emenda dentro do movimento normal" "sim" \
+      "$(python3 -c "print('sim' if float('${RAZAO:-99}') <= 2.0 else 'nao')" 2>/dev/null)"
+    rm -f /tmp/nv_m1.png /tmp/nv_m2.png /tmp/nv_p.png /tmp/nv_u.png
+  done
+fi
+
 resumo "Vídeos do núcleo"
