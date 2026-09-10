@@ -77,6 +77,17 @@ PHPCONF
 
 testar_instalacao() {
   local nome="$1" porta="$2" sub="$3"
+  # PORTA OCUPADA MENTE, E ESTA FUNÇÃO ESTAVA DESPROTEGIDA.
+  # A lib.sh tem porta_ocupada() justamente pra isto, mas quem sobe o
+  # servidor aqui é este arquivo, direto, sem passar por subir_polaris —
+  # então o guarda nunca rodava. Com outra coisa atendendo na porta, o
+  # laço de espera abaixo dá por pronto na primeira volta e a suíte inteira
+  # roda contra o servidor errado: aconteceu, e apareceu como "a API NÃO
+  # responde 500 (obtido 501)", que não diz nada sobre a causa.
+  if porta_ocupada "$porta"; then
+    check "$nome — a porta $porta está livre" "sim" "nao"
+    return 1
+  fi
   local base="$TMP/inst-$porta"
   instalar_pacote "$base" "$sub"
   php -S "127.0.0.1:${porta}" -t "$base/public_html" > "$base/servidor.log" 2>&1 &

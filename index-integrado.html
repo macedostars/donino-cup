@@ -8119,9 +8119,10 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     setPendingImage(null);
   };
 
-  const handleFileSelect = (e) => {
-    const file = e.target.files && e.target.files[0];
-    e.target.value = "";
+  // Aceita UM arquivo de imagem, venha do seletor ou de um arrastar-soltar.
+  // Estava embutido no onChange do <input type="file">, e por isso o
+  // arrastar-soltar não tinha como reaproveitar nada.
+  const aceitarArquivoImagem = (file) => {
     if (!file) return;
     if (!file.type.startsWith("image/")) {
       setErrorMsg("Só é possível enviar arquivos de imagem por enquanto.");
@@ -8136,6 +8137,59 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     };
     reader.readAsDataURL(file);
   };
+
+  const handleFileSelect = (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    aceitarArquivoImagem(file);
+  };
+
+  // ARRASTAR E SOLTAR: o padrão do navegador é SAIR DO APP.
+  // Sem ninguém tratando o evento, soltar uma imagem ou um texto em
+  // qualquer ponto da página faz o navegador NAVEGAR pro que foi solto —
+  // a aba vira o arquivo, e a sessão inteira do Polaris se perde: conversa
+  // aberta, tela em que a pessoa estava, tudo. Basta um arrasto sem
+  // querer. Não havia nenhum onDrop no aplicativo.
+  //
+  // O ouvinte fica na JANELA, não num canto da tela: o objetivo é cobrir
+  // a página inteira, inclusive as bordas e as telas que não têm campo de
+  // anexo. E o dragover precisa do preventDefault também — sem ele o
+  // navegador nem dispara o drop, e volta a navegar.
+  const [arrastandoArquivo, setArrastandoArquivo] = useState(false);
+  useEffect(() => {
+    let profundidade = 0; // dragenter/leave disparam também nos filhos
+    const aoEntrar = (e) => { e.preventDefault(); profundidade++; setArrastandoArquivo(true); };
+    const aoSair = (e) => { e.preventDefault(); profundidade = Math.max(0, profundidade - 1); if (profundidade === 0) setArrastandoArquivo(false); };
+    const aoPassar = (e) => { e.preventDefault(); };
+    const aoSoltar = (e) => {
+      e.preventDefault();
+      profundidade = 0;
+      setArrastandoArquivo(false);
+      const dt = e.dataTransfer;
+      if (!dt) return;
+      const imagem = [...(dt.files || [])].find((f) => f.type.startsWith("image/"));
+      if (imagem) { aceitarArquivoImagem(imagem); return; }
+      if (dt.files && dt.files.length) {
+        setErrorMsg("Só é possível enviar arquivos de imagem por enquanto.");
+        return;
+      }
+      // Texto arrastado de outra aba/programa cai no campo da mensagem,
+      // que é onde ele serve pra alguma coisa.
+      const texto = dt.getData("text/plain");
+      if (texto) setTextInput((atual) => (atual ? atual + " " : "") + texto.trim());
+    };
+    window.addEventListener("dragenter", aoEntrar);
+    window.addEventListener("dragleave", aoSair);
+    window.addEventListener("dragover", aoPassar);
+    window.addEventListener("drop", aoSoltar);
+    return () => {
+      window.removeEventListener("dragenter", aoEntrar);
+      window.removeEventListener("dragleave", aoSair);
+      window.removeEventListener("dragover", aoPassar);
+      window.removeEventListener("drop", aoSoltar);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const toggleContinuousMode = () => {
     if (continuousMode) { setContinuousMode(false); stopListening(); return; }
@@ -8381,6 +8435,30 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           style={{ width: "100%", maxWidth: 480, fontSize: T.tam.xs, color: T.accent, background: "rgba(184,147,90,0.1)", border: `1px solid ${T.accent}`, borderRadius: T.raio.md, padding: "8px 12px", marginBottom: T.esp.sm, cursor: "pointer" }}
         >
           {mensagemRetornoUpgrade} <span style={{ opacity: 0.6 }}>(toca pra fechar)</span>
+        </div>
+      )}
+
+      {/* Dica de "pode soltar aqui". Sem ela, arrastar por cima do app não
+          dá sinal nenhum e a pessoa larga o arquivo achando que não vai
+          acontecer nada — que era, até agora, quase verdade: o navegador
+          saía do app. Some sozinha quando o arrasto termina. */}
+      {arrastandoArquivo && (
+        <div style={{
+          position: "fixed", inset: 0, zIndex: 9998, pointerEvents: "none",
+          background: "rgba(10,14,20,0.72)", backdropFilter: "blur(2px)",
+          display: "flex", alignItems: "center", justifyContent: "center",
+        }}>
+          <div className="polaris-mono" style={{
+            border: `2px dashed ${PALETA_GELO_POLAR_FIXA.accent}`, borderRadius: 16,
+            padding: "26px 30px", color: PALETA_GELO_POLAR_FIXA.text,
+            background: PALETA_GELO_POLAR_FIXA.panel, textAlign: "center", maxWidth: 320,
+          }}>
+            <div style={{ fontSize: 30, marginBottom: 8 }}>🖼️</div>
+            <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 6 }}>Solta aqui</div>
+            <div style={{ fontSize: 12.5, color: PALETA_GELO_POLAR_FIXA.muted, lineHeight: 1.5 }}>
+              Imagem vira anexo da conversa. Texto entra no campo da mensagem.
+            </div>
+          </div>
         </div>
       )}
 
