@@ -5521,6 +5521,23 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
 
   const [tourAberto, setTourAberto] = useState(false);
   const [tourPasso, setTourPasso] = useState(0);
+  // Voz do tour: ligada ou desligada, e a escolha fica. O mesmo botão de
+  // som que antes só repetia a fala virou a chave — desligar cala o passo
+  // atual e todos os seguintes, sem tirar o botão da tela nem esconder a
+  // opção num menu de configurações que ninguém abre no meio de um tour.
+  const [vozTourLigada, setVozTourLigada] = useState(() => {
+    try { return localStorage.getItem("polaris_tour_voz") !== "off"; } catch (e) { return true; }
+  });
+  const alternarVozTour = () => {
+    setVozTourLigada((ligada) => {
+      const novo = !ligada;
+      try { localStorage.setItem("polaris_tour_voz", novo ? "on" : "off"); } catch (e) {}
+      // Desligar cala AGORA. Esperar o passo terminar seria ignorar o
+      // pedido pelo tempo exato em que ele mais incomoda.
+      if (!novo && onParar) { try { onParar(); } catch (e) {} }
+      return novo;
+    });
+  };
   // Onboarding em forma de diálogo entre dois ursos (não é só um narrador
   // sozinho): "Ursão" explica, "Ursinho" reage/pergunta — pensado pra
   // parecer conversa de verdade, não uma lista de instruções. Reaproveita
@@ -5572,7 +5589,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
   // mesmo mecanismo de voz (speechSynthesis + voz salva) que o resto do
   // Polaris já usa pra responder por áudio — não é um TTS novo.
   useEffect(() => {
-    if (!tourAberto || !onFalar || !GUIA_TOUR[tourPasso]) return;
+    if (!tourAberto || !onFalar || !vozTourLigada || !GUIA_TOUR[tourPasso]) return;
     const passo = GUIA_TOUR[tourPasso];
     try { onFalar(`${passo.ursao} ... ${passo.ursinho}`); } catch (e) {}
     // A limpeza faltava, e era ela que segurava a voz dentro do tour.
@@ -5582,7 +5599,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     // continuava tocando por cima da tela seguinte.
     return () => { if (onParar) { try { onParar(); } catch (e) {} } };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tourAberto, tourPasso]);
+  }, [tourAberto, tourPasso, vozTourLigada]);
 
   const GRUPOS = polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado);
 
@@ -6540,12 +6557,13 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
               <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.warn }}>{GUIA_TOUR[tourPasso].grupo}</div>
               {onFalar && (
                 <button
-                  onClick={() => { try { onFalar(`${GUIA_TOUR[tourPasso].ursao} ... ${GUIA_TOUR[tourPasso].ursinho}`); } catch (e) {} }}
-                  title="Ouvir de novo"
+                  onClick={alternarVozTour}
+                  title={vozTourLigada ? "Desligar a voz do tour" : "Ligar a voz do tour"}
+                  aria-pressed={vozTourLigada}
                   className="polaris-mono"
-                  style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: `0 ${T.esp.sm}px`, minHeight: ALVO, minWidth: ALVO, color: T.muted, fontSize: T.tam.sm, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center" }}
+                  style={{ background: "none", border: `1px solid ${vozTourLigada ? T.accent : T.border}`, borderRadius: T.raio.md, padding: `0 ${T.esp.sm}px`, minHeight: ALVO, minWidth: ALVO, color: vozTourLigada ? T.warn : T.muted3, fontSize: T.tam.sm, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center" }}
                 >
-                  <IconAudioOn color={T.muted} />
+                  {vozTourLigada ? <IconAudioOn color={T.warn} /> : <IconAudioOff color={T.muted3} />}
                 </button>
               )}
             </div>
@@ -7338,7 +7356,28 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     // quem pediu MENOS movimento levava o MAIS movimento que existe no
     // app, com som, e depois ficava olhando um núcleo parado que parece
     // defeito. Agora os dois seguem a mesma regra.
-    setMostrarAberturaVideo(chamadaAberta && !polaris_reduced_motion_ativo());
+    // ABERTURA UMA VEZ POR SESSÃO, NÃO A CADA TOQUE.
+    // Antes, o vídeo de abertura com som tocava toda vez que a Chamada
+    // abria. Quem entra e sai da Chamada cinco vezes numa tarde assistia
+    // à mesma cena cinco vezes, com som — e a boas-vindas vira ruído.
+    //
+    // sessionStorage é a medida certa aqui: dura enquanto a aba está
+    // aberta e some quando ela fecha. Ou seja, abrir o app de novo traz a
+    // abertura de volta; voltar pra Chamada dentro da mesma sessão, não.
+    // localStorage duraria pra sempre (nunca mais veria) e um contador em
+    // memória se perderia num F5 — o meio-termo é justamente a sessão.
+    if (chamadaAberta && !polaris_reduced_motion_ativo()) {
+      let jaViuNestaSessao = false;
+      try { jaViuNestaSessao = sessionStorage.getItem("polaris_abertura_nucleo_vista") === "1"; } catch (e) {}
+      if (!jaViuNestaSessao) {
+        try { sessionStorage.setItem("polaris_abertura_nucleo_vista", "1"); } catch (e) {}
+        setMostrarAberturaVideo(true);
+      } else {
+        setMostrarAberturaVideo(false);
+      }
+    } else {
+      setMostrarAberturaVideo(false);
+    }
   }, [chamadaAberta, pararTodaVozAtiva]);
 
   // Reforço do play() com som, dentro do mesmo gesto real (mesmo padrão
