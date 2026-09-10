@@ -140,6 +140,39 @@ function polaris_checkout_detectar_abuso() {
 // extra -> pré-cadastro aprovado. Copiada (não incluída) de propósito —
 // incluir polaris.php aqui rodaria a exigência de POST+token dele por
 // cima deste fluxo público, que não faz sentido pros dois casos daqui.
+// O token de acesso é a PRÓPRIA senha que a pessoa escolhe (mínimo de 6
+// caracteres) e é ele que autentica cada chamada da API, no cabeçalho
+// X-Polaris-Token. Nada conferia se essa senha já era o token de outra
+// pessoa — e a resolução de token no polaris.php aceita a PRIMEIRA que
+// casar. Duas contas com "123456" e a segunda pessoa entrava na conta da
+// primeira: histórico, memória, tudo. Senha comum colide o tempo todo.
+//
+// Confere as três origens de token que a resolução do polaris.php também
+// percorre: os sócios do config.php, os admins criados pelo Master, e os
+// pré-cadastros — estes em QUALQUER status, porque um
+// 'pendente_pagamento' vira 'aprovado' assim que o pagamento confirma.
+// $emailDono deixa a própria pessoa reescolher a mesma senha ao retomar
+// um cadastro abandonado, sem colidir consigo mesma.
+function polaris_checkout_token_ja_em_uso($token, $emailDono = null) {
+    if ($token === '' || $token === null) return false;
+    if (defined('POLARIS_USERS')) {
+        foreach (POLARIS_USERS as $tok => $_info) {
+            if (hash_equals((string) $tok, (string) $token)) return true;
+        }
+    }
+    $arqAdmins = __DIR__ . '/../../polaris-secrets' . '/admins-extra.json';
+    if (file_exists($arqAdmins)) {
+        foreach (polaris_json_ler($arqAdmins) as $ae) {
+            if (hash_equals((string) ($ae['token'] ?? ''), (string) $token)) return true;
+        }
+    }
+    foreach (polaris_checkout_ler_precadastros() as $pc) {
+        if ($emailDono !== null && strcasecmp($pc['email'] ?? '', $emailDono) === 0) continue;
+        if (hash_equals((string) ($pc['token'] ?? ''), (string) $token)) return true;
+    }
+    return false;
+}
+
 function polaris_checkout_resolver_slug_por_token($token) {
     if (!$token) return null;
     if (defined('POLARIS_USERS')) {
@@ -253,6 +286,13 @@ if ($modoCheckout === 'existente') {
     if (!filter_var($emailNovo, FILTER_VALIDATE_EMAIL)) { echo json_encode(['ok' => false, 'erro' => 'E-mail inválido.']); exit; }
     if (mb_strlen($senhaNovo) < 6) { echo json_encode(['ok' => false, 'erro' => 'A senha precisa ter pelo menos 6 caracteres.']); exit; }
     if (!$termoAceitoNovo) { echo json_encode(['ok' => false, 'erro' => 'Você precisa aceitar o Termo de Uso, Coleta de Dados e Aceite de Permissões pra continuar.']); exit; }
+
+    // Mesma trava do cadastro grátis: senha repetida é conta compartilhada
+    // sem ninguém pedir. Aqui dói ainda mais — esta é a porta de quem paga.
+    if (polaris_checkout_token_ja_em_uso($senhaNovo, $emailNovo)) {
+        echo json_encode(['ok' => false, 'erro' => 'Essa senha já está em uso por outra conta. Escolhe outra, por favor.', 'campo' => 'senha', 'motivo' => 'token_ja_existe']);
+        exit;
+    }
 
     $todosPrecadastros = polaris_checkout_ler_precadastros();
     $entradaExistenteIdx = null;

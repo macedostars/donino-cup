@@ -37,7 +37,13 @@ if (!versao || !saida) { console.error('uso: node ferramentas/montar-pacote.js <
 
 // --- O que vai no pacote: origem no repositório -> destino no servidor ---
 const CONTEUDO = [
-  ['index.html',                       'index.html',                       '3.0/'],
+  // RAIZ E 3.0, como o .htaccess. O funil aponta pra RAIZ: o "Entrar no
+  // Polaris" do planos.html (pos-compra) e o atalho /master vao os dois
+  // pra '/index.html'. Enquanto este destino dizia so '3.0/', quem
+  // comprava caia no index.html ANTIGO da raiz — sem o preco na tela, sem
+  // a versao no rodape, sem as correcoes deste pacote. O arquivo e o
+  // mesmo nos dois lugares; o que faltava era a instrucao de subir nos dois.
+  ['index.html',                       'index.html',                       'raiz E 3.0'],
   ['urso-mascote.png',                 'urso-mascote.png',                 '3.0/'],
   ['manifest.json',                    'manifest.json',                    '3.0/'],
   ['sw.js',                            'sw.js',                            '3.0/'],
@@ -214,6 +220,30 @@ for (const a of assetsDaLanding()) {
   if (!fs.existsSync(path.join(RAIZ, a))) { erros.push(`asset pedido pela landing nao existe no repositorio: ${a}`); continue; }
   if (!cobre(a)) erros.push(`asset pedido pela landing nem enviado nem declarado: ${a}`);
 }
+// 3d) LINK ABSOLUTO tem que ter alvo. Toda pagina do funil aponta pra
+// caminhos como '/planos.html' e '/index.html'; se o pacote nao entrega
+// aquele arquivo NA RAIZ do site, o cliente clica e cai num 404 — e o pior
+// deles e o "Entrar no Polaris", que aparece depois de pagar.
+const entregueNaRaiz = new Set(
+  CONTEUDO.filter(([, , destino]) => /raiz/i.test(destino)).map(([, dentro]) => dentro)
+);
+for (const pagina of ['landing.html', 'planos.html', 'cadastro.php', 'master/index.html']) {
+  const abs = path.join(RAIZ, pagina);
+  if (!fs.existsSync(abs)) continue;
+  const txt = fs.readFileSync(abs, 'utf8');
+  const re = /(?:href|src)="\/([A-Za-z0-9_.\/-]*)"/g;
+  let m;
+  while ((m = re.exec(txt)) !== null) {
+    const alvo = m[1].split('?')[0];
+    if (alvo === '') continue;
+    // pasta (ex.: 'termos') vale pelo index.html dela
+    const candidatos = [alvo, alvo.replace(/\/$/, '') + '/index.html'];
+    if (!candidatos.some((c) => entregueNaRaiz.has(c))) {
+      erros.push(`${pagina} aponta pra /${alvo} e o pacote nao entrega esse arquivo na raiz do site`);
+    }
+  }
+}
+
 // 3c) toda pagina que pede /cookies.css ou /cookies.js tem que leva-los.
 // A barra e o registro do consentimento: pagina que carrega o CSS e nao o JS
 // mostra o aviso e nao grava a escolha — pior que nao ter aviso nenhum.

@@ -110,6 +110,37 @@ if (!function_exists('polaris_ler_planos_usuarios')) {
                 $planos[$slug] = $novoPlano;
                 return [$planos, null];
             });
+
+        // LIBERAR O ACESSO, NÃO SÓ O PLANO.
+        // Esta metade faltava aqui, e só aqui. Quem compra direto pela
+        // /planos.html sem ter conta nasce com status 'pendente_pagamento'
+        // (checkout_self_service.php) — e a resolução de token no
+        // polaris.php SÓ aceita 'aprovado'. A cópia desta função que vive
+        // no polaris.php faz as duas coisas; esta fazia só a primeira.
+        //
+        // E é esta que roda no pagamento: o webhook da MercadoPago chega
+        // direto neste arquivo, sem carregar o polaris.php (ver o
+        // comentário do bloco acima), então function_exists() é false e a
+        // definição que vale é esta. O resultado era o pior possível: o
+        // dinheiro entrava, o plano era gravado, a tela de retorno lia
+        // planos-usuarios.json e dizia "confirmado" — e a pessoa era
+        // recusada no login com "Seu acesso ainda não foi aprovado".
+        //
+        // Pra quem já tinha conta (upgrade), o status já é 'aprovado' e
+        // isto é um no-op silencioso. Transação em vez de ler-gravar solto
+        // porque webhook pode chegar em paralelo.
+        polaris_json_transacao(POLARIS_SECRETS_DIR . '/pre-cadastros.json',
+            function ($precadastros) use ($slug) {
+                foreach ($precadastros as &$pc) {
+                    if (($pc['slug'] ?? null) === $slug && ($pc['status'] ?? '') === 'pendente_pagamento') {
+                        $pc['status'] = 'aprovado';
+                        $pc['aprovado_em'] = time();
+                    }
+                }
+                unset($pc);
+                return [$precadastros, null];
+            });
+
         return true;
     }
     // Este é o crédito de dinheiro do webhook. Ler-somar-gravar solto aqui

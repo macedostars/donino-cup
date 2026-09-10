@@ -68,9 +68,9 @@ done
 
 echo ""
 echo "=== E sobe junto com o resto ==="
-check "landing.html no montador" "1" "$(grep -c "\['landing.html'," "$MONTADOR")"
+check "landing.html no montador" "1" "$(grep -cE "^ *\\['landing.html', *'" "$MONTADOR")"
 for img in logo urso-hero urso-seguranca urso-suporte; do
-  check "landing/$img.png no montador" "1" "$(grep -c "'landing/$img.png'," "$MONTADOR")"
+  check "landing/$img.png no montador" "1" "$(grep -cE "^ *\\['landing/$img.png', *'" "$MONTADOR")"
 done
 
 SAIDA="$(mktemp -d)"

@@ -63,6 +63,39 @@ function polaris_ler_precadastros_pub() {
 function polaris_salvar_precadastros_pub($dados) {
     return polaris_json_escrever(PRECADASTROS_FILE, $dados);
 }
+// O token de acesso é a PRÓPRIA senha que a pessoa escolhe (mínimo de 6
+// caracteres) e é ele que autentica cada chamada da API, no cabeçalho
+// X-Polaris-Token. Nada conferia se essa senha já era o token de outra
+// pessoa — e a resolução de token no polaris.php aceita a PRIMEIRA que
+// casar. Duas contas com "123456" e a segunda pessoa entrava na conta da
+// primeira: histórico, memória, tudo. Senha comum colide o tempo todo.
+//
+// Confere as três origens de token que a resolução do polaris.php também
+// percorre: os sócios do config.php, os admins criados pelo Master, e os
+// pré-cadastros — estes em QUALQUER status, porque um
+// 'pendente_pagamento' vira 'aprovado' assim que o pagamento confirma.
+// $emailDono deixa a própria pessoa reescolher a mesma senha ao retomar
+// um cadastro abandonado, sem colidir consigo mesma.
+function polaris_token_ja_em_uso_pub($token, $emailDono = null) {
+    if ($token === '' || $token === null) return false;
+    if (defined('POLARIS_USERS')) {
+        foreach (POLARIS_USERS as $tok => $_info) {
+            if (hash_equals((string) $tok, (string) $token)) return true;
+        }
+    }
+    $arqAdmins = POLARIS_SECRETS_DIR_CADASTRO . '/admins-extra.json';
+    if (file_exists($arqAdmins)) {
+        foreach (polaris_json_ler($arqAdmins) as $ae) {
+            if (hash_equals((string) ($ae['token'] ?? ''), (string) $token)) return true;
+        }
+    }
+    foreach (polaris_ler_precadastros_pub() as $pc) {
+        if ($emailDono !== null && strcasecmp($pc['email'] ?? '', $emailDono) === 0) continue;
+        if (hash_equals((string) ($pc['token'] ?? ''), (string) $token)) return true;
+    }
+    return false;
+}
+
 function polaris_slug_pub($nome) {
     $map = ['á'=>'a','à'=>'a','ã'=>'a','â'=>'a','é'=>'e','ê'=>'e','í'=>'i','ó'=>'o','ô'=>'o','õ'=>'o','ú'=>'u','ç'=>'c'];
     $s = strtr(mb_strtolower(trim($nome)), $map);
@@ -231,6 +264,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             echo json_encode(['ok' => true, 'status' => $existente['status'], 'mensagem' => 'Você já tinha feito esse cadastro. Usa o usuário e a senha que você mesmo escolheu pra entrar.']);
             exit;
         }
+    }
+
+    // Token único. O slug já era conferido; o TOKEN, que é o que abre a
+    // conta, não era.
+    if (polaris_token_ja_em_uso_pub($senhaEscolhida, $email)) {
+        echo json_encode(['ok' => false, 'erro' => 'Essa senha já está em uso por outra conta. Escolhe outra, por favor.', 'campo' => 'senha', 'motivo' => 'token_ja_existe']);
+        exit;
     }
 
     // Slug único (evita colidir com nome repetido)
@@ -415,7 +455,22 @@ async function enviar() {
       return;
     }
     div.className = 'ok';
-    div.textContent = data.mensagem;
+    // A mensagem diz "use a senha que você escolheu pra entrar agora" — e
+    // até aqui não havia onde clicar. A pessoa acabava de criar a conta e
+    // ficava numa página sem saída, tendo que adivinhar o endereço do app.
+    // É o último degrau do funil (landing -> planos -> cadastro -> app) e
+    // era o único sem o degrau seguinte.
+    div.textContent = '';
+    var texto = document.createElement('div');
+    texto.textContent = data.mensagem;
+    div.appendChild(texto);
+    var entrar = document.createElement('a');
+    entrar.href = '/index.html';
+    entrar.textContent = 'Entrar no Polaris →';
+    entrar.style.cssText = 'display:block;margin-top:14px;background:#B8935A;color:#12151A;'
+      + 'text-align:center;padding:13px;border-radius:8px;font-weight:600;'
+      + 'text-decoration:none;min-height:44px;box-sizing:border-box;';
+    div.appendChild(entrar);
     botao.textContent = 'Enviado ✓';
   } catch (e) {
     div.className = 'erro';
