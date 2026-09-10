@@ -5697,6 +5697,56 @@ if (($body['acao'] ?? '') === 'historico_conversas') {
 // Não tem visão administrativa cruzada de propósito — histórico de
 // conversas é só da própria pessoa (a ação "historico" acima já cobre a
 // visão do admin sobre o MEMORY_FILE de qualquer um). ---
+// Renomear uma conversa. O título nasce automático (as primeiras palavras
+// da primeira mensagem) e nem sempre descreve o assunto; sem poder trocar,
+// uma lista de vinte conversas vira vinte títulos parecidos e a busca é a
+// única saída.
+//
+// O WHERE leva usuario_slug junto com o id — de propósito. Só o id
+// deixaria alguém renomear a conversa de outra pessoa mandando um id
+// adivinhado; com os dois, um id que não é seu simplesmente não casa
+// nenhuma linha, e a resposta é a mesma de conversa inexistente, sem
+// revelar que ela existe.
+if (($body['acao'] ?? '') === 'renomear_conversa') {
+    $idConversaRenomear = trim($body['id'] ?? '');
+    $tituloNovoConversa = trim($body['titulo'] ?? '');
+
+    if ($idConversaRenomear === '') {
+        echo json_encode(['ok' => false, 'erro' => 'Informe qual conversa.']);
+        exit;
+    }
+    if ($tituloNovoConversa === '') {
+        echo json_encode(['ok' => false, 'erro' => 'O título não pode ficar vazio.']);
+        exit;
+    }
+    // Corta em vez de recusar: quem colou um parágrafo inteiro quis um
+    // título, não um erro. O limite acompanha a coluna do banco.
+    if (mb_strlen($tituloNovoConversa) > 120) {
+        $tituloNovoConversa = mb_substr($tituloNovoConversa, 0, 120);
+    }
+
+    $pdoRenomear = polaris_db();
+    $stmtRenomear = $pdoRenomear->prepare(
+        'UPDATE conversas SET titulo = :titulo WHERE conversa_id = :id AND usuario_slug = :slug'
+    );
+    $stmtRenomear->execute([
+        'titulo' => $tituloNovoConversa,
+        'id' => $idConversaRenomear,
+        'slug' => $currentUserSlug,
+    ]);
+
+    if ($stmtRenomear->rowCount() === 0) {
+        // Zero linhas = ou a conversa não existe, ou não é desta pessoa.
+        // A mesma frase pros dois casos, pelo motivo do comentário acima.
+        echo json_encode(['ok' => false, 'erro' => 'Conversa não encontrada.']);
+        exit;
+    }
+
+    polaris_registrar_auditoria($currentUserSlug, 'conversa_renomeada', "conversa={$idConversaRenomear}");
+    echo json_encode(['ok' => true, 'titulo' => $tituloNovoConversa]);
+    exit;
+}
+
 if (($body['acao'] ?? '') === 'ver_conversa') {
     $idConversaAlvo = $body['id'] ?? '';
     $pdoVerConversa = polaris_db();

@@ -346,6 +346,20 @@ const BIOMETRIA_ID_KEY = "polaris_biometria_id";
 function conversaAtivaKey(token) {
   return "polaris_conversa_ativa_" + token;
 }
+// O TÍTULO da última conversa, ao lado do id. Guardar os dois deixa a tela
+// oferecer "continuar de onde parou" com o nome certo SEM baixar a
+// conversa inteira — que é o que ela fazia antes, e por isso entrava
+// direto na última sem ninguém pedir.
+function conversaAtivaTituloKey(token) {
+  return "polaris_conversa_ativa_titulo_" + token;
+}
+function lembrarConversaAtiva(token, id, titulo) {
+  try {
+    if (!id) { localStorage.removeItem(conversaAtivaKey(token)); localStorage.removeItem(conversaAtivaTituloKey(token)); return; }
+    localStorage.setItem(conversaAtivaKey(token), id);
+    if (titulo) localStorage.setItem(conversaAtivaTituloKey(token), titulo);
+  } catch (e) {}
+}
 function saudacaoPorHorario() {
   const h = new Date().getHours();
   if (h < 5) return "Boa madrugada";
@@ -3751,6 +3765,36 @@ function ConversasView({ T, token, onAbrirConversa, onNovaConversa }) {
   const [erro, setErro] = useState("");
   const [conversaAberta, setConversaAberta] = useState(null);
   const [abrindoId, setAbrindoId] = useState(null);
+  // Renomear, como no Claude. O título nasce automático das primeiras
+  // palavras da conversa e nem sempre diz do que ela trata — com vinte
+  // conversas parecidas, sem renomear a busca vira a única saída.
+  const [renomeandoId, setRenomeandoId] = useState(null);
+  const [tituloEditado, setTituloEditado] = useState("");
+  const [salvandoTitulo, setSalvandoTitulo] = useState(false);
+
+  const comecarRenomear = (c) => { setRenomeandoId(c.id); setTituloEditado(c.titulo || ""); setErro(""); };
+  const cancelarRenomear = () => { setRenomeandoId(null); setTituloEditado(""); };
+
+  const salvarTitulo = (id) => {
+    const novo = tituloEditado.trim();
+    if (!novo) { setErro("O título não pode ficar vazio."); return; }
+    setSalvandoTitulo(true);
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "renomear_conversa", id, titulo: novo }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!data.ok) { setErro(data.erro || "Não consegui renomear."); return; }
+        // Troca só na linha mexida, sem recarregar a lista inteira: a
+        // busca em andamento e a posição da rolagem ficam onde estavam.
+        setConversas((atuais) => atuais.map((x) => (x.id === id ? { ...x, titulo: data.titulo } : x)));
+        cancelarRenomear();
+      })
+      .catch(() => setErro("Falha ao falar com o servidor."))
+      .finally(() => setSalvandoTitulo(false));
+  };
 
   useEffect(() => {
     let cancelado = false;
@@ -3844,20 +3888,63 @@ function ConversasView({ T, token, onAbrirConversa, onNovaConversa }) {
       )}
       <div style={{ display: "flex", flexDirection: "column", gap: T.esp.xs }}>
         {conversas.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            onClick={() => abrirDetalhe(c.id)}
-            disabled={abrindoId === c.id}
-            style={{
-              background: "none", border: "none", borderRadius: T.raio.md, padding: "10px 8px",
-              display: "flex", flexDirection: "column", alignItems: "flex-start", gap: T.esp.xs,
-              textAlign: "left", cursor: "pointer", color: T.text,
-            }}
-          >
-            <span style={{ fontSize: T.tam.sm }}>{c.titulo}</span>
-            <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted }}>{abrindoId === c.id ? "Abrindo…" : c.data}</span>
-          </button>
+          renomeandoId === c.id ? (
+            <div key={c.id} style={{ display: "flex", alignItems: "center", gap: T.esp.xs, padding: "6px 8px" }}>
+              <input
+                id={`titulo-conversa-${c.id}`}
+                value={tituloEditado}
+                onChange={(e) => setTituloEditado(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") salvarTitulo(c.id); if (e.key === "Escape") cancelarRenomear(); }}
+                autoFocus
+                maxLength={120}
+                style={{
+                  flex: 1, minWidth: 0, minHeight: ALVO, background: T.panelAlt,
+                  border: `1px solid ${T.accent}`, borderRadius: T.raio.md, padding: "0 10px",
+                  color: T.text, fontSize: T.tam.sm, fontFamily: "inherit", outline: "none",
+                }}
+              />
+              <button type="button" onClick={() => salvarTitulo(c.id)} disabled={salvandoTitulo}
+                title="Salvar"
+                style={{ minHeight: ALVO, minWidth: ALVO, background: T.accent, border: "none", borderRadius: T.raio.md, color: "#12151A", cursor: "pointer", fontSize: T.tam.sm }}>
+                {salvandoTitulo ? "…" : "✓"}
+              </button>
+              <button type="button" onClick={cancelarRenomear}
+                title="Cancelar"
+                style={{ minHeight: ALVO, minWidth: ALVO, background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.md, color: T.muted, cursor: "pointer", fontSize: T.tam.sm }}>
+                ✕
+              </button>
+            </div>
+          ) : (
+            <div key={c.id} style={{ display: "flex", alignItems: "center", gap: T.esp.xs }}>
+              <button
+                type="button"
+                onClick={() => abrirDetalhe(c.id)}
+                disabled={abrindoId === c.id}
+                style={{
+                  flex: 1, minWidth: 0,
+                  background: "none", border: "none", borderRadius: T.raio.md, padding: "10px 8px",
+                  display: "flex", flexDirection: "column", alignItems: "flex-start", gap: T.esp.xs,
+                  textAlign: "left", cursor: "pointer", color: T.text,
+                }}
+              >
+                <span style={{ fontSize: T.tam.sm, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.titulo}</span>
+                <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted }}>{abrindoId === c.id ? "Abrindo…" : c.data}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => comecarRenomear(c)}
+                title="Renomear esta conversa"
+                aria-label={`Renomear ${c.titulo}`}
+                style={{
+                  flexShrink: 0, minHeight: ALVO, minWidth: ALVO, background: "none",
+                  border: `1px solid ${T.border}`, borderRadius: T.raio.md, color: T.muted,
+                  cursor: "pointer", fontSize: T.tam.sm,
+                }}
+              >
+                ✎
+              </button>
+            </div>
+          )
         ))}
       </div>
     </div>
@@ -7929,7 +8016,8 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     const mensagensCarregadas = (conversa.mensagens || []).map((m) => ({ role: m.role, content: m.content, _id: m.id || null }));
     setMessages(mensagensCarregadas);
     setConversaIdAtual(conversa.id);
-    try { localStorage.setItem(conversaAtivaKey(token), conversa.id); } catch (e) {}
+    lembrarConversaAtiva(token, conversa.id, conversa.titulo);
+    setUltimaConversa({ id: conversa.id, titulo: conversa.titulo || "" });
     setShowPainel(false);
   }, [token]);
 
@@ -7941,40 +8029,50 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   const novaConversa = useCallback(() => {
     setMessages([]);
     setConversaIdAtual(null);
-    try { localStorage.removeItem(conversaAtivaKey(token)); } catch (e) {}
+    lembrarConversaAtiva(token, null);
+    setUltimaConversa(null);
     setShowPainel(false);
   }, [token]);
 
-  // Retoma automaticamente a conversa ativa ao montar (login novo, volta
-  // de logout por inatividade/biometria, ou só reabrir o app) — mesma
-  // ação 'ver_conversa' que "Continuar essa conversa" já usa, então
-  // substitui messages inteiro (nunca acrescenta), sem risco de duplicar.
+  // NÃO abre mais a última conversa sozinho.
+  // Antes, montar o componente (login, volta de biometria, ou só reabrir o
+  // app) baixava a última conversa e jogava a pessoa dentro dela. Quem
+  // abria o Polaris pra começar outra coisa caía no meio de um assunto
+  // antigo e tinha que procurar como sair. Agora a tela abre limpa e a
+  // última conversa vira um convite, não um destino: um toque em
+  // "Continuar" volta pra ela, e a lista completa fica a um toque também.
+  const [ultimaConversa, setUltimaConversa] = useState(null);
   useEffect(() => {
-    let cancelado = false;
-    let idSalvo;
-    try { idSalvo = localStorage.getItem(conversaAtivaKey(token)); } catch (e) { idSalvo = null; }
-    if (!idSalvo) return;
+    try {
+      const id = localStorage.getItem(conversaAtivaKey(token));
+      if (!id) { setUltimaConversa(null); return; }
+      setUltimaConversa({ id, titulo: localStorage.getItem(conversaAtivaTituloKey(token)) || "" });
+    } catch (e) { setUltimaConversa(null); }
+  }, [token]);
+
+  // Só carrega quando a pessoa pede.
+  const continuarUltimaConversa = useCallback(() => {
+    if (!ultimaConversa) return;
     fetch(POLARIS_API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-      body: JSON.stringify({ acao: "ver_conversa", id: idSalvo }),
+      body: JSON.stringify({ acao: "ver_conversa", id: ultimaConversa.id }),
     })
       .then((r) => r.json())
       .then((data) => {
-        if (cancelado) return;
         if (!data.ok || !data.conversa) {
-          // conversa não existe mais (ex.: apagada) — não trava a pessoa
-          // numa referência morta, só limpa e segue com tela em branco.
-          try { localStorage.removeItem(conversaAtivaKey(token)); } catch (e) {}
+          // Apagada no meio do caminho: some o convite em vez de deixar um
+          // botão que não leva a lugar nenhum.
+          lembrarConversaAtiva(token, null);
+          setUltimaConversa(null);
           return;
         }
         setMessages((data.conversa.mensagens || []).map((m) => ({ role: m.role, content: m.content, _id: m.id || null })));
         setConversaIdAtual(data.conversa.id);
+        lembrarConversaAtiva(token, data.conversa.id, data.conversa.titulo);
       })
       .catch(() => {});
-    return () => { cancelado = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  }, [token, ultimaConversa]);
 
   useEffect(() => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -8974,6 +9072,39 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
               </div>
             )}
             <div style={{ fontSize: T.tam.sm, color: T.faint }}>Fale ou digite algo pra começar.</div>
+
+            {/* A volta pras conversas. Antes, tanto a lista quanto "nova
+                conversa" só existiam dentro do painel de menu — do chat
+                não havia caminho nenhum, e a última conversa era aberta
+                sozinha justamente porque não havia como escolher outra. */}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: T.esp.sm, justifyContent: "center", marginTop: T.esp.md }}>
+              {ultimaConversa && (
+                <button
+                  type="button"
+                  onClick={continuarUltimaConversa}
+                  style={{
+                    display: "inline-flex", alignItems: "center", gap: 6, minHeight: ALVO,
+                    background: T.panelAlt, border: `1px solid ${T.accent}`, borderRadius: T.raio.md,
+                    padding: "0 14px", color: T.warn, fontSize: T.tam.sm, cursor: "pointer", maxWidth: 260,
+                  }}
+                >
+                  ↩ <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {ultimaConversa.titulo ? `Continuar: ${ultimaConversa.titulo}` : "Continuar a última conversa"}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => { setVistaAoAbrirPainel("conversas"); setShowPainel(true); }}
+                style={{
+                  display: "inline-flex", alignItems: "center", gap: 6, minHeight: ALVO,
+                  background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.md,
+                  padding: "0 14px", color: T.muted, fontSize: T.tam.sm, cursor: "pointer",
+                }}
+              >
+                🗂 Conversas anteriores
+              </button>
+            </div>
             <RelogioClima T={T} />
             {/* Ursos correndo + neve — só no modo Sol (dia). No modo Lua
                 (noite) o fundo já é o vídeo de galáxia; a cena de neve

@@ -84,6 +84,7 @@ rodar "Jornada de uma conta nova"      tests/jornada_conta_nova_test.sh
 rodar "Disciplina do mono"             tests/mono_disciplina_test.sh
 rodar "Online e visto por último"      tests/presenca_test.sh
 rodar "Arrastar e soltar"              tests/arrastar_soltar_test.sh
+rodar "Conversas e renomear"           tests/conversas_test.sh
 
 echo ""
 echo "================= RESUMO ================="
