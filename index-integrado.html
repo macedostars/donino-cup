@@ -585,19 +585,7 @@ function LoginGate({ onUnlock, contasSalvas }) {
   // Ninguem lia essa resposta: pra saber que versao esta no ar era preciso
   // abrir o PHP no servidor. Agora aparece no rodape da propria tela de
   // entrada — o lugar onde se confere um deploy sem precisar entrar.
-  const [versaoServidor, setVersaoServidor] = useState(null);
-  useEffect(() => {
-    let vivo = true;
-    fetch(POLARIS_API_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ acao: "versao" }),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (vivo && d && d.versao) setVersaoServidor(d); })
-      .catch(() => {});
-    return () => { vivo = false; };
-  }, []);
+  const versaoServidor = useVersaoServidor();
 
   const entrarComToken = (tok) => {
     localStorage.setItem(TOKEN_STORAGE_KEY, tok);
@@ -1384,6 +1372,28 @@ const fmtBRL = (v) =>
 // Preco mensal de um plano, como o backend manda em 'meu_plano'. Devolve
 // null pra plano sem preco na tabela (o free) — que a tela mostra como
 // "Sem custo mensal", nao como travessao de dado faltando.
+// A versão do servidor, pra quem precisar mostrar. Existe porque ela já
+// era buscada na tela de entrada e havia uma SEGUNDA versão escrita à mão
+// na barra da Central Master ("StarsPolaris · v2.5.0"), que envelheceu na
+// hora em que o polaris.php virou v2.6.0. Duas fontes pra mesma verdade:
+// uma delas sempre vira mentira. Agora as duas leem a mesma resposta.
+function useVersaoServidor() {
+  const [versao, setVersao] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ acao: "versao" }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (vivo && d && d.versao) setVersao(d); })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, []);
+  return versao;
+}
+
 const precoDoPlano = (resposta, slug) => {
   const bruto = resposta?.planos_disponiveis?.[slug]?.preco_brl;
   return bruto === null || bruto === undefined ? null : Number(bruto);
@@ -1485,7 +1495,7 @@ function GloboFrio({ T }) {
           <div style={{ position: "absolute", top: "50%", left: "55%", width: 20, height: 14, borderRadius: "40%", background: "rgba(184,147,90,0.3)" }} />
         </div>
       </div>
-      <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, marginTop: T.esp.sm }}>Arrasta pra girar</div>
+      <div style={{ fontSize: T.tam.xs, color: T.faint, marginTop: T.esp.sm }}>Arrasta pra girar</div>
     </div>
   );
 }
@@ -1893,7 +1903,7 @@ function PolarisDashboard({ T, token, souAdmin }) {
         <CardFin title="Status de uso por pessoa" T={T}>
           {carregandoUso && <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "16px 0", textAlign: "center" }}>Carregando…</div>}
           {statusUso && statusUso.length === 0 && !carregandoUso && (
-            <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "16px 0", textAlign: "center" }}>Ninguém além do admin ainda.</div>
+            <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "16px 0", textAlign: "center" }}>Ninguém além do admin ainda.</div>
           )}
           {statusUso && statusUso.map((u) => (
             <div key={u.slug} style={{ padding: "12px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
@@ -2189,7 +2199,7 @@ function DiagnosticoView({ T, token }) {
 
       {!carregando && !erro && resultado && secaoAtiva === "diagnostico_configuracao" && (
         <div>
-          <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.accent, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: T.esp.sm }}>Versão dos arquivos em produção</div>
+          <div style={{ fontSize: T.tam.xs, color: T.accent, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: T.esp.sm }}>Versão dos arquivos em produção</div>
           <div style={{ marginBottom: T.esp.md }}>
             {(resultado.versao_arquivos || []).map((a) => (
               <div key={a.arquivo} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
@@ -2401,7 +2411,7 @@ function GastosContinuosView({ T, token }) {
           </div>
 
           {serie.length === 0 && (
-            <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, padding: "12px 0" }}>Nenhum gasto registrado nesse período.</div>
+            <div style={{ fontSize: T.tam.xs, color: T.faint, padding: "12px 0" }}>Nenhum gasto registrado nesse período.</div>
           )}
 
           {serie.length > 0 && (
@@ -2429,7 +2439,7 @@ function GastosContinuosView({ T, token }) {
 
           {dados.metodologia && (
             <div style={{ marginTop: T.esp.md, background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px 12px" }}>
-              <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.accent, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: T.esp.sm }}>
+              <div style={{ fontSize: T.tam.xs, color: T.accent, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: T.esp.sm }}>
                 Precisão por provedor (não inventado — o que é real vs. estimado)
               </div>
               {Object.entries(dados.metodologia).map(([prov, texto]) => (
@@ -2479,7 +2489,7 @@ function SaldosApisView({ T, token }) {
   }, [token]);
 
   if (carregando) {
-    return <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Consultando cada provedor…</div>;
+    return <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Consultando cada provedor…</div>;
   }
   if (erro) {
     return <div style={{ color: T.error, fontSize: T.tam.sm, padding: "12px 0" }}>{erro}</div>;
@@ -2997,7 +3007,7 @@ function CaixaFeedbackView({ T, token }) {
   return (
     <div>
       {feedback && feedback.length === 0 && (
-        <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Nenhuma mensagem ainda.</div>
+        <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Nenhuma mensagem ainda.</div>
       )}
       {feedback && feedback.map((f) => (
         <div key={f.id} onClick={() => !f.lida && f.tipo !== "pedido_plano" && marcarLido(f.id)} style={{
@@ -3287,7 +3297,7 @@ function MeusContatosView({ T, token }) {
       </div>
 
       {contatos && contatos.length === 0 && (
-        <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Nenhum contato ainda.</div>
+        <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Nenhum contato ainda.</div>
       )}
       {contatos && contatos.map((c) => (
         <div key={c.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "9px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
@@ -3331,7 +3341,7 @@ function LeadsView({ T, token }) {
         </button>
       </div>
       {listaAtual && listaAtual.length === 0 && (
-        <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Nenhum lead ainda.</div>
+        <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Nenhum lead ainda.</div>
       )}
       {listaAtual && listaAtual.map((l, i) => (
         <div key={i} style={{ padding: "10px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
@@ -3442,7 +3452,7 @@ function PainelHomeView({ T, token, souAdmin, souMasterAdmin, irParaCaixaFeedbac
         {/* Vitrine de upgrade — teaser; a comparação completa e o pedido
             de troca já existem prontos em "Meu plano", só navega pra lá. */}
         {meuPlanoResumo && !meuPlanoResumo.admin && (
-          <button onClick={irParaMeuPlano} className="polaris-mono" style={{ width: "100%", textAlign: "left", background: `linear-gradient(135deg, ${T.panelAlt}, ${T.panel})`, border: `1px solid ${T.accent}`, borderRadius: T.raio.md, padding: "12px 14px", marginBottom: T.esp.md, cursor: "pointer" }}>
+          <button onClick={irParaMeuPlano} style={{ width: "100%", textAlign: "left", background: `linear-gradient(135deg, ${T.panelAlt}, ${T.panel})`, border: `1px solid ${T.accent}`, borderRadius: T.raio.md, padding: "12px 14px", marginBottom: T.esp.md, cursor: "pointer" }}>
             <div style={{ fontSize: T.tam.sm, color: T.accent, fontWeight: 600, marginBottom: T.esp.xs }}>🚀 Conheça os planos superiores</div>
             <div style={{ fontSize: T.tam.xs, color: T.muted }}>Mais limite diário, imagem, vídeo e conectores — ver planos e pedir upgrade →</div>
           </button>
@@ -3451,7 +3461,7 @@ function PainelHomeView({ T, token, souAdmin, souMasterAdmin, irParaCaixaFeedbac
         {/* Novidades/avisos — atalho pras notificações não lidas */}
         <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, textTransform: "uppercase", marginBottom: T.esp.sm }}>Novidades</div>
         {notificacoesNaoLidas.length === 0 && (
-          <div className="polaris-mono" style={{ color: T.faint, fontSize: T.tam.sm, padding: "8px 0" }}>Nenhum aviso novo.</div>
+          <div style={{ color: T.faint, fontSize: T.tam.sm, padding: "8px 0" }}>Nenhum aviso novo.</div>
         )}
         {notificacoesNaoLidas.map((n) => (
           <div key={n.id} style={{ padding: "9px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
@@ -3502,7 +3512,7 @@ function PainelHomeView({ T, token, souAdmin, souMasterAdmin, irParaCaixaFeedbac
         </React.Fragment>
       )}
 
-      <button onClick={irParaCaixaFeedback} className="polaris-mono" style={{ marginTop: souMasterAdmin ? 20 : 0, width: "100%", background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px", color: T.accent, fontSize: T.tam.sm, cursor: "pointer" }}>
+      <button onClick={irParaCaixaFeedback} style={{ marginTop: souMasterAdmin ? 20 : 0, width: "100%", background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px", color: T.accent, fontSize: T.tam.sm, cursor: "pointer" }}>
         Ver caixa de feedback →
       </button>
       <button onClick={irParaLeads} className="polaris-mono" style={{ marginTop: T.esp.sm, width: "100%", background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px", color: T.accent, fontSize: T.tam.sm, cursor: "pointer" }}>
@@ -3576,7 +3586,7 @@ function BlogAdminView({ T, token }) {
       </div>
 
       {posts && posts.length === 0 && (
-        <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "16px 0", textAlign: "center" }}>Nenhum post ainda.</div>
+        <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "16px 0", textAlign: "center" }}>Nenhum post ainda.</div>
       )}
       {posts && posts.map((p) => (
         <div key={p.slug} style={{ padding: "12px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
@@ -3703,7 +3713,7 @@ function NotificacoesView({ T, souAdmin, token, notificacoesProp, marcarComoLida
       )}
 
       {notificacoesProp && notificacoesProp.length === 0 && (
-        <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Nenhum aviso ainda.</div>
+        <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Nenhum aviso ainda.</div>
       )}
       {notificacoesProp && notificacoesProp.map((n) => (
         <div key={n.id} onClick={() => abrir(n)} style={{
@@ -4122,7 +4132,7 @@ function GestaoAdminsView({ T, token }) {
 
       <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.accent, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: T.esp.sm }}>Admins extras</div>
       {admins === null && <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "16px 0" }}>Carregando…</div>}
-      {admins && admins.length === 0 && <div className="polaris-mono" style={{ color: T.faint, fontSize: T.tam.xs, padding: "8px 0" }}>Nenhum admin extra criado ainda.</div>}
+      {admins && admins.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs, padding: "8px 0" }}>Nenhum admin extra criado ainda.</div>}
       {admins && admins.map((a) => (
         <div key={a.slug} style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px", marginBottom: T.esp.sm }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: T.esp.sm, marginBottom: T.esp.sm }}>
@@ -4150,7 +4160,7 @@ function GestaoAdminsView({ T, token }) {
                   <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.accent }}>
                     {confirmandoReclassificar.acao === "promover" ? `Tornar ${a.nome} Master Admin?` : `Rebaixar ${a.nome} a admin comum?`}
                   </span>
-                  <button onClick={() => reclassificar(a.slug, confirmandoReclassificar.acao)} disabled={processando === a.slug} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: T.raio.sm, padding: "6px 12px", color: T.onAccent, fontSize: T.tam.xs, cursor: "pointer" }}>
+                  <button onClick={() => reclassificar(a.slug, confirmandoReclassificar.acao)} disabled={processando === a.slug} style={{ background: T.accent, border: "none", borderRadius: T.raio.sm, padding: "6px 12px", color: T.onAccent, fontSize: T.tam.xs, cursor: "pointer" }}>
                     Confirmar
                   </button>
                   <button onClick={() => setConfirmandoReclassificar(null)} className="polaris-mono" style={{ background: "none", border: "none", color: T.faint, fontSize: T.tam.xs, cursor: "pointer" }}>Cancelar</button>
@@ -4330,9 +4340,9 @@ function ControleSistemaView({ T, token, onStatusKillSwitchMudou }) {
               </button>
             ) : (
               <div style={{ background: "rgba(220,80,80,0.08)", border: `1px solid ${T.error}`, borderRadius: T.raio.md, padding: "12px" }}>
-                <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.text, marginBottom: T.esp.sm }}>Motivo (fica registrado na auditoria):</div>
+                <div style={{ fontSize: T.tam.xs, color: T.text, marginBottom: T.esp.sm }}>Motivo (fica registrado na auditoria):</div>
                 <input value={motivoAtivar} onChange={(e) => setMotivoAtivar(e.target.value)} placeholder="Ex: vazamento de dado detectado" style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "8px 10px", color: T.text, fontSize: T.tam.sm, marginBottom: T.esp.sm, outline: "none" }} />
-                <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.text, marginBottom: T.esp.sm }}>Digite DESLIGAR pra confirmar:</div>
+                <div style={{ fontSize: T.tam.xs, color: T.text, marginBottom: T.esp.sm }}>Digite DESLIGAR pra confirmar:</div>
                 <input value={confirmacaoAtivar} onChange={(e) => setConfirmacaoAtivar(e.target.value)} placeholder="DESLIGAR" style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "8px 10px", color: T.text, fontSize: T.tam.sm, marginBottom: T.esp.sm, outline: "none" }} />
                 <div style={{ display: "flex", gap: T.esp.sm }}>
                   <button onClick={ativarKillSwitch} disabled={processandoKs || confirmacaoAtivar.trim().toUpperCase() !== "DESLIGAR"} className="polaris-mono" style={{
@@ -4515,7 +4525,7 @@ function GestaoPerfisSecretosView({ T, token }) {
 
       {erro && <div className="polaris-mono" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.md }}>{erro}</div>}
       {perfis === null && <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "16px 0" }}>Carregando…</div>}
-      {perfis && perfis.length === 0 && <div className="polaris-mono" style={{ color: T.faint, fontSize: T.tam.xs, padding: "8px 0" }}>Nenhum perfil secreto salvo ainda.</div>}
+      {perfis && perfis.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs, padding: "8px 0" }}>Nenhum perfil secreto salvo ainda.</div>}
 
       {perfis && perfis.map((p) => (
         <div key={p.slug} style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px", marginBottom: T.esp.sm }}>
@@ -4587,7 +4597,7 @@ function AuditoriaView({ T, token }) {
 
   return (
     <div>
-      <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.md, lineHeight: 1.7 }}>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.md, lineHeight: 1.7 }}>
         Log completo de ações administrativas — mais recente primeiro, até 200 entradas.
       </div>
 
@@ -4607,8 +4617,8 @@ function AuditoriaView({ T, token }) {
       )}
 
       {log === null && <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "16px 0" }}>Carregando…</div>}
-      {log && log.length === 0 && <div className="polaris-mono" style={{ color: T.faint, fontSize: T.tam.xs, padding: "8px 0" }}>Nenhuma ação registrada ainda.</div>}
-      {log && log.length > 0 && logFiltrado.length === 0 && <div className="polaris-mono" style={{ color: T.faint, fontSize: T.tam.xs, padding: "8px 0" }}>Nenhum resultado com esse filtro.</div>}
+      {log && log.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs, padding: "8px 0" }}>Nenhuma ação registrada ainda.</div>}
+      {log && log.length > 0 && logFiltrado.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs, padding: "8px 0" }}>Nenhum resultado com esse filtro.</div>}
 
       {logFiltrado.map((l, i) => (
         <div key={i} style={{ padding: "9px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
@@ -4775,9 +4785,7 @@ function PaletaComandos({ T, itens, grupos, aoFechar }) {
               color: T.text, fontSize: T.tam.md,
             }}
           />
-          <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, whiteSpace: "nowrap" }}>
-            esc pra fechar
-          </span>
+          <span style={{ fontSize: T.tam.xs, color: T.faint, whiteSpace: "nowrap" }}>esc pra fechar</span>
         </div>
 
         <div ref={listaRef} className="polaris-scroll" style={{ overflowY: "auto", padding: "6px 0" }}>
@@ -5644,7 +5652,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
               cursor: "pointer", textAlign: "left",
             }}
           >
-            <span className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.accent }}>›</span>
+            <span style={{ fontSize: T.tam.sm, color: T.accent }}>›</span>
             <span style={{ flex: 1, fontSize: T.tam.sm, color: T.muted }}>
               Buscar tela, ação ou guia
             </span>
@@ -5744,7 +5752,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Carregando…</div>}
             {erroHistorico && <div style={{ color: T.error, fontSize: T.tam.sm, padding: "12px 0" }}>{erroHistorico}</div>}
             {historico && historico.length === 0 && !carregando && (
-              <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Nenhuma conversa salva ainda.</div>
+              <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Nenhuma conversa salva ainda.</div>
             )}
             {historico && historico.map((msg, i) => (
               <div key={i} style={{
@@ -5867,9 +5875,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Carregando…</div>}
             {erroHistorico && <div style={{ color: T.error, fontSize: T.tam.sm, padding: "12px 0" }}>{erroHistorico}</div>}
             {mencoes && mencoes.length === 0 && !carregando && (
-              <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>
-                Nenhuma menção registrada ainda.
-              </div>
+              <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Nenhuma menção registrada ainda.</div>
             )}
             {mencoes && mencoes.map((m, i) => (
               <div key={i} style={{ padding: "10px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
@@ -5925,7 +5931,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Carregando…</div>}
             {erroHistorico && <div style={{ color: T.error, fontSize: T.tam.sm, padding: "12px 0" }}>{erroHistorico}</div>}
             {midias && midias.length === 0 && !carregando && (
-              <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>
+              <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>
                 Nenhuma foto ou vídeo registrado ainda.
               </div>
             )}
@@ -6017,7 +6023,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
               Voz do aparelho (reserva)
             </div>
             {vozes.length === 0 && (
-              <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>
+              <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>
                 Carregando vozes disponíveis no aparelho…
               </div>
             )}
@@ -6075,7 +6081,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         {vista === "precadastros" && (
           <div>
             <div style={{ marginBottom: T.esp.lg, padding: T.esp.md, borderRadius: T.raio.md, border: `1px solid ${T.accent}`, background: "rgba(184,147,90,0.06)" }}>
-              <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.accent, marginBottom: T.esp.sm, textTransform: "uppercase" }}>Gerar acesso direto (venda ao vivo)</div>
+              <div style={{ fontSize: T.tam.xs, color: T.accent, marginBottom: T.esp.sm, textTransform: "uppercase" }}>Gerar acesso direto (venda ao vivo)</div>
               <input value={nomeAcessoDireto} onChange={(e) => setNomeAcessoDireto(e.target.value)} placeholder="Nome da pessoa" style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "9px 12px", color: T.text, fontSize: T.tam.sm, marginBottom: T.esp.sm, outline: "none" }} />
               <select value={planoAcessoDireto} onChange={(e) => setPlanoAcessoDireto(e.target.value)} style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "9px 12px", color: T.text, fontSize: T.tam.sm, marginBottom: T.esp.sm, outline: "none" }}>
                 <option value="free">Free</option>
@@ -6096,7 +6102,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Carregando…</div>}
             {erroHistorico && <div style={{ color: T.error, fontSize: T.tam.sm, padding: "12px 0" }}>{erroHistorico}</div>}
             {precadastros && precadastros.length === 0 && !carregando && (
-              <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>
+              <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>
                 Nenhum pedido de acesso ainda.
               </div>
             )}
@@ -6144,15 +6150,13 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Carregando…</div>}
             {erroHistorico && <div style={{ color: T.error, fontSize: T.tam.sm, padding: "12px 0" }}>{erroHistorico}</div>}
             {conectoresPessoas && conectoresPessoas.length === 0 && !carregando && (
-              <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>
-                Nenhuma pessoa cadastrada ainda.
-              </div>
+              <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Nenhuma pessoa cadastrada ainda.</div>
             )}
             {conectoresPessoas && conectoresPessoas.map((p) => (
               <div key={p.slug} style={{ padding: "12px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
                 <div style={{ fontSize: T.tam.md, color: T.text, fontWeight: 600, marginBottom: T.esp.sm }}>{p.nome}</div>
                 {p.plataformas.length === 0 ? (
-                  <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint }}>Nenhum conector ativo ainda</div>
+                  <div style={{ fontSize: T.tam.xs, color: T.faint }}>Nenhum conector ativo ainda</div>
                 ) : (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: T.esp.sm }}>
                     {p.plataformas.map((chave) => {
@@ -6245,7 +6249,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
           <div>
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Carregando…</div>}
             {pedidosLivros && pedidosLivros.length === 0 && !carregando && (
-              <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Nenhum pedido ainda.</div>
+              <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Nenhum pedido ainda.</div>
             )}
             {pedidosLivros && pedidosLivros.map((l, i) => (
               <div key={i} style={{ padding: "12px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
@@ -6282,7 +6286,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "10px 0", textAlign: "center" }}>Carregando…</div>}
             {erroHistorico && <div style={{ color: T.error, fontSize: T.tam.sm, padding: "12px 0" }}>{erroHistorico}</div>}
             {meusArquivos && meusArquivos.length === 0 && !carregando && (
-              <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "10px 0", textAlign: "center" }}>Nenhum arquivo ainda.</div>
+              <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "10px 0", textAlign: "center" }}>Nenhum arquivo ainda.</div>
             )}
             {meusArquivos && meusArquivos.map((a) => (
               <div key={a.nome} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
@@ -6316,7 +6320,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
             </div>
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "10px 0", textAlign: "center" }}>Carregando…</div>}
             {rankingRegistros && rankingRegistros.length === 0 && !carregando && (
-              <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "10px 0", textAlign: "center" }}>Nenhum registro ainda.</div>
+              <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "10px 0", textAlign: "center" }}>Nenhum registro ainda.</div>
             )}
             {rankingRegistros && rankingRegistros.map((r) => (
               <div key={r.ts} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
@@ -6422,11 +6426,11 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
             <div style={{ display: "flex", flexDirection: "column", gap: T.esp.sm }}>
               <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: T.esp.md }}>
                 <div style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, marginBottom: T.esp.xs }}>🔑 Acesso por token</div>
-                <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.6 }}>Cada pessoa entra com um token próprio, nunca senha compartilhada. Nunca manda seu token pra ninguém — quem tiver ele, entra como você.</div>
+                <div style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.6 }}>Cada pessoa entra com um token próprio, nunca senha compartilhada. Nunca manda seu token pra ninguém — quem tiver ele, entra como você.</div>
               </div>
               <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: T.esp.md }}>
                 <div style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, marginBottom: T.esp.xs }}>🔒 Conversas criptografadas</div>
-                <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.6 }}>O histórico salvo fica criptografado (AES-256) no servidor — ninguém lê direto no banco de dados.</div>
+                <div style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.6 }}>O histórico salvo fica criptografado (AES-256) no servidor — ninguém lê direto no banco de dados.</div>
               </div>
               <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: T.esp.md }}>
                 <div style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, marginBottom: T.esp.xs }}>👆 Sessão e biometria</div>
@@ -9318,7 +9322,7 @@ function RecompensasView({ T, token, souAdmin }) {
           Minhas indicações <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, fontWeight: 400 }}>({minhas.length})</span>
         </div>
         {minhas.length === 0 ? (
-          <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint }}>Ninguém usou seu código ainda.</div>
+          <div style={{ fontSize: T.tam.xs, color: T.faint }}>Ninguém usou seu código ainda.</div>
         ) : (
           <div style={{ overflowX: "auto" }}>
             <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: T.tam.xs, color: T.text }}>
@@ -9381,7 +9385,7 @@ function RecompensasView({ T, token, souAdmin }) {
               não paga duas vezes, mesmo se você clicar de novo.
             </div>
             {(todas || []).length === 0 ? (
-              <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint }}>Nenhuma indicação registrada ainda.</div>
+              <div style={{ fontSize: T.tam.xs, color: T.faint }}>Nenhuma indicação registrada ainda.</div>
             ) : (
               <div style={{ overflowX: "auto" }}>
                 <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: T.tam.xs, color: T.text }}>
@@ -9549,7 +9553,7 @@ function CartaoBrick({ T, token, valor, email, onPagar, onErro }) {
   return (
     <div>
       {estado === "carregando" && (
-        <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.muted, padding: "10px 0" }}>
+        <div style={{ fontSize: T.tam.sm, color: T.muted, padding: "10px 0" }}>
           Carregando o formulário seguro da MercadoPago…
         </div>
       )}
@@ -9963,7 +9967,7 @@ function CobrancasView({ T, token }) {
           Links e checkouts gerados <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, fontWeight: 400 }}>({links.length})</span>
         </div>
         {links.length === 0 ? (
-          <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint }}>Nenhum ainda.</div>
+          <div style={{ fontSize: T.tam.xs, color: T.faint }}>Nenhum ainda.</div>
         ) : (
           <div style={{ overflowX: "auto" }}>
             <table className="polaris-mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: T.tam.xs, color: T.text }}>
@@ -10073,7 +10077,7 @@ function MonitoramentoView({ T, token }) {
   };
 
   if (carregando && !dados) {
-    return <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.muted, padding: T.esp.lg }}>Carregando o checklist…</div>;
+    return <div style={{ fontSize: T.tam.sm, color: T.muted, padding: T.esp.lg }}>Carregando o checklist…</div>;
   }
   if (erro && !dados) {
     return <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.error, padding: T.esp.lg }}>✕ {erro}</div>;
@@ -10636,7 +10640,7 @@ function ZonaContasView({ T, token }) {
         ) : certErro ? (
           <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.error }}>✕ {certErro}</div>
         ) : certs && certs.length === 0 ? (
-          <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.faint }}>
+          <div style={{ fontSize: T.tam.sm, color: T.faint }}>
             Nenhuma conta foi excluída até agora.
           </div>
         ) : (
@@ -10749,7 +10753,7 @@ function PainelAcoesView({ T, token }) {
 
   return (
     <div>
-      <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.md, lineHeight: 1.7 }}>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.md, lineHeight: 1.7 }}>
         Diferente do Diagnóstico: aqui cada botão <b>altera</b> alguma coisa. Os três de cima são
         reversíveis por natureza e não tocam em dinheiro nem credencial. O de baixo apaga de verdade —
         está separado por isso. Todos ficam registrados na auditoria com seu nome e a hora.
@@ -10824,6 +10828,7 @@ const CENTRAL_MASTER_ABAS = [
 ];
 
 function CentralMasterView({ token, onSair }) {
+  const versaoServidorMaster = useVersaoServidor();
   const T = PALETA_GELO_POLAR_FIXA; // console oficial — visual fixo, não segue o tema pessoal de quem está logado
   const [abaAtiva, setAbaAtiva] = useState(CENTRAL_MASTER_ABAS[0].key);
   const abaAtual = CENTRAL_MASTER_ABAS.find((a) => a.key === abaAtiva) || CENTRAL_MASTER_ABAS[0];
@@ -10835,7 +10840,7 @@ function CentralMasterView({ token, onSair }) {
       <nav style={{ width: 236, flexShrink: 0, borderRight: `1px solid ${T.border}`, padding: "22px 12px", display: "flex", flexDirection: "column", gap: T.esp.xs }}>
         <div style={{ padding: "0 10px 18px" }}>
           <div className="polaris-titulo-premium" style={{ fontSize: T.tam.lg, fontWeight: 700, letterSpacing: "0.04em" }}>CENTRAL MASTER</div>
-          <div className="polaris-mono" style={{ fontSize: T.tam.xs, letterSpacing: "0.18em", color: T.muted, textTransform: "uppercase", marginTop: T.esp.xs }}>StarsPolaris · v2.5.0</div>
+          <div className="polaris-mono" style={{ fontSize: T.tam.xs, letterSpacing: "0.18em", color: T.muted, textTransform: "uppercase", marginTop: T.esp.xs }}>StarsPolaris{versaoServidorMaster ? ` · ${versaoServidorMaster.versao}` : ""}</div>
         </div>
         {CENTRAL_MASTER_ABAS.map((a) => {
           const ativa = a.key === abaAtiva;
@@ -10897,7 +10902,7 @@ function CentralMasterGate({ token, onAuthFailure }) {
   if (status === "verificando") {
     return (
       <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#0B0E14" }}>
-        <div className="polaris-mono" style={{ color: "#7A8394", fontSize: TAM.sm }}>Verificando acesso…</div>
+        <div style={{ color: "#7A8394", fontSize: TAM.sm }}>Verificando acesso…</div>
       </div>
     );
   }
@@ -10907,7 +10912,7 @@ function CentralMasterGate({ token, onAuthFailure }) {
       <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: ESP.md, padding: ESP.lg, background: "#0B0E14" }}>
         <IconCadeado color="#EDEAE3" size={36} />
         <div style={{ fontSize: TAM.md, color: "#EDEAE3", textAlign: "center" }}>Acesso restrito</div>
-        <div className="polaris-mono" style={{ fontSize: TAM.sm, color: "#7A8394", textAlign: "center", maxWidth: 320 }}>Esta área é exclusiva do Master Admin.</div>
+        <div style={{ fontSize: TAM.sm, color: "#7A8394", textAlign: "center", maxWidth: 320 }}>Esta área é exclusiva do Master Admin.</div>
         <button onClick={() => { window.location.href = "index.html"; }} className="polaris-mono" style={{ background: "#B8935A", border: "none", borderRadius: RAIO.md, padding: "11px 20px", color: "#12151A", fontWeight: 600, fontSize: TAM.sm, cursor: "pointer", marginTop: ESP.sm }}>
           Ir pro Polaris
         </button>
@@ -11266,7 +11271,7 @@ function App() {
                 <div style={{ height: "100%", background: "linear-gradient(90deg, #5AAAE6, #B8935A)", animation: `polarisBarraCarregando ${INTRO_DURACAO_MS - CARREGANDO_ATRASO_MS}ms linear forwards` }} />
               )}
             </div>
-            <div className="polaris-mono" style={{ fontSize: TAM.xs, color: "#C3D2DE" }}>Carregando… · toque para pular</div>
+            <div style={{ fontSize: TAM.xs, color: "#C3D2DE" }}>Carregando… · toque para pular</div>
           </div>
         </div>
       </div>
@@ -11284,7 +11289,7 @@ function App() {
           Desbloquear com biometria
         </button>
         {erroBiometria && <div style={{ color: "#E38B84", fontSize: TAM.sm, textAlign: "center" }}>{erroBiometria}</div>}
-        <button onClick={handleAuthFailure} className="polaris-mono" style={{ background: "none", border: "none", color: "#7A8394", fontSize: TAM.xs, cursor: "pointer", marginTop: ESP.sm }}>
+        <button onClick={handleAuthFailure} style={{ background: "none", border: "none", color: "#7A8394", fontSize: TAM.xs, cursor: "pointer", marginTop: ESP.sm }}>
           Sair e digitar o token
         </button>
       </div>

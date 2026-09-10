@@ -33,11 +33,23 @@ check "e manda a data de build"  "sim"         "$(echo "$SEM_TOKEN" | campo buil
 
 echo ""
 echo "=== A tela de entrada pede e desenha ==="
-check "a tela pede a versão"        "1" "$(grep -c 'acao: "versao"' "$FONTE")"
-check "guarda o que veio"           "1" "$(grep -c 'const \[versaoServidor, setVersaoServidor\]' "$FONTE")"
+check "existe um gancho único"      "1" "$(grep -c 'function useVersaoServidor()' "$FONTE")"
+# UMA busca, não uma por tela. Duas telas mostram a versão (a de entrada e a
+# barra da Central Master); duas cópias da busca é o começo de duas versões.
+check "e a busca acontece só nele"  "1" "$(grep -c 'acao: \"versao\"' "$FONTE")"
+# a definição também casa em "useVersaoServidor()"; conta só quem CHAMA
+check "as duas telas usam o gancho" "2" "$(grep -c '= useVersaoServidor()' "$FONTE")"
 check "desenha versão e build"      "1" "$(grep -c 'versaoServidor.versao} · build {versaoServidor.build' "$FONTE")"
-check "e sem token, como o endpoint" "0" "$(grep -A4 'acao: "versao"' "$FONTE" | grep -c 'X-Polaris-Token')"
-check "chegou no compilado"         "sim" "$(grep -q 'versaoServidor' "$RAIZ/index.html" && echo sim || echo nao)"
+check "e sem token, como o endpoint" "0" "$(grep -A4 'acao: \"versao\"' "$FONTE" | grep -c 'X-Polaris-Token')"
+check "chegou no compilado"         "sim" "$(grep -q 'useVersaoServidor' "$RAIZ/index.html" && echo sim || echo nao)"
+
+echo "  --- e nenhuma versão escrita à mão no front:"
+# A barra da Central Master dizia "StarsPolaris · v2.5.0" em texto fixo, e
+# envelheceu no instante em que o polaris.php virou v2.6.0. Duas fontes pra
+# mesma verdade: uma delas sempre vira mentira. Comentário não conta.
+VERSAO_FIXA=$(grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' "$FONTE" | wc -l | tr -d ' ')
+VERSAO_EM_COMENTARIO=$(grep -E '^\s*//' "$FONTE" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | wc -l | tr -d ' ')
+check "zero versões fixas fora de comentário" "0" "$((VERSAO_FIXA - VERSAO_EM_COMENTARIO))"
 
 echo ""
 echo "=== O montador carimba a data, o repositório não muda ==="

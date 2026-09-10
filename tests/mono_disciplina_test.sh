@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Monoespaçada é pra dado, não pra frase.
+#
+# A regra vem da revisão de interface: número, identificador, carimbo de
+# tempo, código e rótulo de moldura (MENU, SAIR, PLANO PRO) ficam em
+# monoespaçada — é isso que faz dado parecer dado. Frase que a pessoa LÊ
+# fica na fonte de texto, senão a tela inteira parece saída de terminal e
+# o que é realmente dado deixa de se destacar.
+#
+# A dívida era 494 usos de polaris-mono, dos quais 285 vinham de {expressão}
+# (dado, corretos) e o resto nunca tinha sido olhado. A varredura achou 28
+# frases inteiras e 15 mensagens de estado vazio ("Nenhum X ainda.") em
+# monoespaçada — a mesma mensagem, com duas aparências diferentes conforme
+# a tela. Restaram 446 usos, e os que sobraram são dado ou moldura.
+#
+# Este teste guarda o que foi decidido: os casos que voltariam primeiro.
+#
+# Uso: bash tests/mono_disciplina_test.sh
+
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+FONTE="$RAIZ/index-integrado.html"
+
+echo "=== Nenhum estado vazio em monoespaçada ==="
+# "Nenhum contato ainda.", "Ninguém usou seu código ainda." e as outras 13
+# são a MESMA mensagem, repetida por todo o app. Metade em mono e metade
+# não é o defeito visível: a mesma frase muda de cara conforme a tela.
+VAZIOS_EM_MONO=$(grep 'polaris-mono' "$FONTE" | grep -cE '>(Nenhum|Nenhuma|Ninguém)[^<]{3,}')
+check "estados vazios fora do mono" "0" "$VAZIOS_EM_MONO"
+
+echo ""
+echo "=== Nenhuma explicação de segurança em monoespaçada ==="
+# A tela de Segurança é onde a pessoa precisa entender o que acontece com
+# o token e com o histórico dela. Explicação em monoespaçada afasta quem
+# mais precisa ler.
+check "texto sobre token legível"     "0" "$(grep 'polaris-mono' "$FONTE" | grep -c 'Cada pessoa entra com um token')"
+check "texto sobre histórico legível" "0" "$(grep 'polaris-mono' "$FONTE" | grep -c 'O histórico salvo fica criptografado')"
+
+echo ""
+echo "=== O total não volta a crescer sem alguém decidir ==="
+# Teto, não alvo. Uso novo de mono é bem-vindo pra dado novo; o que este
+# número impede é a frase voltar a entrar por descuido, aos poucos. Se
+# subir de propósito, sobe o teto junto — com o porquê no commit.
+USOS=$(grep -o 'polaris-mono' "$FONTE" | wc -l | tr -d ' ')
+echo "  (usos hoje: ${USOS})"
+check "no máximo 455 usos" "sim" "$([ "$USOS" -le 455 ] && echo sim || echo nao)"
+
+echo ""
+echo "=== E o que É dado continua em monoespaçada ==="
+# O outro lado da regra. Tirar mono de tudo seria tão errado quanto pôr em
+# tudo: sem ele, número e nome de perfil se confundem com texto corrido.
+for marca in 'className="polaris-mono"'; do
+  check "a classe ainda é usada" "sim" "$([ "$USOS" -gt 300 ] && echo sim || echo nao)"
+done
+check "a regra CSS existe" "1" "$(grep -c "^  .polaris-mono { font-family: 'IBM Plex Mono'" "$FONTE")"
+# Casos deliberados que devem PERMANECER em mono — se alguém "limpar" tudo
+# de uma vez, estes caem junto e o teste avisa.
+check "a coordenada da Polaris"  "1" "$(grep 'polaris-mono' -A1 "$FONTE" | grep -c 'PONTO FIXO')"
+check "o banner do kill switch"  "1" "$(grep 'polaris-mono' -A1 "$FONTE" | grep -c 'KILL SWITCH ATIVO')"
+
+resumo "Disciplina do mono"

@@ -81,6 +81,7 @@ rodar "Preço do plano na tela"        tests/preco_plano_test.sh
 rodar "Versão e data de build"        tests/versao_build_test.sh
 rodar "Termo LGPD e cookies"          tests/lgpd_termos_test.sh
 rodar "Jornada de uma conta nova"      tests/jornada_conta_nova_test.sh
+rodar "Disciplina do mono"             tests/mono_disciplina_test.sh
 
 echo ""
 echo "================= RESUMO ================="
