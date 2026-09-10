@@ -580,6 +580,25 @@ function LoginGate({ onUnlock, contasSalvas }) {
 
   const [verificandoToken, setVerificandoToken] = useState(false);
 
+  // O polaris.php declara POLARIS_VERSION e POLARIS_BUILD_DATE e responde
+  // a acao 'versao' SEM exigir token (fica no bloco de pre-autenticacao).
+  // Ninguem lia essa resposta: pra saber que versao esta no ar era preciso
+  // abrir o PHP no servidor. Agora aparece no rodape da propria tela de
+  // entrada — o lugar onde se confere um deploy sem precisar entrar.
+  const [versaoServidor, setVersaoServidor] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ acao: "versao" }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (vivo && d && d.versao) setVersaoServidor(d); })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, []);
+
   const entrarComToken = (tok) => {
     localStorage.setItem(TOKEN_STORAGE_KEY, tok);
     if (window.AndroidNative && window.AndroidNative.onLoginSuccess) {
@@ -864,6 +883,11 @@ function LoginGate({ onUnlock, contasSalvas }) {
 
       <div className="polaris-mono" style={{ fontSize: TAM.xs, letterSpacing: "0.14em", color: "#3A4250", marginTop: ESP.lg, textAlign: "center" }}>
         POLARIS · STARSPOLARIS
+        {versaoServidor && (
+          <div style={{ marginTop: 6, letterSpacing: "0.08em" }}>
+            {versaoServidor.versao} · build {versaoServidor.build}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -1356,6 +1380,14 @@ const PRIORITY_STYLE_FIN = { Alta: CORES_STATUS.error, Média: "#B8935A", Baixa:
 
 const fmtBRL = (v) =>
   v === null || v === undefined ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+// Preco mensal de um plano, como o backend manda em 'meu_plano'. Devolve
+// null pra plano sem preco na tabela (o free) — que a tela mostra como
+// "Sem custo mensal", nao como travessao de dado faltando.
+const precoDoPlano = (resposta, slug) => {
+  const bruto = resposta?.planos_disponiveis?.[slug]?.preco_brl;
+  return bruto === null || bruto === undefined ? null : Number(bruto);
+};
 
 function SvgBarChartFin({ data, T }) {
   const max = Math.max(...data.map((d) => d.custo), 1);
@@ -6307,9 +6339,19 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
               <div>
                 <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.lg, padding: T.esp.md, marginBottom: T.esp.md }}>
                   <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: T.esp.xs }}>Plano atual</div>
-                  <div style={{ fontSize: 22, fontWeight: 700, color: T.warn, textTransform: "capitalize", marginBottom: T.esp.md }}>
+                  <div style={{ fontSize: 22, fontWeight: 700, color: T.warn, textTransform: "capitalize", marginBottom: T.esp.xs }}>
                     {meuPlano.admin ? "Admin — sem limite" : meuPlano.plano}
                   </div>
+                  {/* O preco em real vinha do backend em planos_disponiveis[plano].preco_brl
+                      e nunca chegava na tela: a pessoa via o plano e nao via quanto paga.
+                      Plano sem preco na tabela (o free) nao e erro — e gratuito. */}
+                  {!meuPlano.admin && (
+                    <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.muted, marginBottom: T.esp.md }}>
+                      {precoDoPlano(meuPlano, meuPlano.plano) === null
+                        ? "Sem custo mensal"
+                        : `${fmtBRL(precoDoPlano(meuPlano, meuPlano.plano))} por mês`}
+                    </div>
+                  )}
                   {!meuPlano.admin && (
                     <div>
                       <div style={{ display: "flex", justifyContent: "space-between", fontSize: T.tam.sm, color: T.muted, marginBottom: T.esp.sm }}>
@@ -6345,6 +6387,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
                           <div key={slugPlano} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: T.esp.sm, background: T.panelAlt, border: `1px solid ${ehPlanoAtual ? T.accent : T.border}`, borderRadius: T.raio.md, padding: "12px 14px" }}>
                             <div>
                               <div style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, textTransform: "capitalize" }}>{slugPlano} {ehPlanoAtual && <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.accent }}>· ATUAL</span>}</div>
+                              <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.warn, marginTop: T.esp.xs }}>{infoPlano.preco_brl === null || infoPlano.preco_brl === undefined ? "Sem custo mensal" : `${fmtBRL(Number(infoPlano.preco_brl))}/mês`}</div>
                               <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs }}>${infoPlano.limite?.toFixed(2)}/dia · {infoPlano.imagem ? "imagem" : "sem imagem"} · {infoPlano.video ? "vídeo" : "sem vídeo"} · {infoPlano.conectores ? "conectores" : "sem conectores"}</div>
                             </div>
                             {!ehPlanoAtual && (

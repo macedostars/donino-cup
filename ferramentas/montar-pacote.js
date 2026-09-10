@@ -77,6 +77,17 @@ const CONTEUDO = [
   ['cadastro.php',                     'cadastro.php',                     'raiz do site'],
   ['checkout_self_service.php',        'api/checkout_self_service.php',    '3.0/api/'],
   ['termos/index.html',                'termos/index.html',                'raiz do site, pasta termos/'],
+  // A PORTA DE ENTRADA do funil. A landing aprovada existia so num zip de
+  // materiais, fora de todo repositorio: o funil ia de planos.html pra
+  // frente e a pagina que traz a pessoa ate ele nao subia em lugar nenhum.
+  // As quatro imagens estavam embutidas em base64 (2,7 MB de HTML, com
+  // fotos de 539-722px exibidas a 100-150px); viraram arquivo no tamanho
+  // em que aparecem — a pagina inteira passou a 150 KB.
+  ['landing.html',                     'landing.html',                     'raiz do site'],
+  ['landing/logo.png',                 'landing/logo.png',                 'raiz do site, pasta landing/'],
+  ['landing/urso-hero.png',            'landing/urso-hero.png',            'raiz do site, pasta landing/'],
+  ['landing/urso-seguranca.png',       'landing/urso-seguranca.png',       'raiz do site, pasta landing/'],
+  ['landing/urso-suporte.png',         'landing/urso-suporte.png',         'raiz do site, pasta landing/'],
   ['.htaccess',                        'htaccess.txt',                     'raiz E 3.0, renomeado'],
 ];
 
@@ -151,6 +162,19 @@ function assetsDoApp() {
   return [...achados].sort();
 }
 
+// A landing tem imagens proprias. Sem esta conferencia ela repetiria a
+// historia do funil: a pagina sobe e o que ela pede fica pra tras — so
+// que aqui o prejuizo aparece na primeira visita de um cliente.
+function assetsDaLanding() {
+  const arq = path.join(RAIZ, 'landing.html');
+  if (!fs.existsSync(arq)) return [];
+  const html = fs.readFileSync(arq, 'utf8');
+  const re = /<img[^>]+src="([^"]+)"/g;
+  const achados = new Set();
+  let m; while ((m = re.exec(html)) !== null) achados.add(m[1]);
+  return [...achados].sort();
+}
+
 // ------------------------------------------------------------ conferência
 const enviados = new Set(CONTEUDO.map(([origem]) => origem));
 const declarados = JA_NO_SERVIDOR;
@@ -178,6 +202,19 @@ for (const a of assetsDoApp()) {
   if (!cobre(a)) erros.push(`asset pedido pelo app nem enviado nem declarado: ${a}`);
 }
 
+// 3b) o mesmo pra landing — e ela nao pode ter link morto pro funil
+for (const a of assetsDaLanding()) {
+  if (!fs.existsSync(path.join(RAIZ, a))) { erros.push(`asset pedido pela landing nao existe no repositorio: ${a}`); continue; }
+  if (!cobre(a)) erros.push(`asset pedido pela landing nem enviado nem declarado: ${a}`);
+}
+if (fs.existsSync(path.join(RAIZ, 'landing.html'))) {
+  const htmlLanding = fs.readFileSync(path.join(RAIZ, 'landing.html'), 'utf8');
+  if (/href="#"/.test(htmlLanding)) erros.push('landing.html tem link morto (href="#") — o CTA nao leva a lugar nenhum');
+  for (const destino of ['/cadastro.php', '/planos.html', '/termos']) {
+    if (!htmlLanding.includes(`href="${destino}"`)) erros.push(`landing.html nao aponta pro funil: falta ${destino}`);
+  }
+}
+
 if (erros.length) {
   console.error('MONTAGEM RECUSADA:\n  ' + erros.join('\n  '));
   process.exit(1);
@@ -187,14 +224,121 @@ if (erros.length) {
 const destinoRaiz = path.join(saida, 'pacote');
 fs.rmSync(saida, { recursive: true, force: true });
 const linhas = [];
+
+// A DATA DE BUILD, CARIMBADA AQUI E NAO NA MAO.
+// POLARIS_BUILD_DATE estava em '2026-07-30' seis semanas depois do dia
+// 30/07 — porque era uma constante escrita a mao, que so muda se alguem
+// lembrar. A tela de entrada agora mostra essa data; uma data errada ali e
+// pior que data nenhuma, porque parece confirmacao de deploy. Quem sabe o
+// dia em que o pacote foi fechado e o montador, entao e ele que escreve.
+// O repositorio segue com a data da ultima edicao manual; so a COPIA que
+// vai pro servidor recebe o carimbo.
+const HOJE_ISO = new Date().toISOString().slice(0, 10);
+const RE_BUILD_DATE = /(define\('POLARIS_BUILD_DATE',\s*')(\d{4}-\d{2}-\d{2})('\))/g;
+
+function carimbarBuildDate(caminhoNoPacote) {
+  const txt = fs.readFileSync(caminhoNoPacote, 'utf8');
+  const quantos = (txt.match(RE_BUILD_DATE) || []).length;
+  // Uma ocorrencia exata. Zero significa que a constante mudou de forma e o
+  // carimbo passaria em silencio; mais de uma, que ha duas fontes de verdade.
+  // Nos dois casos o montador recusa, como faz com dependencia faltando.
+  if (quantos !== 1) {
+    console.error(`MONTAGEM RECUSADA:\n  esperava 1 define de POLARIS_BUILD_DATE em polaris.php, achei ${quantos}`);
+    process.exit(1);
+  }
+  fs.writeFileSync(caminhoNoPacote, txt.replace(RE_BUILD_DATE, `$1${HOJE_ISO}$3`));
+}
+
 for (const [origem, dentroDoPacote] of CONTEUDO) {
   const alvo = path.join(destinoRaiz, dentroDoPacote);
   fs.mkdirSync(path.dirname(alvo), { recursive: true });
   fs.copyFileSync(path.join(RAIZ, origem), alvo);
+  if (origem === 'polaris.php') carimbarBuildDate(alvo);
   linhas.push([dentroDoPacote, fs.statSync(alvo).size]);
 }
 fs.writeFileSync(path.join(destinoRaiz, 'MANIFESTO.txt'),
   linhas.map(([f, n]) => f.padEnd(42) + String(n).padStart(9)).join('\n') + '\n');
+
+// ---------------------------------------------------------------- o LEIA
+// Ate aqui o pacote saia com o MANIFESTO (o que tem dentro) e nada sobre
+// ONDE cada coisa vai — isso vivia na cabeca de quem montou. O montador ja
+// sabe o destino de cada arquivo, porque e a terceira coluna do CONTEUDO;
+// escrever isso num arquivo custa nada e e a diferenca entre subir com
+// roteiro e subir de memoria.
+const versaoPhp = (fs.readFileSync(path.join(RAIZ, 'polaris.php'), 'utf8')
+  .match(/define\('POLARIS_VERSION',\s*'([^']+)'\)/) || [, '?'])[1];
+
+const porDestino = new Map();
+for (const [, dentro, destino] of CONTEUDO) {
+  if (!porDestino.has(destino)) porDestino.set(destino, []);
+  porDestino.get(destino).push(dentro);
+}
+
+const leia = [];
+leia.push(`# Pacote ${versao} — como subir e como conferir`);
+leia.push('');
+leia.push(`Versao do polaris.php: **${versaoPhp}**  ·  build carimbado: **${HOJE_ISO}**`);
+leia.push('');
+leia.push('O rodape da tela de entrada mostra essas duas linhas. Se depois do');
+leia.push(`upload ele nao disser \`${versaoPhp} · build ${HOJE_ISO}\`, o arquivo que subiu`);
+leia.push('nao e este — confira antes de testar qualquer outra coisa.');
+leia.push('');
+leia.push('## 1. Onde vai cada arquivo');
+leia.push('');
+for (const [destino, arquivos] of porDestino) {
+  leia.push(`**${destino}**`);
+  leia.push('');
+  for (const a of arquivos) leia.push(`- \`${a}\``);
+  leia.push('');
+}
+leia.push('> `htaccess.txt` sobe renomeado para `.htaccess` (o ponto na frente some');
+leia.push('> em muitos gerenciadores de arquivo, por isso ele viaja sem o ponto).');
+leia.push('');
+leia.push('## 2. O que TEM que ja estar no servidor');
+leia.push('');
+leia.push('Nao vai no pacote por peso. Se algum destes faltar, o app sobe quebrado');
+leia.push('e o erro nao aparece no upload — aparece na cara do usuario.');
+leia.push('');
+for (const d of declarados) leia.push(`- [ ] \`${d}\``);
+leia.push('');
+leia.push('## 3. Conferencia, um teste por vez');
+leia.push('');
+leia.push('Cada item e uma coisa so, com um resultado observavel. Se um falhar,');
+leia.push('pare nele: os de baixo dependem dos de cima.');
+leia.push('');
+const passos = [
+  ['A API responde', 'Abra `SEU-SITE/api/polaris.php` no navegador.', 'Vem um JSON de erro pedindo HTTPS ou token — **nao** uma pagina em branco nem erro 500. Pagina em branco quase sempre e require faltando; olhe o log de erro do PHP.'],
+  ['A versao certa subiu', 'Abra `SEU-SITE/index.html` e olhe o rodape, sem entrar.', `Deve dizer \`${versaoPhp} · build ${HOJE_ISO}\`. Data diferente = arquivo antigo no ar.`],
+  ['A tela abre', 'Na mesma pagina, sem fazer login.', 'A tela de entrada aparece inteira. Se ficar em "Carregando…", abra o console do navegador — quase sempre e o index.html que nao subiu completo.'],
+  ['Entrar funciona', 'Entre com o seu token.', 'Cai no Painel. Token errado tem que ser recusado pelo servidor, nao aceito pela tela.'],
+  ['O preco aparece', 'Menu → busca (Ctrl K) → "Meu plano".', 'O plano atual mostra o valor em real logo abaixo do nome, e cada plano da lista mostra `R$ 39,90/mês`, `R$ 84,90/mês`, `R$ 139,90/mês`. O plano gratuito diz "Sem custo mensal" — nao um travessao.'],
+  ['A landing abre', 'Abra `SEU-SITE/landing.html`.', 'As quatro imagens carregam (o urso no topo, o de seguranca, o de suporte e o simbolo do menu). Nenhum quadrado vazio.'],
+  ['A landing leva ao funil', 'Na landing, clique em "Criar uma conta", volte, clique em "Assinar um plano", volte, clique em "Termo de Uso".', 'Levam a `/cadastro.php`, `/planos.html` e `/termos`. Nenhum recarrega a propria pagina — isso e o link morto voltando.'],
+  ['O funil de compra abre', 'Em `/planos.html`, clique em "Comprar" num plano.', 'O overlay de checkout abre e pede os dados. (Ir ate o pagamento de verdade e o passo seguinte, com chave de producao.)'],
+  ['O guia abre', 'Abra `SEU-SITE/guias/app-guia-completo.html`.', 'A pagina abre. Ela e citada de dentro do app.'],
+  ['O atalho do master', 'Abra `SEU-SITE/master/`.', 'Redireciona. Antes deste pacote dava 404 nesta linha do projeto.'],
+  ['O nucleo nao trava', 'Entre e abra a Chamada com o Polaris.', 'A capa de abertura sai sozinha. Se o video nao carregar, ela sai em 8 segundos assim mesmo — o que nao pode e a capa ficar para sempre.'],
+  ['Nada estourou na largura', 'Abra o app no celular, retrato.', 'Nenhuma barra de rolagem horizontal, e da pra acertar todos os botoes com o dedo.'],
+];
+passos.forEach(([titulo, comoTestar, oQueEsperar], i) => {
+  leia.push(`### ${i + 1}. ${titulo}`);
+  leia.push('');
+  leia.push(`**Como:** ${comoTestar}`);
+  leia.push('');
+  leia.push(`**Esperado:** ${oQueEsperar}`);
+  leia.push('');
+});
+leia.push('## 4. O que este pacote NAO resolve');
+leia.push('');
+leia.push('- **Chaves reais.** O `config.php` fica fora do repositorio e fora do');
+leia.push('  pacote, de proposito. Chave de Mercado Pago, senha de app do Gmail e');
+leia.push('  afins se escrevem direto nele, no servidor.');
+leia.push('- **O primeiro pagamento de verdade.** Nada aqui prova que a cobranca');
+leia.push('  fecha ponta a ponta; so uma compra real prova.');
+leia.push('- **Os servicos Node** (Live Location e Jogos). Eles nao sobem por');
+leia.push('  cPanel — rodam a parte e tem roteiro proprio, no LEIA-LIVE-LOCATION.md.');
+leia.push('');
+fs.writeFileSync(path.join(destinoRaiz, 'LEIA-COMO-SUBIR-E-TESTAR.md'), leia.join('\n'));
 
 console.log(`pacote ${versao} montado em ${destinoRaiz}`);
 console.log('');
@@ -205,5 +349,6 @@ console.log('');
 console.log('JA NO SERVIDOR (checklist do LEIA, nao vai no zip)');
 declarados.forEach((d) => console.log('  ' + d));
 console.log('');
+console.log('POLARIS_BUILD_DATE carimbado no pacote: ' + HOJE_ISO + '  (aparece no rodape da tela de entrada)');
 console.log('fecho de require conferido: ' + [...fecho].sort().join(', '));
 console.log('assets do app conferidos:   ' + assetsDoApp().length + ' referencias, todas cobertas');

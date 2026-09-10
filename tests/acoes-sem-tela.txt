@@ -20,7 +20,6 @@ guia_verificar_acesso
 jogo_verificar_acesso
 live_location_verificar_acesso
 atualizar_localizacao
-versao
 
 #  2. FERRAMENTAS SEM TELA — o backend existe e funciona, mas só dá pra
 #     chamar por fora (curl, outro cliente). Nenhuma tem botão.

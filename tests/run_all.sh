@@ -76,6 +76,9 @@ rodar "Vídeos do núcleo"               tests/nucleo_video_test.sh
 rodar "Funil de venda"                 tests/funil_venda_test.sh
 rodar "Alvos de toque e cabeçalho"    tests/alvos_toque_test.sh
 rodar "Log de webhook"                 tests/webhook_log_test.sh
+rodar "Landing do funil"               tests/landing_test.sh
+rodar "Preço do plano na tela"        tests/preco_plano_test.sh
+rodar "Versão e data de build"        tests/versao_build_test.sh
 
 echo ""
 echo "================= RESUMO ================="

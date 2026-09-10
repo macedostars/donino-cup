@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Qual versão está de fato no ar?
+#
+# O polaris.php declara POLARIS_VERSION e POLARIS_BUILD_DATE desde sempre, e
+# o comentário em cima delas diz, com todas as letras, que servem pro "rodapé
+# do app e no endpoint 'versao' — nunca mais fica dúvida de qual código está
+# rodando de fato no servidor". O endpoint existia. O rodapé nunca foi feito.
+# Pra saber a versão era preciso abrir o PHP no servidor por FTP.
+#
+# E a data era pior que ausente: '2026-07-30' escrita à mão, seis semanas
+# depois do dia 30/07, em constante que só muda se alguém lembrar. Data
+# errada num rodapé parece confirmação de deploy. Agora quem carimba é o
+# montador, que é quem sabe o dia em que o pacote foi fechado.
+#
+# Uso: bash tests/versao_build_test.sh
+
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+FONTE="$RAIZ/index-integrado.html"
+MONTADOR="$RAIZ/ferramentas/montar-pacote.js"
+
+echo "=== O servidor responde a versão, e sem exigir token ==="
+# É de propósito que não exija: a tela de ENTRADA precisa mostrar a versão
+# antes de qualquer login, que é justamente quando se confere um deploy.
+subir_polaris 8832 || { echo "FALHA: fixture não subiu"; exit 1; }
+trap derrubar_polaris EXIT
+
+SEM_TOKEN="$(curl -s -X POST "$BASE/api/polaris.php" -H 'X-Forwarded-Proto: https' \
+              -H 'Content-Type: application/json' -d '{"acao":"versao"}')"
+VERSAO_PHP="$(grep -o "define('POLARIS_VERSION', '[^']*'" "$RAIZ/polaris.php" | grep -o "v[0-9.]*")"
+check "responde sem token"       "$VERSAO_PHP" "$(echo "$SEM_TOKEN" | campo versao)"
+check "e manda a data de build"  "sim"         "$(echo "$SEM_TOKEN" | campo build | grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' && echo sim || echo nao)"
+
+echo ""
+echo "=== A tela de entrada pede e desenha ==="
+check "a tela pede a versão"        "1" "$(grep -c 'acao: "versao"' "$FONTE")"
+check "guarda o que veio"           "1" "$(grep -c 'const \[versaoServidor, setVersaoServidor\]' "$FONTE")"
+check "desenha versão e build"      "1" "$(grep -c 'versaoServidor.versao} · build {versaoServidor.build' "$FONTE")"
+check "e sem token, como o endpoint" "0" "$(grep -A4 'acao: "versao"' "$FONTE" | grep -c 'X-Polaris-Token')"
+check "chegou no compilado"         "sim" "$(grep -q 'versaoServidor' "$RAIZ/index.html" && echo sim || echo nao)"
+
+echo ""
+echo "=== O montador carimba a data, o repositório não muda ==="
+ler_build() { grep -o "define('POLARIS_BUILD_DATE', '[^']*'" "$1" | grep -o '[0-9-]\{10\}'; }
+ANTES="$(ler_build "$RAIZ/polaris.php")"
+SOMA_ANTES="$(md5sum "$RAIZ/polaris.php" | cut -d' ' -f1)"
+SAIDA="$(mktemp -d)"
+node "$MONTADOR" teste "$SAIDA" > /dev/null 2>&1
+HOJE="$(date -u +%F)"
+check "pacote carimbado com hoje"  "$HOJE"  "$(ler_build "$SAIDA/pacote/api/polaris.php")"
+# O carimbo é só na cópia. Se ele escrevesse no repositório, cada montagem
+# viraria uma alteração de código a mais pra revisar — e a data do repo
+# passaria a ser a do último build, não a da última edição de verdade.
+check "repositório com a data antiga" "$ANTES" "$(ler_build "$RAIZ/polaris.php")"
+check "e o arquivo do repo intacto"   "$SOMA_ANTES" "$(md5sum "$RAIZ/polaris.php" | cut -d' ' -f1)"
+rm -rf "$SAIDA"
+
+echo ""
+echo "=== E RECUSA carimbar no escuro ==="
+# Se a constante mudar de forma (ou virar duas), um carimbo silencioso
+# escreveria a data em lugar nenhum e o rodapé mentiria com cara de verdade.
+CLONE="$(mktemp -d)"; cp -r "$RAIZ"/. "$CLONE/" 2>/dev/null
+sed -i "s/define('POLARIS_BUILD_DATE', '[0-9-]*')/define(\"POLARIS_BUILD_DATE\", \"2026-01-01\")/" "$CLONE/polaris.php"
+SAIDA2="$(mktemp -d)"
+POLARIS_RAIZ="$CLONE" node "$MONTADOR" teste "$SAIDA2" > /dev/null 2>&1
+check "constante sumiu: recusou" "1" "$?"
+rm -rf "$CLONE" "$SAIDA2"
+
+CLONE2="$(mktemp -d)"; cp -r "$RAIZ"/. "$CLONE2/" 2>/dev/null
+sed -i "s|^if (!defined('POLARIS_BUILD_DATE')).*|&\nif (!defined('X')) define('POLARIS_BUILD_DATE', '2026-01-01');|" "$CLONE2/polaris.php"
+SAIDA3="$(mktemp -d)"
+POLARIS_RAIZ="$CLONE2" node "$MONTADOR" teste "$SAIDA3" > /dev/null 2>&1
+check "duas fontes de verdade: recusou" "1" "$?"
+rm -rf "$CLONE2" "$SAIDA3"
+
+resumo "Versão e data de build"
