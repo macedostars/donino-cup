@@ -732,6 +732,46 @@ function polaris_monetizze_vendas() {
 // api/core/router.php (POLARIS_CORE_BACKEND_AI_URL).
 if (!defined('MERCADOPAGO_API_BASE')) { define('MERCADOPAGO_API_BASE', 'https://api.mercadopago.com'); }
 
+// --- Host público do site (para back_urls e notification_url). ---
+// ANTES isto era $_SERVER['HTTP_HOST'] direto, e isso quebra de dois
+// jeitos que só aparecem em produção:
+//   1. HTTP_HOST é o que o NAVEGADOR mandou. Se a pessoa entrou por
+//      "www.starspolaris.com" e o certificado/redirecionamento canônico
+//      é "starspolaris.com" (ou vice-versa), a preferência nasce com
+//      back_urls apontando pra um host que redireciona — e o retorno
+//      depois do pagamento cai numa página que não confirma nada.
+//   2. Pior: notification_url segue o MESMO host. Host errado = o
+//      webhook da MercadoPago nunca chega aqui = pagou e não liberou.
+//      É exatamente a classe de falha que já custou um cliente preso
+//      em 'pendente_pagamento'.
+// Agora a ordem é: constante explícita > ALLOWED_ORIGIN (que o config.php
+// já obriga a ter, e que JÁ é o domínio canônico usado no CORS) >
+// HTTP_HOST > último recurso fixo. Só cai em HTTP_HOST se o config.php
+// não disser qual é o domínio.
+function polaris_mp_host_publico() {
+    if (defined('POLARIS_HOST_PUBLICO') && trim(POLARIS_HOST_PUBLICO) !== '') {
+        return trim(POLARIS_HOST_PUBLICO);
+    }
+    if (defined('ALLOWED_ORIGIN') && trim(ALLOWED_ORIGIN) !== '') {
+        $hostOrigem = parse_url(trim(ALLOWED_ORIGIN), PHP_URL_HOST);
+        if (is_string($hostOrigem) && $hostOrigem !== '') return $hostOrigem;
+    }
+    return $_SERVER['HTTP_HOST'] ?? 'starspolaris.com';
+}
+
+// --- Qual ambiente da MercadoPago a credencial deste config.php abre. ---
+// Token que começa com "TEST-" é credencial de TESTE. A MercadoPago
+// devolve DOIS links pra toda preferência: init_point (produção) e
+// sandbox_init_point (teste). Uma preferência criada com credencial de
+// TESTE só abre no link de SANDBOX — abrir o init_point de produção dá
+// exatamente o sintoma "a página vai pra lugar nenhum", porque aquela
+// preferência não existe no ambiente de produção.
+// Nunca devolve o token, só o rótulo do ambiente.
+function polaris_mp_ambiente() {
+    if (!polaris_conector_configurado('MERCADOPAGO_ACCESS_TOKEN')) return 'nao_configurado';
+    return strpos(MERCADOPAGO_ACCESS_TOKEN, 'TEST-') === 0 ? 'teste' : 'producao';
+}
+
 // Cria uma preferência de pagamento (Checkout Pro) — devolve a URL pra
 // redirecionar a pessoa. $externalReference é o que volta no webhook
 // depois do pagamento — formato usado neste projeto: "slug:plano".
@@ -747,7 +787,7 @@ function polaris_mp_criar_preferencia($externalReference, $valorReais, $descrica
     if (!polaris_conector_configurado('MERCADOPAGO_ACCESS_TOKEN')) {
         return ['ok' => false, 'erro' => 'MercadoPago ainda não configurado — adicione MERCADOPAGO_ACCESS_TOKEN no config.php'];
     }
-    $hostAtual = $_SERVER['HTTP_HOST'] ?? 'starspolaris.com';
+    $hostAtual = polaris_mp_host_publico();
     $corpoPreferencia = [
         'items' => $itens ?: [['title' => $descricao, 'quantity' => 1, 'unit_price' => (float) $valorReais, 'currency_id' => 'BRL']],
         'external_reference' => $externalReference,
@@ -780,7 +820,62 @@ function polaris_mp_criar_preferencia($externalReference, $valorReais, $descrica
     if ($codigoHttp !== 201 || empty($dados['init_point'])) {
         return ['ok' => false, 'erro' => 'MercadoPago recusou a criação da preferência (HTTP ' . $codigoHttp . ')', 'detalhe' => $dados];
     }
-    return ['ok' => true, 'url_pagamento' => $dados['init_point'], 'preference_id' => $dados['id'] ?? null];
+    // Escolhe o link do MESMO ambiente da credencial que criou a
+    // preferência (veja polaris_mp_ambiente). Antes daqui saía sempre
+    // init_point; com credencial de teste isso entrega um link de
+    // produção pra uma preferência que só existe no sandbox — a página
+    // abre e não leva a lugar nenhum.
+    $ambiente = polaris_mp_ambiente();
+    $linkSandbox = $dados['sandbox_init_point'] ?? null;
+    $urlEscolhida = ($ambiente === 'teste' && $linkSandbox) ? $linkSandbox : $dados['init_point'];
+    return [
+        'ok' => true,
+        'url_pagamento' => $urlEscolhida,
+        // Mantidos os dois com o nome que a própria MercadoPago usa: quando
+        // algo não abrir, dá pra comparar link com ambiente sem adivinhar.
+        'init_point' => $dados['init_point'],
+        'sandbox_init_point' => $linkSandbox,
+        'ambiente' => $ambiente,
+        'preference_id' => $dados['id'] ?? null,
+    ];
+}
+
+// --- Consulta uma preferência já criada (diagnóstico). ---
+// Quando um link de pagamento "não vai a lugar nenhum", a resposta está
+// aqui: a própria MercadoPago diz em qual conta a preferência nasceu, se
+// expirou, e pra onde ela devolve a pessoa depois. Só leitura — nunca
+// cria nem cobra nada. Devolve os campos que importam; o token nunca sai
+// desta função.
+function polaris_mp_consultar_preferencia($preferenceId) {
+    if (!polaris_conector_configurado('MERCADOPAGO_ACCESS_TOKEN')) {
+        return ['ok' => false, 'erro' => 'MercadoPago ainda não configurado — adicione MERCADOPAGO_ACCESS_TOKEN no config.php'];
+    }
+    $preferenceId = trim((string) $preferenceId);
+    if ($preferenceId === '') {
+        return ['ok' => false, 'erro' => 'Informe o preference_id (ou o link inteiro do checkout).'];
+    }
+    $ch = curl_init(MERCADOPAGO_API_BASE . '/checkout/preferences/' . urlencode($preferenceId));
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20,
+        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . MERCADOPAGO_ACCESS_TOKEN],
+    ]);
+    $resposta = curl_exec($ch);
+    $codigoHttp = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    $dados = json_decode($resposta, true);
+    if ($codigoHttp === 404) {
+        return [
+            'ok' => false,
+            'erro' => 'A MercadoPago não encontrou essa preferência NA CONTA DESTE config.php (HTTP 404). '
+                    . 'Isso acontece quando o link foi criado com outra credencial (outra conta, ou credencial de '
+                    . 'teste e você está consultando com a de produção) — o link continua existindo, mas não é desta conta.',
+            'ambiente_desta_credencial' => polaris_mp_ambiente(),
+        ];
+    }
+    if ($codigoHttp !== 200 || !is_array($dados)) {
+        return ['ok' => false, 'erro' => 'MercadoPago recusou a consulta da preferência (HTTP ' . $codigoHttp . ')', 'detalhe' => $dados];
+    }
+    return ['ok' => true, 'preferencia' => $dados, 'ambiente_desta_credencial' => polaris_mp_ambiente()];
 }
 
 // --- Pix dinâmico (Fase 2, 3.0-pay): cobrança direta via Payments API
@@ -799,7 +894,7 @@ function polaris_mp_criar_pagamento_pix($slug, $planoOuVazio, $valorReais, $desc
     if (!polaris_conector_configurado('MERCADOPAGO_ACCESS_TOKEN')) {
         return ['ok' => false, 'erro' => 'MercadoPago ainda não configurado — adicione MERCADOPAGO_ACCESS_TOKEN no config.php'];
     }
-    $hostAtual = $_SERVER['HTTP_HOST'] ?? 'starspolaris.com';
+    $hostAtual = polaris_mp_host_publico();
     $ch = curl_init(MERCADOPAGO_API_BASE . '/v1/payments');
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 20,
@@ -848,7 +943,7 @@ function polaris_mp_criar_pagamento_cartao($slug, $planoOuVazio, $valorReais, $d
     if (!polaris_conector_configurado('MERCADOPAGO_ACCESS_TOKEN')) {
         return ['ok' => false, 'erro' => 'MercadoPago ainda não configurado — adicione MERCADOPAGO_ACCESS_TOKEN no config.php'];
     }
-    $hostAtual = $_SERVER['HTTP_HOST'] ?? 'starspolaris.com';
+    $hostAtual = polaris_mp_host_publico();
     $ch = curl_init(MERCADOPAGO_API_BASE . '/v1/payments');
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 20,

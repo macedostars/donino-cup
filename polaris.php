@@ -65,7 +65,7 @@ ini_set('log_errors', '1');
 // --- VERSÃO: atualiza aqui a cada entrega. É o que aparece no rodapé
 // do app e no endpoint 'versao' — nunca mais fica dúvida de qual
 // código está rodando de fato no servidor. ---
-if (!defined('POLARIS_VERSION')) define('POLARIS_VERSION', 'v2.6.0');
+if (!defined('POLARIS_VERSION')) define('POLARIS_VERSION', 'v2.6.1');
 if (!defined('POLARIS_BUILD_DATE')) define('POLARIS_BUILD_DATE', '2026-07-30');
 
 // --- Captura qualquer erro fatal do PHP e registra no log, em vez de
@@ -2545,6 +2545,125 @@ if (($body['acao'] ?? '') === 'mp_criar_link_pagamento') {
 // todo mundo, mesma categoria de 'historico_gastos'/'saldos_apis'), mas
 // mantido 'admin' por consistência com o resto de Pay — mesmo padrão de
 // 'mp_criar_link_pagamento', sem criar uma exceção nova sozinha. ---
+// --- DIAGNÓSTICO de um link de pagamento que "não vai a lugar nenhum"
+// (admin). Pergunta pra própria MercadoPago o que ela sabe sobre aquela
+// preferência e traduz pra português. Só leitura: não cria, não cobra,
+// não cancela nada. Aceita tanto o preference_id quanto o link inteiro
+// do checkout colado da barra de endereço.
+// Existe porque, sem isto, um link morto tem 4 causas possíveis
+// (credencial de teste, preferência expirada, conta diferente, back_urls
+// num host que não é o site) e nenhuma delas dá pra distinguir olhando
+// a URL — só a resposta da MercadoPago separa uma da outra. ---
+if (($body['acao'] ?? '') === 'mp_diagnosticar_link') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin diagnostica links de pagamento.']);
+        exit;
+    }
+    $entradaDiag = trim((string) ($body['link_ou_id'] ?? ''));
+    // Aceita o link inteiro: pega o pref_id de dentro da query string.
+    if (strpos($entradaDiag, 'pref_id=') !== false) {
+        $consultaDiag = parse_url($entradaDiag, PHP_URL_QUERY);
+        parse_str((string) $consultaDiag, $paresDiag);
+        $entradaDiag = trim((string) ($paresDiag['pref_id'] ?? $entradaDiag));
+    }
+    if ($entradaDiag === '') {
+        echo json_encode(['ok' => false, 'erro' => 'Cole o link do checkout ou o preference_id.']);
+        exit;
+    }
+    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+    require_once __DIR__ . '/conectores.php';
+    $respostaDiag = polaris_mp_consultar_preferencia($entradaDiag);
+    polaris_registrar_auditoria($currentUserSlug, 'mp_diagnosticar_link', $entradaDiag);
+    if (!($respostaDiag['ok'] ?? false)) {
+        echo json_encode($respostaDiag);
+        exit;
+    }
+
+    $pref = $respostaDiag['preferencia'];
+    $ambienteCredencial = $respostaDiag['ambiente_desta_credencial'];
+    $hostEsperadoDiag = polaris_mp_host_publico();
+    $achadosDiag = [];
+
+    // 1. Ambiente: o sintoma clássico de "abre e não acontece nada".
+    if ($ambienteCredencial === 'teste') {
+        $achadosDiag[] = [
+            'gravidade' => 'bloqueia',
+            'texto' => 'O config.php deste servidor está com credencial de TESTE (o token começa com TEST-). '
+                     . 'Uma preferência criada assim só abre no link de sandbox. Se você abriu o link de '
+                     . 'www.mercadopago.com.br, ele não leva a lugar nenhum mesmo — é o link do outro ambiente. '
+                     . 'Para cobrar de verdade, troque por credencial de PRODUÇÃO no config.php.',
+            'link_certo_para_esta_credencial' => $pref['sandbox_init_point'] ?? null,
+        ];
+    }
+
+    // 2. Expiração — a MercadoPago recusa sozinha depois do prazo.
+    $expiraEmDiag = $pref['expiration_date_to'] ?? null;
+    if (!empty($pref['expires']) && $expiraEmDiag) {
+        $quandoDiag = strtotime($expiraEmDiag);
+        if ($quandoDiag !== false && $quandoDiag < time()) {
+            $achadosDiag[] = [
+                'gravidade' => 'bloqueia',
+                'texto' => 'Esta preferência EXPIROU em ' . date('d/m/Y H:i', $quandoDiag) . '. '
+                         . 'Links de checkout único nascem com 7 dias de prazo por padrão. Gere um link novo.',
+            ];
+        }
+    }
+
+    // 3. back_urls / notification_url apontando pra fora do site.
+    // É o que faz "paguei e não liberou": webhook que nunca chega.
+    $notificacaoDiag = $pref['notification_url'] ?? '';
+    $hostNotificacaoDiag = $notificacaoDiag ? parse_url($notificacaoDiag, PHP_URL_HOST) : null;
+    if ($hostNotificacaoDiag && strcasecmp($hostNotificacaoDiag, $hostEsperadoDiag) !== 0) {
+        $achadosDiag[] = [
+            'gravidade' => 'bloqueia',
+            'texto' => 'A preferência avisa o pagamento em "' . $hostNotificacaoDiag . '", mas o site é "'
+                     . $hostEsperadoDiag . '". O webhook não chega e o pagamento não libera o plano. '
+                     . 'Links gerados a partir de agora já saem com o host certo; este aqui não dá pra consertar, gere outro.',
+        ];
+    }
+    if (empty($notificacaoDiag)) {
+        $achadosDiag[] = [
+            'gravidade' => 'bloqueia',
+            'texto' => 'Esta preferência foi criada SEM notification_url. Mesmo que a pessoa pague, nada avisa o Polaris — o plano não libera sozinho.',
+        ];
+    }
+
+    // 4. external_reference: é por ele que o webhook sabe quem pagou o quê.
+    if (trim((string) ($pref['external_reference'] ?? '')) === '') {
+        $achadosDiag[] = [
+            'gravidade' => 'atencao',
+            'texto' => 'Sem external_reference: se alguém pagar, o webhook não sabe de qual conta é o pagamento.',
+        ];
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'veredito' => empty($achadosDiag)
+            ? 'A preferência existe nesta conta, está válida e aponta pro host certo. Se mesmo assim a página não abre, '
+              . 'o problema está do lado da conta MercadoPago (conta de vendedor não liberada para receber, ou você está '
+              . 'tentando pagar logado NA MESMA conta que cobra — a MercadoPago não deixa pagar pra si mesmo).'
+            : 'Encontrei ' . count($achadosDiag) . ' problema(s) nesta preferência.',
+        'achados' => $achadosDiag,
+        'ambiente_desta_credencial' => $ambienteCredencial,
+        'host_do_site' => $hostEsperadoDiag,
+        'resumo' => [
+            'preference_id' => $pref['id'] ?? null,
+            'collector_id' => $pref['collector_id'] ?? null,
+            'external_reference' => $pref['external_reference'] ?? null,
+            'expira' => !empty($pref['expires']),
+            'expira_em' => $expiraEmDiag,
+            'notification_url' => $notificacaoDiag,
+            'back_urls' => $pref['back_urls'] ?? null,
+            'init_point' => $pref['init_point'] ?? null,
+            'sandbox_init_point' => $pref['sandbox_init_point'] ?? null,
+            'itens' => array_map(function ($i) {
+                return ['titulo' => $i['title'] ?? '', 'qtd' => $i['quantity'] ?? null, 'valor' => $i['unit_price'] ?? null];
+            }, $pref['items'] ?? []),
+        ],
+    ]);
+    exit;
+}
+
 if (($body['acao'] ?? '') === 'mp_listar_links_pagamento') {
     if (!$currentUserIsAdmin) {
         echo json_encode(['ok' => false, 'erro' => 'Só o admin lista links de pagamento.']);

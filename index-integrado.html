@@ -9964,6 +9964,13 @@ function CobrancasView({ T, token }) {
   const [ckItens, setCkItens] = useState([{ titulo: "", quantidade: 1, valor_unitario: "" }]);
   const [ckDias, setCkDias] = useState("7");
 
+  // Diagnóstico de link morto: o campo aceita o link inteiro colado da
+  // barra de endereço, porque é assim que ele chega quando alguém avisa
+  // que "não abriu".
+  const [dgEntrada, setDgEntrada] = useState("");
+  const [dgOcupado, setDgOcupado] = useState(false);
+  const [dgResultado, setDgResultado] = useState(null);
+
   const chamar = async (corpo) => {
     const resp = await fetch(POLARIS_API_URL, {
       method: "POST",
@@ -9972,6 +9979,14 @@ function CobrancasView({ T, token }) {
     });
     try { return await resp.json(); }
     catch (e) { throw new Error("O servidor respondeu algo que não é JSON (HTTP " + resp.status + ")."); }
+  };
+
+  const diagnosticar = async () => {
+    if (!dgEntrada.trim()) return;
+    setDgOcupado(true); setDgResultado(null);
+    try { setDgResultado(await chamar({ acao: "mp_diagnosticar_link", link_ou_id: dgEntrada.trim() })); }
+    catch (e) { setDgResultado({ ok: false, erro: e.message }); }
+    setDgOcupado(false);
   };
 
   const carregar = async () => {
@@ -10296,13 +10311,21 @@ function CobrancasView({ T, token }) {
               </button>
             </div>
           )}
-          {(resultado.init_point || resultado.link) && (
+          {/* url_pagamento é o nome que polaris_mp_criar_preferencia() devolve.
+              Esta tela só olhava init_point/link, que a API nunca mandou — o
+              link ficava invisível mesmo com a cobrança criada. */}
+          {(resultado.url_pagamento || resultado.init_point || resultado.link) && (
             <div style={{ marginBottom: T.esp.sm }}>
               <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, marginBottom: T.esp.xs }}>link:</div>
-              <a href={resultado.init_point || resultado.link} target="_blank" rel="noreferrer"
+              <a href={resultado.url_pagamento || resultado.init_point || resultado.link} target="_blank" rel="noreferrer"
                  className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.accent, wordBreak: "break-all" }}>
-                {resultado.init_point || resultado.link}
+                {resultado.url_pagamento || resultado.init_point || resultado.link}
               </a>
+              {resultado.ambiente === "teste" && (
+                <div style={{ fontSize: T.tam.xs, color: T.accent, marginTop: T.esp.xs, lineHeight: 1.6 }}>
+                  Credencial de TESTE no config.php — este é o link de sandbox. Ele não cobra dinheiro de verdade.
+                </div>
+              )}
             </div>
           )}
 
@@ -10319,6 +10342,70 @@ function CobrancasView({ T, token }) {
           </details>
         </div>
       )}
+
+      {/* Diagnóstico de link que não abre */}
+      <div style={caixa}>
+        <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text, marginBottom: T.esp.xs }}>
+          Um link não abriu?
+        </div>
+        <div style={{ fontSize: T.tam.xs, color: T.faint, lineHeight: 1.7, marginBottom: T.esp.sm }}>
+          Cole o link do checkout (ou só o pref_id). Isto pergunta pra própria MercadoPago o que
+          aconteceu — não cria nem cancela cobrança nenhuma.
+        </div>
+        <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center" }}>
+          <input value={dgEntrada} onChange={(e) => setDgEntrada(e.target.value)}
+                 placeholder="https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=..."
+                 className="polaris-mono"
+                 style={{ flex: "1 1 260px", minWidth: 0, background: T.panel, border: `1px solid ${T.border}`,
+                          borderRadius: T.raio.sm, padding: "10px 12px", color: T.text, fontSize: T.tam.xs, minHeight: 44 }} />
+          <button onClick={diagnosticar} disabled={dgOcupado || !dgEntrada.trim()}
+                  style={{ background: T.accent, border: "none", borderRadius: T.raio.sm, padding: "0 18px",
+                           minHeight: 44, color: "#fff", fontSize: T.tam.sm, fontWeight: 700,
+                           cursor: dgOcupado || !dgEntrada.trim() ? "default" : "pointer",
+                           opacity: dgOcupado || !dgEntrada.trim() ? 0.5 : 1 }}>
+            {dgOcupado ? "Consultando\u2026" : "Diagnosticar"}
+          </button>
+        </div>
+
+        {dgResultado && (
+          <div style={{ marginTop: T.esp.md }}>
+            {dgResultado.ok ? (
+              <>
+                <div style={{ fontSize: T.tam.sm, color: (dgResultado.achados || []).length ? T.error : T.successDot,
+                              lineHeight: 1.7, marginBottom: T.esp.sm }}>
+                  {dgResultado.veredito}
+                </div>
+                {(dgResultado.achados || []).map((a, n) => (
+                  <div key={n} style={{ fontSize: T.tam.sm, color: T.text, lineHeight: 1.7,
+                                        borderLeft: `2px solid ${a.gravidade === "bloqueia" ? T.error : T.accent}`,
+                                        paddingLeft: T.esp.sm, marginBottom: T.esp.sm }}>
+                    {a.texto}
+                    {a.link_certo_para_esta_credencial && (
+                      <div style={{ marginTop: T.esp.xs }}>
+                        <a href={a.link_certo_para_esta_credencial} target="_blank" rel="noreferrer"
+                           className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.accent, wordBreak: "break-all" }}>
+                          {a.link_certo_para_esta_credencial}
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                ))}
+                <details style={{ marginTop: T.esp.sm }}>
+                  <summary className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, cursor: "pointer" }}>
+                    o que a MercadoPago respondeu
+                  </summary>
+                  <pre className="polaris-mono" style={{
+                    fontSize: T.tam.xs, color: T.muted, background: T.panel, border: `1px solid ${T.border}`,
+                    borderRadius: T.raio.sm, padding: T.esp.sm, marginTop: T.esp.sm, overflowX: "auto", lineHeight: 1.5,
+                  }}>{JSON.stringify(dgResultado.resumo, null, 2)}</pre>
+                </details>
+              </>
+            ) : (
+              <div style={{ fontSize: T.tam.sm, color: T.error, lineHeight: 1.7 }}>\u2715 {dgResultado.erro}</div>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Histórico */}
       <div style={caixa}>

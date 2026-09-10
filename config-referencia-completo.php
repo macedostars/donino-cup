@@ -39,6 +39,16 @@
 // memória (já causou bug real de voz nesta base).
 define('ANTHROPIC_API_KEY', 'SUA_CHAVE_REAL_AQUI');
 define('ALLOWED_ORIGIN', 'https://starspolaris.com');
+
+// Host público do site, usado pelas back_urls e pelo notification_url da
+// MercadoPago. OPCIONAL: sem esta linha, o host sai do ALLOWED_ORIGIN
+// acima, que já é o domínio canônico. Só defina se o domínio do CORS e o
+// domínio onde a MercadoPago precisa avisar forem diferentes.
+// O que NÃO é mais usado aqui: $_SERVER['HTTP_HOST'] — ele é o que o
+// navegador mandou. Se a pessoa entra por "www." e o canônico é sem
+// "www.", a preferência nasce avisando o pagamento no host errado, e o
+// webhook nunca chega: pagou e não liberou.
+// define('POLARIS_HOST_PUBLICO', 'starspolaris.com');
 define('CLAUDE_MODEL_HAIKU', 'claude-haiku-4-5-20251001');
 define('CLAUDE_MODEL_SONNET', 'claude-sonnet-5');
 
