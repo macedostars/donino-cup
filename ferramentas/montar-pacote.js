@@ -52,22 +52,22 @@ const CONTEUDO = [
   ['icone-512.png',                    'icone-512.png',                    '3.0/'],
   ['icone-512-maskable.png',           'icone-512-maskable.png',           '3.0/'],
   ['videos/starspolaris-abertura.mp4', 'videos/starspolaris-abertura.mp4', '3.0/videos/'],
-  ['polaris.php',                      'api/polaris.php',                  '3.0/api/'],
-  ['estado.php',                       'api/estado.php',                   '3.0/api/'],
-  ['conectores.php',                   'api/conectores.php',               '3.0/api/'],
+  ['polaris.php',                      'api/polaris.php',                  'raiz E 3.0'],
+  ['estado.php',                       'api/estado.php',                   'raiz E 3.0'],
+  ['conectores.php',                   'api/conectores.php',               'raiz E 3.0'],
   // Dependência de TEMPO DE EXECUÇÃO, não de require: o polaris.php roda
   // este arquivo com proc_open, num sandbox (open_basedir, disable_functions,
   // allow_url_fopen=0, ulimit). Faltando ele, polaris_sandbox_conector()
   // devolve null e o chamador CAI NO CAMINHO DIRETO — a ação do conector
   // roda sem o sandbox, em silêncio. O fallback existe pra hospedagem sem
   // proc_open; worker ausente é indistinguível disso.
-  ['conector-worker.php',              'api/conector-worker.php',          '3.0/api/'],
+  ['conector-worker.php',              'api/conector-worker.php',          'raiz E 3.0'],
   // O próprio polaris.php declara 'api/fases.php' como ARQUIVO PRINCIPAL
   // no painel de diagnóstico (lista tamanho e data de cada um pra conferir
   // se produção bate com o deploy). Declarado principal e nunca enviado: o
   // diagnóstico reportaria 'existe: false' pra sempre. Resolve o config nas
   // duas profundidades — conferido, e coberto por profundidade_config_test.
-  ['fases.php',                        'api/fases.php',                    '3.0/api/'],
+  ['fases.php',                        'api/fases.php',                    'raiz E 3.0'],
   ['guias/app-guia-completo.html',     'guias/app-guia-completo.html',     'raiz do site'],
   // O atalho /master. O código cita master/index.html em três lugares e o
   // arquivo não existia nesta linha do projeto — /master dava 404. Veio da
@@ -81,7 +81,16 @@ const CONTEUDO = [
   // tests/profundidade_config_test.sh, que já cobra essa diferença.
   ['planos.html',                      'planos.html',                      'raiz do site'],
   ['cadastro.php',                     'cadastro.php',                     'raiz do site'],
-  ['checkout_self_service.php',        'api/checkout_self_service.php',    '3.0/api/'],
+  // O MESMO estado.php, uma segunda vez, agora ao lado do cadastro.php.
+  // Não é engano: cadastro.php mora na RAIZ do site (não em api/) e faz
+  //     require_once __DIR__ . '/estado.php'
+  // — ou seja, procura o arquivo NA PRÓPRIA PASTA. O pacote entregava
+  // estado.php só dentro de api/, a conferência de dependência dava por
+  // satisfeita ("está no pacote"), e o cadastro morria com fatal error no
+  // servidor. Presença não é o mesmo que POSIÇÃO, e era só presença que
+  // estava sendo conferida.
+  ['estado.php',                       'estado.php',                       'raiz do site'],
+  ['checkout_self_service.php',        'api/checkout_self_service.php',    'raiz E 3.0'],
   ['termos/index.html',                'termos/index.html',                'raiz do site, pasta termos/'],
   // A PORTA DE ENTRADA do funil. A landing aprovada existia so num zip de
   // materiais, fora de todo repositorio: o funil ia de planos.html pra
@@ -188,6 +197,28 @@ function assetsDaLanding() {
   return [...achados].sort();
 }
 
+// ------------------------------------------------- onde cada coisa ATERRISSA
+// O servidor tem DUAS instalações do mesmo app: a da raiz do site e a de
+// /3.0/. A terceira coluna do CONTEUDO diz em qual (ou nas duas) o arquivo
+// entra; combinada com o caminho dentro do pacote, dá o endereço real.
+//
+//   ['cadastro.php', 'cadastro.php',     'raiz do site'] -> /cadastro.php
+//   ['polaris.php',  'api/polaris.php',  'raiz E 3.0']   -> /api/polaris.php
+//                                                        -> /3.0/api/polaris.php
+function prefixosDoDestino(destino) {
+  const d = destino.toLowerCase();
+  const p = [];
+  if (d.includes('raiz')) p.push('');
+  if (d.includes('3.0')) p.push('3.0/');
+  return p.length ? p : [''];
+}
+
+// Todo endereço em que cada arquivo do pacote vai existir no servidor.
+const ENDERECOS = new Set();
+for (const [, dentro, destino] of CONTEUDO) {
+  for (const pre of prefixosDoDestino(destino)) ENDERECOS.add(pre + dentro);
+}
+
 // ------------------------------------------------------------ conferência
 const enviados = new Set(CONTEUDO.map(([origem]) => origem));
 const declarados = JA_NO_SERVIDOR;
@@ -207,6 +238,33 @@ const fecho = fechoPhp(phpEnviados);
 for (const dep of fecho) {
   if (!fs.existsSync(path.join(RAIZ, dep))) { erros.push(`dependencia PHP nao existe no repositorio: ${dep}`); continue; }
   if (!cobre(dep)) erros.push(`dependencia PHP nem enviada nem declarada: ${dep}  <- e o caso do estado.php`);
+}
+
+// 2b) PRESENCA NAO E POSICAO.
+// A conferencia (2) acima pergunta "este require esta no pacote?". Faltava
+// a metade que importa: "esta na MESMA PASTA de quem o exige?". O require
+// dos PHP deste projeto e sempre __DIR__ . '/x.php' — a PROPRIA pasta,
+// nunca uma busca por caminho.
+//
+// Foi assim que o cadastro quebrou em producao: cadastro.php mora na raiz
+// do site e exige estado.php ao lado; o pacote entregava estado.php so
+// dentro de api/. A regra (2) deu por satisfeita — o arquivo estava no
+// pacote — e o cadastro morreu com fatal error no primeiro visitante.
+// Presenca sem posicao e uma conferencia que responde a pergunta errada.
+for (const [origem, dentro, destino] of CONTEUDO) {
+  if (!origem.endsWith('.php')) continue;
+  const deps = dependenciasPhp(origem);
+  if (!deps.length) continue;
+  for (const pre of prefixosDoDestino(destino)) {
+    const enderecoDele = pre + dentro;
+    const pasta = enderecoDele.includes('/') ? enderecoDele.slice(0, enderecoDele.lastIndexOf('/') + 1) : '';
+    for (const dep of deps) {
+      const precisa = pasta + dep;
+      if (!ENDERECOS.has(precisa)) {
+        erros.push(`${enderecoDele} exige __DIR__/${dep} e o pacote nao entrega '${precisa}' — o arquivo existe no pacote, mas nao na pasta de quem o chama`);
+      }
+    }
+  }
 }
 
 // 3) todo asset que o app pede esta coberto, e existe
@@ -342,6 +400,18 @@ for (const [destino, arquivos] of porDestino) {
   for (const a of arquivos) leia.push(`- \`${a}\``);
   leia.push('');
 }
+leia.push('> **"raiz E 3.0" quer dizer o MESMO arquivo em DOIS lugares.** O pacote');
+leia.push('> traz uma copia so; voce sobe ela duas vezes. `api/polaris.php` vai para');
+leia.push('> `SEU-SITE/api/polaris.php` **e** para `SEU-SITE/3.0/api/polaris.php`.');
+leia.push('> As duas instalacoes rodam de verdade: o funil (planos, cadastro) fala');
+leia.push('> com a da RAIZ, o aplicativo em /3.0/ fala com a dele. Subir so numa');
+leia.push('> deixa a outra com codigo velho — foi assim que o cadastro quebrou.');
+leia.push('');
+leia.push('> `estado.php` aparece duas vezes na lista de proposito: uma dentro de');
+leia.push('> `api/` e outra solta na raiz do site. Nao e engano. O `cadastro.php`');
+leia.push('> mora na raiz (nao em `api/`) e procura o `estado.php` NA PROPRIA PASTA.');
+leia.push('> Sem essa copia, o cadastro morre com erro 500 no primeiro visitante.');
+leia.push('');
 leia.push('> `htaccess.txt` sobe renomeado para `.htaccess` (o ponto na frente some');
 leia.push('> em muitos gerenciadores de arquivo, por isso ele viaja sem o ponto).');
 leia.push('');

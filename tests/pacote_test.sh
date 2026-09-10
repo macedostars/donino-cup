@@ -110,4 +110,41 @@ testar_instalacao() {
 testar_instalacao "Pacote instalado na RAIZ (config 2 níveis acima)" 8908 ""
 testar_instalacao "Pacote instalado na 3.0 (config 3 níveis acima)"  8909 "3.0"
 
+echo ""
+echo "=== Presença não é posição: cada require na pasta de quem chama ==="
+# O cadastro quebrou em produção por causa disso. cadastro.php mora na RAIZ
+# do site (não em api/) e faz require_once __DIR__ . '/estado.php' — a
+# PRÓPRIA pasta. O pacote entregava estado.php só dentro de api/; a
+# conferência de dependência dava por satisfeita ("está no pacote") e o
+# cadastro morria com erro 500 no primeiro visitante.
+RAIZ_PKG="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+MONTADOR_POS="$RAIZ_PKG/ferramentas/montar-pacote.js"
+SAIDA_POS="$(mktemp -d)"
+node "$MONTADOR_POS" teste "$SAIDA_POS" > /dev/null 2>&1
+check "estado.php ao lado do cadastro.php" "sim" \
+  "$([ -f "$SAIDA_POS/pacote/estado.php" ] && echo sim || echo nao)"
+check "e também dentro de api/"            "sim" \
+  "$([ -f "$SAIDA_POS/pacote/api/estado.php" ] && echo sim || echo nao)"
+# planos.html chama '/api/checkout_self_service.php' — caminho absoluto, ou
+# seja a instalação da RAIZ. Entregar só em 3.0/api/ dá 404 no "Comprar".
+check "o checkout vai pra raiz também" "1" \
+  "$(grep -cE "\\['checkout_self_service.php', *'api/checkout_self_service.php', *'raiz" "$MONTADOR_POS")"
+rm -rf "$SAIDA_POS"
+
+echo ""
+echo "=== E o montador RECUSA quando a posição não bate ==="
+CLONE_POS="$(mktemp -d)"; cp -r "$RAIZ_PKG"/. "$CLONE_POS/" 2>/dev/null
+python3 - "$CLONE_POS" <<'PYSED'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1] + '/ferramentas/montar-pacote.js')
+s = p.read_text(encoding='utf-8')
+alvo = "  ['estado.php',                       'estado.php',                       'raiz do site'],\n"
+assert alvo in s, 'a linha do estado.php na raiz sumiu do montador'
+p.write_text(s.replace(alvo, '', 1), encoding='utf-8')
+PYSED
+SAIDA_POS2="$(mktemp -d)"
+POLARIS_RAIZ="$CLONE_POS" node "$CLONE_POS/ferramentas/montar-pacote.js" teste "$SAIDA_POS2" > /dev/null 2>&1
+check "recusou montar (código de saída 1)" "1" "$?"
+rm -rf "$CLONE_POS" "$SAIDA_POS2"
+
 resumo "Pacote de implantação"
