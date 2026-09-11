@@ -80,7 +80,7 @@ ini_set('log_errors', '1');
 // --- VERSÃO: atualiza aqui a cada entrega. É o que aparece no rodapé
 // do app e no endpoint 'versao' — nunca mais fica dúvida de qual
 // código está rodando de fato no servidor. ---
-if (!defined('POLARIS_VERSION')) define('POLARIS_VERSION', 'v2.6.1');
+if (!defined('POLARIS_VERSION')) define('POLARIS_VERSION', 'v2.6.2');
 if (!defined('POLARIS_BUILD_DATE')) define('POLARIS_BUILD_DATE', '2026-07-30');
 
 // --- Captura qualquer erro fatal do PHP e registra no log, em vez de
@@ -5696,9 +5696,25 @@ if (($body['acao'] ?? '') === 'gerar_voz') {
 // próprio histórico mesmo assim. ---
 // Confirma se a pessoa pode mexer no histórico do slug pedido (o próprio,
 // ou o admin em qualquer um, ou o responsável no do próprio filho)
-function polaris_slug_historico_permitido($usuarioSolicitado, $currentUserSlug, $currentUserIsAdmin) {
+// Quem pode ler o histórico de OUTRA pessoa.
+//
+// Era admin. Virou MASTER por ordem de 11/09/2026, e a diferença não é
+// cosmética: 'Gestão de Admins' cria admins comuns, e cada um deles
+// enxergava a conversa privada de todo mundo — inclusive a do dono do
+// sistema. Conversa de titular é dado pessoal; quem lê tem que ser uma
+// pessoa só, não um cargo que se distribui.
+//
+// O que NÃO mudou, de propósito:
+//   - o próprio histórico continua de todo mundo (primeira linha);
+//   - responsável continua lendo o do filho, e isso é o oposto de
+//     vigilância de terceiro: é o dever legal de quem responde por um
+//     menor (art. 14 da LGPD, mesma base que já sustenta a conta infantil).
+//
+// Fail-safe mantido: pedido sem permissão não dá erro, devolve o próprio
+// slug. Nunca vaza o histórico de ninguém por engano.
+function polaris_slug_historico_permitido($usuarioSolicitado, $currentUserSlug, $currentUserIsMaster) {
     if (!$usuarioSolicitado || $usuarioSolicitado === $currentUserSlug) return $currentUserSlug;
-    if ($currentUserIsAdmin) {
+    if ($currentUserIsMaster) {
         foreach (polaris_todos_usuarios() as $infoUsuario) {
             if ($infoUsuario['slug'] === $usuarioSolicitado) return $usuarioSolicitado;
         }
@@ -5713,7 +5729,7 @@ function polaris_slug_historico_permitido($usuarioSolicitado, $currentUserSlug, 
 }
 
 if (($body['acao'] ?? '') === 'historico') {
-    $slugAlvo = polaris_slug_historico_permitido($body['usuario'] ?? null, $currentUserSlug, $currentUserIsAdmin);
+    $slugAlvo = polaris_slug_historico_permitido($body['usuario'] ?? null, $currentUserSlug, $currentUserIsMasterAdmin);
     $arquivoAlvo = POLARIS_SECRETS_DIR . '/memory-' . $slugAlvo . '.enc';
     $historicoCompleto = polaris_read_memory_arquivo($arquivoAlvo);
 
@@ -5745,7 +5761,7 @@ if (($body['acao'] ?? '') === 'historico') {
 // --- Ações sobre uma mensagem específica do histórico: excluir, arquivar,
 // desarquivar, fixar com cor de prioridade. Identificada pelo "ts". ---
 if (in_array($body['acao'] ?? '', ['excluir_mensagem_historico', 'restaurar_mensagem_historico', 'arquivar_mensagem_historico', 'desarquivar_mensagem_historico', 'fixar_mensagem_historico'])) {
-    $slugAlvo = polaris_slug_historico_permitido($body['usuario'] ?? null, $currentUserSlug, $currentUserIsAdmin);
+    $slugAlvo = polaris_slug_historico_permitido($body['usuario'] ?? null, $currentUserSlug, $currentUserIsMasterAdmin);
     $arquivoAlvo = POLARIS_SECRETS_DIR . '/memory-' . $slugAlvo . '.enc';
     $historicoAcao = polaris_read_memory_arquivo($arquivoAlvo);
     $tsAlvo = $body['ts'] ?? null;

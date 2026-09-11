@@ -5891,7 +5891,15 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
 
         {vista === "historico" && (
           <div>
-            {usuarios.length > 0 && (
+            {/* A fileira de pessoas é só do MASTER (ordem de 11/09/2026).
+                A condição espelha exatamente a do backend em
+                polaris_slug_historico_permitido(): master vê todo mundo,
+                responsável vê os filhos (a lista já chega só com eles),
+                e o admin comum — que recebe a lista inteira porque esta
+                mesma ação 'usuarios' serve a Fotos e vídeos e à tela de
+                entrada — não vê aba nenhuma aqui. Sem '!souAdmin' o
+                responsável perderia o seletor do filho junto. */}
+            {usuarios.length > 0 && (souMasterAdmin || !souAdmin) && (
               <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", marginBottom: T.esp.md }}>
                 {usuarios.map((u) => (
                   <button
