@@ -80,7 +80,7 @@ ini_set('log_errors', '1');
 // --- VERSÃO: atualiza aqui a cada entrega. É o que aparece no rodapé
 // do app e no endpoint 'versao' — nunca mais fica dúvida de qual
 // código está rodando de fato no servidor. ---
-if (!defined('POLARIS_VERSION')) define('POLARIS_VERSION', 'v2.6.2');
+if (!defined('POLARIS_VERSION')) define('POLARIS_VERSION', 'v2.6.3');
 if (!defined('POLARIS_BUILD_DATE')) define('POLARIS_BUILD_DATE', '2026-07-30');
 
 // --- Captura qualquer erro fatal do PHP e registra no log, em vez de
@@ -1556,18 +1556,41 @@ function polaris_detectar_ataque_login() {
     }, 0);
 
     if ($falhasDoIp === $limiteFalhas) {
-        // Dispara só uma vez por sequência (na hora exata que bate o limite,
-        // não fica repetindo notificação a cada tentativa extra depois)
+        // somente_master: alerta de segurança é assunto de quem opera o
+        // sistema, não de quem assina. Sem esta flag, ver_notificacoes
+        // entregava o aviso a TODO MUNDO — e o texto carrega o IP de
+        // quem tentou, que é dado pessoal de terceiro exposto pra base
+        // inteira. Ficava feio e era vazamento.
+        //
+        // Dedupe: o disparo é na igualdade exata com o limite, mas a
+        // janela é de 5 minutos — um atacante insistente abre sequência
+        // nova a cada janela e empilhava um aviso por sequência. Oito
+        // cartões idênticos do mesmo IP não informam mais que um; só
+        // enterram o resto do mural. Um aviso por IP por hora basta pra
+        // saber que está acontecendo.
         $todasNotifAlerta = polaris_ler_notificacoes();
-        $todasNotifAlerta[] = [
-            'id' => uniqid(),
-            'titulo' => 'Possível ataque de força bruta',
-            'mensagem' => "O IP {$ip} errou o token {$limiteFalhas} vezes em menos de 5 minutos. Bloqueado automaticamente pelos próximos 5 minutos. Se reconhece esse IP, ignora — senão, vale considerar bloquear ele no cPanel (IP Blocker) de forma permanente.",
-            'tipo' => 'urgente',
-            'ts' => $agora,
-            'lida_por' => [],
-        ];
-        polaris_salvar_notificacoes($todasNotifAlerta);
+        $marcaDoIp = 'bruteforce:' . $ip;
+        $jaAvisadoAgora = false;
+        foreach ($todasNotifAlerta as $notifExistente) {
+            if (($notifExistente['origem'] ?? '') === $marcaDoIp
+                && ($agora - ($notifExistente['ts'] ?? 0)) < 3600) {
+                $jaAvisadoAgora = true;
+                break;
+            }
+        }
+        if (!$jaAvisadoAgora) {
+            $todasNotifAlerta[] = [
+                'id' => uniqid(),
+                'titulo' => 'Possível ataque de força bruta',
+                'mensagem' => "O IP {$ip} errou o token {$limiteFalhas} vezes em menos de 5 minutos. Bloqueado automaticamente pelos próximos 5 minutos. Se reconhece esse IP, ignora — senão, vale considerar bloquear ele no cPanel (IP Blocker) de forma permanente.",
+                'tipo' => 'urgente',
+                'somente_master' => true,
+                'origem' => $marcaDoIp,
+                'ts' => $agora,
+                'lida_por' => [],
+            ];
+            polaris_salvar_notificacoes($todasNotifAlerta);
+        }
     }
 }
 

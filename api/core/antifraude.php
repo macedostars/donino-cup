@@ -71,11 +71,24 @@ function polaris_core_registrar_falha_login() {
     if ($falhasDoIp === POLARIS_CORE_ANTIFRAUDE_LIMITE_FALHAS) {
         $arquivoNotif = polaris_core_notificacoes_arquivo();
         if ($arquivoNotif === false) return;
+        // Mesma regra do polaris.php: somente_master + um aviso por IP
+        // por hora. As duas portas gravam no MESMO arquivo de
+        // notificações, então divergir aqui reabriria o vazamento pela
+        // porta do router.
+        $marcaDoIp = 'bruteforce:' . $ip;
+        foreach (polaris_json_ler($arquivoNotif) as $notifExistente) {
+            if (($notifExistente['origem'] ?? '') === $marcaDoIp
+                && ($agora - ($notifExistente['ts'] ?? 0)) < 3600) {
+                return;
+            }
+        }
         $aviso = [
             'id' => uniqid(),
             'titulo' => 'Possível ataque de força bruta',
             'mensagem' => "O IP {$ip} errou o token " . POLARIS_CORE_ANTIFRAUDE_LIMITE_FALHAS . " vezes em menos de 5 minutos (via router). Bloqueado automaticamente pelos próximos 5 minutos. Se reconhece esse IP, ignora — senão, vale considerar bloquear ele no cPanel (IP Blocker) de forma permanente.",
             'tipo' => 'urgente',
+            'somente_master' => true,
+            'origem' => $marcaDoIp,
             'ts' => $agora,
             'lida_por' => [],
         ];

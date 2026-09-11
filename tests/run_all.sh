@@ -87,6 +87,7 @@ rodar "Arrastar e soltar"              tests/arrastar_soltar_test.sh
 rodar "Conversas: renomear e apagar"    tests/conversas_test.sh
 rodar "Link de pagamento MercadoPago" tests/mercadopago_link_test.sh
 rodar "Privacidade do histórico"    tests/historico_privacidade_test.sh
+rodar "Alerta de segurança"          tests/alerta_seguranca_test.sh
 
 echo ""
 echo "================= RESUMO ================="

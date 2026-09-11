@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# O alerta de ataque não é assunto de quem assina.
+#
+# "Possível ataque de força bruta" aparecia no mural de TODO MUNDO —
+# ver_notificacoes só filtrava 'somente_master', e esse aviso nunca
+# recebeu a flag. Dois problemas num cartão só:
+#
+#   1. Pega mal. Quem paga R$39,90 abre o app e vê alarme de invasão.
+#   2. Pior: a mensagem traz o IP de quem tentou. IP é dado pessoal de
+#      terceiro, servido pra base inteira sem base legal nenhuma.
+#
+# E empilhava: o disparo é na igualdade exata com o limite, mas a janela
+# é de 5 minutos — atacante insistente abre sequência nova a cada janela
+# e ganhava um cartão por sequência.
+#
+# NOTA DE MÉTODO, que custou uma versão errada deste teste:
+# a primeira tentativa provocava o ataque e depois perguntava pela API
+# se cada perfil via o alerta. Os três "não vê" passaram — mas passaram
+# porque o bloqueio por IP já estava valendo e TODO MUNDO tomava 401 do
+# mesmo 127.0.0.1. Verde por motivo errado. O filtro nem chegava a ser
+# exercitado. Agora as duas metades são testadas separadas:
+#   A) o FILTRO, com o mural semeado e nenhum IP bloqueado;
+#   B) a CRIAÇÃO e o dedupe, lidos do arquivo em disco depois do ataque.
+#
+# Uso: bash tests/alerta_seguranca_test.sh
+
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+subir_polaris 8871 || { echo "FALHA: fixture não subiu"; exit 1; }
+trap derrubar_polaris EXIT
+
+# ---------------------------------------------------------------- A
+echo "=== A) O filtro: quem vê o quê (sem ninguém bloqueado) ==="
+cat > "$SEGREDOS/notificacoes.json" <<'JSON'
+[
+  {"id":"n1","titulo":"Possível ataque de força bruta",
+   "mensagem":"O IP 203.0.113.7 errou o token 10 vezes em menos de 5 minutos.",
+   "tipo":"urgente","somente_master":true,"origem":"bruteforce:203.0.113.7",
+   "ts":1757000000,"lida_por":[]},
+  {"id":"n2","titulo":"Aviso normal","mensagem":"Isso é pra todo mundo",
+   "tipo":"aviso","ts":1757000001,"lida_por":[]}
+]
+JSON
+
+alertas_para() {
+  polaris_post "$1" '{"acao":"ver_notificacoes"}' \
+    | php -r '$d=json_decode(stream_get_contents(STDIN),true);
+              $n=0; foreach ($d["notificacoes"] ?? [] as $x)
+                if (strpos($x["titulo"] ?? "", "força bruta") !== false) $n++;
+              echo $n;'
+}
+
+# Trava contra o falso verde de antes: se o perfil nem está autenticando,
+# "não vê o alerta" não prova nada. O aviso normal é a prova de vida.
+for quem in TOKEN_MASTER TOKEN_ADMIN TOKEN_COMUM; do
+  check "$quem está autenticando (prova de vida)" "1" \
+    "$(polaris_post "$quem" '{"acao":"ver_notificacoes"}' | grep -c 'Aviso normal')"
+done
+
+check "master VÊ o alerta"      "1" "$(alertas_para TOKEN_MASTER)"
+check "admin comum NÃO vê"      "0" "$(alertas_para TOKEN_ADMIN)"
+check "assinante NÃO vê"        "0" "$(alertas_para TOKEN_COMUM)"
+
+echo "  --- e o IP não vai junto no corpo da resposta"
+for quem in TOKEN_ADMIN TOKEN_COMUM; do
+  CORPO="$(polaris_post "$quem" '{"acao":"ver_notificacoes"}')"
+  check "$quem não recebe o IP"    "0" "$(echo "$CORPO" | grep -c '203.0.113.7')"
+  check "$quem não recebe o texto" "0" "$(echo "$CORPO" | grep -c 'errou o token')"
+done
+
+# ---------------------------------------------------------------- B
+echo ""
+echo "=== B) A criação: provoca o ataque de verdade ==="
+echo '[]' > "$SEGREDOS/notificacoes.json"
+# 'versao' NAO serve aqui: ela responde antes da checagem de token
+# (HTTP 200 mesmo com token lixo), entao nunca contava falha nenhuma.
+# Precisa de uma acao que exija token de verdade.
+for _ in $(seq 1 8); do
+  polaris_post TOKEN_QUE_NAO_EXISTE '{"acao":"meu_plano"}' > /dev/null
+done
+
+# Lido do DISCO, não pela API: a partir daqui o 127.0.0.1 está bloqueado
+# (é o que o sistema deve fazer), então perguntar pela API devolveria 401
+# pra qualquer perfil e não provaria nada.
+conta_no_disco() {
+  php -r '$n=json_decode(file_get_contents($argv[1]),true) ?: [];
+          $c=0; foreach ($n as $x) if (strpos($x["titulo"] ?? "", "força bruta") !== false) $c++;
+          echo $c;' "$SEGREDOS/notificacoes.json"
+}
+campo_do_alerta() {
+  php -r '$n=json_decode(file_get_contents($argv[1]),true) ?: [];
+          foreach ($n as $x) if (strpos($x["titulo"] ?? "", "força bruta") !== false) {
+            $v = $x[$argv[2]] ?? "AUSENTE";
+            echo is_bool($v) ? ($v?"true":"false") : $v; return; }
+          echo "SEM-ALERTA";' "$SEGREDOS/notificacoes.json" "$1"
+}
+
+check "o alerta foi criado"            "1"    "$(conta_no_disco)"
+check "já nasce somente_master"        "true" "$(campo_do_alerta somente_master)"
+check "e carimbado com a origem"       "bruteforce:127.0.0.1" "$(campo_do_alerta origem)"
+check "e o IP bloqueado de fato"       "401"  "$(polaris_status TOKEN_COMUM '{"acao":"meu_plano"}')"
+
+echo ""
+echo "=== Não empilha: mais ataque não vira mais cartão ==="
+for _ in $(seq 1 30); do
+  polaris_post OUTRO_TOKEN_ERRADO '{"acao":"meu_plano"}' > /dev/null
+done
+check "continua UM, não uma pilha" "1" "$(conta_no_disco)"
+
+echo ""
+echo "=== As DUAS portas gravam igual ==="
+# polaris.php e api/core/antifraude.php escrevem no MESMO arquivo. Se uma
+# divergir, o vazamento volta pela porta do router.
+check "polaris.php marca somente_master"  "2" \
+  "$(grep -c 'somente_master. => true,' "$RAIZ/polaris.php")"
+check "antifraude.php marca também"       "1" \
+  "$(grep -c 'somente_master. => true,' "$RAIZ/api/core/antifraude.php")"
+for arq in polaris.php api/core/antifraude.php; do
+  check "$arq deduplica por IP" "1" "$(grep -c 'bruteforce:' "$RAIZ/$arq")"
+done
+
+resumo "Alerta de segurança"
