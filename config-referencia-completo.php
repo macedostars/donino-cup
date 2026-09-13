@@ -87,6 +87,46 @@ define('ALLOWED_ORIGIN', 'https://starspolaris.com');
 // define('STARS_POLARIS_API_URL', 'https://SEU-ENDERECO/api');
 // define('STARS_POLARIS_SERVICE_EMAIL', 'servico@seu-dominio');
 // define('STARS_POLARIS_SERVICE_SENHA', 'COLE_A_SENHA_DE_SERVICO');
+
+// --- SEGREDO COMPARTILHADO DAS CHAMADAS — [OBRIGATÓRIA se usar Chamadas]
+// O PHP assina um token curto (HMAC-SHA256) amarrado à sala quando manda
+// o toque por WhatsApp; o serviço Node valida a assinatura antes de
+// deixar alguém entrar pelo link. É O MESMO VALOR NOS DOIS LADOS:
+//   aqui  -> define('POLARIS_CHAMADAS_HMAC_SECRET', '...')
+//   Node  -> variável de ambiente POLARIS_CHAMADAS_HMAC_SECRET
+// Valores diferentes = todo link do WhatsApp é recusado, sem erro claro
+// (a validação simplesmente não bate). Gere com algo longo e aleatório:
+//   php -r "echo bin2hex(random_bytes(32));"
+// define('POLARIS_CHAMADAS_HMAC_SECRET', 'COLE_O_MESMO_VALOR_DOS_DOIS_LADOS');
+
+// --- WOOCOMMERCE — [ESPECÍFICA: só se vender por loja WooCommerce]
+// Conector de RISCO: só roda através do Governed Executor, nunca direto.
+// As chaves saem em WooCommerce → Configurações → Avançado → REST API.
+// define('WOO_URL', 'https://sualoja.com.br');
+// define('WOO_CONSUMER_KEY', 'ck_...');
+// define('WOO_CONSUMER_SECRET', 'cs_...');
+// define('WOO_TIMEOUT_SEGUNDOS', 20);   // opcional
+
+// --- VERSÃO DO TERMO DE USO — [OPCIONAL]
+// O cadastro.php e o checkout gravam, junto do aceite, QUAL versão a
+// pessoa aceitou. Sem esta linha o código usa a data embutida nele. Só
+// mexa aqui se publicar um Termo novo em /termos/ e quiser que os
+// aceites a partir de então apontem pra versão nova.
+// define('TERMO_VERSAO', '2026-09-10');
+
+// --- BASE DA API DA MERCADOPAGO — [OPCIONAL, quase nunca]
+// Existe pra apontar pra um mock em teste. Produção nunca precisa: sem
+// esta linha vai em https://api.mercadopago.com, que é o certo.
+// define('MERCADOPAGO_API_BASE', 'https://api.mercadopago.com');
+
+// --- ENDEREÇO INTERNO DO MOTOR DE IA — [OPCIONAL, quase nunca]
+// O api/core/router.php é a porta que o navegador chama; ele repassa
+// pro polaris.php. Normalmente calcula esse endereço sozinho a partir
+// do host da requisição, e é isso que faz o mesmo arquivo servir tanto
+// a raiz quanto a /3.0/ sem editar nada.
+// Só defina se o cálculo automático não servir (proxy interno, domínio
+// diferente pra API). Errar aqui derruba o chat inteiro com o site no ar.
+// define('POLARIS_CORE_BACKEND_AI_URL', 'https://starspolaris.com/api/polaris.php');
 define('CLAUDE_MODEL_HAIKU', 'claude-haiku-4-5-20251001');
 define('CLAUDE_MODEL_SONNET', 'claude-sonnet-5');
 

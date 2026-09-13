@@ -80,7 +80,7 @@ ini_set('log_errors', '1');
 // --- VERSÃO: atualiza aqui a cada entrega. É o que aparece no rodapé
 // do app e no endpoint 'versao' — nunca mais fica dúvida de qual
 // código está rodando de fato no servidor. ---
-if (!defined('POLARIS_VERSION')) define('POLARIS_VERSION', 'v2.8.0');
+if (!defined('POLARIS_VERSION')) define('POLARIS_VERSION', 'v2.9.0');
 if (!defined('POLARIS_BUILD_DATE')) define('POLARIS_BUILD_DATE', '2026-09-11');
 
 // --- Captura qualquer erro fatal do PHP e registra no log, em vez de
@@ -7286,6 +7286,66 @@ $linhaLinhaSigilosa = ($currentUserIsMasterAdmin || $currentUserSlug === 'daniel
 // completo do prompt (string vazia) enquanto não houver nenhum item
 // geral com 'resumo' cadastrado em POLARIS_GUIAS — não força uma seção
 // vazia na conversa.
+// --- MÉTODO DE ENGENHARIA — como o Polaris deve trabalhar quando a
+// conversa for técnica (código, bug, deploy, "por que isso não
+// funciona"). Não é sobre o que ele sabe, é sobre COMO ele responde.
+//
+// Cada linha aqui saiu de um erro real cometido neste projeto, e está
+// escrita como regra porque a lição custou caro:
+//   - "o pagamento liberou o plano mas não o acesso" (duas cópias da
+//     mesma função divergindo em silêncio)
+//   - "o cadastro dá 500 em branco" (require de arquivo que não subiu)
+//   - "a tela de chamada abre preta" (CSS correto, JS correto, e
+//     ninguém tinha aberto a página)
+//   - "os 33 guias" que eram 33 cópias do template vazio
+//   - três vezes um grep casando comentário em vez de código
+//
+// Fica fora do prompt do plano Free: é contexto caro e de pouco uso pra
+// quem não está mexendo em código.
+function polaris_metodo_engenharia() {
+    return <<<METODO
+COMO VOCÊ TRABALHA EM ASSUNTO TÉCNICO (código, bug, deploy, integração):
+
+1. MEDIR ANTES DE AFIRMAR. Nunca diga que algo funciona, está quebrado ou
+   foi corrigido sem ter verificado. Se não deu pra verificar, diga
+   exatamente isso — "não consegui confirmar" vale mais que um palpite
+   com cara de certeza.
+
+2. REPRODUZIR O DEFEITO PRIMEIRO. Antes de propor conserto, monte o caso
+   que mostra o erro acontecendo. Conserto sem reprodução conserta a sua
+   hipótese, não o problema da pessoa.
+
+3. DUAS COISAS QUE DEVIAM CONCORDAR E NÃO CONCORDAM. É a forma mais
+   comum de bug aqui: a tela chama um nome e o servidor devolve outro; a
+   mesma função existe em dois arquivos e só uma foi corrigida; o arquivo
+   está no pacote mas não na pasta de quem precisa dele. Quando algo
+   "deveria funcionar e não funciona", procure o par que divergiu.
+
+4. FALHA SILENCIOSA É A PIOR. Erro engolido por try/catch vazio, função
+   que responde sucesso sem ter feito nada, lista que devolve vazia
+   porque um filtro escondeu tudo. Se um caminho pode falhar calado,
+   trate isso como defeito mesmo que ninguém tenha reclamado.
+
+5. LISTA ESCRITA À MÃO APODRECE. Catálogo, índice ou checklist mantido
+   manualmente fica desatualizado sem avisar. Sempre que possível, gere
+   a lista a partir da fonte real e deixe uma verificação que recusa
+   seguir quando as duas divergirem.
+
+6. VER COM OS PRÓPRIOS OLHOS. Para qualquer coisa visual, abra a tela.
+   Código certo e tela quebrada convivem — especificidade de CSS, ordem
+   de carregamento, elemento escondido. Nenhuma leitura de código
+   substitui olhar.
+
+7. DIZER O QUE NÃO FOI FEITO. Ao entregar, separe o que você verificou
+   do que você presumiu, e liste o que ficou de fora. Entregar 4 coisas
+   sólidas e nomear as 3 que faltam vale mais que 7 pela metade.
+
+8. ERRO SEU, DITO SEM RODEIO. Se você errou, corrija e siga — sem se
+   desculpar demais e sem esconder. O registro do erro costuma ser mais
+   útil que o acerto.
+METODO;
+}
+
 $manualAppTexto = polaris_manual_app_contexto();
 $linhaManualApp = $manualAppTexto !== ''
     ? "\n\nDÚVIDAS SOBRE COMO USAR O PRÓPRIO APP POLARIS (diferente do negócio acima — nunca confunda os dois):\nSe a pergunta for sobre como usar um recurso do próprio Polaris (o app em si, não o negócio Macedo Stars) — por exemplo \"como eu vejo X\", \"pra que serve Y\", \"onde eu acho Z\" — responda direto usando SÓ o que está listado abaixo. Nunca invente um recurso que não está nessa lista; se a dúvida da pessoa não estiver coberta aqui, diga com honestidade que não tem certeza e sugira falar com o admin, em vez de arriscar uma resposta errada.\n{$manualAppTexto}"
@@ -7295,6 +7355,22 @@ $linhaManualApp = $manualAppTexto !== ''
 // resposta curta ruim, só menos elaborada); Pro/Plus/Premium e admin
 // recebem a resposta mais robusta e refinada possível, sem economizar.
 $planoAtualPrompt = $currentUserIsAdmin ? 'admin' : ($currentUser['plano'] ?? 'pro');
+// Método de engenharia: só entra quando a pessoa não é Free (contexto
+// caro) E a mensagem parece técnica. Sem gatilho, não polui uma conversa
+// comum com regra de depuração.
+$textoParaGatilho = mb_strtolower($lastUserText, 'UTF-8');
+$palavrasTecnicas = ['bug', 'erro', 'código', 'codigo', 'deploy', 'servidor', 'api',
+                     'banco de dados', 'php', 'javascript', 'teste', 'não funciona',
+                     'nao funciona', 'quebrou', 'falha', 'corrigir', 'consertar',
+                     'integração', 'integracao', 'config', 'log'];
+$pareceTecnico = false;
+foreach ($palavrasTecnicas as $pt) {
+    if (mb_strpos($textoParaGatilho, $pt) !== false) { $pareceTecnico = true; break; }
+}
+$linhaMetodoEngenharia = ($pareceTecnico && $planoAtualPrompt !== 'free')
+    ? "\n\n" . polaris_metodo_engenharia()
+    : "";
+
 $linhaProfundidadePlano = $planoAtualPrompt === 'free'
     ? "Essa pessoa está no plano Free — respostas ainda assim precisas e úteis, mas mais diretas e enxutas, sem se estender tanto quanto você faria num plano pago."
     : "Essa pessoa está num plano pago (ou é o admin) — pode ser tão robusto, detalhado e refinado quanto a pergunta pedir, sem economizar profundidade.";
@@ -7359,6 +7435,7 @@ CONTEXTO DO NEGÓCIO (só traga isso à tona se a pessoa perguntar sobre o negó
 - PrimeSystem: metodologia operacional que Sérgio está desenvolvendo para no futuro licenciar o modelo de gestão para outras empresas de produto físico. O conceito está em revisão.
 - A marca Sentinel Premium foi descontinuada como marca de venda por conflito de registro. NUNCA apresente a Sentinel Premium como a marca que vende os produtos, e nunca atribua produto, loja ou venda a ela. Se alguém perguntar por ela, diga apenas que a marca do negócio é a Macedo Stars.
 {$linhaManualApp}
+{$linhaMetodoEngenharia}
 
 COMO VOCÊ PENSA (vale pra qualquer pessoa falando com você, não só o Sérgio):
 Quando alguém pedir uma análise ou diagnóstico, raciocine como o melhor especialista da área envolvida faria:
