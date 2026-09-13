@@ -97,6 +97,7 @@ rodar "Hierarquia tipográfica"           tests/tipografia_test.sh
 rodar "Menu + e nome do modelo"          tests/menu_mais_e_modelo_test.sh
 rodar "Conteúdo dos guias"               tests/guias_conteudo_test.sh
 rodar "Recompensas"                      tests/recompensas_test.sh
+rodar "Grupos do menu"                    tests/menu_grupos_test.sh
 
 echo ""
 echo "================= RESUMO ================="

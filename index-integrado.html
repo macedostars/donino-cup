@@ -1117,6 +1117,71 @@ function BearFace({ state, mouthOpenness = 0, blinking = false }) {
 }
 
 // --- Ícones de função (mesmo estilo do mascote) ---
+// ÍCONES DE GRUPO DO MENU — uma família só, tamanho garantido.
+//
+// O menu misturava duas escalas sem ninguém notar: os ícones de
+// viewBox 64 desenham a 28px e os de viewBox 24 a 14px. Medido, cinco
+// dos treze grupos estavam fora do padrão — e 'chamadas' (16px) já
+// estava errado antes desta arrumação. Lado a lado numa lista, metade
+// do tamanho lê como "menos importante", o que não era a intenção de
+// ninguém.
+//
+// Este invólucro é dono do tamanho. Ícone novo de grupo nasce certo
+// porque não tem como nascer de outro jeito — e a suíte confere que
+// todo grupo usa um daqui.
+//
+// Os desenhos: escolhidos pelo que a forma DIZ, não pelo nome da
+// variável. Eu já errei isso nesta sessão — dei IconEngrenagem pra
+// Ajustes achando que era engrenagem (desenha um sol) e IconMencao pra
+// Ajuda achando que era arroba (desenha um sino). Nome de variável não
+// é desenho; só olhando a tela dá pra saber.
+const IconeMenu = ({ children }) => (
+  <svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true">{children}</svg>
+);
+// Painel — pulso: o que está acontecendo AGORA.
+const IconGrupoPainel = ({ color = "#F3F1EC" }) => (
+  <IconeMenu><path d="M6 32 h10 l6 -16 l10 32 l6 -16 h20" fill="none" stroke={color} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"/></IconeMenu>
+);
+// Operação — folha com lápis: o que você faz e o que você guarda.
+const IconGrupoOperacao = ({ color = "#F3F1EC" }) => (
+  <IconeMenu>
+    <path d="M14 8 h24 l12 12 v36 h-36 Z" fill="none" stroke={color} strokeWidth="4" strokeLinejoin="round"/>
+    <path d="M38 8 v12 h12" fill="none" stroke={color} strokeWidth="4" strokeLinejoin="round"/>
+    <path d="M23 46 l16 -16 l5 5 l-16 16 h-5 Z" fill="none" stroke="#B8935A" strokeWidth="3.5" strokeLinejoin="round"/>
+  </IconeMenu>
+);
+// Ajuda — balão com pergunta: falar com gente de verdade.
+const IconGrupoAjuda = ({ color = "#F3F1EC" }) => (
+  <IconeMenu>
+    <path d="M8 14 h48 v30 h-28 l-12 10 v-10 h-8 Z" fill="none" stroke={color} strokeWidth="4" strokeLinejoin="round"/>
+    <path d="M26 24 a6 6 0 0 1 11 3 c0 4 -5 4 -5 8" fill="none" stroke="#B8935A" strokeWidth="3.5" strokeLinecap="round"/>
+    <circle cx="32" cy="39" r="2.4" fill="#B8935A"/>
+  </IconeMenu>
+);
+// Ajustes — engrenagem de verdade, com dentes.
+const IconGrupoAjustes = ({ color = "#F3F1EC" }) => (
+  <IconeMenu>
+    <circle cx="32" cy="32" r="9" fill="none" stroke="#B8935A" strokeWidth="3.5"/>
+    <path d="M32 6 v7 M32 51 v7 M6 32 h7 M51 32 h7 M14 14 l5 5 M45 45 l5 5 M14 50 l5 -5 M45 19 l5 -5" fill="none" stroke={color} strokeWidth="4" strokeLinecap="round"/>
+    <circle cx="32" cy="32" r="20" fill="none" stroke={color} strokeWidth="4"/>
+  </IconeMenu>
+);
+// Sistema — cadeado: área restrita, auditoria e kill switch.
+const IconGrupoSistema = ({ color = "#F3F1EC" }) => (
+  <IconeMenu>
+    <rect x="14" y="28" width="36" height="26" rx="5" fill="none" stroke={color} strokeWidth="4"/>
+    <path d="M22 28 v-8 a10 10 0 0 1 20 0 v8" fill="none" stroke={color} strokeWidth="4" strokeLinecap="round"/>
+    <circle cx="32" cy="41" r="3.5" fill="#B8935A"/>
+  </IconeMenu>
+);
+// Chamadas — fone, no tamanho do menu (o IconTelefone desenha a 16px e
+// é usado inline em outros lugares; mexer nele mudaria essas telas).
+const IconGrupoChamadas = ({ color = "#F3F1EC" }) => (
+  <IconeMenu>
+    <path d="M14 10 h11 l5 14 l-7 5 a30 30 0 0 0 14 14 l5 -7 l14 5 v11 a5 5 0 0 1 -5 5 A44 44 0 0 1 9 15 a5 5 0 0 1 5 -5 Z" fill="none" stroke={color} strokeWidth="4" strokeLinejoin="round"/>
+  </IconeMenu>
+);
+
 const IconVoz = ({ color = "#F3F1EC" }) => (
   <svg width="28" height="28" viewBox="0 0 64 64"><rect x="24" y="6" width="16" height="30" rx="8" fill="none" stroke={color} strokeWidth="4"/><path d="M16 28 v4 a16 16 0 0 0 32 0 v-4" fill="none" stroke={color} strokeWidth="4" strokeLinecap="round"/><line x1="32" y1="48" x2="32" y2="58" stroke={color} strokeWidth="4" strokeLinecap="round"/><line x1="22" y1="58" x2="42" y2="58" stroke={color} strokeWidth="4" strokeLinecap="round"/><circle cx="32" cy="14" r="2.5" fill="#B8935A"/></svg>
 );
@@ -4900,11 +4965,28 @@ function AuditoriaView({ T, token }) {
 // lugares que poderiam ficar dessincronizados.
 function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, chamadasLiberado) {
   return [
-    { key: "painel", nome: "Painel", desc: "Visão geral do dia — quem está online agora", Icon: IconEngrenagem, apenasAdmin: false },
-    { key: "conversar", nome: "Conversar", desc: "Voz, memória e capacidades do chat", Icon: IconVoz, apenasAdmin: false },
+    { key: "painel", nome: "Painel", desc: "Visão geral do dia — quem está online agora", Icon: IconGrupoPainel, apenasAdmin: false },
+    // OS CINCO GRUPOS DE QUEM ASSINA.
+    //
+    // Antes eram um só. Negócio, Pessoas e Sistema são apenasAdmin e
+    // somem inteiros pra quem assina — então o assinante via 20 itens,
+    // dezenove deles dentro de "Conversar", num grupo que se descreve
+    // como "voz, memória e capacidades do chat". Segurança, plano,
+    // recompensas e suporte não são nada disso.
+    //
+    // OS NOMES saem do vocabulário que o app JÁ usa, não de categorias
+    // de aplicativo. O cabeçalho diz "Central de Operações" e o avatar
+    // animado se chama núcleo desde sempre — daí Núcleo e Operação.
+    // Nenhum começa com "Meu": "Meu dia", "Minha conta" e irmãos são o
+    // padrão mais genérico que existe, e foi o que o dono rejeitou.
+    { key: "nucleo", nome: "Núcleo", desc: "A mente e os sentidos do Polaris — voz, memória, visão e busca", Icon: IconVoz, apenasAdmin: false },
+    { key: "saldo", nome: "Saldo", desc: "Seu plano, seu gasto, seus pontos e sua evolução", Icon: IconCusto, apenasAdmin: false },
+    { key: "operacao", nome: "Operação", desc: "O que você está fazendo agora e o que você guarda", Icon: IconGrupoOperacao, apenasAdmin: false },
+    { key: "ajuda", nome: "Ajuda", desc: "Falar com gente de verdade e pedir o que falta", Icon: IconGrupoAjuda, apenasAdmin: false },
+    { key: "ajustes", nome: "Ajustes", desc: "Acesso, proteção, tema e manutenção do aparelho", Icon: IconGrupoAjustes, apenasAdmin: false },
     { key: "negocio", nome: "Negócio", desc: "Financeiro e dados operacionais", Icon: IconFinanceiro, apenasAdmin: true },
     { key: "pessoas", nome: "Pessoas", desc: "Usuários, permissões e perfis secretos", Icon: IconMultiusuario, apenasAdmin: true },
-    { key: "sistema", nome: "Sistema", desc: "Histórico, localização, menções, mídia", Icon: IconLocalizacao, apenasAdmin: true },
+    { key: "sistema", nome: "Sistema", desc: "Histórico, localização, menções, mídia", Icon: IconGrupoSistema, apenasAdmin: true },
     // Só aparece pra quem tem pelo menos um guia liberado — sem guia
     // disponível, o grupo inteiro nem é listado.
     { key: "guias", nome: "Guias", desc: "Passo a passo das suas tarefas", Icon: IconMemoria, apenasAdmin: false, precisaGuia: true },
@@ -4918,7 +5000,7 @@ function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocati
     // Idem pra Chamadas — mesmo mecanismo, área 'chamadas' própria.
     // Serviço separado (Node/NestJS na porta 2705), mesma razão de
     // Jogos/Live Location: HostGator/PHP não sustenta WebSocket.
-    { key: "chamadas", nome: "Chamadas", desc: "Vídeo e voz em tempo real com pessoas do ecossistema", Icon: IconTelefone, apenasAdmin: false, precisaChamadas: true },
+    { key: "chamadas", nome: "Chamadas", desc: "Vídeo e voz em tempo real com pessoas do ecossistema", Icon: IconGrupoChamadas, apenasAdmin: false, precisaChamadas: true },
   ].filter((g) => (!g.apenasAdmin || souAdmin) && (!g.precisaGuia || (guiasDisponiveis || []).length > 0) && (!g.precisaJogos || (jogosLiberado && jogosLiberado.url)) && (!g.precisaLiveLocation || (liveLocationLiberado && liveLocationLiberado.url)) && (!g.precisaChamadas || (chamadasLiberado && chamadasLiberado.url)));
 }
 
@@ -5675,24 +5757,24 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
   };
 
   const itensBase = [
-    { grupo: "conversar", Icon: IconPerfilSecreto, nome: "Biometria", detalhe: biometriaAtiva ? "Ativa — sessão de 60 min, trava com digital/rosto em vez de deslogar" : "Desativada — sessão de 15 min, desloga por inatividade", acao: () => setVista("biometria"), acaoLabel: biometriaAtiva ? "Gerenciar" : "Ativar" },
-    { grupo: "conversar", Icon: IconVoz, nome: "Voz", detalhe: "Reconhecimento de voz + palavra de ativação \"Polaris\"", acao: abrirSeletorVoz, acaoLabel: "Escolher voz" },
-    { grupo: "conversar", Icon: IconMemoria, nome: "Memória", detalhe: "Histórico entre sessões, criptografado (AES-256)", acao: abrirHistorico, acaoLabel: "Ver histórico" },
-    { grupo: "conversar", Icon: IconMemoria, nome: "Conversas", detalhe: "Suas conversas anteriores, organizadas por assunto — busca por palavra-chave e continue de onde parou", acao: () => setVista("conversas"), acaoLabel: "Ver conversas" },
-    { grupo: "conversar", Icon: IconFinanceiro, nome: "Recompensas", detalhe: "Seus pontos, seu código de indicação e o resgate por saldo extra", acao: () => setVista("recompensas"), acaoLabel: "Abrir" },
-    { grupo: "conversar", Icon: IconFinanceiro, nome: "Minha tarefa", detalhe: "Inicia, pausa e conclui a tarefa que você está fazendo agora", acao: () => setVista("minhatarefa"), acaoLabel: "Abrir" },
-    { grupo: "conversar", Icon: IconMultiusuario, nome: "Sobre mim", detalhe: "Opcional e privado — só você e o seu Polaris veem isso, ninguém mais", acao: abrirSobreMim, acaoLabel: "Editar" },
-    { grupo: "conversar", Icon: IconBuscaWeb, nome: "Busca na web", detalhe: "Respostas podem incluir busca em tempo real" },
-    { grupo: "conversar", Icon: IconVisao, nome: "Visão", detalhe: "Envie uma foto para o Polaris analisar" },
-    { grupo: "conversar", Icon: IconMemoria, nome: "Versículo do dia", detalhe: "Um versículo bíblico por dia (tradução ACF, domínio público)", acao: abrirVersiculo, acaoLabel: "Ver hoje" },
-    { grupo: "conversar", Icon: IconMultiusuario, nome: "Sugerir livro", detalhe: "Pede pro admin liberar um livro pro Polaris poder discutir com você", acao: abrirSugerirLivro, acaoLabel: "Sugerir" },
-    { grupo: "conversar", Icon: IconBaixar, nome: "Meus arquivos", detalhe: "Livros e vídeos que você já possui — sobe o próprio arquivo, só você acessa", acao: abrirMeusArquivos, acaoLabel: "Gerenciar" },
-    { grupo: "conversar", Icon: IconPerfilSecreto, nome: "Polaris Shield", detalhe: "Limpeza de cache e arquivos temporários — só no app Android nativo instalado", acao: () => { if (window.AndroidNative && window.AndroidNative.abrirLimpeza) { window.AndroidNative.abrirLimpeza(); } else { alert("Esse recurso só funciona no app Android nativo instalado, não no navegador."); } }, acaoLabel: "Abrir" },
-    { grupo: "conversar", Icon: IconFinanceiro, nome: "Meu desempenho", detalhe: "Registra sua evolução em qualquer projeto (mapa, canal, conteúdo) — com data automática", acao: abrirRanking, acaoLabel: "Ver/Adicionar" },
-    { grupo: "conversar", Icon: IconFinanceiro, nome: "Meu plano", detalhe: "Seu plano atual, uso do limite diário, e como pedir upgrade", acao: abrirMeuPlano, acaoLabel: "Ver plano" },
-    { grupo: "conversar", Icon: IconFinanceiro, nome: "Aparência", detalhe: "Escolhe seu tema (7 opções) e claro/escuro — só muda a sua tela, ninguém mais vê", acao: () => setVista("aparencia"), acaoLabel: "Escolher tema" },
-    { grupo: "conversar", Icon: IconPerfilSecreto, nome: "Segurança", detalhe: "Como seu acesso e suas conversas são protegidos", acao: () => setVista("seguranca"), acaoLabel: "Ver segurança" },
-    { grupo: "conversar", Icon: IconMultiusuario, nome: "Suporte", detalhe: "Precisa de ajuda? Fale direto com o time StarsPolaris", acao: () => setVista("suporte"), acaoLabel: "Ver suporte" },
+    { grupo: "ajustes", Icon: IconPerfilSecreto, nome: "Biometria", detalhe: biometriaAtiva ? "Ativa — sessão de 60 min, trava com digital/rosto em vez de deslogar" : "Desativada — sessão de 15 min, desloga por inatividade", acao: () => setVista("biometria"), acaoLabel: biometriaAtiva ? "Gerenciar" : "Ativar" },
+    { grupo: "nucleo", Icon: IconVoz, nome: "Voz", detalhe: "Reconhecimento de voz + palavra de ativação \"Polaris\"", acao: abrirSeletorVoz, acaoLabel: "Escolher voz" },
+    { grupo: "nucleo", Icon: IconMemoria, nome: "Memória", detalhe: "Histórico entre sessões, criptografado (AES-256)", acao: abrirHistorico, acaoLabel: "Ver histórico" },
+    { grupo: "nucleo", Icon: IconMemoria, nome: "Conversas", detalhe: "Suas conversas anteriores, organizadas por assunto — busca por palavra-chave e continue de onde parou", acao: () => setVista("conversas"), acaoLabel: "Ver conversas" },
+    { grupo: "saldo", Icon: IconFinanceiro, nome: "Recompensas", detalhe: "Seus pontos, seu código de indicação e o resgate por saldo extra", acao: () => setVista("recompensas"), acaoLabel: "Abrir" },
+    { grupo: "operacao", Icon: IconFinanceiro, nome: "Minha tarefa", detalhe: "Inicia, pausa e conclui a tarefa que você está fazendo agora", acao: () => setVista("minhatarefa"), acaoLabel: "Abrir" },
+    { grupo: "nucleo", Icon: IconMultiusuario, nome: "Sobre mim", detalhe: "Opcional e privado — só você e o seu Polaris veem isso, ninguém mais", acao: abrirSobreMim, acaoLabel: "Editar" },
+    { grupo: "nucleo", Icon: IconBuscaWeb, nome: "Busca na web", detalhe: "Respostas podem incluir busca em tempo real" },
+    { grupo: "nucleo", Icon: IconVisao, nome: "Visão", detalhe: "Envie uma foto para o Polaris analisar" },
+    { grupo: "nucleo", Icon: IconMemoria, nome: "Versículo do dia", detalhe: "Um versículo bíblico por dia (tradução ACF, domínio público)", acao: abrirVersiculo, acaoLabel: "Ver hoje" },
+    { grupo: "ajuda", Icon: IconMultiusuario, nome: "Sugerir livro", detalhe: "Pede pro admin liberar um livro pro Polaris poder discutir com você", acao: abrirSugerirLivro, acaoLabel: "Sugerir" },
+    { grupo: "operacao", Icon: IconBaixar, nome: "Meus arquivos", detalhe: "Livros e vídeos que você já possui — sobe o próprio arquivo, só você acessa", acao: abrirMeusArquivos, acaoLabel: "Gerenciar" },
+    { grupo: "ajustes", Icon: IconPerfilSecreto, nome: "Polaris Shield", detalhe: "Limpeza de cache e arquivos temporários — só no app Android nativo instalado", acao: () => { if (window.AndroidNative && window.AndroidNative.abrirLimpeza) { window.AndroidNative.abrirLimpeza(); } else { alert("Esse recurso só funciona no app Android nativo instalado, não no navegador."); } }, acaoLabel: "Abrir" },
+    { grupo: "saldo", Icon: IconFinanceiro, nome: "Meu desempenho", detalhe: "Registra sua evolução em qualquer projeto (mapa, canal, conteúdo) — com data automática", acao: abrirRanking, acaoLabel: "Ver/Adicionar" },
+    { grupo: "saldo", Icon: IconFinanceiro, nome: "Meu plano", detalhe: "Seu plano atual, uso do limite diário, e como pedir upgrade", acao: abrirMeuPlano, acaoLabel: "Ver plano" },
+    { grupo: "ajustes", Icon: IconFinanceiro, nome: "Aparência", detalhe: "Escolhe seu tema (7 opções) e claro/escuro — só muda a sua tela, ninguém mais vê", acao: () => setVista("aparencia"), acaoLabel: "Escolher tema" },
+    { grupo: "ajustes", Icon: IconPerfilSecreto, nome: "Segurança", detalhe: "Como seu acesso e suas conversas são protegidos", acao: () => setVista("seguranca"), acaoLabel: "Ver segurança" },
+    { grupo: "ajuda", Icon: IconMultiusuario, nome: "Suporte", detalhe: "Precisa de ajuda? Fale direto com o time StarsPolaris", acao: () => setVista("suporte"), acaoLabel: "Ver suporte" },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Financeiro", detalhe: "Custos atuais e o que falta pra concluir o roadmap do projeto", acao: () => setVista("financeiro"), acaoLabel: "Ver financeiro", apenasAdmin: true },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Dashboard Executivo", detalhe: "KPIs de Macedo Stars / Sentinel Premium — conversão, CAC, produção, estoque e mais", acao: () => setVista("dashboardExecutivo"), acaoLabel: "Ver dashboard", apenasAdmin: true },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Publicar nas redes sociais", detalhe: "Posta direto no WhatsApp, Instagram, TikTok, YouTube, Facebook, LinkedIn ou X", acao: () => setVista("publicarRedes"), acaoLabel: "Publicar", apenasAdmin: true },
@@ -5705,11 +5787,11 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     { grupo: "pessoas", Icon: IconConector, nome: "Conectores das pessoas", detalhe: "Quais plataformas cada um já conectou (nunca as credenciais em si)", acao: abrirConectoresTodos, acaoLabel: "Ver conectores", apenasAdmin: true },
     { grupo: "pessoas", Icon: IconMultiusuario, nome: "Pedidos de livros", detalhe: "Livros sugeridos pelas pessoas, aguardando sua aprovação", acao: abrirPedidosLivros, acaoLabel: "Ver pedidos", apenasAdmin: true },
     { grupo: "pessoas", Icon: IconMultiusuario, nome: "Pré-cadastros", detalhe: "Pedidos de acesso feitos pelo link público, aguardando sua aprovação", acao: abrirPrecadastros, acaoLabel: "Ver pedidos", apenasAdmin: true },
-    { grupo: "conversar", Icon: IconFinanceiro, nome: "Falar com o admin", detalhe: "Manda uma mensagem direto pro Sérgio, numa caixa separada da conversa", acao: () => setVista("enviarfeedback"), acaoLabel: "Enviar" },
+    { grupo: "ajuda", Icon: IconFinanceiro, nome: "Falar com o admin", detalhe: "Manda uma mensagem direto pro Sérgio, numa caixa separada da conversa", acao: () => setVista("enviarfeedback"), acaoLabel: "Enviar" },
     { grupo: "pessoas", Icon: IconMultiusuario, nome: "Mensagem pra todos", detalhe: "Manda um recado que aparece direto na conversa de cada sócio", acao: () => setVista("mensagemtodos"), acaoLabel: "Enviar", apenasAdmin: true },
     { grupo: "pessoas", Icon: IconMultiusuario, nome: "Criar acesso direto", detalhe: "Gera um token pronto pra mandar pra cliente/lead — sem precisar dele criar senha", acao: () => setVista("acessodireto"), acaoLabel: "Criar", apenasAdmin: true },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Blog", detalhe: "Publica posts no blog público do StarsPolaris (starspolaris.com/blog.php)", acao: () => setVista("blogadmin"), acaoLabel: "Gerenciar", apenasAdmin: true },
-    { grupo: "sistema", Icon: IconCusto, nome: "Custo", detalhe: costToday !== null ? `$${costToday.toFixed(3)} gastos hoje (sua conta)` : "Calculado a partir da primeira mensagem", acao: abrirCustos, acaoLabel: "Ver gastos de hoje", apenasAdmin: true },
+    { grupo: "saldo", Icon: IconCusto, nome: "Custo", detalhe: costToday !== null ? `$${costToday.toFixed(3)} gastos hoje (sua conta)` : "Calculado a partir da primeira mensagem", acao: abrirCustos, acaoLabel: "Ver gastos de hoje", apenasAdmin: true },
     { grupo: "sistema", Icon: IconCusto, nome: "Caixa de feedback", detalhe: "Mensagens que sócios/assinantes te mandaram, tudo num lugar só", acao: () => setVista("caixafeedback"), acaoLabel: "Ver caixa", apenasAdmin: true },
     { grupo: "sistema", Icon: IconVisao, nome: "Fotos e vídeos", detalhe: "Registro de fotos/vídeos enviados, baixados ou gerados por todo mundo", acao: abrirMidias, acaoLabel: "Ver fotos/vídeos", apenasAdmin: true },
     { grupo: "sistema", Icon: IconLocalizacao, nome: "Localização", detalhe: "Só no app Android nativo, com permissão aceita — mostra uma notificação fixa enquanto ativo", acao: abrirLocalizacoes, acaoLabel: "Ver localizações", apenasAdmin: true },
@@ -5806,7 +5888,16 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
   // o mesmo conteúdo que já existia por grupo, só reformatado em falas.
   const GUIA_TOUR_BASE = [
     { grupo: "Painel", apenasAdmin: false, ursao: "Aqui eu mostro quem está online agora, seus leads capturados e a caixa de feedback — sua visão geral do dia, tudo num lugar só.", ursinho: "Então é tipo o resumo do dia?" },
-    { grupo: "Conversar", apenasAdmin: false, ursao: "Aqui é onde a gente conversa de verdade — voz, memória, gerar imagem e vídeo, meu perfil, contatos, versículo do dia, e um agente sênior se você quiser uma resposta mais especializada.", ursinho: "Posso falar com você por voz também, ou só digitando?" },
+    // O passo de "Conversar" virou cinco, um por gaveta nova. O tour é a
+    // primeira coisa que a pessoa vê: se ele descreve um menu que não
+    // existe mais, ensina o caminho errado logo na entrada. A suíte do
+    // tour cobra um passo por grupo justamente por isso — e foi ela que
+    // pegou esta pendência assim que os grupos mudaram.
+    { grupo: "Núcleo", apenasAdmin: false, ursao: "Aqui mora a minha cabeça: a voz que me chama, a memória do que a gente já conversou, a visão pra ler foto e a busca na web. É por aqui que você muda o jeito que eu penso.", ursinho: "Então é aqui que eu ensino você a me conhecer?" },
+    { grupo: "Saldo", apenasAdmin: false, ursao: "Seu plano, quanto você gastou hoje, os pontos que você juntou e a sua evolução. Quatro números, todos seus — nada aqui é de outra pessoa.", ursinho: "E se eu indicar alguém, aparece aqui?" },
+    { grupo: "Operação", apenasAdmin: false, ursao: "O que você está fazendo agora e o que você guarda comigo: a tarefa aberta e os seus arquivos. Arquivo também sobe pelo \"+\" ali do lado da caixa de texto.", ursinho: "Meus arquivos ficam só comigo mesmo?" },
+    { grupo: "Ajuda", apenasAdmin: false, ursao: "Quando precisar de gente de verdade: suporte pra problema técnico, falar direto com o admin pra pedir ou reclamar, e sugerir um livro pro acervo.", ursinho: "E qual eu uso se a tela não abrir?" },
+    { grupo: "Ajustes", apenasAdmin: false, ursao: "Como você entra e como o app se comporta: biometria pra destravar com o dedo, segurança da sua conta, o tema (são sete) e a limpeza de cache do aparelho.", ursinho: "Dá pra deixar claro de dia e escuro de noite?" },
     { grupo: "Negócio", apenasAdmin: true, ursao: "Aqui fica o financeiro (editável direto na tela) e o blog público — onde você publica novidades pra fora.", ursinho: "Só quem é admin mexe aqui, né?" },
     { grupo: "Pessoas", apenasAdmin: true, ursao: "Aqui você gerencia quem tem acesso — aprova pedidos, gera acesso direto pra vender ao vivo, manda mensagem pra todos de uma vez.", ursinho: "E dá pra falar com todo mundo de uma vez só daqui?" },
     { grupo: "Sistema", apenasAdmin: true, ursao: "Aqui fica o histórico de todo mundo, a localização pelo app Android, fotos e vídeos gerados, e a caixa de feedback que as pessoas te mandam.", ursinho: "Uau, tudo isso junto?" },
