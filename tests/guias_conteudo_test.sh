@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Os guias cumprem o que o subtítulo promete.
+#
+# Cada guia diz "Guia passo a passo — StarsPolaris" embaixo do título.
+# 31 dos 33 tinham UM passo, chamado "Como usar", com uma frase. A
+# página prometia uma coisa e entregava outra — e o pior: o conteúdo bom
+# já existia, nos 'resumo' do POLARIS_GUIAS, e a página não usava.
+#
+# O ERRO QUE ESTA SUÍTE GUARDA
+# A primeira rodada do gerador passou por cima do app-guia-completo, que
+# já tinha sido trabalhado à mão com listas e notas de seção. Eu tratei
+# 33 arquivos como se fossem todos o mesmo template magro sem olhar. Só
+# apareceu porque o diff mostrou 74 linhas apagadas que não eram passo
+# nenhum. A guarda MARCAS_DE_TRABALHO_MANUAL existe por causa disso, e é
+# ela que estas travas protegem.
+#
+# Uso: bash tests/guias_conteudo_test.sh
+
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DIR="$RAIZ/guias"
+
+echo "=== Nenhum guia continua sendo o template ==="
+check "todo guia tem pelo menos 3 passos"          "0" \
+  "$(for f in "$DIR"/*.html; do n=$(grep -c 'class="passo"' "$f"); [ "$n" -lt 3 ] && echo x; done | wc -l | tr -d ' ')"
+check "nenhum passo se chama só 'Como usar'"       "0" \
+  "$(grep -l '<div class="passo-titulo">Como usar</div>' "$DIR"/*.html 2>/dev/null | wc -l | tr -d ' ')"
+check "os 33 guias continuam existindo"            "33" \
+  "$(ls "$DIR"/*.html | wc -l | tr -d ' ')"
+
+echo ""
+echo "=== O gerador não sobrescreve trabalho manual ==="
+check "a guarda existe e é usada"                   "2" \
+  "$(grep -c 'MARCAS_DE_TRABALHO_MANUAL' "$RAIZ/ferramentas/gerar-guias.js")"
+check "e cobre as três marcações"                   "3" \
+  "$(grep -oE "'(mapa-lista|secao-nota|class=\"secao\")'" "$RAIZ/ferramentas/gerar-guias.js" | sort -u | wc -l | tr -d ' ')"
+check "o guia completo segue com as listas dele"    "1" \
+  "$(test "$(grep -c 'mapa-lista' "$DIR/app-guia-completo.html")" -ge 5 && echo 1 || echo 0)"
+
+echo ""
+echo "=== O que o gerador NÃO pode tocar ==="
+# É este script que garante que só quem está logado e tem permissão vê o
+# guia. O template manda, em letras maiúsculas, nunca mexer nele.
+check "todo guia mantém a verificação de acesso"   "33" \
+  "$(grep -l 'TOKEN_STORAGE_KEY' "$DIR"/*.html | wc -l | tr -d ' ')"
+check "e o cabeçalho com a família de ursos"        "33" \
+  "$(grep -l 'familia-ursos-guia.png' "$DIR"/*.html | wc -l | tr -d ' ')"
+
+echo ""
+echo "=== Conteúdo e config andam juntos ==="
+# Guia sem entrada no config não abre pelo app; entrada sem guia abre 404.
+check "todo slug do config tem arquivo"             "0" \
+  "$(grep -oE "^    '[a-z0-9-]+'" "$RAIZ/POLARIS_GUIAS-para-o-config.php" | tr -d " '" \
+     | while read s; do [ -f "$DIR/$s.html" ] || echo x; done | wc -l | tr -d ' ')"
+check "todo arquivo tem entrada no config"          "0" \
+  "$(for f in "$DIR"/*.html; do s=$(basename "$f" .html); \
+     grep -q "^    '$s'" "$RAIZ/POLARIS_GUIAS-para-o-config.php" || echo x; done | wc -l | tr -d ' ')"
+check "e todo arquivo tem conteúdo na tabela"       "0" \
+  "$(POLARIS_RAIZ="$RAIZ" node "$RAIZ/ferramentas/gerar-guias.js" --conferir >/dev/null 2>&1; echo $?)"
+
+resumo "Conteúdo dos guias"
