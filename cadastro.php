@@ -402,6 +402,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <p style="color:#8A8F98; font-size:13px; margin-bottom:16px;">
     Preenche seus dados abaixo. Seu acesso é liberado na hora, no plano Free.
   </p>
+  <!-- Quem chega por indicação vê que chegou por indicação. Sem isso o
+       convite some no caminho e a pessoa que indicou nunca é creditada. -->
+  <div id="veioPorIndicacao" style="display:none; margin-bottom:14px; padding:10px 12px;
+       border:1px solid #B8935A; border-radius:8px; background:rgba(184,147,90,0.10);
+       color:#EDEAE3; font-size:13px;">
+    Você chegou pelo convite de <strong id="quemIndicou">alguém do StarsPolaris</strong>.
+    Seu cadastro conta a indicação — não precisa fazer mais nada.
+  </div>
   <input id="nome" placeholder="Seu nome completo" />
   <input id="email" type="email" placeholder="Seu e-mail" />
   <input id="senha" type="password" placeholder="Crie uma senha de acesso (mín. 6 caracteres)" />
@@ -418,6 +426,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <div id="resultado"></div>
 </div>
 <script>
+// A PONTA QUE FALTAVA NO MEMBER-GET-MEMBER.
+//
+// O programa de indicação existia inteiro menos aqui: a pessoa gerava o
+// código na tela de Recompensas, o cadastro.php sabia receber
+// 'codigo_indicacao' e gravar em indicacoes.json, e o admin sabia
+// confirmar a conversão e creditar os 500 pontos.
+// Só que ESTE formulário nunca mandava o campo: tem nome, e-mail e
+// senha, mais nada. Com isso indicacoes.json nunca era escrito,
+// 'rewards_minhas_indicacoes' voltava sempre vazio, e
+// 'rewards_marcar_indicacao_convertida' respondia "Indicação não
+// encontrada" pra qualquer tentativa. Ninguém jamais ganhou um ponto
+// de indicação — e nada no sistema acusava isso, porque cada peça
+// sozinha funcionava.
+//
+// O link de convite fica starspolaris.com/cadastro.php?ref=CODIGO.
+// Aceita 'ref' e 'codigo' porque link compartilhado por WhatsApp é
+// recortado, reescrito e digitado de novo — não vale perder uma
+// indicação por causa do nome do parâmetro.
+function codigoIndicacaoDaUrl() {
+  try {
+    var q = new URLSearchParams(window.location.search);
+    var c = (q.get('ref') || q.get('codigo') || '').trim().toUpperCase();
+    // O gerador monta BASE-XXXX com hex: só letras, números e um hífen.
+    return /^[A-Z0-9]{1,12}-[A-Z0-9]{2,8}$/.test(c) ? c : '';
+  } catch (e) { return ''; }
+}
+(function avisarIndicacao() {
+  var c = codigoIndicacaoDaUrl();
+  if (!c) return;
+  var caixa = document.getElementById('veioPorIndicacao');
+  var quem = document.getElementById('quemIndicou');
+  if (!caixa) return;
+  // O código carrega o slug de quem indicou na primeira parte — dá pra
+  // dizer o nome sem perguntar nada ao servidor antes do cadastro.
+  if (quem) quem.textContent = c.split('-')[0];
+  caixa.style.display = 'block';
+})();
 async function enviar() {
   const botao = document.querySelector('button');
   const nome = document.getElementById('nome').value.trim();
@@ -459,7 +504,8 @@ async function enviar() {
     const resp = await fetch('cadastro.php', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nome: nome, email: email, senha: senha, termo_aceito: termoAceito }),
+      body: JSON.stringify({ nome: nome, email: email, senha: senha, termo_aceito: termoAceito,
+                             codigo_indicacao: codigoIndicacaoDaUrl() }),
     });
     const data = await resp.json();
     if (!data.ok) {

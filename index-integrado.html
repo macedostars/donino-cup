@@ -9844,10 +9844,50 @@ function RecompensasView({ T, token, souAdmin }) {
           {codigo && (
             <button onClick={() => navigator.clipboard && navigator.clipboard.writeText(codigo)}
                     className="polaris-mono" style={botao(T.muted, true)}>
-              Copiar
+              Copiar código
             </button>
           )}
         </div>
+
+        {/* O QUE SE COMPARTILHA É LINK, NÃO CÓDIGO.
+            O programa de indicação existia inteiro e não pagava ninguém,
+            porque o formulário de cadastro não tinha onde pôr o código —
+            nem campo, nem leitura de URL. Quem recebia o código não tinha
+            o que fazer com ele.
+            Agora o cadastro lê ?ref= da URL, e é esse link que a pessoa
+            manda. Ele fica em primeiro lugar de propósito: ninguém dita
+            um código por WhatsApp, manda um link. */}
+        {codigo && (() => {
+          // Montado uma vez. Estava em dois lugares — o que a tela mostra
+          // e o que o botão copia — e duas cópias da mesma URL é
+          // exatamente como elas passam a discordar: alguém arruma uma,
+          // esquece a outra, e a pessoa compartilha um link que não
+          // credita ninguém.
+          const linkConvite = window.location.origin + "/cadastro.php?ref=" + codigo;
+          return (
+          <div style={{ marginTop: T.esp.md }}>
+            <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.xs, letterSpacing: "0.1em", textTransform: "uppercase" }}>
+              Link pra mandar
+            </div>
+            <div style={{ display: "flex", gap: T.esp.sm, alignItems: "center", flexWrap: "wrap" }}>
+              <div className="polaris-mono" style={{
+                flex: 1, minWidth: 200, fontSize: T.tam.xs, color: T.text, wordBreak: "break-all",
+                background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "8px 12px",
+              }}>
+                {linkConvite}
+              </div>
+              <button
+                onClick={() => {
+                  if (navigator.clipboard) navigator.clipboard.writeText(linkConvite);
+                  setAviso({ ok: true, texto: "Link copiado. Quem se cadastrar por ele entra na sua lista." });
+                }}
+                className="polaris-mono" style={botao(T.accent, true)}>
+                Copiar link
+              </button>
+            </div>
+          </div>
+          );
+        })()}
       </div>
 
       {/* Minhas indicações */}
