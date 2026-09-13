@@ -124,4 +124,21 @@ for t in chamadasLiberado precisaChamadas monitoramento_sincronizar admin_openwa
     "$([ "$fonte" -gt 0 ] && [ "$comp" -gt 0 ] && echo sim || echo nao)"
 done
 
+echo ""
+echo "=== 7. A tela de chamada realmente APARECE ==="
+# Achado que só surgiu abrindo a página num navegador de verdade: as
+# telas são escondidas por seletor de ID (#tela-diretorio { display:none })
+# e mostradas por classe (.ativo { display:flex }). ID tem especificidade
+# maior que classe, SEMPRE — então mostrarTela() trocava a classe certinho
+# e o navegador continuava aplicando o display:none.
+#
+# Resultado: a página de chamada abria PRETA pra todo mundo, em qualquer
+# tela. Nenhuma revisão de código pegaria: o JS estava correto.
+check "a regra .ativo repete o ID (empata especificidade)" "1" \
+  "$(grep -c '#tela-diretorio.ativo,' "$PAGINA")"
+check "e cobre as cinco telas"                             "5" \
+  "$(grep -c '^#tela-.*\.ativo' "$PAGINA")"
+check "a regra solta '.ativo { display: flex; }' saiu"     "0" \
+  "$(grep -c '^  \.ativo { display: flex; }' "$PAGINA")"
+
 resumo "Chamadas e OpenWA"

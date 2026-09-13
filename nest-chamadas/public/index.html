@@ -34,7 +34,20 @@
     min-height: 100vh; min-height: 100dvh;
     flex-direction: column;
   }
-  .ativo { display: flex; }
+  /* A regra acima esconde as telas por ID (#tela-diretorio, ...), que tem
+   especificidade maior que qualquer classe. Um simples ".ativo { display:flex }"
+   NUNCA vencia — e o resultado era a pagina de chamada abrindo PRETA pra todo
+   mundo, em qualquer tela, sempre: mostrarTela() trocava a classe certinho e o
+   navegador continuava aplicando o display:none do seletor de ID.
+   Nao aparecia em revisao de codigo nenhuma porque o JS estava correto; so
+   apareceu abrindo a pagina de verdade num navegador.
+   A correcao repete o ID junto da classe pra empatar em especificidade
+   (#id.classe = 1 id + 1 classe, vence 1 id sozinho). */
+#tela-diretorio.ativo,
+#tela-chamando.ativo,
+#tela-recebendo.ativo,
+#tela-em-chamada.ativo,
+#tela-erro.ativo { display: flex; }
 
   /* --- Diretório de pessoas --- */
   #tela-diretorio { padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); }
@@ -102,7 +115,7 @@
   <div id="nome-chamando" style="font-size:16px;font-weight:600;"></div>
   <!-- Diz se o outro lado foi avisado. "Chamando..." parado por 30
        segundos nao conta se a pessoa sequer ficou sabendo. -->
-  <div id="aviso-chamando" class="mono" style="font-size:12px;opacity:.75;margin-top:8px;max-width:280px;line-height:1.5;"></div>
+  <div id="aviso-chamando" style="font-size:12.5px;opacity:.8;margin-top:4px;max-width:290px;line-height:1.55;"></div>
   <div class="acoes-chamando">
     <button class="btn-redondo btn-desligar" onclick="encerrarChamada()">⏹</button>
   </div>
