@@ -89,6 +89,8 @@ rodar "Link de pagamento MercadoPago" tests/mercadopago_link_test.sh
 rodar "Privacidade do histórico"    tests/historico_privacidade_test.sh
 rodar "Alerta de segurança"          tests/alerta_seguranca_test.sh
 rodar "Chamadas e OpenWA"            tests/chamadas_openwa_test.sh
+rodar "Modo contínuo"                tests/modo_continuo_test.sh
+rodar "Governed Executor"            tests/governed_executor_test.sh
 
 echo ""
 echo "================= RESUMO ================="

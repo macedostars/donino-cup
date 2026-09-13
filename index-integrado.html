@@ -3517,6 +3517,16 @@ function PainelHomeView({ T, token, souAdmin, souMasterAdmin, irParaCaixaFeedbac
               <div style={{ display: "flex", alignItems: "center", gap: T.esp.sm }}>
                 <span style={{ width: 8, height: 8, borderRadius: T.raio.pill, background: p.online ? T.successDot : "#5C6068", boxShadow: p.online ? "0 0 6px #3E6B63" : "none" }} />
                 <span style={{ fontSize: T.tam.sm, color: T.text }}>{p.nome}</span>
+                {/* A lista voltou a incluir admins (antes o backend pulava
+                    todos e a tela ficava quase vazia com o time inteiro
+                    usando). O selo diz quem é da equipe, pra não parecer
+                    que assinante e sócio são a mesma coisa. */}
+                {p.eu && (
+                  <span className="polaris-mono" style={{ fontSize: 9.5, color: T.faint, border: `1px solid ${T.borderSoft}`, borderRadius: T.raio.pill, padding: "1px 6px" }}>você</span>
+                )}
+                {p.admin && !p.eu && (
+                  <span className="polaris-mono" style={{ fontSize: 9.5, color: T.accent, border: `1px solid ${T.accent}`, borderRadius: T.raio.pill, padding: "1px 6px", opacity: 0.75 }}>equipe</span>
+                )}
               </div>
               <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: p.online ? T.success : T.faint }}>
                 {p.online ? "online" : formatarUltimaVez(p.ultima_atividade)}
@@ -4812,7 +4822,7 @@ function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocati
     // Idem pra Chamadas — mesmo mecanismo, área 'chamadas' própria.
     // Serviço separado (Node/NestJS na porta 2705), mesma razão de
     // Jogos/Live Location: HostGator/PHP não sustenta WebSocket.
-    { key: "chamadas", nome: "Chamadas", desc: "Vídeo e voz em tempo real com pessoas do ecossistema", Icon: IconVoz, apenasAdmin: false, precisaChamadas: true },
+    { key: "chamadas", nome: "Chamadas", desc: "Vídeo e voz em tempo real com pessoas do ecossistema", Icon: IconTelefone, apenasAdmin: false, precisaChamadas: true },
   ].filter((g) => (!g.apenasAdmin || souAdmin) && (!g.precisaGuia || (guiasDisponiveis || []).length > 0) && (!g.precisaJogos || (jogosLiberado && jogosLiberado.url)) && (!g.precisaLiveLocation || (liveLocationLiberado && liveLocationLiberado.url)) && (!g.precisaChamadas || (chamadasLiberado && chamadasLiberado.url)));
 }
 
@@ -5659,7 +5669,9 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     // padrão de token na URL. Só existe esse item se o backend devolveu
     // uma URL (ou seja, só quem tem a área 'chamadas'). ---
     ...(chamadasLiberado && chamadasLiberado.url ? [{
-      grupo: "chamadas", Icon: IconVoz, nome: "Chamadas", detalhe: "Vídeo e voz em tempo real com pessoas do ecossistema",
+      // IconTelefone, não IconVoz: o microfone já é o ícone de "Conversar",
+      // e dois microfones iguais no mesmo menu não dizem qual é qual.
+      grupo: "chamadas", Icon: IconTelefone, nome: "Chamadas", detalhe: "Vídeo e voz em tempo real com pessoas do ecossistema",
       acao: () => window.open(chamadasLiberado.url + "?token=" + encodeURIComponent(token) + "&php=" + encodeURIComponent(POLARIS_API_URL), "_blank", "noopener"), acaoLabel: "Abrir Chamadas",
     }] : []),
   ];
@@ -7484,6 +7496,15 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     el.style.height = Math.min(el.scrollHeight, MAX_ALTURA_TEXTAREA) + "px";
   }, [textInput]);
   const continuousModeRef = useRef(false);
+  // A sessão de reconhecimento está viva agora? O objeto do navegador não
+  // expõe isso, e chamar start() numa sessão já ativa lança
+  // InvalidStateError. Medido numa chamada longa simulada: um erro
+  // transitório de rede dispara onerror -> restartIfContinuous(), que
+  // chamava start() com a sessão ainda de pé; o erro caía num catch vazio
+  // e sumia. Ninguém via, e dependendo do navegador o start inválido
+  // derruba a sessão boa — o modo contínuo "para de responder" sem
+  // nenhuma mensagem.
+  const sessaoVozAtivaRef = useRef(false);
   // Marca a última vez que a sessão contínua deu sinal de vida "de
   // verdade" (uma frase fechada, ou acabou de (re)começar) — usado pelo
   // watchdog do onresult pra detectar sessão travada em interino puro.
@@ -7660,12 +7681,25 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   const restartIfContinuous = useCallback(() => {
     if (!continuousModeRef.current) return;
     setTimeout(() => {
-      if (continuousModeRef.current && recognitionRef.current) {
-        try {
-          setStatus("listening");
-          ultimaFraseFechadaRef.current = Date.now(); // baseline do watchdog (ver LIMITE_SEM_FRASE_FECHADA_MS)
-          recognitionRef.current.start();
-        } catch (e) {}
+      if (!continuousModeRef.current || !recognitionRef.current) return;
+      // Sessão ainda de pé = nada a religar. Chamar start() aqui lançava
+      // InvalidStateError num catch vazio: o erro sumia e, em navegador
+      // que aborta a sessão nesse caso, o contínuo morria calado.
+      if (sessaoVozAtivaRef.current) return;
+      try {
+        setStatus("listening");
+        ultimaFraseFechadaRef.current = Date.now(); // baseline do watchdog (ver LIMITE_SEM_FRASE_FECHADA_MS)
+        recognitionRef.current.start();
+        sessaoVozAtivaRef.current = true;
+      } catch (e) {
+        // Só InvalidStateError é esperado (corrida entre onend e este
+        // timer). Qualquer outro erro some sem ninguém saber — e um
+        // contínuo que para de ouvir sem avisar é o pior dos dois.
+        sessaoVozAtivaRef.current = false;
+        if (e && e.name !== "InvalidStateError") {
+          setStatus("idle");
+          setErrorMsg("O modo contínuo parou de ouvir. Toca no microfone pra religar.");
+        }
       }
     }, 400);
   }, []);
@@ -8269,7 +8303,9 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         restartIfContinuous();
       }
     };
+    recognition.onstart = () => { sessaoVozAtivaRef.current = true; };
     recognition.onend = () => {
+      sessaoVozAtivaRef.current = false;
       setStatus((s) => (s === "listening" ? "idle" : s));
       restartIfContinuous();
     };
@@ -8318,13 +8354,18 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     recognitionRef.current.continuous = continuousModeRef.current;
     recognitionRef.current.interimResults = continuousModeRef.current;
     ultimaFraseFechadaRef.current = Date.now(); // baseline do watchdog (ver LIMITE_SEM_FRASE_FECHADA_MS)
-    try { recognitionRef.current.start(); } catch (e) {
+    try {
+      recognitionRef.current.start();
+      sessaoVozAtivaRef.current = true;
+    } catch (e) {
+      sessaoVozAtivaRef.current = false;
       setErrorMsg("Não consegui iniciar o reconhecimento de voz.");
       setStatus("idle");
     }
   };
 
   const stopListening = () => {
+    sessaoVozAtivaRef.current = false;
     if (recognitionRef.current) recognitionRef.current.stop();
     setStatus("idle");
   };

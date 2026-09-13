@@ -80,7 +80,7 @@ ini_set('log_errors', '1');
 // --- VERSÃO: atualiza aqui a cada entrega. É o que aparece no rodapé
 // do app e no endpoint 'versao' — nunca mais fica dúvida de qual
 // código está rodando de fato no servidor. ---
-if (!defined('POLARIS_VERSION')) define('POLARIS_VERSION', 'v2.7.1');
+if (!defined('POLARIS_VERSION')) define('POLARIS_VERSION', 'v2.8.0');
 if (!defined('POLARIS_BUILD_DATE')) define('POLARIS_BUILD_DATE', '2026-09-11');
 
 // --- Captura qualquer erro fatal do PHP e registra no log, em vez de
@@ -3720,6 +3720,11 @@ if (($body['acao'] ?? '') === 'ver_leads') {
 // últimos 5 minutos — não é tempo real perfeito, mas é dado de verdade,
 // não estimativa. ---
 if (($body['acao'] ?? '') === 'ver_quem_esta_online') {
+    // Permanece em ADMIN, não master. A tela (PainelHomeView) só pede se
+    // for Master, então na prática hoje só o Master vê — mas apertar o
+    // backend pra master seria uma mudança de permissão que ninguém
+    // pediu, no meio de um conserto de outra coisa. Fica registrado como
+    // divergência conhecida, não corrigida de carona.
     if (!$currentUserIsAdmin) {
         echo json_encode(['pessoas' => []]);
         exit;
@@ -3728,13 +3733,29 @@ if (($body['acao'] ?? '') === 'ver_quem_esta_online') {
     $limiteOnline = time() - 300; // 5 minutos
     $resultadoOnline = [];
     foreach (polaris_todos_usuarios() as $infoUsuarioOnline) {
-        if (!empty($infoUsuarioOnline['admin'])) continue;
+        // NÃO pula mais os admins.
+        //
+        // Havia aqui um "continue" que pulava toda conta marcada como
+        // admin. O efeito foi medido: três pessoas usando o app ao mesmo tempo
+        // (um comum, um admin, o master), o ultima-atividade.json com os
+        // três gravados, e a tela mostrando UM. Sócio é admin. Admin
+        // criado pela Gestão de Admins é admin. Num ecossistema em que
+        // quase todo mundo do time é admin, "quem está online agora"
+        // ficava permanentemente quase vazio — parecia recurso quebrado,
+        // e era filtro escondendo dado que existia.
+        //
+        // Quem consulta aqui é só o Master, que já vê todo mundo em
+        // Gestão de Admins: esconder admin dele não protegia ninguém.
         $ultimaVez = $todasAtividadesConsulta[$infoUsuarioOnline['slug']] ?? null;
         $resultadoOnline[] = [
             'nome' => $infoUsuarioOnline['nome'],
             'slug' => $infoUsuarioOnline['slug'],
             'online' => $ultimaVez !== null && $ultimaVez > $limiteOnline,
             'ultima_atividade' => $ultimaVez,
+            // Pra tela poder marcar quem é da equipe sem ter que
+            // adivinhar pelo nome.
+            'admin' => !empty($infoUsuarioOnline['admin']),
+            'eu' => ($infoUsuarioOnline['slug'] ?? '') === $currentUserSlug,
         ];
     }
     usort($resultadoOnline, fn($a, $b) => ($b['ultima_atividade'] ?? 0) - ($a['ultima_atividade'] ?? 0));
