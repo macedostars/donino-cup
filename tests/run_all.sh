@@ -93,6 +93,7 @@ rodar "Modo contínuo"                tests/modo_continuo_test.sh
 rodar "Governed Executor"            tests/governed_executor_test.sh
 rodar "Config documentado"           tests/config_documentado_test.sh
 rodar "Conhecimento do Polaris"      tests/conhecimento_polaris_test.sh
+rodar "Hierarquia tipográfica"           tests/tipografia_test.sh
 
 echo ""
 echo "================= RESUMO ================="

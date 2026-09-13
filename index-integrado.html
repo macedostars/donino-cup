@@ -1454,8 +1454,15 @@ function KpiFin({ label, value, note, accent, T }) {
   return (
     <div style={{ background: T.panelAlt, borderRadius: T.raio.md, padding: "13px 15px", border: `1px solid ${T.border}`, position: "relative", overflow: "hidden" }}>
       <div style={{ position: "absolute", top: 0, left: 0, width: "100%", height: 3, background: accent }} />
-      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm }}>{label}</div>
-      <div style={{ fontSize: T.tam.lg, fontWeight: 700, color: T.text }}>{value}</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, letterSpacing: "0.1em", textTransform: "uppercase" }}>{label}</div>
+      {/* tam.xl existe na régua desde o início, descrito como "número que
+          É a informação (saldo, percentual)", e não era usado em lugar
+          nenhum do app — o topo da escala estava vazio. É exatamente
+          este o caso de uso: num cartão de KPI o número é o conteúdo,
+          o rótulo é a legenda. Estavam os dois no mesmo peso visual.
+          tabular-nums porque estes valores se atualizam sozinhos: com
+          dígito de largura variável o número dança a cada refresh. */}
+      <div className="polaris-titulo-premium" style={{ fontSize: T.tam.xl, fontWeight: 700, color: T.text, fontVariantNumeric: "tabular-nums", lineHeight: 1.1 }}>{value}</div>
       <div style={{ fontSize: T.tam.xs, color: T.faint, marginTop: T.esp.xs }}>{note}</div>
     </div>
   );
@@ -1543,7 +1550,7 @@ function RelogioClima({ T }) {
   return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: T.esp.md, marginTop: T.esp.md, flexWrap: "wrap" }}>
       <div style={{ textAlign: "center" }}>
-        <div className="polaris-mono" style={{ fontSize: 22, fontWeight: 600, color: T.text, letterSpacing: "0.02em" }}>
+        <div className="polaris-titulo-premium" style={{ fontSize: T.tam.xl, fontVariantNumeric: "tabular-nums", lineHeight: 1.1, fontWeight: 700, color: T.text, letterSpacing: "0.02em" }}>
           {agora.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
         </div>
         <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, textTransform: "capitalize" }}>
@@ -2091,7 +2098,7 @@ function DashboardExecutivoView({ T, token }) {
           </div>
 
           <div style={{ display: "flex", alignItems: "baseline", gap: T.esp.sm, marginBottom: T.esp.sm, flexWrap: "wrap" }}>
-            <span style={{ fontSize: 22, fontWeight: 700, color: T.text }}>{fmtBRL(fundoInfra.disponivel_brl)}</span>
+            <span className="polaris-titulo-premium" style={{ fontSize: T.tam.xl, fontVariantNumeric: "tabular-nums", lineHeight: 1.1, fontWeight: 700, color: T.text }}>{fmtBRL(fundoInfra.disponivel_brl)}</span>
             <span style={{ fontSize: T.tam.sm, color: T.muted }}>disponível de {fmtBRL(fundoInfra.necessario_brl)} necessário</span>
           </div>
 
@@ -2418,7 +2425,7 @@ function GastosContinuosView({ T, token }) {
       {!carregando && !erro && dados && (
         <div>
           <div style={{ display: "flex", alignItems: "baseline", gap: T.esp.sm, marginBottom: T.esp.md }}>
-            <span style={{ fontSize: 22, fontWeight: 700, color: T.text }}>${dados.total_periodo_usd.toFixed(3)}</span>
+            <span className="polaris-titulo-premium" style={{ fontSize: T.tam.xl, fontVariantNumeric: "tabular-nums", lineHeight: 1.1, fontWeight: 700, color: T.text }}>${dados.total_periodo_usd.toFixed(3)}</span>
             <span style={{ fontSize: T.tam.sm, color: T.muted }}>
               no período{provedorFiltro ? ` (só ${provedorFiltro})` : " (todos os provedores)"}
             </span>
@@ -2536,7 +2543,7 @@ function SaldosApisView({ T, token }) {
           {info.disponivel && info.tipo === "cota_caracteres" && (
             <div>
               <div style={{ display: "flex", alignItems: "baseline", gap: T.esp.sm, marginBottom: T.esp.xs }}>
-                <span style={{ fontSize: T.tam.lg, fontWeight: 700, color: T.text }}>{(info.caracteres_restantes ?? 0).toLocaleString("pt-BR")}</span>
+                <span style={{ fontSize: T.tam.lg, fontWeight: 700, color: T.text, fontVariantNumeric: "tabular-nums" }}>{(info.caracteres_restantes ?? 0).toLocaleString("pt-BR")}</span>
                 <span style={{ fontSize: T.tam.xs, color: T.muted }}>caracteres restantes de {(info.caracteres_limite ?? 0).toLocaleString("pt-BR")}</span>
               </div>
               <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint }}>
@@ -3448,11 +3455,11 @@ function PainelHomeView({ T, token, souAdmin, souMasterAdmin, irParaCaixaFeedbac
         <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, textTransform: "uppercase", marginBottom: T.esp.sm }}>Sua atividade</div>
         <div style={{ display: "flex", gap: T.esp.sm, marginBottom: T.esp.md }}>
           <div style={{ flex: 1, background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: T.esp.md, textAlign: "center" }}>
-            <div style={{ fontSize: 22, fontWeight: 700, color: T.accent }}>{atividadeResumo ? atividadeResumo.total_conversas : "—"}</div>
+            <div className="polaris-titulo-premium" style={{ fontSize: T.tam.xl, fontVariantNumeric: "tabular-nums", lineHeight: 1.1, fontWeight: 700, color: T.accent }}>{atividadeResumo?.total_conversas ?? "—"}</div>
             <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, textTransform: "uppercase", marginTop: T.esp.xs }}>Conversas</div>
           </div>
           <div style={{ flex: 1, background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: T.esp.md, textAlign: "center" }}>
-            <div style={{ fontSize: 22, fontWeight: 700, color: T.success }}>{atividadeResumo ? atividadeResumo.dias_consecutivos : "—"}</div>
+            <div className="polaris-titulo-premium" style={{ fontSize: T.tam.xl, fontVariantNumeric: "tabular-nums", lineHeight: 1.1, fontWeight: 700, color: T.success }}>{atividadeResumo?.dias_consecutivos ?? "—"}</div>
             <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, textTransform: "uppercase", marginTop: T.esp.xs }}>Dias seguidos</div>
           </div>
         </div>
@@ -3500,13 +3507,20 @@ function PainelHomeView({ T, token, souAdmin, souMasterAdmin, irParaCaixaFeedbac
           os botões de feedback/leads logo abaixo, sem mudança. */}
       {souMasterAdmin && (
         <React.Fragment>
+          {/* ?? e não ?: — o objeto pode chegar preenchido com o campo
+              faltando (backend antigo, resposta parcial). Na forma
+              "objeto ? objeto.campo : traço" o objeto é verdadeiro, o
+              campo é undefined, e o React não desenha NADA: o cartão
+              fica com o rótulo e um vazio no lugar do número. Visto
+              assim, num navegador de verdade, é indistinguível de tela
+              quebrada — e nenhum teste de string pegaria. */}
           <div style={{ display: "flex", gap: T.esp.sm, marginBottom: T.esp.md }}>
             <div style={{ flex: 1, background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: T.esp.md, textAlign: "center" }}>
-              <div style={{ fontSize: 22, fontWeight: 700, color: T.success }}>{qtdOnline}</div>
+              <div className="polaris-titulo-premium" style={{ fontSize: T.tam.xl, fontVariantNumeric: "tabular-nums", lineHeight: 1.1, fontWeight: 700, color: T.success }}>{qtdOnline}</div>
               <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, textTransform: "uppercase", marginTop: T.esp.xs }}>Online agora</div>
             </div>
             <div style={{ flex: 1, background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: T.esp.md, textAlign: "center" }}>
-              <div style={{ fontSize: 22, fontWeight: 700, color: T.accent }}>{pessoas ? pessoas.length : "—"}</div>
+              <div className="polaris-titulo-premium" style={{ fontSize: T.tam.xl, fontVariantNumeric: "tabular-nums", lineHeight: 1.1, fontWeight: 700, color: T.accent }}>{pessoas ? pessoas.length : "—"}</div>
               <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, textTransform: "uppercase", marginTop: T.esp.xs }}>Total de pessoas</div>
             </div>
           </div>
@@ -3522,10 +3536,10 @@ function PainelHomeView({ T, token, souAdmin, souMasterAdmin, irParaCaixaFeedbac
                     usando). O selo diz quem é da equipe, pra não parecer
                     que assinante e sócio são a mesma coisa. */}
                 {p.eu && (
-                  <span className="polaris-mono" style={{ fontSize: 9.5, color: T.faint, border: `1px solid ${T.borderSoft}`, borderRadius: T.raio.pill, padding: "1px 6px" }}>você</span>
+                  <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, border: `1px solid ${T.borderSoft}`, borderRadius: T.raio.pill, padding: "1px 6px" }}>você</span>
                 )}
                 {p.admin && !p.eu && (
-                  <span className="polaris-mono" style={{ fontSize: 9.5, color: T.accent, border: `1px solid ${T.accent}`, borderRadius: T.raio.pill, padding: "1px 6px", opacity: 0.75 }}>equipe</span>
+                  <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.accent, border: `1px solid ${T.accent}`, borderRadius: T.raio.pill, padding: "1px 6px", opacity: 0.75 }}>equipe</span>
                 )}
               </div>
               <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: p.online ? T.success : T.faint }}>
@@ -5802,11 +5816,22 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         }}
         className="polaris-scroll polaris-folha"
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: T.esp.md }}>
-          <div className="polaris-mono" style={{ fontSize: T.tam.xs, letterSpacing: "0.2em", color: T.muted, textTransform: "uppercase" }}>
+        {/* CABEÇALHO DE TELA — 44 telas saem daqui.
+            Era tam.xs (11px, mono, cinza apagado): o MENOR degrau da
+            escala, o que a própria régua documenta como "rótulo, selo,
+            carimbo de hora". Ou seja: todo título de tela do app estava
+            escrito no tamanho de legenda, na cor de texto secundário.
+            Era essa a origem do "tudo parece igual" — não a paleta, que
+            já tem 14 variantes bem resolvidas.
+            Agora: Orbitron (a fonte de título que já estava carregada e
+            só era usada em 5 lugares), tam.md e cor de texto cheia.
+            md e não lg porque "Conectores de risco (Governed Executor)"
+            tem 39 caracteres e precisa caber ao lado dos botões. */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: T.esp.sm, marginBottom: T.esp.md }}>
+          <div className="polaris-titulo-premium" style={{ fontSize: T.tam.md, fontWeight: 700, letterSpacing: "0.08em", color: T.text, textTransform: "uppercase", flex: 1, minWidth: 0, lineHeight: 1.25, paddingTop: 2 }}>
             {vista === "conversas" ? "Conversas" : vista === "minhatarefa" ? "Minha tarefa" : vista === "tarefasadmin" ? "Painel de tarefas" : vista === "historico" ? "Histórico de conversas" : vista === "custos" ? "Gastos de hoje" : vista === "localizacao" ? "Localização" : vista === "mencoes" ? "Menções ao seu nome" : vista === "midias" ? "Fotos e vídeos" : vista === "voz" ? "Escolher voz" : vista === "financeiro" ? "Financeiro" : vista === "dashboardExecutivo" ? "Dashboard Executivo" : vista === "publicarRedes" ? "Publicar nas redes sociais" : vista === "vendasPlataforma" ? "Vendas por plataforma" : vista === "conectoresRisco" ? "Conectores de risco (Governed Executor)" : vista === "aparencia" ? "Aparência" : vista === "diagnostico" ? "Diagnóstico" : vista === "precadastros" ? "Pré-cadastros" : vista === "conectoresTodos" ? "Conectores das pessoas" : vista === "sobremim" ? "Sobre mim" : vista === "versiculo" ? "Versículo do dia" : vista === "sugerirlivro" ? "Sugerir livro" : vista === "pedidoslivros" ? "Pedidos de livros" : vista === "meusarquivos" ? "Meus arquivos" : vista === "ranking" ? "Meu desempenho" : vista === "meuplano" ? "Meu plano" : vista === "seguranca" ? "Segurança" : vista === "suporte" ? "Suporte" : vista === "biometria" ? "Biometria" : vista === "notificacoes" ? "Notificações" : vista === "mensagemtodos" ? "Mensagem pra todos" : vista === "enviarfeedback" ? "Falar com o admin" : vista === "caixafeedback" ? "Caixa de feedback" : vista === "blogadmin" ? "Blog" : vista === "painelhome" ? "Painel" : vista === "leadsview" ? "Leads capturados" : vista === "meuperfil" ? "Meu Perfil" : vista === "meuscontatos" ? "Meus Contatos" : vista === "recompensas" ? "Recompensas" : vista === "cobrancas" ? "Cobranças (Mercado Pago)" : vista === "monitoramento" ? "Central de Monitoramento" : vista === "acessodireto" ? "Criar acesso direto" : (vista === "recursos" && grupoAtivo) ? (GRUPOS.find((g) => g.key === grupoAtivo)?.nome || "Menu") : "Menu"}
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: T.esp.sm }}>
+          <div style={{ display: "flex", alignItems: "center", gap: T.esp.sm, flexShrink: 0 }}>
             {vista !== "recursos" && (
               <button onClick={() => setVista("recursos")} className="polaris-mono" style={{ background: "none", border: "none", color: T.accent, fontSize: T.tam.xs, cursor: "pointer", letterSpacing: "0.05em", minHeight: ALVO, minWidth: ALVO, padding: `0 ${T.esp.sm}px` }}>
                 VOLTAR
@@ -6555,7 +6580,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
               <div>
                 <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.lg, padding: T.esp.md, marginBottom: T.esp.md }}>
                   <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: T.esp.xs }}>Plano atual</div>
-                  <div style={{ fontSize: 22, fontWeight: 700, color: T.warn, textTransform: "capitalize", marginBottom: T.esp.xs }}>
+                  <div className="polaris-titulo-premium" style={{ fontSize: T.tam.lg, fontWeight: 700, color: T.warn, textTransform: "capitalize", marginBottom: T.esp.xs }}>
                     {meuPlano.admin ? "Admin — sem limite" : meuPlano.plano}
                   </div>
                   {/* O preco em real vinha do backend em planos_disponiveis[plano].preco_brl
@@ -8748,8 +8773,8 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             background: PALETA_GELO_POLAR_FIXA.panel, textAlign: "center", maxWidth: 320,
           }}>
             <div style={{ fontSize: 30, marginBottom: 8 }}>🖼️</div>
-            <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 6 }}>Solta aqui</div>
-            <div style={{ fontSize: 12.5, color: PALETA_GELO_POLAR_FIXA.muted, lineHeight: 1.5 }}>
+            <div style={{ fontSize: PALETA_GELO_POLAR_FIXA.tam.md, fontWeight: 600, marginBottom: 6 }}>Solta aqui</div>
+            <div style={{ fontSize: PALETA_GELO_POLAR_FIXA.tam.sm, color: PALETA_GELO_POLAR_FIXA.muted, lineHeight: 1.5 }}>
               Imagem vira anexo da conversa. Texto entra no campo da mensagem.
             </div>
           </div>
@@ -9743,7 +9768,7 @@ function RecompensasView({ T, token, souAdmin }) {
       <div style={caixa}>
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: T.esp.sm }}>
           <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text }}>Meus pontos</div>
-          <div className="polaris-mono" style={{ fontSize: T.tam.lg, color: T.accent, fontWeight: 700 }}>{saldo === null ? "—" : saldo}</div>
+          <div className="polaris-titulo-premium" style={{ fontSize: T.tam.xl, color: T.accent, fontWeight: 700, fontVariantNumeric: "tabular-nums", lineHeight: 1.1 }}>{saldo === null ? "—" : saldo}</div>
         </div>
         <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.7, marginBottom: T.esp.md }}>
           Pontos viram saldo extra — crédito de uso de IA, em reais. O servidor faz a conta na hora do
