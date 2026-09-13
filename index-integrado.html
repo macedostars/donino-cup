@@ -4792,7 +4792,7 @@ function AuditoriaView({ T, token }) {
 // pra ser a MESMA fonte de verdade tanto no painel de recursos quanto na
 // gaveta lateral (hambúrguer). Evita duplicar a lista/filtro em dois
 // lugares que poderiam ficar dessincronizados.
-function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado) {
+function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, chamadasLiberado) {
   return [
     { key: "painel", nome: "Painel", desc: "Visão geral do dia — quem está online agora", Icon: IconEngrenagem, apenasAdmin: false },
     { key: "conversar", nome: "Conversar", desc: "Voz, memória e capacidades do chat", Icon: IconVoz, apenasAdmin: false },
@@ -4809,7 +4809,11 @@ function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocati
     // que é o app Android nativo — este aqui é o microserviço separado
     // de mapa ao vivo). Grupo próprio, não misturado com "jogos".
     { key: "live-location", nome: "Live Location", desc: "Mapa de localização ao vivo do ecossistema", Icon: IconLocalizacao, apenasAdmin: false, precisaLiveLocation: true },
-  ].filter((g) => (!g.apenasAdmin || souAdmin) && (!g.precisaGuia || (guiasDisponiveis || []).length > 0) && (!g.precisaJogos || (jogosLiberado && jogosLiberado.url)) && (!g.precisaLiveLocation || (liveLocationLiberado && liveLocationLiberado.url)));
+    // Idem pra Chamadas — mesmo mecanismo, área 'chamadas' própria.
+    // Serviço separado (Node/NestJS na porta 2705), mesma razão de
+    // Jogos/Live Location: HostGator/PHP não sustenta WebSocket.
+    { key: "chamadas", nome: "Chamadas", desc: "Vídeo e voz em tempo real com pessoas do ecossistema", Icon: IconVoz, apenasAdmin: false, precisaChamadas: true },
+  ].filter((g) => (!g.apenasAdmin || souAdmin) && (!g.precisaGuia || (guiasDisponiveis || []).length > 0) && (!g.precisaJogos || (jogosLiberado && jogosLiberado.url)) && (!g.precisaLiveLocation || (liveLocationLiberado && liveLocationLiberado.url)) && (!g.precisaChamadas || (chamadasLiberado && chamadasLiberado.url)));
 }
 
 // --- BUSCA DE COMANDO --------------------------------------------------
@@ -5005,7 +5009,7 @@ function PaletaComandos({ T, itens, grupos, aoFechar }) {
   );
 }
 
-function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, grupoInicial, paletaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onConversaApagada, onNovaConversa, onFalar, onParar, tourAutomatico, nucleoGenero, escolherNucleoGenero, onStatusKillSwitchMudou }) {
+function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, chamadasLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, grupoInicial, paletaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onConversaApagada, onNovaConversa, onFalar, onParar, tourAutomatico, nucleoGenero, escolherNucleoGenero, onStatusKillSwitchMudou }) {
   const T = montarPaleta(tema, modo);
   const [vista, setVista] = useState(vistaInicial || "recursos"); // "recursos" | "historico" | "custos" | "notificacoes"
   // A gaveta lateral (hambúrguer) pode abrir o painel já dentro de um grupo
@@ -5649,6 +5653,15 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
       grupo: "live-location", Icon: IconLocalizacao, nome: "Live Location", detalhe: "Mapa de localização ao vivo do ecossistema",
       acao: () => window.open(liveLocationLiberado.url + "?token=" + encodeURIComponent(token), "_blank", "noopener"), acaoLabel: "Abrir Live Location",
     }] : []),
+
+    // --- Chamadas: vídeo/voz em tempo real, microserviço separado (não
+    // roda dentro do painel, mesma razão de Jogos/Live Location). Mesmo
+    // padrão de token na URL. Só existe esse item se o backend devolveu
+    // uma URL (ou seja, só quem tem a área 'chamadas'). ---
+    ...(chamadasLiberado && chamadasLiberado.url ? [{
+      grupo: "chamadas", Icon: IconVoz, nome: "Chamadas", detalhe: "Vídeo e voz em tempo real com pessoas do ecossistema",
+      acao: () => window.open(chamadasLiberado.url + "?token=" + encodeURIComponent(token) + "&php=" + encodeURIComponent(POLARIS_API_URL), "_blank", "noopener"), acaoLabel: "Abrir Chamadas",
+    }] : []),
   ];
   // "apenasMaster" é um segundo filtro, mais restrito que "apenasAdmin" —
   // sigilo: quem não é souMasterAdmin nem vê o item na lista (não é só o
@@ -5713,6 +5726,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     // nativo). O passo diz isso com todas as letras justamente porque os
     // dois nomes se parecem.
     { grupo: "Live Location", apenasAdmin: false, precisaLiveLocation: true, ursao: "Este é o mapa ao vivo do ecossistema inteiro, num lugar só. Não confunde com a Localização lá do Sistema — aquela é o app Android; esta aqui é o mapa em tempo real.", ursinho: "Ah, então são dois mapas diferentes mesmo." },
+    { grupo: "Chamadas", apenasAdmin: false, precisaChamadas: true, ursao: "Aqui você fala por vídeo ou por voz com quem é do ecossistema, direto pelo navegador — sem instalar nada. Se a pessoa não estiver com o app aberto, eu aviso ela no WhatsApp e mando o link pra entrar.", ursinho: "Então dá pra chamar mesmo quando a pessoa não tá online?" },
     // Último passo de propósito: o tour termina abrindo a porta do
     // núcleo, que é onde o Polaris deixa de ser tela e vira conversa.
     { grupo: "Chamada", apenasAdmin: false, ursao: "E aqui é o meu núcleo. Você toca uma vez e a gente conversa de voz, sem digitar nada — eu escuto, penso e respondo enquanto você faz outra coisa.", ursinho: "É só tocar naquele botão lá em cima?" },
@@ -5723,7 +5737,8 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     (!passo.apenasAdmin || souAdmin) &&
     (!passo.precisaGuia || (guiasDisponiveis || []).length > 0) &&
     (!passo.precisaJogos || (jogosLiberado && jogosLiberado.url)) &&
-    (!passo.precisaLiveLocation || (liveLocationLiberado && liveLocationLiberado.url))
+    (!passo.precisaLiveLocation || (liveLocationLiberado && liveLocationLiberado.url)) &&
+    (!passo.precisaChamadas || (chamadasLiberado && chamadasLiberado.url))
   );
 
   // Onboarding automático: gente nova (primeiro login, sem
@@ -5755,7 +5770,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tourAberto, tourPasso, vozTourLigada]);
 
-  const GRUPOS = polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado);
+  const GRUPOS = polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, chamadasLiberado);
 
 
 
@@ -7400,9 +7415,24 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       .then((data) => setLiveLocationLiberado(data && data.liberado ? { url: data.url } : null))
       .catch(() => setLiveLocationLiberado(null));
   }, [token]);
+  // Idem pra Chamadas — mesmo padrão exato de Live Location/Jogos, área
+  // 'chamadas' própria (o serviço Node de sinalização/WebRTC na porta
+  // 2705 confirma o token de volta com este polaris.php via
+  // 'chamada_verificar_acesso', servidor-a-servidor).
+  const [chamadasLiberado, setChamadasLiberado] = useState(null);
+  useEffect(() => {
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "chamadas_disponivel" }),
+    })
+      .then((r) => r.json())
+      .then((data) => setChamadasLiberado(data && data.liberado ? { url: data.url } : null))
+      .catch(() => setChamadasLiberado(null));
+  }, [token]);
   // Mesma fonte de verdade usada dentro de PainelStatus — a gaveta lateral
   // (hambúrguer) só espelha essa lista, nunca reorganiza ou renomeia nada.
-  const gruposMenu = polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado);
+  const gruposMenu = polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, chamadasLiberado);
   // Migração: quem já tinha "dark"/"light" salvo do sistema antigo (sem
   // conta de temas nomeados) cai em Claro/lua ou Claro/sol — mesma cara de
   // antes, sem trocar a cara do app pra ninguém sem avisar. Gente nova
@@ -8651,7 +8681,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         </div>
       )}
 
-      {showPainel && <PainelStatus onClose={() => { setShowPainel(false); setTourAutomatico(false); setGrupoAoAbrirPainel(null); setPaletaAoAbrirPainel(false); }} costToday={costToday} token={token} tema={tema} modo={modo} setTema={setTema} setModo={setModo} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} liveLocationLiberado={liveLocationLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} grupoInicial={grupoAoAbrirPainel} paletaInicial={paletaAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} onParar={pararTodaVozAtiva} onConversaApagada={aoApagarConversa} tourAutomatico={tourAutomatico} nucleoGenero={nucleoGenero} escolherNucleoGenero={escolherNucleoGenero} onStatusKillSwitchMudou={verificarKillSwitch} />}
+      {showPainel && <PainelStatus onClose={() => { setShowPainel(false); setTourAutomatico(false); setGrupoAoAbrirPainel(null); setPaletaAoAbrirPainel(false); }} costToday={costToday} token={token} tema={tema} modo={modo} setTema={setTema} setModo={setModo} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} liveLocationLiberado={liveLocationLiberado} chamadasLiberado={chamadasLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} grupoInicial={grupoAoAbrirPainel} paletaInicial={paletaAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} onParar={pararTodaVozAtiva} onConversaApagada={aoApagarConversa} tourAutomatico={tourAutomatico} nucleoGenero={nucleoGenero} escolherNucleoGenero={escolherNucleoGenero} onStatusKillSwitchMudou={verificarKillSwitch} />}
 
       {/* Barra fixa do kill switch (Master-only) — NUNCA escondida em
           submenu: aparece em qualquer tela, sempre que o kill switch
@@ -9975,6 +10005,13 @@ function CobrancasView({ T, token }) {
   // Diagnóstico de link morto: o campo aceita o link inteiro colado da
   // barra de endereço, porque é assim que ele chega quando alguém avisa
   // que "não abriu".
+  // Teste do canal de WhatsApp próprio (OpenWA). Existia só no backend
+  // desde que o toque de chamada passou a usar esse canal — sem tela,
+  // não havia como saber se ele está de pé sem abrir o servidor.
+  const [waNumero, setWaNumero] = useState("");
+  const [waOcupado, setWaOcupado] = useState(false);
+  const [waResultado, setWaResultado] = useState(null);
+
   const [dgEntrada, setDgEntrada] = useState("");
   const [dgOcupado, setDgOcupado] = useState(false);
   const [dgResultado, setDgResultado] = useState(null);
@@ -9987,6 +10024,19 @@ function CobrancasView({ T, token }) {
     });
     try { return await resp.json(); }
     catch (e) { throw new Error("O servidor respondeu algo que não é JSON (HTTP " + resp.status + ")."); }
+  };
+
+  const testarWhatsApp = async () => {
+    if (!waNumero.trim()) return;
+    setWaOcupado(true); setWaResultado(null);
+    try {
+      setWaResultado(await chamar({
+        acao: "admin_openwa_testar_envio",
+        numero: waNumero.trim(),
+        mensagem: "Teste do canal de WhatsApp do Stars Polaris. Se você recebeu isto, está funcionando.",
+      }));
+    } catch (e) { setWaResultado({ ok: false, erro: e.message }); }
+    setWaOcupado(false);
   };
 
   const diagnosticar = async () => {
@@ -10351,6 +10401,38 @@ function CobrancasView({ T, token }) {
         </div>
       )}
 
+      {/* Teste do canal de WhatsApp (OpenWA) */}
+      <div style={caixa}>
+        <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text, marginBottom: T.esp.xs }}>
+          Testar WhatsApp
+        </div>
+        <div style={{ fontSize: T.tam.xs, color: T.faint, lineHeight: 1.7, marginBottom: T.esp.sm }}>
+          Canal próprio da plataforma — o mesmo que avisa quem está sendo chamado em Chamadas.
+          Manda uma mensagem de teste pro número que você digitar. Com DDD, só números.
+        </div>
+        <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center" }}>
+          <input value={waNumero} onChange={(e) => setWaNumero(e.target.value)}
+                 placeholder="5531999999999" inputMode="numeric" className="polaris-mono"
+                 style={{ flex: "1 1 200px", minWidth: 0, background: T.panel, border: `1px solid ${T.border}`,
+                          borderRadius: T.raio.sm, padding: "10px 12px", color: T.text, fontSize: T.tam.xs, minHeight: 44 }} />
+          <button onClick={testarWhatsApp} disabled={waOcupado || !waNumero.trim()}
+                  style={{ background: T.accent, border: "none", borderRadius: T.raio.sm, padding: "0 18px",
+                           minHeight: 44, color: "#fff", fontSize: T.tam.sm, fontWeight: 700,
+                           cursor: waOcupado || !waNumero.trim() ? "default" : "pointer",
+                           opacity: waOcupado || !waNumero.trim() ? 0.5 : 1 }}>
+            {waOcupado ? "Enviando\u2026" : "Enviar teste"}
+          </button>
+        </div>
+        {waResultado && (
+          <div style={{ marginTop: T.esp.sm, fontSize: T.tam.sm, lineHeight: 1.7,
+                        color: waResultado.ok ? T.successDot : T.error }}>
+            {waResultado.ok
+              ? "Enviado. Se não chegou no aparelho, o canal aceitou mas não entregou — confira o OpenWA."
+              : "\u2715 " + (waResultado.erro || "Falhou sem dizer o motivo.")}
+          </div>
+        )}
+      </div>
+
       {/* Diagnóstico de link que não abre */}
       <div style={caixa}>
         <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text, marginBottom: T.esp.xs }}>
@@ -10515,6 +10597,25 @@ function MonitoramentoView({ T, token }) {
 
   useEffect(() => { carregar(); }, []);
 
+  // Sincronização automática com o Stars-Polaris: em vez de a pessoa
+  // marcar item por item na mão, o backend olha o estado real (câmeras
+  // ativas, gravação) e marca sozinho o que dá pra confirmar. Só
+  // acrescenta — o que ele não consegue confirmar continua na mão.
+  const [sincronizando, setSincronizando] = useState(false);
+  const sincronizar = async () => {
+    setSincronizando(true); setErro(null);
+    try {
+      const d = await chamar({ acao: "monitoramento_sincronizar" });
+      if (d.ok) { await carregar(); }
+      else setErro(d.erro || "Não consegui sincronizar com o Stars-Polaris.");
+      // Avisos não são erro de verdade (ex.: uma câmera sem resposta),
+      // mas precisam aparecer — senão a sincronia "deu certo" escondendo
+      // o que ela não conseguiu ler.
+      if (d.avisos && d.avisos.length > 0) setErro(d.avisos.join(" | "));
+    } catch (e) { setErro(e.message); }
+    setSincronizando(false);
+  };
+
   const marcar = async (secaoId, item, concluido, observacao) => {
     const chave = secaoId + "." + item.id;
     setSalvando(chave);
@@ -10564,6 +10665,13 @@ function MonitoramentoView({ T, token }) {
           {dados.total_concluidos} de {dados.total_itens} itens concluídos, em {(dados.secoes || []).length} etapas.
           Instalação de câmeras, NVR, rede e a vistoria de conformidade.
         </div>
+        <button onClick={sincronizar} disabled={sincronizando} className="polaris-mono"
+                style={{ marginTop: T.esp.sm, padding: "8px 14px", borderRadius: T.raio.sm,
+                         border: `1px solid ${T.accent}`, background: "transparent", color: T.accent,
+                         fontSize: T.tam.xs, fontWeight: 700, minHeight: 44,
+                         cursor: sincronizando ? "default" : "pointer", opacity: sincronizando ? 0.6 : 1 }}>
+          {sincronizando ? "Sincronizando com o Stars-Polaris…" : "↻ Sincronizar automaticamente com o Stars-Polaris"}
+        </button>
       </div>
 
       {erro && (

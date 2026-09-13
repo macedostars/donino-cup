@@ -1,0 +1,8 @@
+Rodar dentro do projeto NestJS que já está no ar na porta 2705:
+
+npm install @nestjs/websockets @nestjs/platform-socket.io socket.io
+
+Se o main.ts ainda não usa NestExpressApplication (necessário pro
+useStaticAssets servir a página de chamada):
+
+npm install @nestjs/platform-express

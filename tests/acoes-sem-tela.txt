@@ -16,10 +16,21 @@
 #
 #  1. PONTE SERVIDOR-A-SERVIDOR — não é a tela que chama, é outro
 #     servidor. Estas estão certas de estarem aqui.
+#
+#     As três de 'chamada_*' seguem a mesma regra: quem chama é o serviço
+#     Node de Chamadas (porta 2705) e a página dele — nunca o
+#     index.html. 'chamada_tocar' em especial NASCEU órfã: o backend
+#     existia, a página inventava a sala no navegador e nunca pedia o
+#     toque, então ninguém era avisado de chamada nenhuma. Foi ligada em
+#     13/09/2026; está aqui porque quem a chama é a página do OUTRO
+#     serviço, não porque ninguém chama.
 guia_verificar_acesso
 jogo_verificar_acesso
 live_location_verificar_acesso
 atualizar_localizacao
+chamada_verificar_acesso
+chamada_listar_pessoas
+chamada_tocar
 
 #  2. FERRAMENTAS SEM TELA — o backend existe e funciona, mas só dá pra
 #     chamar por fora (curl, outro cliente). Nenhuma tem botão.

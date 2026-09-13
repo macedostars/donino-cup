@@ -1,0 +1,21 @@
+// ============================================================
+// ADICIONAR ao main.ts que já roda na porta 2705 — não substitui
+// nada que já existe lá, só soma.
+// ============================================================
+import { NestExpressApplication } from '@nestjs/platform-express';
+import { join } from 'path';
+
+// No bootstrap(), troque NestFactory.create(AppModule) por:
+//   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+// (precisa ser NestExpressApplication pra usar useStaticAssets abaixo)
+
+app.enableCors({
+  origin: (process.env.POLARIS_CORS_ORIGINS || 'https://starspolaris.com').split(','),
+  credentials: true,
+});
+
+// Serve public/index.html (a tela de chamada) na raiz deste serviço —
+// é o que abre quando o app principal faz window.open(chamadasLiberado.url + "?token=...").
+app.useStaticAssets(join(__dirname, '..', 'public'));
+
+// Resto do bootstrap continua igual (app.listen(2705) etc.)

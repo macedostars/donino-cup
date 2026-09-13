@@ -120,7 +120,7 @@ echo
 echo "=== A Central de Monitoramento está ligada nas duas pontas ==="
 check "a tela chama monitoramento_status" "1" "$(grep -c 'acao: \"monitoramento_status\"' "$FONTE")"
 check "e monitoramento_marcar" "1" "$(grep -c 'acao: \"monitoramento_marcar\"' "$FONTE")"
-check "o backend atende as duas" "2" "$(grep -c "acaoSolicitada === 'monitoramento_" polaris.php)"
+check "o backend atende as três" "3" "$(grep -c "acaoSolicitada === 'monitoramento_" polaris.php)"
 check "tem card no menu" "1" "$(grep -c 'setVista(\"monitoramento\")' "$FONTE")"
 check "e a vista renderiza o componente" "1" "$(grep -c '<MonitoramentoView' "$FONTE")"
 

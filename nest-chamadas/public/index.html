@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+<title>Chamadas — StarsPolaris</title>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js" crossorigin="anonymous"></script>
+<style>
+  /* Mesma paleta do tema escuro padrão do Polaris (TEMAS_NOMEADOS.gelo_polar/lua
+     e .claro.lua no index.html principal) — bg #12151A, painel #161B24,
+     acento dourado #B8935A — pra abrir como extensão do mesmo app, não
+     como uma tela estranha de outro sistema. */
+  :root {
+    --bg: #12151A;
+    --painel: #161B24;
+    --painel-alt: #1B1F26;
+    --borda: #2A3342;
+    --texto: #EDEAE3;
+    --muted: #7A8394;
+    --acento: #B8935A;
+    --acento-forte: #D9BC8C;
+    --perigo: #E5484D;
+    --sucesso: #2E9E6D;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg); color: var(--texto);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    overscroll-behavior: none;
+  }
+  #tela-diretorio, #tela-chamando, #tela-recebendo, #tela-em-chamada, #tela-erro {
+    display: none;
+    min-height: 100vh; min-height: 100dvh;
+    flex-direction: column;
+  }
+  .ativo { display: flex; }
+
+  /* --- Diretório de pessoas --- */
+  #tela-diretorio { padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); }
+  .topo-diretorio { text-align: center; margin-bottom: 18px; }
+  .topo-diretorio .rotulo { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+  .topo-diretorio h1 { font-size: 20px; margin: 6px 0 0; }
+  .lista-pessoas { display: flex; flex-direction: column; gap: 10px; max-width: 480px; margin: 0 auto; width: 100%; flex: 1; overflow-y: auto; }
+  .pessoa-card {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--painel); border: 1px solid var(--borda); border-radius: 14px;
+    padding: 14px 16px; cursor: pointer; transition: border-color .15s;
+  }
+  .pessoa-card:hover { border-color: var(--acento); }
+  .pessoa-avatar {
+    width: 40px; height: 40px; border-radius: 999px; background: var(--painel-alt);
+    display: flex; align-items: center; justify-content: center; font-weight: 700; color: var(--acento);
+    flex-shrink: 0; position: relative;
+  }
+  .bolinha-online { position: absolute; bottom: -1px; right: -1px; width: 11px; height: 11px; border-radius: 999px; background: var(--muted); border: 2px solid var(--painel); }
+  .bolinha-online.on { background: var(--sucesso); }
+  .pessoa-nome { font-size: 14.5px; font-weight: 600; }
+  .pessoa-status { font-size: 12px; color: var(--muted); }
+  .pessoa-badge-admin { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--acento); border: 1px solid var(--acento); border-radius: 999px; padding: 2px 8px; margin-left: auto; }
+  .botoes-chamar { display: flex; gap: 6px; margin-left: auto; }
+  .botoes-chamar button { border: none; background: var(--painel-alt); color: var(--texto); width: 34px; height: 34px; border-radius: 999px; cursor: pointer; font-size: 15px; }
+
+  /* --- Chamando / Recebendo (estados intermediários) --- */
+  #tela-chamando, #tela-recebendo {
+    align-items: center; justify-content: center; text-align: center; gap: 18px; padding: 24px;
+  }
+  .avatar-grande { width: 96px; height: 96px; border-radius: 999px; background: var(--painel); border: 2px solid var(--acento); display: flex; align-items: center; justify-content: center; font-size: 32px; font-weight: 700; color: var(--acento); animation: pulsar 1.4s ease-in-out infinite; }
+  @keyframes pulsar { 0%,100% { box-shadow: 0 0 0 0 rgba(184,147,90,.4); } 50% { box-shadow: 0 0 0 14px rgba(184,147,90,0); } }
+  .acoes-chamando, .acoes-recebendo { display: flex; gap: 20px; }
+  .btn-redondo { width: 58px; height: 58px; border-radius: 999px; border: none; cursor: pointer; font-size: 22px; display:flex; align-items:center; justify-content:center; }
+  .btn-desligar { background: var(--perigo); color: #fff; }
+  .btn-atender { background: var(--sucesso); color: #fff; }
+
+  /* --- Em chamada: vídeos --- */
+  #tela-em-chamada { position: relative; background: #000; }
+  #video-remoto { width: 100%; height: 100%; object-fit: cover; background: #000; }
+  #video-local { position: absolute; width: 110px; height: 150px; object-fit: cover; border-radius: 12px; border: 2px solid var(--acento); top: calc(16px + env(safe-area-inset-top)); right: 16px; background: #111; }
+  .barra-controles { position: absolute; left: 0; right: 0; bottom: calc(22px + env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: 16px; }
+  .ctrl { width: 54px; height: 54px; border-radius: 999px; border: none; background: rgba(22,27,36,0.85); color: var(--texto); font-size: 20px; cursor: pointer; backdrop-filter: blur(6px); }
+  .ctrl.ativo-toggle { background: var(--acento); color: #12151A; }
+  .ctrl.desligar { background: var(--perigo); color: #fff; }
+  .nome-remoto { position: absolute; top: calc(16px + env(safe-area-inset-top)); left: 16px; font-size: 13px; background: rgba(22,27,36,0.7); padding: 6px 12px; border-radius: 999px; }
+
+  #tela-erro { align-items: center; justify-content: center; text-align: center; gap: 10px; padding: 24px; }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<div id="tela-diretorio">
+  <div class="topo-diretorio">
+    <div class="mono">STARSPOLARIS</div>
+    <h1>Chamadas</h1>
+  </div>
+  <div class="lista-pessoas" id="lista-pessoas"></div>
+</div>
+
+<div id="tela-chamando">
+  <div class="mono">CHAMANDO</div>
+  <div class="avatar-grande" id="avatar-chamando">?</div>
+  <div id="nome-chamando" style="font-size:16px;font-weight:600;"></div>
+  <!-- Diz se o outro lado foi avisado. "Chamando..." parado por 30
+       segundos nao conta se a pessoa sequer ficou sabendo. -->
+  <div id="aviso-chamando" class="mono" style="font-size:12px;opacity:.75;margin-top:8px;max-width:280px;line-height:1.5;"></div>
+  <div class="acoes-chamando">
+    <button class="btn-redondo btn-desligar" onclick="encerrarChamada()">⏹</button>
+  </div>
+</div>
+
+<div id="tela-recebendo">
+  <div class="mono">CHAMADA RECEBIDA</div>
+  <div class="avatar-grande" id="avatar-recebendo">?</div>
+  <div id="nome-recebendo" style="font-size:16px;font-weight:600;"></div>
+  <div class="acoes-recebendo">
+    <button class="btn-redondo btn-desligar" onclick="recusarChamada()">✕</button>
+    <button class="btn-redondo btn-atender" onclick="atenderChamada()">✓</button>
+  </div>
+</div>
+
+<div id="tela-em-chamada">
+  <div class="nome-remoto" id="nome-remoto-label"></div>
+  <video id="video-remoto" autoplay playsinline></video>
+  <video id="video-local" autoplay playsinline muted></video>
+  <div class="barra-controles">
+    <button class="ctrl" id="btn-mic" onclick="alternarMic()">🎤</button>
+    <button class="ctrl" id="btn-cam" onclick="alternarCamera()">📷</button>
+    <button class="ctrl" id="btn-virar" onclick="alternarCameraFrenteVerso()">🔄</button>
+    <button class="ctrl desligar" onclick="encerrarChamada()">📵</button>
+  </div>
+</div>
+
+<div id="tela-erro">
+  <div class="mono">STARSPOLARIS</div>
+  <div id="msg-erro" style="max-width:320px;color:var(--muted);"></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // --- Config / estado ---------------------------------------------
+  var params = new URLSearchParams(window.location.search);
+  var tokenPolaris = params.get("token");        // veio do menu do app principal
+  var salaDireta = params.get("sala");           // veio de um link de toque (WhatsApp)
+  var usuarioDireto = params.get("usuario");
+  var tokenChamadaDireto = params.get("t");
+
+  var socket = null;
+  var pc = null;                // RTCPeerConnection
+  var streamLocal = null;
+  var salaAtual = null;
+  var destinoAtualSlug = null;
+  var micLigado = true;
+  var camLigada = true;
+  var usandoCameraFrontal = true;
+
+  // URL do polaris.php. Este serviço roda num domínio diferente do site
+  // (Node separado, porta 2705), então não dá pra usar caminho relativo.
+  // Vem por ?php= quando o app principal abre a página; o valor fixo é o
+  // padrão de produção, igual ao que os outros serviços Node já usam.
+  var POLARIS_PHP_URL = params.get("php") || "https://starspolaris.com/api/polaris.php";
+
+  var RTC_CONFIG = {
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" }
+      // Sem custo (P2P) enquanto STUN público resolver a conexão. Se
+      // alguma rede corporativa/CGNAT bloquear o P2P direto, adicione
+      // aqui um servidor TURN (esse sim tem custo de banda) — sem TURN,
+      // essas redes específicas não conseguem completar a chamada.
+    ]
+  };
+
+  function mostrarTela(id) {
+    ["tela-diretorio", "tela-chamando", "tela-recebendo", "tela-em-chamada", "tela-erro"].forEach(function (t) {
+      document.getElementById(t).classList.toggle("ativo", t === id);
+    });
+  }
+
+  function erroFatal(msg) {
+    document.getElementById("msg-erro").textContent = msg;
+    mostrarTela("tela-erro");
+  }
+
+  // --- Conexão ao Gateway de sinalização ----------------------------
+  function conectarSocket(authPayload) {
+    socket = io("/chamadas", { auth: authPayload, transports: ["websocket", "polling"] });
+
+    socket.on("erro", function (e) { erroFatal(e.mensagem || "Não foi possível conectar."); });
+
+    socket.on("chamada-recebida", function (dados) {
+      salaAtual = dados.sala;
+      destinoAtualSlug = dados.deSlug;
+      document.getElementById("nome-recebendo").textContent = dados.deNome || dados.deSlug;
+      document.getElementById("avatar-recebendo").textContent = (dados.deNome || "?").charAt(0).toUpperCase();
+      mostrarTela("tela-recebendo");
+    });
+
+    socket.on("chamada-aceita", function (dados) {
+      iniciarWebRTC(true); // quem chamou é quem faz a oferta
+    });
+
+    socket.on("chamada-recusada", function () {
+      erroFatal("A pessoa recusou a chamada.");
+    });
+
+    socket.on("destino_ausente", function () {
+      // O toque por WhatsApp já saiu antes deste evento (chamarPessoa
+      // chama 'chamada_tocar' ANTES de emitir 'chamar'), então aqui só
+      // resta contar pra quem ligou o que aconteceu de verdade.
+      avisoChamando(tocouWhatsApp
+        ? "Essa pessoa não está com o app aberto. Avisei pelo WhatsApp — ela pode entrar pelo link."
+        : "Essa pessoa não está com o app aberto, e não tem telefone salvo nos seus Contatos pra avisar.");
+    
+      erroFatal("Essa pessoa não está com o app de Chamadas aberto agora.");
+    });
+
+    socket.on("oferta", async function (dados) {
+      await garantirPeerConnection();
+      await pc.setRemoteDescription(new RTCSessionDescription(dados.sdp));
+      var resposta = await pc.createAnswer();
+      await pc.setLocalDescription(resposta);
+      socket.emit("resposta", { sala: salaAtual, sdp: resposta });
+    });
+
+    socket.on("resposta", async function (dados) {
+      await pc.setRemoteDescription(new RTCSessionDescription(dados.sdp));
+    });
+
+    socket.on("ice-candidate", async function (dados) {
+      if (dados.candidate && pc) {
+        try { await pc.addIceCandidate(new RTCIceCandidate(dados.candidate)); } catch (e) {}
+      }
+    });
+
+    socket.on("chamada-encerrada", function () { encerrarChamadaLocal(); mostrarTela("tela-diretorio"); carregarDiretorio(); });
+
+    // Se veio de um link direto (toque por WhatsApp), já entra
+    // aceitando a sala assim que conectar.
+    if (salaDireta && tokenChamadaDireto) {
+      // O Gateway valida o HMAC, confere a sala e faz o atendimento
+      // automaticamente; não enviamos mais um "aceitar" com nome/slug
+      // vindo da URL, evitando a divergência que existia no v28.
+      salaAtual = salaDireta;
+      document.getElementById("nome-remoto-label").textContent = "Conectando…";
+      mostrarTela("tela-em-chamada");
+    } else {
+      carregarDiretorio();
+    }
+  }
+
+  // --- Diretório -----------------------------------------------------
+  function carregarDiretorio() {
+    fetch("/api/chamadas/pessoas", { headers: { "X-Polaris-Token": tokenPolaris } })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        var lista = document.getElementById("lista-pessoas");
+        lista.innerHTML = "";
+        (data.pessoas || []).forEach(function (p) {
+          var card = document.createElement("div");
+          card.className = "pessoa-card";
+          card.innerHTML =
+            '<div class="pessoa-avatar">' + (p.nome || "?").charAt(0).toUpperCase() +
+              '<span class="bolinha-online' + (p.online ? " on" : "") + '"></span></div>' +
+            '<div><div class="pessoa-nome">' + p.nome + '</div>' +
+            '<div class="pessoa-status">' + (p.online ? "Online agora" : "Offline") + '</div></div>' +
+            (p.admin ? '<span class="pessoa-badge-admin">Suporte</span>' : '') +
+            '<div class="botoes-chamar">' +
+              '<button title="Chamada de voz" data-video="0">🎙️</button>' +
+              '<button title="Chamada de vídeo" data-video="1">🎥</button>' +
+            '</div>';
+          card.querySelectorAll("button").forEach(function (btn) {
+            btn.addEventListener("click", function (ev) {
+              ev.stopPropagation();
+              chamarPessoa(p, btn.dataset.video === "1");
+            });
+          });
+          lista.appendChild(card);
+        });
+        mostrarTela("tela-diretorio");
+      })
+      .catch(function () { erroFatal("Não consegui carregar a lista de pessoas."); });
+  }
+
+  // A SALA VEM DO PHP, não daqui — e é isso que faz o telefone tocar.
+  //
+  // Antes esta função inventava a sala no navegador
+  // ("polaris_" + Date.now() + random) e emitia direto no socket. Duas
+  // consequências, as duas silenciosas:
+  //
+  //   1. A ação 'chamada_tocar' do polaris.php, que manda o aviso por
+  //      WhatsApp pra quem está sendo chamado, nunca era chamada por
+  //      ninguém. Resultado: só recebia chamada quem JÁ estivesse com
+  //      esta página aberta. Não existia toque.
+  //   2. O polaris.php assina um HMAC amarrado à sala
+  //      (polaris_gerar_token_chamada) pra que o link do WhatsApp entre
+  //      direto na conversa certa. Com a sala nascendo no navegador,
+  //      esse token nunca batia com sala nenhuma.
+  //
+  // Agora o PHP cria a sala, assina o token e dispara o WhatsApp na
+  // mesma passada; o socket só recebe a sala já pronta. O Gateway aceita
+  // qualquer sala que o cliente mande (só confere o tamanho), então isso
+  // não muda nada do lado do Node.
+  function chamarPessoa(pessoa, comVideo) {
+    destinoAtualSlug = pessoa.slug;
+    document.getElementById("nome-chamando").textContent = pessoa.nome;
+    document.getElementById("avatar-chamando").textContent = (pessoa.nome || "?").charAt(0).toUpperCase();
+    mostrarTela("tela-chamando");
+    videoDesejadoNaChamada = comVideo;
+    tocouWhatsApp = false;
+
+    fetch(POLARIS_PHP_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": tokenPolaris },
+      body: JSON.stringify({ acao: "chamada_tocar", destino_slug: pessoa.slug })
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.ok || !d.sala) {
+          // Falha ao tocar não cancela a chamada: quem está com a página
+          // aberta continua recebendo pelo socket. Só o aviso por
+          // WhatsApp é que não sai — e a tela diz isso em vez de fingir.
+          salaAtual = "polaris_local_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+          avisoChamando(d && d.erro ? d.erro : "Não consegui avisar por WhatsApp — chamando mesmo assim.");
+        } else {
+          salaAtual = d.sala;
+          tocouWhatsApp = !!d.toque_whatsapp;
+        }
+        socket.emit("chamar", { destinoSlug: pessoa.slug, sala: salaAtual, video: comVideo });
+      })
+      .catch(function () {
+        salaAtual = "polaris_local_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+        avisoChamando("Não consegui avisar por WhatsApp — chamando mesmo assim.");
+        socket.emit("chamar", { destinoSlug: pessoa.slug, sala: salaAtual, video: comVideo });
+      });
+  }
+
+  var tocouWhatsApp = false;
+
+  // Recado embaixo do nome de quem está sendo chamado. Existe porque
+  // "chamando..." parado por 30 segundos não diz se o outro lado foi
+  // avisado ou não.
+  function avisoChamando(texto) {
+    var alvo = document.getElementById("aviso-chamando");
+    if (alvo) alvo.textContent = texto || "";
+  }
+
+  var videoDesejadoNaChamada = true;
+
+  function atenderChamada() {
+    socket.emit("aceitar", { sala: salaAtual, paraSlug: destinoAtualSlug });
+    document.getElementById("nome-remoto-label").textContent = document.getElementById("nome-recebendo").textContent;
+    mostrarTela("tela-em-chamada");
+    iniciarWebRTC(false); // quem recebeu espera a oferta chegar
+  }
+
+  function recusarChamada() {
+    socket.emit("recusar", { paraSlug: destinoAtualSlug, sala: salaAtual });
+    mostrarTela("tela-diretorio");
+  }
+
+  // --- WebRTC ----------------------------------------------------------
+  async function garantirPeerConnection() {
+    if (pc) return pc;
+    pc = new RTCPeerConnection(RTC_CONFIG);
+    pc.onicecandidate = function (ev) {
+      if (ev.candidate) socket.emit("ice-candidate", { sala: salaAtual, candidate: ev.candidate });
+    };
+    pc.ontrack = function (ev) {
+      document.getElementById("video-remoto").srcObject = ev.streams[0];
+    };
+    pc.onconnectionstatechange = function () {
+      if (["failed", "disconnected", "closed"].includes(pc.connectionState)) {
+        // Não encerra sozinho em "disconnected" — pode ser uma
+        // instabilidade curta de rede que se recupera; só reage a
+        // falha definitiva.
+        if (pc.connectionState === "failed") erroFatal("A conexão de vídeo caiu (rede instável ou bloqueada).");
+      }
+    };
+    await garantirMidiaLocal();
+    streamLocal.getTracks().forEach(function (track) { pc.addTrack(track, streamLocal); });
+    return pc;
+  }
+
+  async function garantirMidiaLocal() {
+    if (streamLocal) return streamLocal;
+    if (!window.isSecureContext) {
+      erroFatal("Esta página precisa ser aberta via HTTPS para acessar câmera e microfone.");
+      throw new Error("contexto inseguro");
+    }
+    try {
+      streamLocal = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: usandoCameraFrontal ? "user" : "environment" },
+        audio: true
+      });
+    } catch (e) {
+      erroFatal("Não consegui acessar câmera/microfone. Verifique as permissões do navegador.");
+      throw e;
+    }
+    document.getElementById("video-local").srcObject = streamLocal;
+    return streamLocal;
+  }
+
+  async function iniciarWebRTC(souEuQuemChama) {
+    mostrarTela("tela-em-chamada");
+    await garantirPeerConnection();
+    if (souEuQuemChama) {
+      var oferta = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
+      await pc.setLocalDescription(oferta);
+      socket.emit("oferta", { sala: salaAtual, sdp: oferta });
+    }
+  }
+
+  function alternarMic() {
+    if (!streamLocal) return;
+    micLigado = !micLigado;
+    streamLocal.getAudioTracks().forEach(function (t) { t.enabled = micLigado; });
+    document.getElementById("btn-mic").classList.toggle("ativo-toggle", !micLigado);
+  }
+
+  function alternarCamera() {
+    if (!streamLocal) return;
+    camLigada = !camLigada;
+    streamLocal.getVideoTracks().forEach(function (t) { t.enabled = camLigada; });
+    document.getElementById("btn-cam").classList.toggle("ativo-toggle", !camLigada);
+  }
+
+  async function alternarCameraFrenteVerso() {
+    usandoCameraFrontal = !usandoCameraFrontal;
+    if (!streamLocal || !pc) return;
+    var novaFaixa;
+    try {
+      var novoStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: usandoCameraFrontal ? "user" : "environment" } });
+      novaFaixa = novoStream.getVideoTracks()[0];
+    } catch (e) { return; }
+    var remetente = pc.getSenders().find(function (s) { return s.track && s.track.kind === "video"; });
+    if (remetente) await remetente.replaceTrack(novaFaixa);
+    streamLocal.getVideoTracks().forEach(function (t) { t.stop(); });
+    streamLocal.removeTrack(streamLocal.getVideoTracks()[0] || novaFaixa);
+    streamLocal.addTrack(novaFaixa);
+    document.getElementById("video-local").srcObject = streamLocal;
+  }
+
+  function encerrarChamadaLocal() {
+    if (pc) { pc.close(); pc = null; }
+    if (streamLocal) { streamLocal.getTracks().forEach(function (t) { t.stop(); }); streamLocal = null; }
+  }
+
+  window.encerrarChamada = function () {
+    if (socket && salaAtual) socket.emit("desligar", { sala: salaAtual });
+    encerrarChamadaLocal();
+    mostrarTela("tela-diretorio");
+    carregarDiretorio();
+  };
+  window.atenderChamada = atenderChamada;
+  window.recusarChamada = recusarChamada;
+  window.alternarMic = alternarMic;
+  window.alternarCamera = alternarCamera;
+  window.alternarCameraFrenteVerso = alternarCameraFrenteVerso;
+
+  // --- Entrada ---------------------------------------------------------
+  if (tokenPolaris) {
+    conectarSocket({ token: tokenPolaris });
+  } else if (salaDireta && tokenChamadaDireto) {
+    // Entrou por um link de toque (WhatsApp) — o "token" aqui é o
+    // tokenChamada assinado pelo polaris.php (HMAC), não o token de
+    // sessão normal. O Gateway aceita os dois formatos: se não bater
+    // como sessão válida, tenta como token de chamada assinado.
+    conectarSocket({ tokenChamada: tokenChamadaDireto, sala: salaDireta });
+  } else {
+    erroFatal("Link de chamada inválido ou expirado. Abra pelo menu do Polaris.");
+  }
+})();
+</script>
+</body>
+</html>

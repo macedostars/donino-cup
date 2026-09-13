@@ -1,0 +1,60 @@
+import { Injectable } from '@nestjs/common';
+import * as crypto from 'crypto';
+
+@Injectable()
+export class CallsService {
+  // REMOVIDO (13/09/2026): whatsappClient, setWhatsappClient() e
+  // dispararNotificacaoChamada().
+  //
+  // Esse caminho prometia avisar por WhatsApp quem estava sendo chamado,
+  // e nunca avisou ninguém: setWhatsappClient() não era chamado em lugar
+  // nenhum do serviço, então o `if (this.whatsappClient && ...)` nunca
+  // entrava. Ele caía no else, escrevia o link no console do servidor e
+  // devolvia { status: 'chamada_sinalizada' } — ou seja, respondia
+  // SUCESSO sem ter enviado nada. Falha calada, do pior tipo: quem
+  // ligava via "chamada sinalizada" e o outro lado nunca soube.
+  //
+  // Quem avisa agora é o polaris.php, pela ação 'chamada_tocar', que usa
+  // o canal OpenWA já conectado de verdade (porta 2785) e é chamada pela
+  // própria página de chamada antes de emitir 'chamar' no socket. O
+  // endpoint POST /api/chamadas/iniciar que dependia disto saiu junto.
+  //
+  // validarTokenChamada() FICA: é ela que valida o HMAC de quem entra
+  // pelo link do WhatsApp, e esse fluxo está vivo.
+
+  validarTokenChamada(tokenChamada: string): {
+    ok: boolean;
+    origem?: string;
+    nomeOrigem?: string;
+    destino?: string;
+    sala?: string;
+  } {
+    const segredo = process.env.POLARIS_CHAMADAS_HMAC_SECRET;
+    if (!segredo || !tokenChamada) return { ok: false };
+
+    const partes = tokenChamada.split('.');
+    if (partes.length !== 2) return { ok: false };
+    const [payloadB64, assinatura] = partes;
+    if (!payloadB64 || !assinatura) return { ok: false };
+
+    const esperado = crypto.createHmac('sha256', segredo).update(payloadB64).digest('hex');
+    const a = Buffer.from(esperado, 'utf8');
+    const b = Buffer.from(assinatura, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { ok: false };
+
+    try {
+      const payload = JSON.parse(Buffer.from(payloadB64, 'base64').toString('utf8'));
+      if (!payload.exp || Number(payload.exp) < Math.floor(Date.now() / 1000)) return { ok: false };
+      if (!payload.origem || !payload.destino || !payload.sala) return { ok: false };
+      return {
+        ok: true,
+        origem: String(payload.origem),
+        nomeOrigem: String(payload.nome_origem || payload.origem),
+        destino: String(payload.destino),
+        sala: String(payload.sala),
+      };
+    } catch {
+      return { ok: false };
+    }
+  }
+}

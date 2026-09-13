@@ -120,3 +120,48 @@
 </IfModule>
 
 FileETag MTime Size
+
+# ---------------------------------------------------------------------------
+# O QUE NÃO PODE SER BAIXADO
+# ---------------------------------------------------------------------------
+# Este bloco não é sobre cache — é sobre o que o pacote de implantação
+# carrega junto e nunca deveria ficar de pé numa URL pública.
+#
+# O caso real que criou este bloco: um LEIA-OPENWA.md foi junto no
+# pacote com a chave da API do WhatsApp escrita em texto simples. Sem
+# regra nenhuma aqui, o Apache serve .md igual serve .html — bastava
+# alguém abrir SEU-SITE/LEIA-OPENWA.md pra ler a chave. Não é hipótese:
+# o arquivo estava no pacote pronto pra subir.
+#
+# Então a regra passa a ser por EXTENSÃO, e vale pra tudo que for
+# documentação, anotação ou código-fonte de serviço:
+#   .md    LEIA-*, anotações de implantação
+#   .txt   MANIFESTO, DEPENDENCIAS, htaccess.txt (ele mesmo!)
+#   .ts    fonte TypeScript dos serviços Node (chamadas)
+#   .log   qualquer log que escape pra dentro do public_html
+#   .sql   dump de banco esquecido numa restauração
+#   .bak .old .orig .save  cópias que o editor/cPanel deixa pra trás
+#
+# 403 e não 404 de propósito: quem tem acesso ao cPanel precisa saber
+# que o arquivo ESTÁ lá e está protegido, não achar que não subiu.
+#
+# Fora do <IfModule> por escolha: se o mod_authz_core não existir, a
+# diretiva antiga (Order/Deny) cobre; se NENHUMA funcionar, é melhor o
+# Apache reclamar alto na subida do que servir a chave calado.
+<FilesMatch "\.(md|txt|ts|log|sql|bak|old|orig|save|ini|yml|yaml)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+# A pasta do serviço de Chamadas (fonte TypeScript do Node) nunca é
+# servida pelo Apache — ela vai no pacote só pra você copiar pro
+# servidor Node, não pra ficar de pé no site.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^nest-chamadas/ - [F,L]
+</IfModule>

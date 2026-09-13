@@ -80,8 +80,8 @@ ini_set('log_errors', '1');
 // --- VERSÃO: atualiza aqui a cada entrega. É o que aparece no rodapé
 // do app e no endpoint 'versao' — nunca mais fica dúvida de qual
 // código está rodando de fato no servidor. ---
-if (!defined('POLARIS_VERSION')) define('POLARIS_VERSION', 'v2.6.3');
-if (!defined('POLARIS_BUILD_DATE')) define('POLARIS_BUILD_DATE', '2026-07-30');
+if (!defined('POLARIS_VERSION')) define('POLARIS_VERSION', 'v2.7.0');
+if (!defined('POLARIS_BUILD_DATE')) define('POLARIS_BUILD_DATE', '2026-09-11');
 
 // --- Captura qualquer erro fatal do PHP e registra no log, em vez de
 // deixar a tela em branco sem explicação ---
@@ -1389,6 +1389,192 @@ if ($currentUserIsAdmin && $acaoSolicitada === 'monitoramento_marcar') {
     echo json_encode(['ok' => true]);
     exit;
 }
+
+// ============================================================
+// INTEGRAÇÃO REAL COM O STARS-POLARIS (sistema de câmeras/LGPD) —
+// consulta a API do Stars-Polaris (unidades, câmeras, gravações) e
+// marca sozinho os itens do checklist que dá pra confirmar por dado
+// real, sem depender de alguém lembrar de marcar manualmente.
+//
+// Pré-requisito: o Stars-Polaris precisa estar acessível por uma URL
+// alcançável a partir deste servidor (não serve 127.0.0.1 — isso só
+// existe dentro da máquina onde o Stars-Polaris está rodando local).
+// Configure as 3 constantes abaixo no config.php quando o Stars-
+// Polaris estiver hospedado com URL pública.
+//
+// Recomendação de segurança: crie uma conta de serviço com papel
+// 'auditor' (somente leitura) no Stars-Polaris para essa integração,
+// em vez de usar o superadmin — segue o princípio do menor privilégio
+// (o mesmo que o item 5.7 do próprio checklist pede).
+// ============================================================
+if (!defined('STARS_POLARIS_API_URL')) define('STARS_POLARIS_API_URL', 'COLE_QUANDO_TIVER');
+if (!defined('STARS_POLARIS_SERVICE_EMAIL')) define('STARS_POLARIS_SERVICE_EMAIL', 'COLE_QUANDO_TIVER');
+if (!defined('STARS_POLARIS_SERVICE_SENHA')) define('STARS_POLARIS_SERVICE_SENHA', 'COLE_QUANDO_TIVER');
+if (!defined('STARS_POLARIS_TOKEN_CACHE')) define('STARS_POLARIS_TOKEN_CACHE', POLARIS_SECRETS_DIR . '/stars-polaris-token.json');
+
+function polaris_stars_polaris_configurado() {
+    return defined('STARS_POLARIS_API_URL') && trim(STARS_POLARIS_API_URL) !== '' && STARS_POLARIS_API_URL !== 'COLE_QUANDO_TIVER'
+        && defined('STARS_POLARIS_SERVICE_EMAIL') && STARS_POLARIS_SERVICE_EMAIL !== 'COLE_QUANDO_TIVER';
+}
+
+// Pega um token válido, fazendo login de novo só quando o guardado
+// expirou (o Stars-Polaris emite token com TTL de 12h — ver README
+// do próprio módulo). Renova 1h antes de vencer, por segurança.
+function polaris_stars_polaris_token() {
+    $cache = polaris_json_ler(STARS_POLARIS_TOKEN_CACHE);
+    if (!empty($cache['token']) && !empty($cache['expira_em']) && strtotime($cache['expira_em']) > time() + 60) {
+        return $cache['token'];
+    }
+    $url = rtrim(STARS_POLARIS_API_URL, '/') . '/auth/login';
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode([
+            'email' => STARS_POLARIS_SERVICE_EMAIL,
+            'senha' => STARS_POLARIS_SERVICE_SENHA,
+        ]),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+        CURLOPT_TIMEOUT => 8,
+    ]);
+    $resp = curl_exec($ch);
+    $codigo = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    $dados = json_decode($resp, true);
+    if ($codigo >= 200 && $codigo < 300 && !empty($dados['token'])) {
+        polaris_json_escrever(STARS_POLARIS_TOKEN_CACHE, [
+            'token' => $dados['token'],
+            'expira_em' => date('Y-m-d H:i:s', time() + 11 * 3600),
+        ]);
+        return $dados['token'];
+    }
+    return null;
+}
+
+function polaris_stars_polaris_chamar($caminho, $metodo = 'GET') {
+    if (!polaris_stars_polaris_configurado()) {
+        return ['ok' => false, 'erro' => 'Integração com o Stars-Polaris ainda não configurada (config.php).'];
+    }
+    $token = polaris_stars_polaris_token();
+    if (!$token) {
+        return ['ok' => false, 'erro' => 'Não foi possível autenticar no Stars-Polaris (confira URL/credenciais e se ele está acessível remotamente).'];
+    }
+    $url = rtrim(STARS_POLARIS_API_URL, '/') . $caminho;
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CUSTOMREQUEST => $metodo,
+        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $token, 'Accept: application/json'],
+        CURLOPT_TIMEOUT => 8,
+    ]);
+    $resp = curl_exec($ch);
+    $erroCurl = curl_error($ch);
+    $codigo = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($resp === false) {
+        return ['ok' => false, 'erro' => 'Falha de conexão com o Stars-Polaris: ' . $erroCurl];
+    }
+    $dados = json_decode($resp, true);
+    if ($codigo < 200 || $codigo >= 300) {
+        return ['ok' => false, 'erro' => 'Stars-Polaris respondeu HTTP ' . $codigo];
+    }
+    return ['ok' => true, 'dados' => $dados];
+}
+
+// Marca um item automaticamente, deixando registrado que foi a
+// sincronização (não uma pessoa) que marcou — aparece diferente na
+// tela e na auditoria de quem marcou manualmente.
+function polaris_monitoramento_marcar_auto($secaoId, $itemId, $concluido, $observacao) {
+    $chave = "{$secaoId}.{$itemId}";
+    $status = polaris_monitoramento_ler_status();
+    $status[$chave] = [
+        'concluido' => $concluido,
+        'marcado_por' => 'sincronizacao-automatica',
+        'marcado_em' => date('Y-m-d H:i:s'),
+        'observacao' => $observacao,
+    ];
+    polaris_monitoramento_salvar_status($status);
+}
+
+if ($currentUserIsAdmin && $acaoSolicitada === 'monitoramento_sincronizar') {
+    if (!polaris_stars_polaris_configurado()) {
+        echo json_encode(['ok' => false, 'erro' => 'Integração com o Stars-Polaris ainda não configurada. Defina STARS_POLARIS_API_URL e as credenciais de serviço no config.php.']);
+        exit;
+    }
+
+    $resultado = ['ok' => true, 'itens_marcados' => [], 'avisos' => []];
+
+    // 9.1 — Todas as câmeras ativas
+    $respCameras = polaris_stars_polaris_chamar('/cameras');
+    if ($respCameras['ok']) {
+        $cameras = is_array($respCameras['dados']) ? $respCameras['dados'] : [];
+        $total = count($cameras);
+        $ativas = 0;
+        foreach ($cameras as $cam) { if (!empty($cam['active'])) $ativas++; }
+        $todasAtivas = ($total > 0 && $ativas === $total);
+        $obs = "{$ativas}/{$total} câmera(s) ativa(s) — verificado automaticamente em " . date('d/m/Y H:i');
+        polaris_monitoramento_marcar_auto('9_aceite', '9.1', $todasAtivas, $obs);
+        $resultado['itens_marcados'][] = '9.1';
+    } else {
+        $resultado['avisos'][] = 'Câmeras: ' . $respCameras['erro'];
+    }
+
+    // 6.2 e 9.2 — Gravação funcionando
+    $respGravacoes = polaris_stars_polaris_chamar('/recordings?limit=1&order=desc');
+    if ($respGravacoes['ok']) {
+        $gravacoes = is_array($respGravacoes['dados']) ? $respGravacoes['dados'] : [];
+        $ultima = count($gravacoes) > 0 ? $gravacoes[0] : null;
+        $gravando = false;
+        $obs = 'Nenhuma gravação encontrada.';
+        if ($ultima) {
+            $quando = $ultima['started_at'] ?? $ultima['created_at'] ?? null;
+            if ($quando) {
+                $minutosAtras = (time() - strtotime($quando)) / 60;
+                $gravando = $minutosAtras <= 60;
+                $obs = "Última gravação: {$quando} — verificado automaticamente em " . date('d/m/Y H:i');
+            }
+        }
+        polaris_monitoramento_marcar_auto('6_vistoria', '6.2', $gravando, $obs);
+        polaris_monitoramento_marcar_auto('9_aceite', '9.2', $gravando, $obs);
+        $resultado['itens_marcados'][] = '6.2';
+        $resultado['itens_marcados'][] = '9.2';
+    } else {
+        $resultado['avisos'][] = 'Gravações: ' . $respGravacoes['erro'];
+    }
+
+    // 6.4 — Acesso remoto validado (o próprio fato desta chamada ter
+    // alcançado o Stars-Polaris de fora já comprova o acesso remoto)
+    $acessoRemotoOk = $respCameras['ok'] || $respGravacoes['ok'];
+    polaris_monitoramento_marcar_auto('6_vistoria', '6.4', $acessoRemotoOk,
+        $acessoRemotoOk ? ('Conexão remota confirmada em ' . date('d/m/Y H:i')) : 'Falha ao alcançar o Stars-Polaris remotamente.');
+    $resultado['itens_marcados'][] = '6.4';
+
+    polaris_registrar_auditoria($currentUserSlug, 'monitoramento_sincronizar', implode(',', $resultado['itens_marcados']));
+    echo json_encode($resultado);
+    exit;
+}
+
+// ============================================================
+// OPENWA — canal de WhatsApp do próprio Stars Polaris (porta 2785,
+// serviço Node separado do Chamadas/porta 2705 — não mexe nele).
+// Implementação real em api/openwa.php; aqui só a ação exposta pra
+// testar o fio ponta a ponta, restrita a admin (não é um conector por
+// usuário, é canal da plataforma).
+// ============================================================
+if ($currentUserIsAdmin && ($body['acao'] ?? '') === 'admin_openwa_testar_envio') {
+    require_once __DIR__ . '/openwa.php';
+    $numeroTeste = trim((string)($body['numero'] ?? ''));
+    $mensagemTeste = trim((string)($body['mensagem'] ?? ''));
+    if ($numeroTeste === '' || $mensagemTeste === '') {
+        echo json_encode(['ok' => false, 'erro' => 'Informe "numero" e "mensagem" para o teste.']);
+        exit;
+    }
+    $resultadoTeste = polaris_openwa_enviar_mensagem($numeroTeste, $mensagemTeste);
+    polaris_registrar_auditoria($currentUserSlug, 'admin_openwa_testar_envio', $numeroTeste . ' => ' . ($resultadoTeste['ok'] ? 'ok' : 'falhou'));
+    echo json_encode($resultadoTeste);
+    exit;
+}
+
 $currentUserIdade = $currentUser['idade'] ?? null; // idade da criança/adolescente, se informada
 $currentUserResponsavelDe = $currentUser['responsavel_de'] ?? []; // lista de slugs de filhos, se for responsável
 
@@ -5521,6 +5707,175 @@ if (($body['acao'] ?? '') === 'live_location_verificar_acesso') {
         exit;
     }
     echo json_encode(['ok' => true, 'nome' => $currentUser['nome'] ?? $currentUserSlug, 'slug' => $currentUserSlug]);
+    exit;
+}
+
+// --- Token de chamada: HMAC curto (5 min), assinado com o MESMO
+// segredo que o Node de Chamadas (porta 2705) precisa ter em
+// POLARIS_CHAMADAS_HMAC_SECRET (config.php, fora do repositório — igual
+// toda outra chave sensível deste projeto). O Node valida localmente,
+// sem bater de volta no PHP a cada evento de sinalização (offer/answer/
+// ice-candidate trocam várias vezes por segundo numa chamada real —
+// checar com o PHP em toda troca seria lento e sobrecarregaria a
+// HostGator à toa). Formato: base64(payload).assinatura, sem libs
+// externas de JWT — é só HMAC-SHA256 puro, suficiente pro que isso
+// protege (impedir que alguém entre numa sala de chamada que não é a
+// dela). ---
+function polaris_gerar_token_chamada($slugOrigem, $nomeOrigem, $slugDestino, $sala) {
+    if (!defined('POLARIS_CHAMADAS_HMAC_SECRET')) return null;
+    $payload = [
+        'origem' => $slugOrigem,
+        'nome_origem' => $nomeOrigem,
+        'destino' => $slugDestino,
+        'sala' => $sala,
+        'exp' => time() + 300,
+    ];
+    $payloadB64 = base64_encode(json_encode($payload));
+    $assinatura = hash_hmac('sha256', $payloadB64, POLARIS_CHAMADAS_HMAC_SECRET);
+    return $payloadB64 . '.' . $assinatura;
+}
+
+// ============================================================
+// CHAMADAS (vídeo/voz entre pessoas do ecossistema) — mesmo
+// mecanismo de Jogos/Live Location, área própria ('chamadas').
+// ============================================================
+// O serviço de sinalização/WebRTC roda no Node/NestJS que já está no ar
+// na porta 2705 (fora deste repositório, mesma razão do Live Location:
+// HostGator/PHP não sustenta WebSocket). Este bloco só faz duas coisas:
+// 1) decide se o item "Chamadas" aparece no menu e com qual URL;
+// 2) confirma servidor-a-servidor que um token é válido e devolve
+//    nome/slug — chamado PELO Node (polaris-auth), nunca pelo navegador.
+// A lista de "quem dá pra chamar" também mora aqui (ação separada,
+// chamada pelo NAVEGADOR já autenticado) porque é dado de conta —
+// slug/nome/online de cada pessoa — o mesmo tipo de dado que já existe
+// em 'ver_quem_esta_online', só que liberado pra qualquer pessoa com a
+// área 'chamadas', não só pra admin, e sem a atividade bruta de cada um.
+if (!defined('POLARIS_AREA_CHAMADAS')) define('POLARIS_AREA_CHAMADAS', 'chamadas');
+
+// --- Chamada pelo painel, pra decidir se mostra o item "Chamadas" no
+// menu (e com qual URL) — mesmo padrão de jogos_disponiveis /
+// live_location_disponivel. ---
+if (($body['acao'] ?? '') === 'chamadas_disponivel') {
+    $liberado = polaris_usuario_tem_area($currentUser, POLARIS_AREA_CHAMADAS);
+    echo json_encode([
+        'liberado' => $liberado,
+        'url' => $liberado && defined('POLARIS_CHAMADAS_URL') ? POLARIS_CHAMADAS_URL : null,
+    ]);
+    exit;
+}
+
+// --- Chamada pelo SERVIDOR de Chamadas (Node/NestJS na porta 2705, não
+// pelo navegador da pessoa) — recebe o token dela via X-Polaris-Token,
+// igual todo o resto deste arquivo, e confirma token válido + área
+// 'chamadas' liberada. Devolve nome/slug pra a Chamada já saber quem é
+// a pessoa, sem ela digitar de novo. Mesmo contrato de
+// jogo_verificar_acesso / live_location_verificar_acesso. ---
+if (($body['acao'] ?? '') === 'chamada_verificar_acesso') {
+    if (!polaris_usuario_tem_area($currentUser, POLARIS_AREA_CHAMADAS)) {
+        polaris_registrar_auditoria($currentUserSlug, 'chamada_acesso_negado', '');
+        echo json_encode(['ok' => false, 'erro' => 'Você não tem permissão para usar Chamadas.']);
+        exit;
+    }
+    echo json_encode(['ok' => true, 'nome' => $currentUser['nome'] ?? $currentUserSlug, 'slug' => $currentUserSlug]);
+    exit;
+}
+
+// --- Diretório de chamada: lista quem essa pessoa pode chamar —
+// chamado PELO NAVEGADOR (já autenticado por token), não pelo Node.
+// Regra: admin(s) sempre aparecem pra qualquer pessoa com a área
+// liberada (suporte); demais pessoas com a área 'chamadas' aparecem
+// entre si (rede usuário↔usuário). "Online" aqui é a mesma leitura de
+// atividade recente já usada em 'ver_quem_esta_online' (5 min), só que
+// devolvida em formato enxuto — sem expor o timestamp bruto de
+// atividade de ninguém pra quem não é admin. ---
+if (($body['acao'] ?? '') === 'chamada_listar_pessoas') {
+    if (!polaris_usuario_tem_area($currentUser, POLARIS_AREA_CHAMADAS)) {
+        echo json_encode(['pessoas' => []]);
+        exit;
+    }
+    $todasAtividadesChamada = polaris_json_ler(ULTIMA_ATIVIDADE_FILE);
+    $limiteOnlineChamada = time() - 300; // 5 minutos — mesmo limite de ver_quem_esta_online
+    $pessoasChamada = [];
+    foreach (polaris_todos_usuarios() as $infoPessoaChamada) {
+        $slugAlvo = $infoPessoaChamada['slug'] ?? '';
+        if ($slugAlvo === '' || $slugAlvo === $currentUserSlug) continue; // ninguém se liga pra si mesmo
+        $ehAdminAlvo = !empty($infoPessoaChamada['admin']);
+        // Sem admin no meio: só entra quem também tem a área 'chamadas'
+        // liberada (evita listar gente que não tem o recurso e receberia
+        // uma chamada que nunca vai conseguir atender).
+        if (!$ehAdminAlvo && !polaris_usuario_tem_area($infoPessoaChamada, POLARIS_AREA_CHAMADAS)) continue;
+        $ultimaVezChamada = $todasAtividadesChamada[$slugAlvo] ?? null;
+        $pessoasChamada[] = [
+            'slug' => $slugAlvo,
+            'nome' => $infoPessoaChamada['nome'] ?? $slugAlvo,
+            'admin' => $ehAdminAlvo,
+            'online' => $ultimaVezChamada !== null && $ultimaVezChamada > $limiteOnlineChamada,
+        ];
+    }
+    // Admin(s) e quem está online primeiro — é quem tem chance real de
+    // atender agora.
+    usort($pessoasChamada, fn($a, $b) => ($b['admin'] <=> $a['admin']) ?: ($b['online'] <=> $a['online']) ?: strcasecmp($a['nome'], $b['nome']));
+    echo json_encode(['pessoas' => $pessoasChamada]);
+    exit;
+}
+
+// --- Toque de chamada via WhatsApp (fallback pra quando o destino não
+// está com o app aberto pra receber o evento em tempo real do Node) —
+// usa o canal OpenWA do próprio Stars Polaris (porta 2785, mesma
+// integração de api/openwa.php). O endpoint /api/chamadas/iniciar do
+// Node (porta 2705) foi removido deste fluxo: ele só existia pra
+// acionar um "whatsappClient" que nunca chegou a ser conectado em
+// lugar nenhum do serviço (setWhatsappClient nunca era chamado), então
+// nunca enviou nada de verdade — o toque simplesmente falhava calado.
+// A chamada em tempo real (Node↔Node, WebSocket) continua igual,
+// intocada, porque não depende deste endpoint nem deste toque. ---
+if (($body['acao'] ?? '') === 'chamada_tocar') {
+    if (!polaris_usuario_tem_area($currentUser, POLARIS_AREA_CHAMADAS)) {
+        echo json_encode(['ok' => false, 'erro' => 'Você não tem permissão para usar Chamadas.']);
+        exit;
+    }
+    $slugDestinoToque = trim((string)($body['destino_slug'] ?? ''));
+    if ($slugDestinoToque === '') {
+        echo json_encode(['ok' => false, 'erro' => 'destino_slug ausente.']);
+        exit;
+    }
+    $destinoEncontrado = null;
+    foreach (polaris_todos_usuarios() as $u) {
+        if (($u['slug'] ?? '') === $slugDestinoToque) { $destinoEncontrado = $u; break; }
+    }
+    if (!$destinoEncontrado) {
+        echo json_encode(['ok' => false, 'erro' => 'Destino não encontrado.']);
+        exit;
+    }
+    // Telefone do destino: reaproveita a MESMA agenda pessoal (Meus
+    // Contatos) de quem está ligando, se o destino estiver salva lá —
+    // não existe (ainda) telefone vinculado à conta em si. Sem contato
+    // salvo, o toque por WhatsApp simplesmente não dispara (retorna
+    // ok=true sem enviar) — a chamada em tempo real não depende disso.
+    $telefoneDestinoToque = null;
+    $todosContatosToque = polaris_ler_contatos_pessoais();
+    foreach (($todosContatosToque[$currentUserSlug] ?? []) as $c) {
+        if (mb_strtolower(trim($c['nome'] ?? '')) === mb_strtolower(trim($destinoEncontrado['nome'] ?? ''))) {
+            $telefoneDestinoToque = $c['telefone'] ?? null;
+            break;
+        }
+    }
+    // A sala é criada ANTES do token para que o HMAC fique vinculado à sala.
+    // Assim, um token válido não pode ser reaproveitado para entrar em outra sala.
+    $chSala = 'polaris_' . $currentUserSlug . '_' . $slugDestinoToque . '_' . bin2hex(random_bytes(6));
+    $chamadaTokenAssinado = polaris_gerar_token_chamada($currentUserSlug, $currentUser['nome'] ?? $currentUserSlug, $slugDestinoToque, $chSala);
+
+    $toqueEnviado = false;
+    if ($telefoneDestinoToque) {
+        require_once __DIR__ . '/openwa.php';
+        $nomeOrigemToque = $currentUser['nome'] ?? $currentUserSlug;
+        $mensagemToque = "📞 {$nomeOrigemToque} está te chamando agora no Stars Polaris! Abra o app pra atender.";
+        $resultadoToque = polaris_openwa_enviar_mensagem($telefoneDestinoToque, $mensagemToque);
+        $toqueEnviado = $resultadoToque['ok'] ?? false;
+    }
+
+    polaris_registrar_auditoria($currentUserSlug, 'chamada_tocar', $slugDestinoToque);
+    echo json_encode(['ok' => true, 'toque_whatsapp' => $toqueEnviado, 'sala' => $chSala, 'tokenChamada' => $chamadaTokenAssinado]);
     exit;
 }
 

@@ -62,6 +62,7 @@ const CONTEUDO = [
   // roda sem o sandbox, em silêncio. O fallback existe pra hospedagem sem
   // proc_open; worker ausente é indistinguível disso.
   ['conector-worker.php',              'api/conector-worker.php',          'raiz E 3.0'],
+  ['openwa.php',                       'api/openwa.php',                   'raiz E 3.0'],
   // O próprio polaris.php declara 'api/fases.php' como ARQUIVO PRINCIPAL
   // no painel de diagnóstico (lista tamanho e data de cada um pra conferir
   // se produção bate com o deploy). Declarado principal e nunca enviado: o
@@ -367,6 +368,48 @@ if (fs.existsSync(path.join(RAIZ, 'landing.html'))) {
   if (/href="#"/.test(htmlLanding)) erros.push('landing.html tem link morto (href="#") — o CTA nao leva a lugar nenhum');
   for (const destino of ['/cadastro.php', '/planos.html', '/termos']) {
     if (!htmlLanding.includes(`href="${destino}"`)) erros.push(`landing.html nao aponta pro funil: falta ${destino}`);
+  }
+}
+
+// --- Guarda 4: nenhum SEGREDO sai junto no pacote. ---
+// O caso real: um LEIA-OPENWA.md foi pro pacote com a chave da API do
+// WhatsApp escrita em texto simples. O pacote inteiro e copiado pro
+// public_html, e o Apache serve .md igual serve .html — bastava abrir
+// SEU-SITE/LEIA-OPENWA.md pra ler a chave.
+//
+// O .htaccess agora nega essas extensoes, mas isso e a SEGUNDA linha de
+// defesa: depende do arquivo ter subido junto com o .htaccess certo, e
+// depende do Apache. A primeira linha e o segredo nao entrar no pacote.
+//
+// So olha arquivo de TEXTO que o pacote entrega de verdade. Nao adianta
+// varrer o repositorio inteiro: o que nao vai no zip nao chega ao site.
+const PADROES_DE_SEGREDO = [
+  [/\bowa_k1_[A-Za-z0-9]{16,}/, 'chave do OpenWA (owa_k1_...)'],
+  [/\bAPP_USR-[A-Za-z0-9_-]{16,}/, 'token de producao da MercadoPago (APP_USR-...)'],
+  [/\bTEST-[0-9]{6,}-[A-Za-z0-9]{6,}/, 'token de teste da MercadoPago (TEST-...)'],
+  [/\bsk-[A-Za-z0-9]{20,}/, 'chave da OpenAI (sk-...)'],
+  [/\bsk-ant-[A-Za-z0-9-]{20,}/, 'chave da Anthropic (sk-ant-...)'],
+  [/\bAIza[A-Za-z0-9_-]{30,}/, 'chave do Google (AIza...)'],
+  [/\bghp_[A-Za-z0-9]{20,}/, 'token do GitHub (ghp_...)'],
+  [/\bxox[baprs]-[A-Za-z0-9-]{10,}/, 'token do Slack (xox...)'],
+];
+const EXT_TEXTO = ['.md', '.txt', '.php', '.js', '.html', '.css', '.json', '.ts'];
+for (const [origem, dentroDoPacote] of CONTEUDO) {
+  if (!EXT_TEXTO.includes(path.extname(origem).toLowerCase())) continue;
+  const caminho = path.join(RAIZ, origem);
+  if (!fs.existsSync(caminho)) continue;
+  const txt = fs.readFileSync(caminho, 'utf8');
+  for (const [padrao, oQueE] of PADROES_DE_SEGREDO) {
+    const achado = txt.match(padrao);
+    if (!achado) continue;
+    // NUNCA imprime o valor — so onde esta e o que e. Um log de build
+    // com a chave dentro seria o mesmo vazamento por outro caminho.
+    const linha = txt.slice(0, achado.index).split('\n').length;
+    erros.push(
+      `${origem}:${linha} carrega o que parece ser uma ${oQueE} — o pacote inteiro vai pro public_html, `
+      + `entao isso ficaria publico em SEU-SITE/${dentroDoPacote}. Tire do arquivo, deixe so no config.php, `
+      + `e GERE UMA CHAVE NOVA: a que ja circulou nao volta a ser secreta.`
+    );
   }
 }
 

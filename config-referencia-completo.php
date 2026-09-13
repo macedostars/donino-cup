@@ -49,6 +49,44 @@ define('ALLOWED_ORIGIN', 'https://starspolaris.com');
 // "www.", a preferência nasce avisando o pagamento no host errado, e o
 // webhook nunca chega: pagou e não liberou.
 // define('POLARIS_HOST_PUBLICO', 'starspolaris.com');
+
+// ------------------------------------------------------------
+// CHAMADAS DE VÍDEO E VOZ — [ESPECÍFICA: só quem tem a área 'chamadas']
+// ------------------------------------------------------------
+// Serviço Node/NestJS separado (WebRTC + WebSocket). Mesmo motivo de
+// Jogos e Live Location: a HostGator/PHP não sustenta WebSocket, então
+// a sinalização roda fora daqui. A PERMISSÃO continua sendo deste
+// polaris.php: o serviço confirma cada token de volta pela ação
+// 'chamada_verificar_acesso', servidor-a-servidor.
+// Quem vê o item: campo 'areas' => ['chamadas'] da pessoa em
+// POLARIS_USERS/pré-cadastro. Sem a URL abaixo, o item não aparece
+// pra ninguém (a ação 'chamadas_disponivel' devolve url nula).
+// define('POLARIS_CHAMADAS_URL', 'https://SEU-SERVICO-DE-CHAMADAS.up.railway.app/');
+
+// ------------------------------------------------------------
+// OPENWA — canal de WhatsApp PRÓPRIO da plataforma
+// ------------------------------------------------------------
+// NÃO confundir com o conector 'whatsapp' de conectores.php: aquele é o
+// WhatsApp Business Cloud API da Meta, por usuário. Este é um número da
+// própria Stars Polaris, via OpenWA rodando como serviço Node separado.
+// Usado pelo toque de chamada (avisa quem está sendo chamado) e pelo
+// teste em Cobranças -> "Testar WhatsApp".
+// A CHAVE É SEGREDO: gere no próprio OpenWA e cole SÓ aqui. Se ela já
+// apareceu em algum lugar (chat, arquivo .md, print), gere outra —
+// chave que circulou não volta a ser secreta.
+// define('OPENWA_API_URL', 'http://127.0.0.1:2785');
+// define('OPENWA_API_KEY', 'COLE_A_SUA_AQUI');
+
+// ------------------------------------------------------------
+// STARS POLARIS API — leitura do estado real do monitoramento
+// ------------------------------------------------------------
+// Usada por 'monitoramento_sincronizar' pra marcar sozinha os itens do
+// checklist que dá pra confirmar (câmeras ativas, gravação). Conta de
+// SERVIÇO, não a sua conta pessoal — se vazar, revogue essa e crie
+// outra sem mexer no seu acesso.
+// define('STARS_POLARIS_API_URL', 'https://SEU-ENDERECO/api');
+// define('STARS_POLARIS_SERVICE_EMAIL', 'servico@seu-dominio');
+// define('STARS_POLARIS_SERVICE_SENHA', 'COLE_A_SENHA_DE_SERVICO');
 define('CLAUDE_MODEL_HAIKU', 'claude-haiku-4-5-20251001');
 define('CLAUDE_MODEL_SONNET', 'claude-sonnet-5');
 
