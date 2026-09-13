@@ -5590,8 +5590,13 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
   // tela abriria certa mas vazia (nenhuma voz na lista) pra quem entrou
   // pelo atalho da engrenagem. Só chama uma vez, no primeiro render
   // deste painel — nada muda pro fluxo antigo (clique dentro do menu).
+  // "meusarquivos" entrou no "+" do chat e cai na MESMA armadilha que o
+  // comentário acima descreve: a tela abre certa e vazia, porque quem
+  // carrega a lista é abrirMeusArquivos(), não o setVista. O aviso já
+  // estava escrito aqui — só faltava alguém ler antes de repetir.
   useEffect(() => {
     if (vistaInicial === "voz") abrirSeletorVoz();
+    if (vistaInicial === "meusarquivos") carregarMeusArquivos();
   }, []);
   const escolherVoz = (nomeVoz) => {
     localStorage.setItem("polaris_voz_nome", nomeVoz);
@@ -7299,6 +7304,20 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   const [meuNome, setMeuNome] = useState("");
   const [meuAvatarUrl, setMeuAvatarUrl] = useState(null);
   const [podeEscolherModelo, setPodeEscolherModelo] = useState(false);
+  // NOME NA TELA x VALOR NO FIO — são coisas diferentes, de propósito.
+  // O padrão do produto se chama Polaris: é ele que carrega a memória, o
+  // método e as regras do ecossistema, e é assim que o dono quer que
+  // apareça. No fio continua 'claude', porque é o que o polaris.php
+  // roteia (ver "MODELO ALTERNATIVO" lá) — renomear o valor quebraria o
+  // backend sem ganhar nada.
+  // Uma lista só serve o rótulo do botão E o menu: antes eram dois
+  // lugares, e o botão mostrava "CLAUDE" mesmo com a lista renomeada.
+  const MODELOS_IA_UI = [
+    ["claude", "Polaris", "o padrão — memória e método do ecossistema"],
+    ["gpt", "GPT", "segunda opinião, outro raciocínio"],
+    ["gemini", "Gemini", "segunda opinião, outro raciocínio"],
+  ];
+  const nomeModeloIa = (chave) => (MODELOS_IA_UI.find((m) => m[0] === chave) || [null, chave])[1];
   const [modeloIaAtivo, setModeloIaAtivo] = useState("claude");
   const [showModelosMenu, setShowModelosMenu] = useState(false);
   // Plano atual (Tarefa 2 — card de upgrade perto de "Custo hoje"): vem
@@ -9473,6 +9492,21 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
               >
                 <IconCamera color={T.textIcon} /> Câmera / Fotos
               </button>
+              {/* MEUS ARQUIVOS MUDOU DE LUGAR.
+                  Estava no menu lateral, grupo "Conversar" — três toques
+                  de distância de onde a pessoa está quando pensa em
+                  anexar alguma coisa. Anexar é um gesto do chat, e no
+                  chat o gesto de anexar é o "+". Aqui, ao lado de
+                  Câmera/Fotos, é onde a mão já está.
+                  Reusa vistaAoAbrirPainel, a mesma mecânica que "voz" e
+                  "notificacoes" já usavam pra abrir o painel direto numa
+                  tela — sem duplicar a tela de arquivos. */}
+              <button
+                onClick={() => { setShowMaisMenu(false); setVistaAoAbrirPainel("meusarquivos"); setShowPainel(true); }}
+                style={{ width: "100%", display: "flex", alignItems: "center", gap: T.esp.sm, background: "none", border: "none", padding: "9px 8px", borderRadius: T.raio.sm, cursor: "pointer", color: T.text, fontSize: T.tam.sm, textAlign: "left" }}
+              >
+                <IconBaixar color={T.textIcon} /> Meus arquivos
+              </button>
               <button
                 onClick={abrirConectores}
                 style={{ width: "100%", display: "flex", alignItems: "center", gap: T.esp.sm, background: "none", border: "none", padding: "9px 8px", borderRadius: T.raio.sm, cursor: "pointer", color: T.text, fontSize: T.tam.sm, textAlign: "left" }}
@@ -9491,7 +9525,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
                   onClick={() => setShowModelosMenu(true)}
                   style={{ width: "100%", display: "flex", alignItems: "center", gap: T.esp.sm, background: "none", border: "none", padding: "9px 8px", borderRadius: T.raio.sm, cursor: "pointer", color: T.text, fontSize: T.tam.sm, textAlign: "left" }}
                 >
-                  <IconConector color={T.textIcon} /> Modelo de IA <span style={{ marginLeft: "auto", color: T.accent, fontSize: T.tam.xs, textTransform: "uppercase" }}>{modeloIaAtivo}</span>
+                  <IconConector color={T.textIcon} /> Modelo de IA <span style={{ marginLeft: "auto", color: T.accent, fontSize: T.tam.xs, textTransform: "uppercase" }}>{nomeModeloIa(modeloIaAtivo)}</span>
                 </button>
               )}
             </div>
@@ -9506,13 +9540,16 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
               <button onClick={() => setShowModelosMenu(false)} style={{ width: "100%", display: "flex", alignItems: "center", gap: T.esp.sm, background: "none", border: "none", padding: "6px 8px", cursor: "pointer", color: T.accent, fontSize: T.tam.xs, textAlign: "left", marginBottom: T.esp.xs }}>
                 ‹ VOLTAR
               </button>
-              {[["claude", "Claude (padrão)"], ["gpt", "GPT"], ["gemini", "Gemini"]].map(([chave, nome]) => (
+              {MODELOS_IA_UI.map(([chave, nome, detalhe]) => (
                 <button
                   key={chave}
                   onClick={() => { setModeloIaAtivo(chave); setShowModelosMenu(false); setShowMaisMenu(false); }}
                   style={{ width: "100%", display: "flex", alignItems: "center", gap: T.esp.sm, background: modeloIaAtivo === chave ? "rgba(184,147,90,0.12)" : "none", border: "none", padding: "8px", borderRadius: T.raio.sm, cursor: "pointer", color: T.text, fontSize: T.tam.sm, textAlign: "left" }}
                 >
-                  {nome}
+                  <span style={{ flex: 1 }}>
+                    <span style={{ display: "block" }}>{nome}</span>
+                    <span style={{ display: "block", fontSize: T.tam.xs, color: T.faint, marginTop: 2 }}>{detalhe}</span>
+                  </span>
                 </button>
               ))}
             </div>
