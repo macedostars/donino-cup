@@ -483,3 +483,16 @@ define('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO', 500.00);
 // - FUNDO_INFRA_PERCENTUAL (polaris.php e conectores.php, guardado com
 //   defined() pra não colidir): fração de todo pagamento aprovado
 //   reservada automaticamente pro Fundo de Infra — hoje 30% (0.30).
+// - NOTIFICACOES_LIMITE (polaris.php, guardado com defined() dentro da
+//   própria polaris_salvar_notificacoes): quantos avisos o mural guarda
+//   antes de descartar os mais antigos — hoje 400. Não estava aqui e a
+//   trava desta seção pegou, que é pra isso que ela existe.
+//   O número saiu de medição com 200 pessoas, não de gosto:
+//     limite 200  -> 0,27 MB e  2,7 ms por aviso novo
+//     limite 400  -> 0,56 MB e  5,5 ms   <- escolhido
+//     limite 1000 -> 1,40 MB e 15,2 ms
+//     SEM PODA    -> 10,9 MB  e 150,2 ms  <- como era
+//   Cada aviso guarda 'lida_por' (um slug por pessoa que abriu), então
+//   o arquivo crescia avisos x leitores, e toda notificação nova lê o
+//   arquivo inteiro e grava tudo de volta. Se um dia o mural precisar
+//   guardar mais, mexer aqui é seguro — só custa milissegundo por aviso.

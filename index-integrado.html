@@ -324,6 +324,34 @@ const PROXIMO_PLANO_UPGRADE = {
   plus: { id: "premium", nome: "Premium", preco: 139.90 },
 };
 const POLARIS_API_URL = "api/polaris.php";
+
+// LER A RESPOSTA DO SERVIDOR SEM CONFIAR QUE ELA É JSON.
+//
+// O app fazia 119 chamadas ao backend e SEIS tratavam a hipótese de a
+// resposta não ser JSON. As outras 113 chamavam .json() direto — e
+// .json() sobre uma página HTML estoura um "Unexpected token '<'", que
+// não diz nada a ninguém e some no catch mais próximo.
+//
+// Não é hipótese: nesta mesma sessão o cadastro.php devolveu HTTP 500
+// com corpo vazio por um require que faltava. É exatamente essa a
+// resposta que 113 chamadas não sabiam ler. Servidor PHP devolve HTML
+// quando dá erro fatal, quando a hospedagem põe página de manutenção,
+// quando o .htaccess redireciona, quando a sessão expira num proxy.
+//
+// O que este ajudante devolve é uma mensagem que dá pra AGIR: o código
+// HTTP e o começo do que realmente veio. "Unexpected token" manda a
+// pessoa pro suporte; "HTTP 500, e veio <!DOCTYPE html..." manda direto
+// pro log do PHP.
+async function polarisJson(resposta) {
+  const texto = await resposta.text();
+  try {
+    return JSON.parse(texto);
+  } catch (e) {
+    const inicio = (texto || "").trim().slice(0, 60).replace(/\s+/g, " ");
+    const pista = inicio ? ' e veio "' + inicio + '…"' : " e veio vazio";
+    throw new Error("O servidor respondeu HTTP " + resposta.status + pista + ".");
+  }
+}
 const WAKE_WORD = "polaris";
 // BUG CORRIGIDO (Modo Contínuo travava em "Ouvindo…" pra sempre, sem
 // processar nem sair): com continuous=true + interimResults=true, alguns
@@ -659,7 +687,7 @@ function LoginGate({ onUnlock, contasSalvas }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ acao: "login_por_email", email: emailLogin.trim(), senha: senhaLogin.trim() }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       if (!data.ok) {
         setError(data.erro || "Não foi possível entrar.");
         setEntrandoPorEmail(false);
@@ -1242,7 +1270,7 @@ function MapaLocalizacoes({ localizacoes, token, T }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "maps_chave_publica" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((d) => { if (vivo) setChave(d && d.configurada ? d.chave : null); })
       .catch(() => { if (vivo) setChave(null); });
     return () => { vivo = false; };
@@ -1400,7 +1428,7 @@ function useVersaoServidor() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ acao: "versao" }),
     })
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => (r.ok ? polarisJson(r) : null))
       .then((d) => { if (vivo && d && d.versao) setVersao(d); })
       .catch(() => {});
     return () => { vivo = false; };
@@ -1536,7 +1564,7 @@ function RelogioClima({ T }) {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         fetch(`https://api.open-meteo.com/v1/forecast?latitude=${pos.coords.latitude}&longitude=${pos.coords.longitude}&current_weather=true`)
-          .then((r) => r.json())
+          .then((r) => polarisJson(r))
           .then((data) => { if (data.current_weather) setClima(data.current_weather); else setErroClima(true); })
           .catch(() => setErroClima(true));
       },
@@ -1681,7 +1709,7 @@ function PolarisDashboard({ T, token, souAdmin }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "ver_dashboard_dados" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => { setCurrentCostsData(data.custos || []); setRoadmapData(data.roadmap || []); })
       .catch(() => {});
   }, [token]);
@@ -1724,7 +1752,7 @@ function PolarisDashboard({ T, token, souAdmin }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "ver_status_uso" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => setStatusUso(Array.isArray(data.status) ? data.status : []))
       .catch(() => setStatusUso([]))
       .finally(() => setCarregandoUso(false));
@@ -1739,7 +1767,7 @@ function PolarisDashboard({ T, token, souAdmin }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "adicionar_credito_extra", usuario: slug, valor: valorNum }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then(() => buscarStatusUso())
       .catch(() => {});
   };
@@ -1752,7 +1780,7 @@ function PolarisDashboard({ T, token, souAdmin }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "ver_metricas" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => setMetricas(data.metricas))
       .catch(() => setMetricas(null))
       .finally(() => setCarregandoMetricas(false));
@@ -2018,7 +2046,7 @@ function DashboardExecutivoView({ T, token }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "dashboard_executivo" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => {
         if (!data.ok) { setErro(data.erro || "Não consegui carregar o dashboard."); return; }
         setDados(data);
@@ -2176,7 +2204,7 @@ function DiagnosticoView({ T, token }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao, ...(extra || {}) }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => {
         if (!data.ok) { setErro(data.erro || "Não consegui rodar esse diagnóstico."); return; }
         setResultado(data);
@@ -2369,7 +2397,7 @@ function GastosContinuosView({ T, token }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "historico_gastos", dias, provedor: provedorFiltro || undefined }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => {
         if (!data.ok) { setErro(data.erro || "Não consegui carregar o histórico de gastos."); return; }
         setDados(data);
@@ -2500,7 +2528,7 @@ function SaldosApisView({ T, token }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "saldos_apis" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => {
         if (!data.ok) { setErro(data.erro || "Não consegui consultar os saldos."); return; }
         setDados(data);
@@ -2616,7 +2644,7 @@ function PublicarRedesSociaisView({ T, token }) {
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "postar_rede_social", rede, ...campos }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       setResultado(data);
     } catch (e) {
       setResultado({ ok: false, erro: "Falha ao falar com o servidor." });
@@ -2707,7 +2735,7 @@ function VendasPlataformaView({ T, token }) {
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "ver_vendas_plataforma", plataforma }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       setResultado(data);
     } catch (e) {
       setResultado({ ok: false, erro: "Falha ao falar com o servidor." });
@@ -2787,7 +2815,7 @@ function ConectoresRiscoView({ T, token }) {
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "executar_conector_risco", connector, acao_ge: acaoGe, params }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       setResultado(data);
     } catch (e) {
       setResultado({ ok: false, erro: "Falha ao falar com o servidor." });
@@ -2971,7 +2999,7 @@ function CaixaFeedbackView({ T, token }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "ver_feedback_admin" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => setFeedback(Array.isArray(data.feedback) ? data.feedback : []))
       .catch(() => setFeedback([]));
   };
@@ -2995,7 +3023,7 @@ function CaixaFeedbackView({ T, token }) {
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "aprovar_mudanca_plano", usuario: f.de_slug, plano: f.plano_desejado, feedback_id: f.id }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       if (data.ok) {
         setAprovado((prev) => ({ ...prev, [f.id]: true }));
         carregar();
@@ -3017,7 +3045,7 @@ function CaixaFeedbackView({ T, token }) {
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "mp_criar_link_pagamento", usuario: f.de_slug, plano: f.plano_desejado }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       setLinkGerado((prev) => ({ ...prev, [f.id]: data.ok ? data.url_pagamento : (data.erro || "Falha ao gerar o link.") }));
     } catch (err) {
       setLinkGerado((prev) => ({ ...prev, [f.id]: "Falha ao falar com o servidor." }));
@@ -3106,7 +3134,7 @@ function MeuPerfilView({ T, token, onAtualizado, irParaContatos }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "ver_perfis", apenas_meu: true }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => {
         const meu = (data.perfis || [])[0];
         if (meu) { setBio(meu.bio || ""); setAvatarPreview(meu.avatar_url); }
@@ -3176,11 +3204,38 @@ function MeuPerfilView({ T, token, onAtualizado, irParaContatos }) {
   );
 }
 
-function AcessoDiretoView({ T, token }) {
+// UM FORMULÁRIO DE ACESSO DIRETO, USADO NOS DOIS LUGARES.
+//
+// A mesma coisa existia escrita duas vezes, e cada cópia tinha METADE
+// dos campos — com um padrão silencioso cobrindo a metade que faltava:
+//
+//   tela "Criar acesso direto"   mandava nome + email
+//                                -> o plano virava 'pro' sozinho
+//   painel, dentro de pré-cadastros   mandava nome + plano
+//                                -> o e-mail virava
+//                                   nao-informado@starspolaris.com
+//
+// Quem usava a primeira dava um plano pago sem escolher. Quem usava a
+// segunda criava uma pessoa impossível de contatar. Nenhuma das duas
+// telas dizia ao admin o que tinha sido decidido por ele — o backend
+// aceita os dois campos e preenche o que falta, calado.
+//
+// Os dois momentos são legítimos e diferentes (um é deliberado, o outro
+// é atalho de venda ao vivo), então a resposta não é apagar uma tela: é
+// uma implementação só, com os três campos, em dois lugares.
+function FormularioAcessoDireto({ T, token, compacto, aoCriar }) {
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
+  const [plano, setPlano] = useState("pro");
   const [criando, setCriando] = useState(false);
   const [resultado, setResultado] = useState(null);
+
+  const campo = {
+    width: "100%", boxSizing: "border-box", marginBottom: T.esp.sm,
+    padding: "10px 12px", minHeight: ALVO, borderRadius: T.raio.md,
+    border: `1px solid ${T.border}`, background: T.input, color: T.text,
+    fontSize: T.tam.sm, fontFamily: "inherit",
+  };
 
   const criar = async () => {
     if (!nome.trim()) return;
@@ -3190,52 +3245,79 @@ function AcessoDiretoView({ T, token }) {
       const resp = await fetch(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        // O backend atende 'admin_criar_acesso_direto' — é esse o nome
-        // registrado em $ACOES_NIVEL_MINIMO e o único que tem handler. A
-        // tela mandava 'criar_acesso_direto' (sem o prefixo) desde sempre,
-        // então este botão nunca funcionou: a requisição não casava com
-        // handler nenhum, escorria pro fluxo de chat e voltava 400. Achado
-        // pela suíte que confere se toda ação da tela tem atendente.
-        body: JSON.stringify({ acao: "admin_criar_acesso_direto", nome, email }),
+        // Os TRÊS campos, sempre. É isto que tira o padrão silencioso:
+        // o backend só preenche por conta própria o que não chega.
+        body: JSON.stringify({ acao: "admin_criar_acesso_direto", nome, email, plano }),
       });
-      const data = await resp.json();
-      if (data.ok) {
-        setResultado({ token: data.token, nome: data.nome });
-        setNome(""); setEmail("");
-      } else {
-        setResultado({ erro: data.erro || "Não foi possível criar." });
-      }
+      const data = await polarisJson(resp);
+      setResultado(data);
+      if (data.ok) { setNome(""); setEmail(""); if (aoCriar) aoCriar(data); }
     } catch (e) {
-      setResultado({ erro: "Falha ao criar." });
+      setResultado({ ok: false, erro: e.message });
     }
     setCriando(false);
   };
 
-  const copiarToken = () => {
-    if (resultado?.token) navigator.clipboard.writeText(resultado.token);
-  };
-
   return (
     <div>
-      <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.md, lineHeight: 1.7 }}>
-        O acesso já entra liberado (sem espera de aprovação) — o token é gerado por aqui, você manda pronto pra pessoa usar.
+      <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome da pessoa" style={campo} />
+      <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="E-mail (pra mandar o token)" style={campo} />
+      <select value={plano} onChange={(e) => setPlano(e.target.value)} style={campo}>
+        <option value="free">Free</option>
+        <option value="pro">Pro</option>
+        <option value="plus">Plus</option>
+        <option value="premium">Premium Empresarial</option>
+      </select>
+      {/* O admin vê o que vai acontecer antes de acontecer. Antes, os
+          dois padrões eram aplicados sem nada na tela dizer. */}
+      <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, marginBottom: T.esp.sm, lineHeight: 1.6 }}>
+        {email.trim() ? "O token vai pro e-mail acima." : "Sem e-mail, a pessoa fica sem como receber o token — passe na mão."}
       </div>
-      <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome da pessoa" style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "10px 12px", color: T.text, fontSize: T.tam.sm, marginBottom: T.esp.sm, outline: "none" }} />
-      <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-mail (opcional)" style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "10px 12px", color: T.text, fontSize: T.tam.sm, marginBottom: T.esp.md, outline: "none" }} />
-      <button onClick={criar} disabled={criando} className="polaris-mono" style={{ width: "100%", background: T.accent, border: "none", borderRadius: T.raio.md, padding: "11px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
-        {criando ? "Criando..." : "Gerar token"}
+      <button onClick={criar} disabled={criando || !nome.trim()} className="polaris-mono" style={{
+        width: "100%", minHeight: ALVO, background: T.accent, color: T.onAccent, border: "none",
+        borderRadius: T.raio.md, padding: "10px", fontSize: T.tam.sm, fontWeight: 700,
+        cursor: criando || !nome.trim() ? "default" : "pointer", opacity: criando || !nome.trim() ? 0.5 : 1,
+      }}>
+        {criando ? "Gerando…" : "Gerar token agora"}
       </button>
-
-      {resultado?.token && (
-        <div style={{ marginTop: T.esp.md, padding: T.esp.md, borderRadius: T.raio.md, border: `1px solid ${T.accent}`, background: "rgba(184,147,90,0.08)" }}>
-          <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm }}>Token de {resultado.nome}:</div>
-          <div className="polaris-mono" style={{ fontSize: T.tam.md, color: T.warn, fontWeight: 700, letterSpacing: "0.05em", wordBreak: "break-all" }}>{resultado.token}</div>
-          <button onClick={copiarToken} className="polaris-mono" style={{ marginTop: T.esp.sm, background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.accent, fontSize: T.tam.xs, cursor: "pointer" }}>
-            Copiar
+      {resultado && resultado.ok && (
+        <div style={{ marginTop: T.esp.sm, background: T.panelAlt, borderRadius: T.raio.md, padding: T.esp.sm }}>
+          <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.xs }}>Token de {resultado.nome}</div>
+          <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.warn, wordBreak: "break-all", fontWeight: 700, letterSpacing: "0.05em" }}>{resultado.token}</div>
+          {/* Copiar veio da tela dedicada, que já tinha e o atalho não.
+              Gerar um token e ter que selecionar na mão era metade do
+              trabalho feito. */}
+          <button onClick={() => navigator.clipboard && navigator.clipboard.writeText(resultado.token)}
+                  className="polaris-mono" style={{
+                    marginTop: T.esp.sm, minHeight: ALVO, background: "none", border: `1px solid ${T.border}`,
+                    borderRadius: T.raio.sm, color: T.accent, fontSize: T.tam.xs, padding: `0 ${T.esp.md}px`, cursor: "pointer",
+                  }}>
+            Copiar token
           </button>
         </div>
       )}
-      {resultado?.erro && <div style={{ marginTop: T.esp.md, fontSize: T.tam.sm, color: T.errorSoft }}>{resultado.erro}</div>}
+      {resultado && !resultado.ok && (
+        <div style={{ marginTop: T.esp.sm, color: T.error, fontSize: T.tam.sm }}>{resultado.erro || "Não deu certo."}</div>
+      )}
+      {!compacto && (
+        <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.md, lineHeight: 1.7 }}>
+          O acesso nasce aprovado — foi você que decidiu na hora. A pessoa entra com o token, sem precisar criar senha.
+        </div>
+      )}
+    </div>
+  );
+}
+
+// A tela do menu (Pessoas -> Criar acesso direto). Era 62 linhas com o
+// formulário inteiro escrito de novo, faltando o campo de plano. Agora é
+// só o enquadramento: o formulário mora em um lugar só.
+function AcessoDiretoView({ T, token }) {
+  return (
+    <div>
+      <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.md, lineHeight: 1.7 }}>
+        O acesso já entra liberado (sem espera de aprovação) — o token é gerado por aqui, você manda pronto pra pessoa usar
+      </div>
+      <FormularioAcessoDireto T={T} token={token} />
     </div>
   );
 }
@@ -3253,7 +3335,7 @@ function MeusContatosView({ T, token }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "ver_meus_contatos" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => setContatos(Array.isArray(data.contatos) ? data.contatos : []))
       .catch(() => setContatos([]));
   };
@@ -3295,7 +3377,7 @@ function MeusContatosView({ T, token }) {
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "importar_contatos", contatos: listaContatos }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       setMsgImportacao(`${data.importados || 0} contato(s) novo(s) importado(s).`);
       carregar();
     } catch (e) {
@@ -3344,7 +3426,7 @@ function LeadsView({ T, token }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "ver_leads" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => { setLeadsPolaris(data.leads_polaris || []); setLeadsProduto(data.leads_produto || []); })
       .catch(() => { setLeadsPolaris([]); setLeadsProduto([]); });
   }, []);
@@ -3390,9 +3472,9 @@ function PainelHomeView({ T, token, souAdmin, souMasterAdmin, irParaCaixaFeedbac
   useEffect(() => {
     if (souAdmin) return;
     fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "meu_plano" }) })
-      .then((r) => r.json()).then(setMeuPlanoResumo).catch(() => {});
+      .then((r) => polarisJson(r)).then(setMeuPlanoResumo).catch(() => {});
     fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "meu_resumo_atividade" }) })
-      .then((r) => r.json()).then(setAtividadeResumo).catch(() => {});
+      .then((r) => polarisJson(r)).then(setAtividadeResumo).catch(() => {});
   }, [souAdmin, token]);
 
   // Master-only por decisão de produto: a lista completa de "quem está
@@ -3409,7 +3491,7 @@ function PainelHomeView({ T, token, souAdmin, souMasterAdmin, irParaCaixaFeedbac
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "ver_quem_esta_online" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => setPessoas(Array.isArray(data.pessoas) ? data.pessoas : []))
       .catch(() => setPessoas([]));
   };
@@ -3574,7 +3656,7 @@ function BlogAdminView({ T, token }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "listar_posts_blog_admin" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => setPosts(Array.isArray(data.posts) ? data.posts : []))
       .catch(() => setPosts([]));
   };
@@ -3662,7 +3744,7 @@ function MensagemTodosView({ T, token }) {
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "enviar_mensagem_todos", mensagem }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       if (data.ok) {
         setResultado({ ok: true, texto: `Enviado pra: ${(data.enviado_para || []).join(", ") || "ninguém (nenhum sócio cadastrado ainda)"}` });
         setMensagem("");
@@ -3809,7 +3891,7 @@ function ConversasView({ T, token, onAbrirConversa, onNovaConversa, onConversaAp
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "apagar_conversa", id }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => {
         if (!data.ok) { setErro(data.erro || "Não consegui apagar."); return; }
         setConversas((atuais) => atuais.filter((x) => x.id !== id));
@@ -3832,7 +3914,7 @@ function ConversasView({ T, token, onAbrirConversa, onNovaConversa, onConversaAp
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "renomear_conversa", id, titulo: novo }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => {
         if (!data.ok) { setErro(data.erro || "Não consegui renomear."); return; }
         // Troca só na linha mexida, sem recarregar a lista inteira: a
@@ -3854,7 +3936,7 @@ function ConversasView({ T, token, onAbrirConversa, onNovaConversa, onConversaAp
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "historico_conversas", busca: busca || undefined }),
       })
-        .then((r) => r.json())
+        .then((r) => polarisJson(r))
         .then((data) => { if (!cancelado) setConversas(data.conversas || []); })
         .catch(() => { if (!cancelado) setErro("Não foi possível carregar as conversas."); })
         .finally(() => { if (!cancelado) setCarregando(false); });
@@ -3869,7 +3951,7 @@ function ConversasView({ T, token, onAbrirConversa, onNovaConversa, onConversaAp
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "ver_conversa", id }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => { if (data.ok) setConversaAberta(data.conversa); })
       .catch(() => {})
       .finally(() => setAbrindoId(null));
@@ -4057,7 +4139,7 @@ function MinhaTarefaView({ T, token }) {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
     body: JSON.stringify({ acao, ...extra }),
-  }).then((r) => r.json());
+  }).then((r) => polarisJson(r));
 
   const iniciar = async () => {
     if (!nomeTarefa.trim()) { setErro("Descreve a tarefa antes de iniciar."); return; }
@@ -4147,7 +4229,7 @@ function TarefasAdminView({ T, token }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "tarefas_painel" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => setTarefas(data.tarefas || []))
       .catch(() => setErro("Não foi possível carregar o painel."))
       .finally(() => setCarregando(false));
@@ -4190,7 +4272,7 @@ function GestaoAdminsView({ T, token }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "master_listar_admins" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => { if (data.ok) setAdmins(data.admins || []); else setErro(data.erro || "Não consegui carregar."); })
       .catch(() => setErro("Falha ao falar com o servidor."));
   };
@@ -4207,7 +4289,7 @@ function GestaoAdminsView({ T, token }) {
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "master_criar_admin", nome: nome.trim(), validade_dias: Number(validadeDias) || 0 }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       if (data.ok) {
         setTokenGerado(data);
         setNome("");
@@ -4275,7 +4357,7 @@ function GestaoAdminsView({ T, token }) {
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: acaoReclassificar === "promover" ? "master_promover_admin" : "master_rebaixar_admin", slug }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       if (!data.ok) setErro(data.erro || "Não consegui reclassificar.");
       else setErro("");
     } catch (e) { setErro("Falha ao falar com o servidor."); }
@@ -4398,8 +4480,8 @@ function ControleSistemaView({ T, token, onStatusKillSwitchMudou }) {
 
   const carregar = () => {
     Promise.all([
-      fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "master_kill_switch_status" }) }).then((r) => r.json()),
-      fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "master_modo_status" }) }).then((r) => r.json()),
+      fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "master_kill_switch_status" }) }).then((r) => polarisJson(r)),
+      fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "master_modo_status" }) }).then((r) => polarisJson(r)),
     ]).then(([ks, m]) => {
       if (ks.ok) setStatusKs(ks);
       if (m.ok) setModo(m.modo);
@@ -4425,7 +4507,7 @@ function ControleSistemaView({ T, token, onStatusKillSwitchMudou }) {
         method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "master_kill_switch_ativar", motivo: motivoAtivar.trim() || "sem motivo informado" }),
       });
-      const data = await resp.json().catch(() => null);
+      const data = await polarisJson(resp).catch(() => null);
       if (data && data.ok) {
         setMostrarConfirmarAtivar(false);
         setConfirmacaoAtivar("");
@@ -4447,7 +4529,7 @@ function ControleSistemaView({ T, token, onStatusKillSwitchMudou }) {
         method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "master_kill_switch_desativar" }),
       });
-      const data = await resp.json().catch(() => null);
+      const data = await polarisJson(resp).catch(() => null);
       if (data && data.ok) {
         carregar();
         if (onStatusKillSwitchMudou) onStatusKillSwitchMudou();
@@ -4467,7 +4549,7 @@ function ControleSistemaView({ T, token, onStatusKillSwitchMudou }) {
         method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "master_modo_definir", modo: novoModo }),
       });
-      const data = await resp.json().catch(() => null);
+      const data = await polarisJson(resp).catch(() => null);
       if (data && data.ok) {
         setModo(data.modo);
       } else {
@@ -4574,7 +4656,7 @@ function NiveisAcaoView({ T, token }) {
 
   const carregar = () => {
     fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "master_listar_niveis_acao" }) })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => { if (data.ok) setAcoes(data.acoes || []); else setErro(data.erro || "Não consegui carregar."); })
       .catch(() => setErro("Falha ao falar com o servidor."));
   };
@@ -4589,7 +4671,7 @@ function NiveisAcaoView({ T, token }) {
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "master_definir_nivel_acao", nome_acao: nomeAcao, nivel: novoNivel }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       if (!data.ok) setErro(data.erro || "Não consegui reclassificar.");
     } catch (e) { setErro("Falha ao falar com o servidor."); }
     setProcessando(null);
@@ -4657,7 +4739,7 @@ function GestaoPerfisSecretosView({ T, token }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "listar_perfis_secretos" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => { if (data.ok) setPerfis(data.perfis || []); else setErro(data.erro || "Não consegui carregar."); })
       .catch(() => setErro("Falha ao falar com o servidor."));
   };
@@ -4673,7 +4755,7 @@ function GestaoPerfisSecretosView({ T, token }) {
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "ver_perfil_secreto", slug }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       if (data.ok) setConteudoAberto(data.conteudo);
       else setErro(data.erro || "Não consegui abrir esse perfil.");
     } catch (e) { setErro("Falha ao falar com o servidor."); }
@@ -4762,7 +4844,7 @@ function AuditoriaView({ T, token }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "ver_auditoria" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => setLog(Array.isArray(data.log) ? data.log : []))
       .catch(() => setErro("Falha ao falar com o servidor."));
   }, [token]);
@@ -5064,7 +5146,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "historico", usuario: slugUsuario, mostrar_arquivadas: comArquivadas ?? mostrarArquivadas, mostrar_excluidas: comExcluidas ?? mostrarExcluidas }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       if (!resp.ok) throw new Error(data.error || "Falha ao carregar histórico");
       setHistorico(Array.isArray(data.historico) ? data.historico : []);
       setUsuarioSelecionado(data.usuario || slugUsuario || null);
@@ -5103,7 +5185,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "usuarios" }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       setUsuarios(Array.isArray(data.usuarios) ? data.usuarios : []);
     } catch (e) {
       setUsuarios([]);
@@ -5121,7 +5203,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "custos" }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       if (!resp.ok) throw new Error(data.error || "Falha ao carregar custos");
       setGastos(Array.isArray(data.gastos) ? data.gastos : []);
       setGastoTotal(typeof data.total === "number" ? data.total : null);
@@ -5146,7 +5228,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "meu_plano" }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       if (!resp.ok) throw new Error(data.error || "Falha ao carregar plano");
       setMeuPlano(data);
     } catch (e) {
@@ -5164,7 +5246,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "solicitar_mudanca_plano", plano_desejado: planoDesejado }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       setPedidoPlanoMsg(data.ok ? "Pedido enviado! O admin vai revisar e ajustar seu plano." : (data.erro || "Não consegui enviar o pedido."));
     } catch (e) {
       setPedidoPlanoMsg("Não consegui enviar o pedido agora. Tenta de novo.");
@@ -5184,7 +5266,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "ver_localizacoes" }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       setLocalizacoes(Array.isArray(data.localizacoes) ? data.localizacoes : []);
     } catch (e) {
       setErroHistorico("Não foi possível carregar as localizações agora.");
@@ -5204,7 +5286,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "ver_mencoes" }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       setMencoes(Array.isArray(data.mencoes) ? data.mencoes : []);
     } catch (e) {
       setErroHistorico("Não foi possível carregar as menções agora.");
@@ -5225,7 +5307,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "ver_conectores_todos" }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       setConectoresPessoas(Array.isArray(data.pessoas) ? data.pessoas : []);
     } catch (e) {
       setErroHistorico("Não foi possível carregar os conectores agora.");
@@ -5234,29 +5316,11 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
     }
   };
 
-  const [nomeAcessoDireto, setNomeAcessoDireto] = useState("");
-  const [planoAcessoDireto, setPlanoAcessoDireto] = useState("pro");
-  const [gerandoAcesso, setGerandoAcesso] = useState(false);
-  const [tokenGeradoDireto, setTokenGeradoDireto] = useState(null);
-  const gerarAcessoDireto = async () => {
-    if (!nomeAcessoDireto.trim()) return;
-    setGerandoAcesso(true);
-    setTokenGeradoDireto(null);
-    try {
-      const resp = await fetch(POLARIS_API_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ acao: "admin_criar_acesso_direto", nome: nomeAcessoDireto, plano: planoAcessoDireto }),
-      });
-      const data = await resp.json();
-      if (data.ok) {
-        setTokenGeradoDireto({ nome: data.nome, token: data.token });
-        setNomeAcessoDireto("");
-        carregarPrecadastros();
-      }
-    } catch (e) {}
-    setGerandoAcesso(false);
-  };
+  // Os quatro estados e a gerarAcessoDireto que viviam aqui saíram
+  // junto com o formulário duplicado: quem guarda esse estado agora é
+  // o FormularioAcessoDireto, uma vez só. Estado órfão de código
+  // removido é a próxima pessoa achando que ainda serve pra alguma
+  // coisa.
   const carregarPrecadastros = async () => {
     setCarregando(true);
     setErroHistorico("");
@@ -5266,7 +5330,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "ver_precadastros" }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       setPrecadastros(Array.isArray(data.precadastros) ? data.precadastros : []);
     } catch (e) {
       setErroHistorico("Não foi possível carregar os pré-cadastros agora.");
@@ -5301,7 +5365,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "ver_midias", usuario: slugUsuario, mostrar_excluidas: comExcluidas ?? mostrarExcluidasMidia }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       setMidias(Array.isArray(data.midias) ? data.midias : []);
       setUsuarioSelecionadoMidia(slugUsuario);
     } catch (e) {
@@ -5328,7 +5392,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "usuarios" }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       setUsuarios(Array.isArray(data.usuarios) ? data.usuarios : []);
     } catch (e) {
       setUsuarios([]);
@@ -5353,7 +5417,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "ver_meus_arquivos" }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       setMeusArquivos(Array.isArray(data.arquivos) ? data.arquivos : []);
     } catch (e) {
       setErroHistorico("Não foi possível carregar seus arquivos agora.");
@@ -5398,7 +5462,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "baixar_arquivo_pessoal", nome }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       if (!data.ok) return;
       const link = document.createElement("a");
       link.href = "data:application/octet-stream;base64," + data.dados;
@@ -5431,7 +5495,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "ver_ranking" }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       setRankingRegistros(Array.isArray(data.registros) ? data.registros : []);
     } catch (e) {
       setErroHistorico("Não foi possível carregar agora.");
@@ -5478,7 +5542,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "versiculo_do_dia" }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       if (!data.ok) throw new Error(data.erro);
       setVersiculoHoje(data.versiculo);
     } catch (e) {
@@ -5523,7 +5587,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "ver_pedidos_livros" }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       setPedidosLivros(Array.isArray(data.livros) ? data.livros : []);
     } catch (e) {
       setErroHistorico("Não foi possível carregar os pedidos agora.");
@@ -5551,7 +5615,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "ver_sobre_mim" }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       setSobreMimTexto(data.texto || "");
     } catch (e) {
       setErroHistorico("Não foi possível carregar agora.");
@@ -6322,24 +6386,14 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
 
         {vista === "precadastros" && (
           <div>
+            {/* Atalho de venda ao vivo. Era o formulário inteiro escrito de
+                novo aqui — com o campo de plano e SEM o de e-mail, o
+                espelho exato da tela dedicada, que tinha e-mail e não
+                tinha plano. Agora os dois usam a mesma peça, com os três
+                campos, e o padrão silencioso acabou. */}
             <div style={{ marginBottom: T.esp.lg, padding: T.esp.md, borderRadius: T.raio.md, border: `1px solid ${T.accent}`, background: "rgba(184,147,90,0.06)" }}>
-              <div style={{ fontSize: T.tam.xs, color: T.accent, marginBottom: T.esp.sm, textTransform: "uppercase" }}>Gerar acesso direto (venda ao vivo)</div>
-              <input value={nomeAcessoDireto} onChange={(e) => setNomeAcessoDireto(e.target.value)} placeholder="Nome da pessoa" style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "9px 12px", color: T.text, fontSize: T.tam.sm, marginBottom: T.esp.sm, outline: "none" }} />
-              <select value={planoAcessoDireto} onChange={(e) => setPlanoAcessoDireto(e.target.value)} style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "9px 12px", color: T.text, fontSize: T.tam.sm, marginBottom: T.esp.sm, outline: "none" }}>
-                <option value="free">Free</option>
-                <option value="pro">Pro</option>
-                <option value="plus">Plus</option>
-                <option value="premium">Premium Empresarial</option>
-              </select>
-              <button onClick={gerarAcessoDireto} disabled={gerandoAcesso} className="polaris-mono" style={{ width: "100%", background: T.accent, border: "none", borderRadius: T.raio.md, padding: "10px", minHeight: ALVO, color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
-                {gerandoAcesso ? "Gerando..." : "Gerar token agora"}
-              </button>
-              {tokenGeradoDireto && (
-                <div style={{ marginTop: T.esp.sm, background: T.panelAlt, borderRadius: T.raio.md, padding: T.esp.sm }}>
-                  <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.xs }}>Token de {tokenGeradoDireto.nome} — copia e manda:</div>
-                  <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.warn, wordBreak: "break-all" }}>{tokenGeradoDireto.token}</div>
-                </div>
-              )}
+              <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.accent, marginBottom: T.esp.sm, textTransform: "uppercase", letterSpacing: "0.1em" }}>Gerar acesso direto (venda ao vivo)</div>
+              <FormularioAcessoDireto T={T} token={token} compacto aoCriar={carregarPrecadastros} />
             </div>
             {carregando && <div className="polaris-mono" style={{ color: T.muted, fontSize: T.tam.sm, padding: "20px 0", textAlign: "center" }}>Carregando…</div>}
             {erroHistorico && <div style={{ color: T.error, fontSize: T.tam.sm, padding: "12px 0" }}>{erroHistorico}</div>}
@@ -7109,7 +7163,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "ver_meus_conectores" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => setStatusConectores(data.conectores || {}))
       .catch(() => setStatusConectores({}));
   };
@@ -7184,7 +7238,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "ver_notificacoes" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => { setNotificacoes(Array.isArray(data.notificacoes) ? data.notificacoes : []); setNaoLidas(data.nao_lidas || 0); })
       .catch(() => {});
   };
@@ -7281,7 +7335,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     fetch(POLARIS_API_URL, {
       method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "master_kill_switch_status" }),
-    }).then((r) => r.json()).then((data) => { if (data.ok) setKillSwitchInfo(data); }).catch(() => {});
+    }).then((r) => polarisJson(r)).then((data) => { if (data.ok) setKillSwitchInfo(data); }).catch(() => {});
   }, [token]);
   // 2 minutos, não 30 segundos. O kill switch não é dado que muda sozinho:
   // ele muda quando ALGUÉM aperta o botão, e quem aperta é master admin —
@@ -7337,7 +7391,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "checkout_self_service", plano: planoDesejado }),
       });
-      const data = await r.json();
+      const data = await polarisJson(r);
       if (!data.ok) {
         setErroUpgrade(data.erro || "Não foi possível iniciar o pagamento.");
         setComprandoUpgrade(false);
@@ -7372,7 +7426,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "ver_perfis", apenas_meu: true }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => {
         const meu = (data.perfis || [])[0];
         if (meu) setMeuAvatarUrl(meu.avatar_url || null);
@@ -7395,7 +7449,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         // Agora um 401 aqui desloga na hora, igual o resto do app já faz
         // pro chat (ver onAuthFailure em enviarAoPolaris).
         if (r.status === 401) { onAuthFailure(); return null; }
-        return r.json();
+        return polarisJson(r);
       })
       .then((data) => {
         if (!data) return;
@@ -7439,7 +7493,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "guias_disponiveis" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => setGuiasDisponiveis(Array.isArray(data.guias) ? data.guias : []))
       .catch(() => setGuiasDisponiveis([]));
   }, [token]);
@@ -7453,7 +7507,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "jogos_disponiveis" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => setJogosLiberado(data && data.liberado ? { url: data.url } : null))
       .catch(() => setJogosLiberado(null));
   }, [token]);
@@ -7467,7 +7521,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "live_location_disponivel" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => setLiveLocationLiberado(data && data.liberado ? { url: data.url } : null))
       .catch(() => setLiveLocationLiberado(null));
   }, [token]);
@@ -7482,7 +7536,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "chamadas_disponivel" }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => setChamadasLiberado(data && data.liberado ? { url: data.url } : null))
       .catch(() => setChamadasLiberado(null));
   }, [token]);
@@ -7978,7 +8032,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
           body: JSON.stringify({ acao: "verificar_video", operationId }),
         });
-        const data = await resp.json();
+        const data = await polarisJson(resp);
         if (!data.pronto) return; // continua tentando
         clearInterval(intervalo);
         const texto = data.url
@@ -8034,7 +8088,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       // "erro no servidor" (que É JSON, só que com ok:false).
       let data;
       try {
-        data = await response.json();
+        data = await polarisJson(response);
       } catch (parseErr) {
         throw new Error("RESPOSTA_INESPERADA:" + response.status);
       }
@@ -8143,7 +8197,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
           body: JSON.stringify({ acao: "apagar_mensagem", mensagem_id: respostaAntiga._id }),
         });
-        const data = await resp.json();
+        const data = await polarisJson(resp);
         if (!data.ok) {
           setErrorMsg(data.erro || "Não consegui regenerar a resposta.");
           mostrarErroTransiente();
@@ -8180,7 +8234,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "apagar_mensagem", mensagem_id: msg._id }),
       });
-      const data = await resp.json();
+      const data = await polarisJson(resp);
       if (data.ok) {
         setMessages((prev) => prev.filter((_, idx) => idx !== indice));
       } else {
@@ -8291,7 +8345,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "ver_conversa", id: ultimaConversa.id }),
     })
-      .then((r) => r.json())
+      .then((r) => polarisJson(r))
       .then((data) => {
         if (!data.ok || !data.conversa) {
           // Apagada no meio do caminho: some o convite em vez de deixar um
@@ -9711,8 +9765,7 @@ function RecompensasView({ T, token, souAdmin }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify(corpo),
     });
-    try { return await resp.json(); }
-    catch (e) { throw new Error("O servidor respondeu algo que não é JSON (HTTP " + resp.status + ")."); }
+    return await polarisJson(resp);
   };
 
   const carregar = async () => {
@@ -10066,7 +10119,7 @@ function CartaoBrick({ T, token, valor, email, onPagar, onErro }) {
           headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
           body: JSON.stringify({ acao: "mp_chave_publica" }),
         });
-        const chave = await resp.json();
+        const chave = await polarisJson(resp);
         if (!vivo) return;
         if (!chave.ok || !chave.chave_publica) {
           setEstado("erro");
@@ -10199,8 +10252,7 @@ function CobrancasView({ T, token }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify(corpo),
     });
-    try { return await resp.json(); }
-    catch (e) { throw new Error("O servidor respondeu algo que não é JSON (HTTP " + resp.status + ")."); }
+    return await polarisJson(resp);
   };
 
   const testarWhatsApp = async () => {
@@ -10750,8 +10802,7 @@ function MonitoramentoView({ T, token }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify(corpo),
     });
-    try { return await resp.json(); }
-    catch (e) { throw new Error("O servidor respondeu algo que não é JSON (HTTP " + resp.status + ")."); }
+    return await polarisJson(resp);
   };
 
   const carregar = async () => {
@@ -11009,8 +11060,7 @@ function LimpezaArquivadosView({ T, token }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify(Object.assign({ modulo: "security", acao: "master_manutencao_limpar_arquivados", dias: Number(dias) || 30 }, extra || {})),
     });
-    try { return await resp.json(); }
-    catch (e) { throw new Error("O servidor respondeu algo que não é JSON (HTTP " + resp.status + ")."); }
+    return await polarisJson(resp);
   };
 
   const verificar = async () => {
@@ -11150,8 +11200,7 @@ function ZonaContasView({ T, token }) {
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify(Object.assign({ modulo: "security", acao }, extra || {})),
     });
-    try { return await resp.json(); }
-    catch (e) { throw new Error("O servidor respondeu algo que não é JSON (HTTP " + resp.status + ")."); }
+    return await polarisJson(resp);
   };
 
   const carregar = async () => {
@@ -11451,7 +11500,7 @@ function PainelAcoesView({ T, token }) {
       // Se o servidor devolver uma página de erro em vez de JSON, o .json()
       // estoura — e uma mensagem clara vale mais que a tela ficar muda.
       let data;
-      try { data = await resp.json(); }
+      try { data = await polarisJson(resp); }
       catch (e) { throw new Error("O servidor respondeu algo que não é JSON (HTTP " + resp.status + ")."); }
       setResultado((r) => ({ ...r, [chave]: { ok: !!data.ok, texto: data.ok ? (data.mensagem || "Feito.") : (data.erro || "Não deu certo.") } }));
     } catch (e) {
@@ -11628,7 +11677,7 @@ function CentralMasterGate({ token, onAuthFailure }) {
     })
       .then((r) => {
         if (r.status === 401) { onAuthFailure(); return null; }
-        return r.json();
+        return polarisJson(r);
       })
       .then((data) => {
         if (cancelado || !data) return;

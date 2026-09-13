@@ -74,15 +74,35 @@ check "a constante da área existe" "1" "$(grep -c "define('POLARIS_AREA_LIVE_LO
 check "e a URL aparece no Diagnóstico de configuração" "1" "$(grep -c "POLARIS_LIVE_LOCATION_URL', 'tag'" polaris.php)"
 
 echo
-echo "=== O acesso direto manda o nome que o backend atende ==="
-# A tela mandava 'criar_acesso_direto' e o backend só atende
-# 'admin_criar_acesso_direto'. O botão nunca funcionou — nem aqui nem na
-# instalação da raiz, onde o mesmo par está em produção até hoje. Não dava
-# erro visível: a requisição escorria pro fluxo de chat e voltava 400.
-# São DOIS pontos que criam acesso direto (um manda 'email', outro manda
-# 'plano'). Um já usava o nome certo; o outro não — o que explica por que
-# ninguém percebeu antes: dependia de qual das duas telas a pessoa abrisse.
-check "os dois pontos usam admin_criar_acesso_direto" "2" "$(grep -c 'JSON.stringify({ acao: \"admin_criar_acesso_direto\"' index-integrado.html)"
+echo "=== O acesso direto: uma implementação, dois lugares ==="
+# HISTÓRIA. A tela mandava 'criar_acesso_direto' e o backend só atende
+# 'admin_criar_acesso_direto'. O botão nunca funcionou, sem erro visível:
+# a requisição escorria pro fluxo de chat e voltava 400. Dependia de qual
+# das DUAS telas a pessoa abrisse — uma já usava o nome certo.
+#
+# Corrigido o nome, sobrou o problema de fundo: eram dois formulários
+# para a mesma coisa, cada um com METADE dos campos, e o backend cobrindo
+# a metade que faltava com um padrão calado.
+#   tela dedicada      nome + email  -> plano virava 'pro' sozinho
+#   atalho do painel   nome + plano  -> email virava nao-informado@...
+# Quem usava a primeira dava um plano pago sem escolher; quem usava a
+# segunda criava alguém impossível de contatar.
+#
+# ESTA TRAVA MUDOU DE LADO. Ela exigia DOIS pontos chamando a ação, o que
+# registrava a duplicata como se fosse o certo. Agora exige UM: um
+# formulário, com os três campos, usado em dois lugares.
+check "só UM ponto chama a ação"                    "1" \
+  "$(grep -c 'JSON.stringify({ acao: \"admin_criar_acesso_direto\"' index-integrado.html)"
+check "e ele manda os TRÊS campos"                  "1" \
+  "$(grep -c 'acao: \"admin_criar_acesso_direto\", nome, email, plano' index-integrado.html)"
+check "o formulário existe uma vez"                 "1" \
+  "$(grep -c 'function FormularioAcessoDireto' index-integrado.html)"
+check "e é usado nos dois lugares"                  "2" \
+  "$(grep -c '<FormularioAcessoDireto' index-integrado.html)"
+# Estado de código removido que fica pra trás é a próxima pessoa achando
+# que ainda serve pra alguma coisa.
+check "nenhum estado órfão do formulário antigo"    "0" \
+  "$(grep -c 'const \[nomeAcessoDireto\|const \[planoAcessoDireto\|const \[tokenGeradoDireto' index-integrado.html)"
 check "e não sobrou o nome antigo" "0" "$(grep -c 'acao: "criar_acesso_direto"' index-integrado.html)"
 
 echo

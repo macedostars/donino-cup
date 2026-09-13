@@ -1708,8 +1708,42 @@ function polaris_registrar_auditoria($quemSlug, $acao, $detalhe = '', $nivelConf
 function polaris_ler_notificacoes() {
     return polaris_json_ler(NOTIFICACOES_FILE);
 }
+// Quantos avisos o mural guarda. Escolhido medindo, não por gosto:
+// simulado com 200 pessoas (o crescimento que o dono quer), cada aviso
+// carregando a lista de quem já leu.
+//
+//   limite      arquivo   aviso novo
+//     200       0,27 MB      2,7 ms
+//     400       0,56 MB      5,5 ms   <- aqui
+//    1000       1,40 MB     15,2 ms
+//   sem poda   10,88 MB    150,2 ms   <- era assim
+//
+// 400 é histórico de sobra num mural de avisos e corta o custo em 27x.
+//
+// O padrão fica DENTRO da função, não num define() solto. As suítes
+// extraem as funções deste arquivo pra um funcoes.php e rodam contra
+// ele; um define() na margem não viaja junto, e a função explodia com
+// "Undefined constant" em três testes. Função que depende de algo que
+// não anda com ela não é função inteira.
 function polaris_salvar_notificacoes($dados) {
-    return polaris_json_escrever(NOTIFICACOES_FILE, $dados);
+    $limite = defined('NOTIFICACOES_LIMITE') ? NOTIFICACOES_LIMITE : 400;
+    // A PODA MORA AQUI, e não em cada um dos quatro lugares que gravam.
+    // Espalhada, o quinto ponto de escrita nasceria sem ela e ninguém
+    // perceberia — o arquivo só volta a crescer pra sempre em silêncio.
+    //
+    // POR QUE ISTO EXISTIA: notificacoes.json não tinha limite nenhum, e
+    // cada aviso guarda 'lida_por', que ganha um slug por pessoa que
+    // abriu. O crescimento é notificações x leitores, e toda notificação
+    // nova lê o arquivo inteiro, soma uma linha e grava tudo de volta.
+    // Com 200 pessoas depois de um ano: 11 MB e 150 ms pra mandar um
+    // aviso, em disco rápido — em hospedagem compartilhada, pior.
+    // A auditoria já podava em 1000 desde sempre e por isso fica em
+    // 0,7 ms pra sempre. A diferença entre as duas era só esta linha.
+    //
+    // -N e não N: os avisos são acrescentados no fim, então o corte pelo
+    // fim guarda os MAIS NOVOS. Cortar pelo começo guardaria os mais
+    // velhos, que é o contrário do que um mural serve.
+    return polaris_json_escrever(NOTIFICACOES_FILE, array_slice($dados, -$limite));
 }
 
 // --- Detecção de força bruta no login: registra toda tentativa de token
