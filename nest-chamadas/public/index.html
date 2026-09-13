@@ -264,6 +264,17 @@
   }
 
   // --- Diretório -----------------------------------------------------
+  // Foto de verdade quando existe; inicial quando não existe. O onerror
+  // cobre o caso da foto ter sumido do servidor: em vez de quadrado
+  // quebrado, volta pra inicial sozinho.
+  function conteudoAvatar(p) {
+    var inicial = (p.nome || "?").charAt(0).toUpperCase();
+    if (!p.avatar_url) return inicial;
+    return '<img src="' + p.avatar_url + '" alt="" '
+         + 'onerror="this.parentNode.textContent=this.dataset.ini" data-ini="' + inicial + '" '
+         + 'style="width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block">';
+  }
+
   function carregarDiretorio() {
     fetch("/api/chamadas/pessoas", { headers: { "X-Polaris-Token": tokenPolaris } })
       .then(function (r) { return r.json(); })
@@ -274,7 +285,7 @@
           var card = document.createElement("div");
           card.className = "pessoa-card";
           card.innerHTML =
-            '<div class="pessoa-avatar">' + (p.nome || "?").charAt(0).toUpperCase() +
+            '<div class="pessoa-avatar">' + conteudoAvatar(p) +
               '<span class="bolinha-online' + (p.online ? " on" : "") + '"></span></div>' +
             '<div><div class="pessoa-nome">' + p.nome + '</div>' +
             '<div class="pessoa-status">' + (p.online ? "Online agora" : "Offline") + '</div></div>' +
@@ -318,7 +329,11 @@
   function chamarPessoa(pessoa, comVideo) {
     destinoAtualSlug = pessoa.slug;
     document.getElementById("nome-chamando").textContent = pessoa.nome;
-    document.getElementById("avatar-chamando").textContent = (pessoa.nome || "?").charAt(0).toUpperCase();
+    // A tela de "chamando" é a que mais ganha com a foto: o anel girando
+    // em volta do rosto de quem você está chamando, em vez de uma letra.
+    var alvoAv = document.getElementById("avatar-chamando");
+    if (pessoa.avatar_url) { alvoAv.innerHTML = conteudoAvatar(pessoa); }
+    else { alvoAv.textContent = (pessoa.nome || "?").charAt(0).toUpperCase(); }
     mostrarTela("tela-chamando");
     videoDesejadoNaChamada = comVideo;
     tocouWhatsApp = false;

@@ -7770,7 +7770,22 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   // MediaStream/AudioBuffer em nenhum navegador — ver relatório técnico),
   // a boca é sincronizada por tempo/palavra, não por amplitude.
   const speakNativo = useCallback((text) => {
-    if (!window.speechSynthesis) { restartIfContinuous(); return; }
+    // SILÊNCIO TOTAL É INDISTINGUÍVEL DE BOTÃO QUEBRADO.
+    //
+    // O caminho da voz tem dois degraus: ElevenLabs primeiro, voz do
+    // navegador como reserva. Os dois podem falhar calados — a
+    // ElevenLabs devolve 503 quando a chave não está no config.php, e a
+    // voz nativa não sai em aparelho sem nenhuma voz instalada (comum em
+    // WebView do Android e em navegador recém-instalado).
+    //
+    // Quando isso acontece, tocar no alto-falante da mensagem não produz
+    // som nem mensagem: a pessoa conclui, com razão, que o botão não faz
+    // nada. Aqui o silêncio passa a ser dito em voz alta — literalmente.
+    if (!window.speechSynthesis) {
+      setErrorMsg("Este navegador não tem voz instalada, então não consigo ler em voz alta aqui.");
+      restartIfContinuous();
+      return;
+    }
     // Regra geral (só uma voz por vez): para qualquer outra fonte de voz
     // ativa — incluindo o áudio embutido do vídeo de abertura da Chamada —
     // antes de começar esta.
@@ -7808,7 +7823,26 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       }
     };
     utter.onend = () => { pararLipSync(); setStatus("idle"); restartIfContinuous(); };
-    utter.onerror = () => { pararLipSync(); setStatus("idle"); restartIfContinuous(); };
+    utter.onerror = (ev) => {
+      pararLipSync();
+      setStatus("idle");
+      // 'interrupted'/'canceled' são normais (a pessoa parou, ou outra
+      // fala começou). Qualquer outro erro significa que ela pediu voz e
+      // não teve voz nenhuma — e precisa saber disso.
+      const motivo = ev && ev.error ? ev.error : "";
+      if (motivo && motivo !== "interrupted" && motivo !== "canceled") {
+        setErrorMsg("Não consegui falar em voz alta neste aparelho. O texto continua aí pra ler.");
+      }
+      restartIfContinuous();
+    };
+    // Nenhuma voz instalada: speak() aceita o pedido e não emite som
+    // nenhum, sem erro. É o caso mais silencioso de todos.
+    if (!voices || voices.length === 0) {
+      setErrorMsg("Este aparelho não tem nenhuma voz instalada, então não consigo ler em voz alta.");
+      setStatus("idle");
+      restartIfContinuous();
+      return;
+    }
     window.speechSynthesis.speak(utter);
   }, [restartIfContinuous, pararLipSync, pararTodaVozAtiva]);
 

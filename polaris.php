@@ -5816,6 +5816,13 @@ if (($body['acao'] ?? '') === 'chamada_listar_pessoas') {
     }
     $todasAtividadesChamada = polaris_json_ler(ULTIMA_ATIVIDADE_FILE);
     $limiteOnlineChamada = time() - 300; // 5 minutos — mesmo limite de ver_quem_esta_online
+    // Lidos UMA vez, fora do laço: perfis (pra foto) e a função de host
+    // público (pra URL absoluta). Dentro do laço seriam N leituras de
+    // arquivo e N require por lista.
+    $perfisChamada = polaris_ler_perfis_publicos();
+    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+    require_once __DIR__ . '/conectores.php';
+    $hostAvatarChamada = polaris_mp_host_publico();
     $pessoasChamada = [];
     foreach (polaris_todos_usuarios() as $infoPessoaChamada) {
         $slugAlvo = $infoPessoaChamada['slug'] ?? '';
@@ -5826,11 +5833,29 @@ if (($body['acao'] ?? '') === 'chamada_listar_pessoas') {
         // uma chamada que nunca vai conseguir atender).
         if (!$ehAdminAlvo && !polaris_usuario_tem_area($infoPessoaChamada, POLARIS_AREA_CHAMADAS)) continue;
         $ultimaVezChamada = $todasAtividadesChamada[$slugAlvo] ?? null;
+        // FOTO DE VERDADE, não a inicial num quadrado.
+        //
+        // O avatar já existia no produto desde antes (a pessoa envia em
+        // Meu Perfil, o arquivo vai pra /avatares/), e duas outras ações
+        // já devolviam 'avatar_url'. Só esta não devolvia — por isso a
+        // tela de Chamadas mostrava S, D, L, B em vez de rosto.
+        //
+        // URL ABSOLUTA, e do host público: quem consome isto é o serviço
+        // Node de Chamadas, que roda em OUTRO domínio (porta 2705). Um
+        // caminho relativo quebraria só lá, e polaris_mp_host_publico()
+        // é a mesma função que já resolve isso no MercadoPago — usar
+        // HTTP_HOST aqui repetiria o bug que ela existe pra impedir.
+        $arquivoAvatarChamada = $perfisChamada[$slugAlvo]['avatar'] ?? '';
         $pessoasChamada[] = [
             'slug' => $slugAlvo,
             'nome' => $infoPessoaChamada['nome'] ?? $slugAlvo,
             'admin' => $ehAdminAlvo,
             'online' => $ultimaVezChamada !== null && $ultimaVezChamada > $limiteOnlineChamada,
+            // null (não string vazia) quando a pessoa nunca enviou foto:
+            // a tela testa presença e cai na inicial, sem quadrado vazio.
+            'avatar_url' => $arquivoAvatarChamada !== ''
+                ? 'https://' . $hostAvatarChamada . '/avatares/' . $arquivoAvatarChamada
+                : null,
         ];
     }
     // Admin(s) e quem está online primeiro — é quem tem chance real de

@@ -141,4 +141,48 @@ check "e cobre as cinco telas"                             "5" \
 check "a regra solta '.ativo { display: flex; }' saiu"     "0" \
   "$(grep -c '^  \.ativo { display: flex; }' "$PAGINA")"
 
+# ---------------------------------------------------------------------
+# 6. FOTO REAL NA CHAMADA. O avatar da pessoa já existia no perfil
+#    público e a tela de chamada desenhava só a inicial do nome. Quem
+#    recebia uma chamada via a letra "D" num quadrado, não a Daniela.
+#
+#    Duas pontas tinham que fechar: o PHP passar a URL da foto na
+#    listagem, e a página usar. A URL é ABSOLUTA de propósito — o Node
+#    das chamadas roda em outro domínio, caminho relativo lá quebra.
+#    E vem null (não string vazia) quando a pessoa não tem foto, pra
+#    página conseguir distinguir "sem foto" de "foto vazia" e cair na
+#    inicial.
+PHP="$RAIZ/polaris.php"
+check "chamada_listar_pessoas devolve avatar_url"            "1" \
+  "$(grep -c "'avatar_url' => \$arquivoAvatarChamada" "$PHP")"
+check "a URL é absoluta (o Node roda em outro domínio)"      "1" \
+  "$(grep -c "'https://' . \$hostAvatarChamada . '/avatares/'" "$PHP")"
+check "o perfil sai do laço (1 leitura, não N)"              "1" \
+  "$(grep -c 'perfisChamada = polaris_ler_perfis_publicos' "$PHP")"
+check "e o host também sai do laço"                          "1" \
+  "$(grep -c 'hostAvatarChamada = polaris_mp_host_publico' "$PHP")"
+check "a página tem o desenhador de avatar"                   "1" \
+  "$(grep -c 'function conteudoAvatar' "$PAGINA")"
+check "com queda pra inicial se a foto não carregar"          "1" \
+  "$(grep -c 'this.parentNode.textContent=this.dataset.ini' "$PAGINA")"
+# Chamadas do desenhador, sem contar a linha que o define — grep não
+# sabe a diferença entre declarar e usar, e já me enganou nesta sessão.
+check "usada no cartão do diretório E na tela de chamando"    "2" \
+  "$(grep 'conteudoAvatar(' "$PAGINA" | grep -vc 'function conteudoAvatar')"
+
+# ---------------------------------------------------------------------
+# 8. ALTO-FALANTE MUDO EM SILÊNCIO. O botão de falar chamava
+#    speechSynthesis e, em aparelho sem nenhuma voz instalada (WebView
+#    do Android, navegador recém-instalado), não acontecia NADA: sem
+#    som, sem erro, sem aviso. O dono relatou exatamente isso — "tem um
+#    botão de alto-falante do lado das mensagens que está sem função".
+#    Não estava sem função: estava falhando calado, que é pior, porque
+#    o bug fica indistinguível de recurso inacabado.
+check "sem speechSynthesis, o app DIZ que não tem voz"       "1" \
+  "$(grep -c 'if (!window.speechSynthesis) {' "$FONTE")"
+check "lista de vozes vazia também é avisada"                "1" \
+  "$(grep -c 'voices.length === 0' "$FONTE")"
+check "e erro de fala que não seja interrupção aparece"      "1" \
+  "$(grep -c 'motivo !== \"interrupted\" && motivo !== \"canceled\"' "$FONTE")"
+
 resumo "Chamadas e OpenWA"
