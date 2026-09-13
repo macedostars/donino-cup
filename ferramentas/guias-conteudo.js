@@ -66,9 +66,10 @@ module.exports = {
 ],
 
 'app-sobre-mim': [
-  ['O que é', 'Um texto seu que ele lê antes de toda resposta: seu trabalho, seu jeito, o que você não quer ouvir de novo.'],
-  ['Por que ajuda', 'Encurta conversa. O que está aqui ele não precisa perguntar.'],
-  ['Onde muda', 'Menu → Sobre mim. Vale para todas as conversas, não só a aberta.'],
+  ['É lido antes de toda resposta', 'Não é um cadastro parado: esse texto entra no contexto de cada mensagem, em qualquer conversa e em qualquer modelo (Polaris, GPT ou Gemini).'],
+  ['O que colocar', 'O que você faz, como prefere receber resposta, e principalmente o que NÃO quer ouvir de novo. "Não me explique o que é nota fiscal" economiza parágrafo em toda conversa.'],
+  ['Diferente da memória', 'Memória é o que ele aprendeu conversando com você. Sobre mim é o que você declarou de propósito — e vale mesmo numa conversa nova, do zero.'],
+  ['Onde muda', 'Menu → Sobre mim. Vale na hora, sem sair e entrar.'],
 ],
 
 'app-meu-plano': [
@@ -85,9 +86,10 @@ module.exports = {
 ],
 
 'app-enviar-foto': [
-  ['Mandar', '"+" → Câmera / Fotos. No celular abre a câmera ou a galeria; no computador, o seletor de arquivos.'],
-  ['Ele enxerga', 'A imagem vai junto com a pergunta. Pergunte sobre o que está nela — não é só anexo.'],
-  ['Antes de enviar', 'A prévia aparece acima da caixa de texto, com o ✕ para desistir.'],
+  ['Ele enxerga, não só anexa', 'A imagem vai junto com a sua pergunta e ele responde sobre o que está nela. Mandar foto de uma nota e perguntar o valor funciona.'],
+  ['De onde vem', 'No celular, "+" → Câmera / Fotos abre a câmera ou a galeria. No computador, o seletor de arquivos.'],
+  ['Dá pra desistir antes de enviar', 'A prévia aparece acima da caixa de texto com um ✕. Enquanto a prévia está lá, nada foi enviado.'],
+  ['Diferente de Meus arquivos', 'Foto é anexo de conversa. Meus arquivos é o seu acervo particular, que ninguém mais acessa e você pode baixar depois.'],
 ],
 
 'app-gerar-imagem': [
@@ -97,39 +99,44 @@ module.exports = {
 ],
 
 'app-gerar-video': [
-  ['Pedir', 'Descreva a cena. Vídeo demora mais que imagem — é normal a resposta não ser imediata.'],
-  ['O custo', 'Sai do limite diário de vídeo, que é separado do de imagem e do de voz.'],
-  ['Onde fica', 'Na conversa, e também em Menu → Fotos e vídeos.'],
+  ['Descreva a cena, não o objeto', '"Urso polar caminhando na neve ao entardecer, câmera parada" sai melhor que "urso". Vídeo tem tempo e movimento — dizer o que acontece importa mais que o que aparece.'],
+  ['Demora, e é normal', 'Não é imediato como texto nem como imagem. A resposta chega quando ficar pronta; não precisa repetir o pedido.'],
+  ['O limite é separado', 'Sai do teto diário de vídeo, que não é o mesmo da imagem nem o da voz. Estourar vídeo não derruba os outros dois.'],
+  ['Onde fica depois', 'Na conversa e em Menu → Fotos e vídeos, que junta tudo que você gerou.'],
 ],
 
 'app-meu-desempenho': [
-  ['O que conta', 'Quantas conversas você teve e há quantos dias seguidos usa. Nada além disso.'],
-  ['Para que serve', 'Dias seguidos é o número que puxa recompensa. Conversas é só o seu histórico de uso.'],
-  ['Quando atualiza', 'Ao abrir a tela. Não é tempo real.'],
+  ['Dias seguidos é calculado, não guardado', 'O Polaris olha os dias em que você teve conversa e conta pra trás a partir de hoje. Um dia sem usar quebra a sequência — e o número recomeça do 1, não do zero.'],
+  ['O dia de hoje ainda não conta contra você', 'Se você não usou hoje, a contagem começa de ontem. Abrir o app de manhã não zera nada só porque você ainda não conversou.'],
+  ['Conversas é o total da sua conta', 'Não é do mês nem da semana: é tudo desde que a conta existe.'],
+  ['Para que serve', 'Dias seguidos é o número que puxa recompensa. Conversas é só histórico de uso.'],
 ],
 
 'app-minha-tarefa': [
-  ['O que é', 'A tarefa que o administrador deixou para você, com prazo e descrição.'],
-  ['Marcar feita', 'O botão de concluir avisa quem passou a tarefa. Não precisa mandar mensagem separada.'],
-  ['Se não tiver nada', 'Tela vazia significa nenhuma tarefa aberta — não significa erro.'],
+  ['O que é', 'A tarefa que um administrador criou pra você, com descrição e prazo. Aparece no seu menu, não no e-mail.'],
+  ['Concluir avisa sozinho', 'O botão de concluir notifica quem passou a tarefa. Não precisa mandar mensagem separada dizendo que acabou.'],
+  ['Tela vazia não é erro', 'Sem tarefa aberta, a tela fica vazia de propósito. Não significa que falhou o carregamento.'],
+  ['O administrador vê o conjunto', 'Quem cria tarefas acompanha todas em Painel de tarefas, com quem está com o quê.'],
 ],
 
 'app-meus-contatos': [
-  ['Quem aparece', 'As pessoas do ecossistema que você pode chamar.'],
+  ['Quem aparece', 'Todo mundo do ecossistema, com bolinha verde em quem está online agora e "visto há X" em quem não está. Admin aparece junto, com selo de equipe — assinante e sócio não se confundem.'],
   ['Chamar', 'O botão de chamada abre vídeo ou voz no navegador, sem instalar nada. A pessoa recebe o toque mesmo com a tela fechada.'],
   ['A foto', 'Quem tem foto de perfil aparece com a foto; quem não tem, com a inicial do nome.'],
 ],
 
 'app-notificacoes': [
-  ['O que chega', 'Aviso de tarefa, de menção ao seu nome e de resposta do administrador.'],
-  ['Marcar lida', 'Abrir a notificação já marca. O contador no menu segue o que ainda não foi aberto.'],
-  ['Onde ficam', 'Menu → Notificações guarda as antigas, não só as novas.'],
+  ['Os tipos que chegam', 'Aviso geral, urgente, mudança de plano, pedido de plano, cota de caracteres acabando, saldo de conta e resposta a uma avaliação sua.'],
+  ['Nem toda notificação é pra todo mundo', 'Algumas nascem marcadas como só-Master — alerta de tentativa de invasão, por exemplo. Elas são filtradas antes de sair do servidor: quem não é Master nem sabe que existiram.'],
+  ['Marcar lida', 'Abrir já marca. O contador no menu segue só o que ainda não foi aberto.'],
+  ['As antigas não somem', 'Menu → Notificações guarda o histórico, não só as novas.'],
 ],
 
 'app-falar-com-admin': [
-  ['Quando usar', 'Para pedir mudança, reclamar de algo que não funciona ou sugerir. Vai direto para a caixa do administrador.'],
-  ['O que escrever', 'Diga o que aconteceu e o que você esperava. Os dois juntos resolvem mais rápido que só um.'],
-  ['A resposta', 'Chega como notificação dentro do app.'],
+  ['Vai pra uma caixa, não pro vazio', 'A mensagem entra na Caixa de feedback do administrador, que vê quantas estão pendentes direto no painel dele.'],
+  ['O que escrever', 'O que aconteceu E o que você esperava que acontecesse. Só um dos dois obriga a perguntar de volta e atrasa.'],
+  ['A resposta volta pra cá', 'Chega como notificação dentro do app, do tipo "resposta à avaliação". Não vai por e-mail.'],
+  ['Quando NÃO usar', 'Problema técnico — tela que não abre, pagamento que não confirmou — é Suporte. Aqui é pedido, reclamação e sugestão.'],
 ],
 
 'app-suporte': [
@@ -139,15 +146,17 @@ module.exports = {
 ],
 
 'app-sugerir-livro': [
-  ['O que é', 'Você pede um livro e o pedido entra na fila do administrador.'],
-  ['O que informar', 'Título e autor. Se souber a edição, melhor.'],
-  ['Depois', 'A resposta chega como notificação.'],
+  ['Título e motivo', 'O motivo não é enfeite: é ele que o administrador lê pra decidir. "Preciso pra estudar X" aprova mais rápido que só o título. O título precisa ter ao menos 2 caracteres.'],
+  ['O pedido tem três estados', 'Entra como pendente e vira aprovado ou rejeitado. Enquanto está pendente, ele aparece no painel do administrador com o seu nome ao lado.'],
+  ['Onde o administrador vê', 'Menu → Pedidos de livros, com a lista do mais recente pro mais antigo e o nome de quem pediu — não o slug.'],
+  ['Depois', 'A resposta chega como notificação dentro do app. Não precisa ficar voltando na tela pra conferir.'],
 ],
 
 'app-versiculo-do-dia': [
-  ['O que é', 'Um versículo por dia, o mesmo para todo mundo naquele dia.'],
-  ['Onde', 'Menu → Versículo do dia.'],
-  ['Muda quando', 'Vira à meia-noite.'],
+  ['Não vem de API nenhuma', 'O banco de devocionais mora dentro do próprio Polaris — 30 entradas, versículos em domínio público (Almeida Corrigida Fiel). Não depende de serviço de fora, então nunca aparece fora do ar.'],
+  ['Vem com reflexão, não só versículo', 'Cada entrada tem um texto curto ligando o versículo ao trabalho: projeto, decisão, dia difícil, gente. É esse texto que faz a diferença entre um versículo solto e um devocional.'],
+  ['Por que é o mesmo pra todo mundo', 'A escolha é pelo dia do ano, em ciclo sobre as 30 entradas. Todos que abrirem hoje veem o mesmo — dá pra comentar com alguém sem precisar explicar qual saiu.'],
+  ['Troca à meia-noite', 'O resultado do dia fica guardado em cache. Abrir dez vezes no mesmo dia não sorteia dez versículos diferentes.'],
 ],
 
 'app-aparencia': [
@@ -158,9 +167,10 @@ module.exports = {
 ],
 
 'app-alternador-dia-noite': [
-  ['Onde fica', 'O botão de sol/lua no topo, ao lado da engrenagem.'],
-  ['O que faz', 'Troca entre a variante clara e a escura do tema que você já escolheu. Não troca o tema.'],
-  ['Fica salvo', 'A escolha vale nas próximas vezes, no mesmo aparelho.'],
+  ['Sol e lua não são dois temas', 'São as duas variantes do MESMO tema. Se você está em Aurora, o sol te dá Aurora claro e a lua Aurora escuro — o tema escolhido não muda, só a luz.'],
+  ['Onde fica', 'O botão de sol/lua no topo, ao lado da engrenagem. Um toque, sem submenu.'],
+  ['São catorze combinações', 'Sete temas × duas luzes. O padrão de fábrica é Gelo Polar na lua.'],
+  ['Nos temas futuristas o claro é mais quieto', 'Em Neon Synth e Holograma o brilho e a transparência perdem impacto no modo claro, de propósito: efeito de néon em fundo branco vira sujeira, não futuro.'],
 ],
 
 'app-biometria': [
@@ -174,7 +184,7 @@ module.exports = {
   ['Seu token', 'É a sua chave. Quem tem o token entra como você — trate como senha e não mande por mensagem.'],
   ['Se vazar', 'Fale com o administrador: um token novo é gerado e o antigo para de valer na hora.'],
   ['Sessão', 'Fecha sozinha por inatividade. Biometria estende de 15 para 60 minutos.'],
-  ['Onde ver', 'Menu → Segurança mostra o estado da sua conta.'],
+  ['Onde ver', 'Menu → Segurança. Mostra se a biometria está ativa, quanto tempo a sua sessão dura e quando foi o último acesso.'],
 ],
 
 'app-polaris-shield': [
@@ -194,7 +204,7 @@ module.exports = {
   ['O que é', 'Um jeito de fazer ele responder como um especialista da área: jurídico, financeiro, engenharia, vendas.'],
   ['O que muda', 'O tipo de pergunta que ele devolve e o que ele considera relevante — não o modelo por baixo.'],
   ['Onde liga', '"+" → Agente sênior. O agente ativo aparece escrito ao lado do botão.'],
-  ['Desligar', 'Escolher "nenhum" volta ao normal.'],
+  ['Desligar', 'Escolher "nenhum" volta ao Polaris comum. O agente não fica grudado na conversa — some quando você tira.'],
 ],
 
 'app-conectores-pessoais': [
@@ -205,9 +215,10 @@ module.exports = {
 ],
 
 'app-guias-passo-a-passo': [
-  ['O que são', 'Uma página por área, explicando o que a tela faz e como usar.'],
-  ['Onde abrir', 'O botão de guia dentro de cada tela, ou a busca Ctrl+K pelo nome do assunto.'],
-  ['Quem vê', 'Só quem está logado e tem permissão da área. Abrir o endereço direto sem estar logado não mostra o conteúdo.'],
+  ['Uma página por área', 'Cada guia explica uma parte do ecossistema — as telas do app e também Monitoramento, Bling, WooCommerce, Produção, Jogos e Central Master.'],
+  ['Dois jeitos de chegar', 'O botão de guia dentro da própria tela, ou Ctrl+K buscando pelo assunto. A busca acha guia, tela e ação ao mesmo tempo.'],
+  ['Só abre pra quem tem acesso', 'O guia confere o seu token e a permissão da área antes de mostrar o conteúdo. Abrir o endereço direto sem estar logado não mostra nada.'],
+  ['Se um guia não aparece', 'É permissão da área, não falta de guia. Peça a liberação ao administrador.'],
 ],
 
 'paleta-1-gelo-polar': [
@@ -239,7 +250,7 @@ module.exports = {
 ],
 
 'eco-woocommerce': [
-  ['O que é', 'A ligação com a loja WooCommerce: pedidos, produtos e clientes.'],
+  ['O que é', 'O Polaris fala com a sua loja pela API do WooCommerce e lê pedido, produto e cliente direto de lá — não uma cópia, não um relatório de ontem.'],
   ['Para que serve no Polaris', 'Responder sobre venda e pedido com o número real da loja, sem você abrir o painel do WooCommerce.'],
   ['Conectar', '"+" → Conectores → WooCommerce. Precisa da URL da loja e das chaves de consumidor, que saem do painel da própria loja.'],
   ['Quando a loja não responde', 'A chamada tem tempo limite próprio. Estourando, ele avisa que a loja não respondeu em vez de inventar o número.'],
@@ -253,9 +264,9 @@ module.exports = {
 ],
 
 'eco-jogos': [
-  ['O que é', 'Uma área liberada por permissão, igual às outras — quem tem "jogos" na lista entra, quem não tem nem vê.'],
-  ['Como entra', 'Pelo menu, quando liberada. A entrada confere o token e a área antes de abrir.'],
-  ['Quem libera', 'Administrador. É permissão por pessoa, não por plano.'],
+  ['É permissão, não plano', 'Quem tem "jogos" na lista de áreas entra; quem não tem, nem vê. Pagar mais não libera — quem libera é administrador, pessoa por pessoa.'],
+  ['A porta confere duas coisas', 'Token válido E área liberada, nessa ordem, antes de abrir. Ter token não basta.'],
+  ['Não ver o item é permissão', 'Se alguém diz que tem Jogos e você não acha no menu, a área não está na sua lista — não é defeito da tela.'],
 ],
 
 'eco-central-master': [

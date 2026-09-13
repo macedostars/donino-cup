@@ -90,4 +90,14 @@ check "todo arquivo tem entrada no config"          "0" \
 check "e todo arquivo tem conteúdo na tabela"       "0" \
   "$(POLARIS_RAIZ="$RAIZ" node "$RAIZ/ferramentas/gerar-guias.js" --conferir >/dev/null 2>&1; echo $?)"
 
+echo ""
+echo "=== Nada genérico ==="
+# O dono disse com todas as letras: nada genérico. Eu tinha acabado de
+# escrever "Menu → Versículo do dia." como um dos três passos daquele
+# guia — o título repetido com uma seta na frente.
+# A regra que sobrou é a que não dá falso positivo (a de "âncoras"
+# acusava 32 dos 39 e foi descartada — o porquê está no conferidor).
+check "nenhum passo é só caminho de menu, nem raso" "0" \
+  "$(POLARIS_RAIZ="$RAIZ" node "$RAIZ/ferramentas/conferir-guias-genericos.js" >/dev/null 2>&1; echo $?)"
+
 resumo "Conteúdo dos guias"
