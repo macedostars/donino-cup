@@ -164,4 +164,34 @@ define('POLARIS_GUIAS', [
         'url'    => '/guias/paleta-1-gelo-polar.html',
         'resumo' => 'Referência visual do tema padrão do produto — cores, espaçamentos e tipografia usados em todas as telas.',
     ],
+    'eco-monitoramento' => [
+        'titulo' => 'Central de Monitoramento',
+        'url'    => '/guias/eco-monitoramento.html',
+        'resumo' => 'Acompanhamento de uma instalação de câmeras do começo ao fim: 9 seções e 66 itens, do levantamento até o aceite do cliente. Cada marcação fica registrada com quem marcou e quando. O botão Sincronizar pergunta ao Stars-Polaris quantas câmeras estão ativas e marca sozinho os itens do Critério de Aceite.',
+    ],
+    'eco-bling-erp' => [
+        'titulo' => 'Bling ERP',
+        'url'    => '/guias/eco-bling-erp.html',
+        'resumo' => 'Ligação com o Bling: pedido, estoque e nota fiscal. Um dos quatro conectores do stack real do negócio. Mexe em documento fiscal, então passa pelo Governed Executor — executa sob registro, com quem pediu e quando.',
+    ],
+    'eco-woocommerce' => [
+        'titulo' => 'WooCommerce',
+        'url'    => '/guias/eco-woocommerce.html',
+        'resumo' => 'Ligação com a loja: pedidos, produtos e clientes. Precisa da URL da loja e das chaves de consumidor. Se a loja não responder no tempo limite, ele avisa em vez de inventar o número.',
+    ],
+    'eco-producao' => [
+        'titulo' => 'Produção',
+        'url'    => '/guias/eco-producao.html',
+        'resumo' => 'Área liberada por permissão, por pessoa. Quem não tem "producao" na lista não vê os guias nem os comandos dessa área — não ver um item é permissão, não defeito.',
+    ],
+    'eco-jogos' => [
+        'titulo' => 'Jogos',
+        'url'    => '/guias/eco-jogos.html',
+        'resumo' => 'Área liberada por permissão, por pessoa e não por plano. A entrada confere o token e a área antes de abrir.',
+    ],
+    'eco-central-master' => [
+        'titulo' => 'Central Master',
+        'url'    => '/guias/eco-central-master.html',
+        'resumo' => 'O console de quem governa o sistema, com onze abas: Diagnóstico, Dashboard Executivo, Gastos Contínuos, Saldos de API, Painel de Tarefas, Gestão de Admins, Reclassificar Ações, Controle do Sistema, Painel de Ações, Auditoria e Perfil Secreto. Visual sempre Gelo Polar, qualquer que seja o tema pessoal.',
+    ],
 ]);

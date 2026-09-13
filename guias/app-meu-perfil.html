@@ -98,7 +98,11 @@
     font-size: 11px; color: var(--gelo-texto-fraco); letter-spacing: 0.04em;
   }
 
-  .bear-header { display: flex; justify-content: center; margin-bottom: 4px; }
+  /* A marca do guia: um traço por área, no lugar da foto repetida. */
+  .marca { display: flex; justify-content: center; margin-bottom: 10px; }
+  .marca-svg { width: 64px; height: 64px; }
+  /* A família de ursos, agora como assinatura do fim. */
+  .rodape-ursos { width: 180px; height: auto; max-width: 60%; display: block; margin: 0 auto 10px; opacity: 0.85; }
 </style>
 </head>
 <body>
@@ -120,9 +124,7 @@
   <div id="guia-conteudo">
     <div class="topo">
       <a class="voltar-link" href="/">‹ Voltar ao Polaris</a>
-      <div class="bear-header">
-        <img src="/guias/assets/familia-ursos-guia.png" alt="Família de ursos polares — StarsPolaris" width="320" height="243" style="width:320px; height:auto; max-width:100%;" />
-      </div>
+      <div class="marca"><svg class="marca-svg" viewBox="0 0 64 64" role="img" aria-hidden="true" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="24" r="10" stroke="var(--gelo-acento)"/><path d="M14 52c0-10 8-16 18-16s18 6 18 16" stroke="var(--gelo-acento)"/></svg></div>
       <h1 class="guia-titulo">Meu Perfil</h1>
       <p class="guia-subtitulo">Guia passo a passo — StarsPolaris</p>
     </div>
@@ -151,7 +153,10 @@
       </div>
     </div>
 
-    <div class="rodape polaris-mono">STARSPOLARIS · GUIA INTERNO</div>
+    <div class="rodape polaris-mono">
+      <img src="/guias/assets/familia-ursos-guia.png" alt="Família de ursos polares — StarsPolaris" width="320" height="243" class="rodape-ursos" />
+      <div>STARSPOLARIS · GUIA INTERNO</div>
+    </div>
   </div>
 
 <script>

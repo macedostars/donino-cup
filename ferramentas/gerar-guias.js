@@ -23,8 +23,36 @@ const path = require('path');
 const RAIZ = process.env.POLARIS_RAIZ || path.join(__dirname, '..');
 const DIR = path.join(RAIZ, 'guias');
 const CONTEUDO = require('./guias-conteudo.js');
+const MARCAS = require('./guias-marcas.js');
 
 const ABRE = '    <div class="passos">';
+
+// O topo: a foto de 320px que abria TODOS os 33 guias vira a marca do
+// guia. A família de ursos desce pro rodapé, menor — assinatura mora no
+// fim, não na abertura.
+const TOPO_ANTIGO = '      <div class="bear-header">\n' +
+  '        <img src="/guias/assets/familia-ursos-guia.png" alt="Família de ursos polares — StarsPolaris" width="320" height="243" style="width:320px; height:auto; max-width:100%;" />\n' +
+  '      </div>\n';
+const RODAPE_ANTIGO = '    <div class="rodape polaris-mono">STARSPOLARIS · GUIA INTERNO</div>';
+const RODAPE_NOVO = '    <div class="rodape polaris-mono">\n' +
+  '      <img src="/guias/assets/familia-ursos-guia.png" alt="Família de ursos polares — StarsPolaris" width="320" height="243" class="rodape-ursos" />\n' +
+  '      <div>STARSPOLARIS · GUIA INTERNO</div>\n' +
+  '    </div>';
+// O CSS das duas peças novas. Entra uma vez, junto do .bear-header que
+// já existia — mesma folha, mesma paleta, nada de arquivo novo.
+const CSS_ANTIGO = '  .bear-header { display: flex; justify-content: center; margin-bottom: 4px; }';
+// A regra do .bear-header sai junto com a <div> que ela vestia: CSS de
+// elemento que não existe mais é lixo que confunde quem ler depois.
+const CSS_NOVO = 
+  '  /* A marca do guia: um traço por área, no lugar da foto repetida. */\n' +
+  '  .marca { display: flex; justify-content: center; margin-bottom: 10px; }\n' +
+  '  .marca-svg { width: 64px; height: 64px; }\n' +
+  '  /* A família de ursos, agora como assinatura do fim. */\n' +
+  '  .rodape-ursos { width: 180px; height: auto; max-width: 60%; display: block; margin: 0 auto 10px; opacity: 0.85; }';
+
+function marcaDe(slug) {
+  return '      <div class="marca">' + MARCAS[slug] + '</div>\n';
+}
 const FECHA = '    </div>\n\n    <div class="rodape polaris-mono">';
 
 function escapar(t) {
@@ -45,7 +73,7 @@ function montarPassos(passos) {
 }
 
 const conferir = process.argv.includes('--conferir');
-let escritos = 0, semConteudo = [], semArquivo = [], jaOk = 0;
+let escritos = 0, semConteudo = [], semArquivo = [], semMarca = [], jaOk = 0;
 
 // A GUARDA QUE FALTAVA NA PRIMEIRA VERSÃO.
 // Rodei o gerador achando que os 33 guias eram todos o mesmo template
@@ -62,12 +90,27 @@ for (const slug of Object.keys(CONTEUDO)) {
   const arq = path.join(DIR, slug + '.html');
   if (!fs.existsSync(arq)) { semArquivo.push(slug); continue; }
   const html = fs.readFileSync(arq, 'utf8');
-  const marca = MARCAS_DE_TRABALHO_MANUAL.find((m) => html.includes(m));
-  if (marca) { preservados.push(slug + ' (tem ' + marca + ')'); continue; }
+  // A guarda protege os PASSOS, não a casca. Um guia trabalhado à mão
+  // continua com o texto dele intacto — mas ganha marca e rodapé junto
+  // com os outros, senão ele vira o único com a foto antiga no topo e a
+  // inconsistência fica pior que o problema original.
+  const feitoAMao = MARCAS_DE_TRABALHO_MANUAL.find((m) => html.includes(m));
+  if (feitoAMao) preservados.push(slug + ' (passos preservados: tem ' + feitoAMao + ')');
   const i = html.indexOf(ABRE);
   const j = html.indexOf(FECHA, i);
   if (i === -1 || j === -1) { semConteudo.push(slug + ' (bloco de passos não encontrado)'); continue; }
-  const novo = html.slice(0, i) + montarPassos(CONTEUDO[slug]) + html.slice(j);
+  if (!MARCAS[slug]) { semMarca.push(slug); continue; }
+  let novo = feitoAMao ? html : (html.slice(0, i) + montarPassos(CONTEUDO[slug]) + html.slice(j));
+  if (novo.includes(TOPO_ANTIGO)) novo = novo.replace(TOPO_ANTIGO, marcaDe(slug));
+  // Guia novo nasce com <div class="marca"></div> vazio — quem desenha é
+  // aqui, pra marca nunca ser copiada errada de um guia pro outro.
+  novo = novo.replace(/      <div class="marca">[\s\S]*?<\/div>\n/, marcaDe(slug));
+  if (novo.includes(CSS_ANTIGO) && !novo.includes('.marca-svg')) novo = novo.replace(CSS_ANTIGO, CSS_NOVO);
+  if (novo.includes(RODAPE_ANTIGO)) novo = novo.replace(RODAPE_ANTIGO, RODAPE_NOVO);
+  // Limpeza própria: a regra do .bear-header sobrevive à remoção da <div>
+  // porque mora na folha de estilo, não no corpo. Sai aqui, sempre — não
+  // depende do guia ser novo ou velho.
+  if (!novo.includes('<div class="bear-header">')) novo = novo.replace(CSS_ANTIGO + '\n', '');
   if (novo === html) { jaOk++; continue; }
   if (!conferir) fs.writeFileSync(arq, novo);
   escritos++;
@@ -84,4 +127,5 @@ for (const f of fs.readdirSync(DIR)) {
 console.log((conferir ? 'a escrever: ' : 'escritos: ') + escritos + '   ja em dia: ' + jaOk + '   preservados: ' + preservados.length);
 if (preservados.length) console.log('NAO TOCADOS (trabalho manual): ' + preservados.join(', '));
 if (semArquivo.length) console.log('SEM ARQUIVO HTML: ' + semArquivo.join(', '));
+if (semMarca.length) { console.log('SEM MARCA: ' + semMarca.join(', ')); process.exit(1); }
 if (semConteudo.length) { console.log('SEM CONTEUDO: ' + semConteudo.join(', ')); process.exit(1); }

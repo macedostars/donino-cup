@@ -47,8 +47,15 @@ echo "=== O catálogo pronto pro config.php foi entregue ==="
 CAT="$RAIZ/POLARIS_GUIAS-para-o-config.php"
 check "o arquivo existe"              "sim" "$([ -f "$CAT" ] && echo sim || echo nao)"
 check "é PHP válido"                  "0"   "$(php -l "$CAT" >/dev/null 2>&1; echo $?)"
-check "tem os 33 guias"               "33"  "$(grep -c "'url'" "$CAT")"
-check "todos com resumo"              "33"  "$(grep -c "'resumo'" "$CAT")"
+# Contagem fixa envelhece. Esta suíte falhou sozinha quando os 6 guias do
+# ecossistema entraram — e "falhou" não era defeito nenhum, era o produto
+# crescendo. O que importa: todo guia catalogado tem resumo, e o catálogo
+# bate com o que está em disco.
+N_GUIAS="$(grep -c "'url'" "$CAT")"
+check "tem pelo menos os 33 do app"   "1"   "$(test "$N_GUIAS" -ge 33 && echo 1 || echo 0)"
+check "todos com resumo"              "$N_GUIAS" "$(grep -c "'resumo'" "$CAT")"
+check "e o catálogo bate com o disco" "$N_GUIAS" \
+  "$(ls "$(dirname "$CAT")"/guias/*.html 2>/dev/null | wc -l | tr -d ' ')"
 check "e nenhum resumo vazio"         "0"   "$(grep -c "resumo. => ..," "$CAT")"
 
 echo ""

@@ -25,8 +25,12 @@ check "todo guia tem pelo menos 3 passos"          "0" \
   "$(for f in "$DIR"/*.html; do n=$(grep -c 'class="passo"' "$f"); [ "$n" -lt 3 ] && echo x; done | wc -l | tr -d ' ')"
 check "nenhum passo se chama só 'Como usar'"       "0" \
   "$(grep -l '<div class="passo-titulo">Como usar</div>' "$DIR"/*.html 2>/dev/null | wc -l | tr -d ' ')"
-check "os 33 guias continuam existindo"            "33" \
-  "$(ls "$DIR"/*.html | wc -l | tr -d ' ')"
+# Contagem fixa envelhece: esta suíte já falhou sozinha quando os guias
+# do ecossistema entraram. O que importa não é QUANTOS são — é que todo
+# guia que existe esteja inteiro.
+TOTAL="$(ls "$DIR"/*.html | wc -l | tr -d ' ')"
+check "existe pelo menos os 33 do app"             "1" \
+  "$(test "$TOTAL" -ge 33 && echo 1 || echo 0)"
 
 echo ""
 echo "=== O gerador não sobrescreve trabalho manual ==="
@@ -41,10 +45,38 @@ echo ""
 echo "=== O que o gerador NÃO pode tocar ==="
 # É este script que garante que só quem está logado e tem permissão vê o
 # guia. O template manda, em letras maiúsculas, nunca mexer nele.
-check "todo guia mantém a verificação de acesso"   "33" \
+check "TODO guia mantém a verificação de acesso"    "$TOTAL" \
   "$(grep -l 'TOKEN_STORAGE_KEY' "$DIR"/*.html | wc -l | tr -d ' ')"
-check "e o cabeçalho com a família de ursos"        "33" \
+check "e todos assinam com a família de ursos"      "$TOTAL" \
   "$(grep -l 'familia-ursos-guia.png' "$DIR"/*.html | wc -l | tr -d ' ')"
+
+echo ""
+echo "=== Cada guia tem a marca dele, e só dele ==="
+# Os 33 abriam com a MESMA foto de 320px: nada dizia qual guia era. A
+# foto virou assinatura do rodapé e cada área ganhou um traço próprio,
+# desenhado em SVG dentro do HTML — zero arquivo novo num pacote que já
+# tem 6,5 MB, e funciona sem internet.
+check "todo guia tem marca"                         "$TOTAL" \
+  "$(grep -l 'class=\"marca-svg\"' "$DIR"/*.html | wc -l | tr -d ' ')"
+# A trava que importa: marca repetida traz de volta exatamente o
+# problema que ela veio resolver.
+check "nenhuma marca se repete entre guias"         "$TOTAL" \
+  "$(for f in "$DIR"/*.html; do grep -oE '<svg class=\"marca-svg\".*</svg>' "$f" | md5sum; done | sort -u | wc -l | tr -d ' ')"
+check "os ursos saíram do topo de todos"            "0" \
+  "$(grep -l '<div class="bear-header">' "$DIR"/*.html 2>/dev/null | wc -l | tr -d ' ')"
+# CSS de elemento que não existe mais é lixo — e foi justamente ele que
+# fez esta trava falhar achando que a <div> ainda estava lá.
+check "e a regra CSS morta saiu junto"              "0" \
+  "$(grep -l '.bear-header {' "$DIR"/*.html 2>/dev/null | wc -l | tr -d ' ')"
+check "e desceram pro rodapé"                       "$TOTAL" \
+  "$(grep -l 'rodape-ursos' "$DIR"/*.html | wc -l | tr -d ' ')"
+
+echo ""
+echo "=== O ecossistema, não só o app ==="
+# O pedido era "cobre cada área do software inteiro, o Polaris sabe todas
+# as áreas do ecossistema" — não só as telas do aplicativo.
+check "monitoramento, bling, woo, produção, jogos e master" "6" \
+  "$(ls "$DIR"/eco-*.html 2>/dev/null | wc -l | tr -d ' ')"
 
 echo ""
 echo "=== Conteúdo e config andam juntos ==="

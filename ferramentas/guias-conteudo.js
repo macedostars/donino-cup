@@ -216,4 +216,54 @@ module.exports = {
   ['Por quê', 'Para quem recebe ver exatamente o que você viu. Documento que muda de cor conforme o tema de quem exportou não serve de registro.'],
 ],
 
+
+// ======================= ECOSSISTEMA =======================
+// Estes não são telas do app: são as áreas do negócio que o Polaris
+// atende. Escritos do código de cada uma — o checklist de monitoramento
+// está no polaris.php, os conectores no conectores.php, as abas da
+// Central Master no CENTRAL_MASTER_ABAS. Nada aqui é suposição.
+
+'eco-monitoramento': [
+  ['O que é', 'O acompanhamento de uma instalação de câmeras do começo ao fim: 9 seções, 66 itens, do levantamento até o aceite do cliente.'],
+  ['As nove etapas', '1 Levantamento · 2 Instalação Física · 3 NVR/Servidor · 4 Rede e Acesso Remoto · 5 Usuários e Segurança · 6 Vistoria e Conformidade · 7 Titularidade · 8 Documentação · 9 Critério de Aceite.'],
+  ['Marcar item', 'Qualquer administrador marca e desmarca. Cada marcação fica registrada com quem marcou e quando — é o que vira prova na hora do aceite.'],
+  ['Sincronizar', 'O botão Sincronizar pergunta ao Stars-Polaris quantas câmeras estão ativas e marca sozinho os itens do Critério de Aceite. Se a integração não estiver configurada, ele diz isso em vez de falhar calado.'],
+  ['Por que o id não muda', 'Cada item tem id fixo. O texto pode ser corrigido depois sem perder o progresso já marcado — é de propósito.'],
+],
+
+'eco-bling-erp': [
+  ['O que é', 'A ligação com o Bling ERP: pedido, estoque e nota fiscal. Um dos quatro conectores do stack real do negócio, junto com Mercado Pago, Z-API WhatsApp e WooCommerce.'],
+  ['Para que serve no Polaris', 'Perguntar "quanto tem em estoque" ou "o pedido X saiu" e receber o dado de verdade, não uma resposta plausível.'],
+  ['Conectar', '"+" → Conectores → Bling ERP. Ele pede o que precisa e diz na hora se conectou.'],
+  ['É conector de risco', 'Mexe em documento fiscal, então passa pelo Governed Executor: executa sob registro, com quem pediu e quando. Não é burocracia — é o que permite auditar depois.'],
+],
+
+'eco-woocommerce': [
+  ['O que é', 'A ligação com a loja WooCommerce: pedidos, produtos e clientes.'],
+  ['Para que serve no Polaris', 'Responder sobre venda e pedido com o número real da loja, sem você abrir o painel do WooCommerce.'],
+  ['Conectar', '"+" → Conectores → WooCommerce. Precisa da URL da loja e das chaves de consumidor, que saem do painel da própria loja.'],
+  ['Quando a loja não responde', 'A chamada tem tempo limite próprio. Estourando, ele avisa que a loja não respondeu em vez de inventar o número.'],
+],
+
+'eco-producao': [
+  ['O que é', 'A área de produção do negócio — uma permissão separada, não uma tela solta.'],
+  ['Como funciona a permissão', 'Cada pessoa tem uma lista de áreas liberadas. Quem não tem "producao" não vê os guias nem os comandos dessa área. Não ver um item é permissão, não defeito.'],
+  ['Quem libera', 'Administrador, na ficha da pessoa. Vale na hora, sem a pessoa sair e entrar.'],
+  ['O que muda na prática', 'Os guias e comandos de produção passam a aparecer na busca (Ctrl+K) de quem tem a área.'],
+],
+
+'eco-jogos': [
+  ['O que é', 'Uma área liberada por permissão, igual às outras — quem tem "jogos" na lista entra, quem não tem nem vê.'],
+  ['Como entra', 'Pelo menu, quando liberada. A entrada confere o token e a área antes de abrir.'],
+  ['Quem libera', 'Administrador. É permissão por pessoa, não por plano.'],
+],
+
+'eco-central-master': [
+  ['O que é', 'O console de quem governa o sistema. Entra por starspolaris.com/master, que é só um atalho: continua sendo o mesmo app e o mesmo backend, com master_admin confirmado contra o servidor antes de abrir.'],
+  ['As onze abas', 'Diagnóstico · Dashboard Executivo · Gastos Contínuos · Saldos de API · Painel de Tarefas · Gestão de Admins · Reclassificar Ações · Controle do Sistema · Painel de Ações · Auditoria · Perfil Secreto.'],
+  ['Por onde começar', 'Diagnóstico. Ele diz o que está ligado e o que não está, com o motivo — quase toda pergunta de "por que não funciona" se responde ali.'],
+  ['O visual não segue seu tema', 'A Central Master é sempre Gelo Polar, qualquer que seja o tema pessoal. Console oficial tem cara fixa, para uma tela nunca significar duas coisas.'],
+  ['Kill switch', 'Fica em Controle do Sistema. Ativo, a barra vermelha aparece em qualquer tela com o botão de desativar num clique — impossível de não achar numa emergência.'],
+],
+
 };
