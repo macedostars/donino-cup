@@ -98,6 +98,7 @@ rodar "Título de tela"                   tests/titulo_de_tela_test.sh
 rodar "Cartão de pessoa"                 tests/cartao_pessoa_test.sh
 rodar "Botão principal"                  tests/botao_principal_test.sh
 rodar "Balão de mensagem"                tests/balao_mensagem_test.sh
+rodar "Régua de ícone"                   tests/regua_icone_test.sh
 rodar "Menu + e nome do modelo"          tests/menu_mais_e_modelo_test.sh
 rodar "Conteúdo dos guias"               tests/guias_conteudo_test.sh
 rodar "Recompensas"                      tests/recompensas_test.sh

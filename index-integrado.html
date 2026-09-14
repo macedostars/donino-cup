@@ -265,6 +265,29 @@ const ESP  = { xs: 4, sm: 8, md: 14, lg: 22, xl: 34 };
 //   pill  pílula, avatar, chip
 const RAIO = { sm: 6, md: 10, lg: 14, pill: 999 };
 
+// RÉGUA DE ÍCONE — a quarta, e a última que faltava.
+// O app tinha régua de fonte (TAM), de espaço (ESP) e de raio (RAIO),
+// cada degrau com a regra de uso escrita ao lado. De ícone não tinha
+// nenhuma: eram SEIS tamanhos (14, 16, 18, 20, 22 e 28) e cinco deles
+// apareciam na mesma tela.
+//
+// Três degraus, não quatro. A primeira proposta tinha 14/18/24/28 —
+// fui contar onde os 30 ícones realmente caem e eles se agrupam em três
+// blocos. O 24 era invenção: nenhum ícone do app vive ali.
+//
+// O degrau do meio é 20 e não 22 porque oito ícones já estão em 18–20 e
+// só um em 22: a régua puxa pra onde a massa está.
+//
+//   sm  16  ação dentro de uma linha — copiar, apagar, refazer, baixar,
+//           ouvir. Mora colado a um texto e não pode competir com ele.
+//   md  20  barra de topo, botão, campo. É um alvo por si só.
+//   lg  28  gaveta de menu e destaque. Abre uma área inteira.
+//
+// O que mudou de fato: 10 ícones crescem 2px, 1 encolhe 2px, 19 ficam
+// parados. Dois terços do app não muda um pixel, e o maior salto em
+// qualquer lugar é de dois pixels.
+const ICONE = { sm: 16, md: 20, lg: 28 };
+
 // TÍTULO DE TELA — as 47 telas do painel saem daqui.
 // Era uma cadeia de 41 ternários numa linha só, com "Menu" no fim como
 // fallback. Seis telas não estavam na cadeia e caíam nesse fallback:
@@ -1198,7 +1221,7 @@ function BearFace({ state, mouthOpenness = 0, blinking = false }) {
 // Ajuda achando que era arroba (desenha um sino). Nome de variável não
 // é desenho; só olhando a tela dá pra saber.
 const IconeMenu = ({ children }) => (
-  <svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true">{children}</svg>
+  <svg width={ICONE.lg} height={ICONE.lg} viewBox="0 0 64 64" aria-hidden="true">{children}</svg>
 );
 // Painel — pulso: o que está acontecendo AGORA.
 const IconGrupoPainel = ({ color = "#F3F1EC" }) => (
@@ -1245,37 +1268,37 @@ const IconGrupoChamadas = ({ color = "#F3F1EC" }) => (
 );
 
 const IconVoz = ({ color = "#F3F1EC" }) => (
-  <svg width="28" height="28" viewBox="0 0 64 64"><rect x="24" y="6" width="16" height="30" rx="8" fill="none" stroke={color} strokeWidth="4"/><path d="M16 28 v4 a16 16 0 0 0 32 0 v-4" fill="none" stroke={color} strokeWidth="4" strokeLinecap="round"/><line x1="32" y1="48" x2="32" y2="58" stroke={color} strokeWidth="4" strokeLinecap="round"/><line x1="22" y1="58" x2="42" y2="58" stroke={color} strokeWidth="4" strokeLinecap="round"/><circle cx="32" cy="14" r="2.5" fill="#B8935A"/></svg>
+  <svg width={ICONE.lg} height={ICONE.lg} viewBox="0 0 64 64"><rect x="24" y="6" width="16" height="30" rx="8" fill="none" stroke={color} strokeWidth="4"/><path d="M16 28 v4 a16 16 0 0 0 32 0 v-4" fill="none" stroke={color} strokeWidth="4" strokeLinecap="round"/><line x1="32" y1="48" x2="32" y2="58" stroke={color} strokeWidth="4" strokeLinecap="round"/><line x1="22" y1="58" x2="42" y2="58" stroke={color} strokeWidth="4" strokeLinecap="round"/><circle cx="32" cy="14" r="2.5" fill="#B8935A"/></svg>
 );
 const IconMemoria = ({ color = "#F3F1EC" }) => (
-  <svg width="28" height="28" viewBox="0 0 64 64"><rect x="8" y="8" width="48" height="48" rx="6" fill="none" stroke={color} strokeWidth="4"/><path d="M16 8 v14 h24 V8" fill="none" stroke={color} strokeWidth="4" strokeLinejoin="round"/><rect x="18" y="36" width="28" height="16" rx="2" fill="none" stroke={color} strokeWidth="4"/><circle cx="38" cy="15" r="2.5" fill="#B8935A"/></svg>
+  <svg width={ICONE.lg} height={ICONE.lg} viewBox="0 0 64 64"><rect x="8" y="8" width="48" height="48" rx="6" fill="none" stroke={color} strokeWidth="4"/><path d="M16 8 v14 h24 V8" fill="none" stroke={color} strokeWidth="4" strokeLinejoin="round"/><rect x="18" y="36" width="28" height="16" rx="2" fill="none" stroke={color} strokeWidth="4"/><circle cx="38" cy="15" r="2.5" fill="#B8935A"/></svg>
 );
 const IconPerfilSecreto = ({ color = "#F3F1EC" }) => (
-  <svg width="28" height="28" viewBox="0 0 64 64"><rect x="14" y="28" width="36" height="26" rx="5" fill="none" stroke={color} strokeWidth="4"/><path d="M20 28 v-8 a12 12 0 0 1 24 0 v8" fill="none" stroke={color} strokeWidth="4"/><circle cx="32" cy="39" r="4" fill="#B8935A"/><line x1="32" y1="43" x2="32" y2="48" stroke="#B8935A" strokeWidth="3.5" strokeLinecap="round"/></svg>
+  <svg width={ICONE.lg} height={ICONE.lg} viewBox="0 0 64 64"><rect x="14" y="28" width="36" height="26" rx="5" fill="none" stroke={color} strokeWidth="4"/><path d="M20 28 v-8 a12 12 0 0 1 24 0 v8" fill="none" stroke={color} strokeWidth="4"/><circle cx="32" cy="39" r="4" fill="#B8935A"/><line x1="32" y1="43" x2="32" y2="48" stroke="#B8935A" strokeWidth="3.5" strokeLinecap="round"/></svg>
 );
 const IconCusto = ({ color = "#F3F1EC" }) => (
-  <svg width="28" height="28" viewBox="0 0 64 64"><circle cx="32" cy="32" r="24" fill="none" stroke={color} strokeWidth="4"/><path d="M38 22 a8 6 0 0 0 -6 -3 c-5 0 -8 3 -8 7 s3 6 8 7 s8 3 8 7 -3 7 -8 7 a8 6 0 0 1 -6 -3" fill="none" stroke="#B8935A" strokeWidth="3.5" strokeLinecap="round"/><line x1="32" y1="14" x2="32" y2="19" stroke="#B8935A" strokeWidth="3.5" strokeLinecap="round"/><line x1="32" y1="45" x2="32" y2="50" stroke="#B8935A" strokeWidth="3.5" strokeLinecap="round"/></svg>
+  <svg width={ICONE.lg} height={ICONE.lg} viewBox="0 0 64 64"><circle cx="32" cy="32" r="24" fill="none" stroke={color} strokeWidth="4"/><path d="M38 22 a8 6 0 0 0 -6 -3 c-5 0 -8 3 -8 7 s3 6 8 7 s8 3 8 7 -3 7 -8 7 a8 6 0 0 1 -6 -3" fill="none" stroke="#B8935A" strokeWidth="3.5" strokeLinecap="round"/><line x1="32" y1="14" x2="32" y2="19" stroke="#B8935A" strokeWidth="3.5" strokeLinecap="round"/><line x1="32" y1="45" x2="32" y2="50" stroke="#B8935A" strokeWidth="3.5" strokeLinecap="round"/></svg>
 );
 const IconMultiusuario = ({ color = "#F3F1EC" }) => (
-  <svg width="28" height="28" viewBox="0 0 64 64"><circle cx="24" cy="20" r="8" fill="none" stroke={color} strokeWidth="4"/><path d="M10 50 c0 -12 8 -18 14 -18 s14 6 14 18" fill="none" stroke={color} strokeWidth="4" strokeLinecap="round"/><circle cx="42" cy="24" r="7" fill="none" stroke="#B8935A" strokeWidth="3.5"/><path d="M32 50 c1 -10 7 -15 12 -15 s11 5 12 15" fill="none" stroke="#B8935A" strokeWidth="3.5" strokeLinecap="round"/></svg>
+  <svg width={ICONE.lg} height={ICONE.lg} viewBox="0 0 64 64"><circle cx="24" cy="20" r="8" fill="none" stroke={color} strokeWidth="4"/><path d="M10 50 c0 -12 8 -18 14 -18 s14 6 14 18" fill="none" stroke={color} strokeWidth="4" strokeLinecap="round"/><circle cx="42" cy="24" r="7" fill="none" stroke="#B8935A" strokeWidth="3.5"/><path d="M32 50 c1 -10 7 -15 12 -15 s11 5 12 15" fill="none" stroke="#B8935A" strokeWidth="3.5" strokeLinecap="round"/></svg>
 );
 const IconBuscaWeb = ({ color = "#F3F1EC" }) => (
-  <svg width="28" height="28" viewBox="0 0 64 64"><circle cx="28" cy="28" r="16" fill="none" stroke={color} strokeWidth="4"/><line x1="39" y1="39" x2="52" y2="52" stroke={color} strokeWidth="4" strokeLinecap="round"/><circle cx="28" cy="28" r="3" fill="#B8935A"/></svg>
+  <svg width={ICONE.lg} height={ICONE.lg} viewBox="0 0 64 64"><circle cx="28" cy="28" r="16" fill="none" stroke={color} strokeWidth="4"/><line x1="39" y1="39" x2="52" y2="52" stroke={color} strokeWidth="4" strokeLinecap="round"/><circle cx="28" cy="28" r="3" fill="#B8935A"/></svg>
 );
 const IconEditar = ({ color = "#F3F1EC" }) => (
-  <svg width="14" height="14" viewBox="0 0 24 24"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"/></svg>
+  <svg width={ICONE.sm} height={ICONE.sm} viewBox="0 0 24 24"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"/></svg>
 );
 const IconLixeira = ({ color = "#F3F1EC" }) => (
-  <svg width="14" height="14" viewBox="0 0 24 24"><path d="M5 7h14M10 4h4M7 7l1 13h8l1-13" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+  <svg width={ICONE.sm} height={ICONE.sm} viewBox="0 0 24 24"><path d="M5 7h14M10 4h4M7 7l1 13h8l1-13" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
 );
 const IconCopiar = ({ color = "#F3F1EC" }) => (
-  <svg width="14" height="14" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1.6" fill="none" stroke={color} strokeWidth="2"/><path d="M16 8V5.6A1.6 1.6 0 0 0 14.4 4H5.6A1.6 1.6 0 0 0 4 5.6v8.8A1.6 1.6 0 0 0 5.6 16H8" fill="none" stroke={color} strokeWidth="2"/></svg>
+  <svg width={ICONE.sm} height={ICONE.sm} viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1.6" fill="none" stroke={color} strokeWidth="2"/><path d="M16 8V5.6A1.6 1.6 0 0 0 14.4 4H5.6A1.6 1.6 0 0 0 4 5.6v8.8A1.6 1.6 0 0 0 5.6 16H8" fill="none" stroke={color} strokeWidth="2"/></svg>
 );
 const IconRegenerar = ({ color = "#F3F1EC" }) => (
-  <svg width="14" height="14" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.4" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"/><path d="M20 5v6h-6" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+  <svg width={ICONE.sm} height={ICONE.sm} viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.4" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"/><path d="M20 5v6h-6" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
 );
 const IconOuvirMensagem = ({ color = "#F3F1EC" }) => (
-  <svg width="14" height="14" viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10H4Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round"/><path d="M16.5 9a4 4 0 0 1 0 6" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"/></svg>
+  <svg width={ICONE.sm} height={ICONE.sm} viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10H4Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round"/><path d="M16.5 9a4 4 0 0 1 0 6" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"/></svg>
 );
 // Estilo comum dos botões da barra de ações por mensagem — em função (não
 // hook) porque só depende de T, chamado direto no JSX de cada botão.
@@ -1378,62 +1401,62 @@ function estiloBotaoAcaoMensagem(T) {
   };
 }
 const IconMais = ({ color = "#F3F1EC" }) => (
-  <svg width="18" height="18" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19" stroke={color} strokeWidth="2.4" strokeLinecap="round"/><line x1="5" y1="12" x2="19" y2="12" stroke={color} strokeWidth="2.4" strokeLinecap="round"/></svg>
+  <svg width={ICONE.md} height={ICONE.md} viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19" stroke={color} strokeWidth="2.4" strokeLinecap="round"/><line x1="5" y1="12" x2="19" y2="12" stroke={color} strokeWidth="2.4" strokeLinecap="round"/></svg>
 );
 const IconConector = ({ color = "#F3F1EC" }) => (
-  <svg width="20" height="20" viewBox="0 0 24 24"><path d="M9 3v4M15 3v4M6 7h12l-1 4H7L6 7Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round"/><path d="M8 11v4a4 4 0 0 0 8 0v-4" fill="none" stroke={color} strokeWidth="2"/><line x1="12" y1="19" x2="12" y2="22" stroke={color} strokeWidth="2" strokeLinecap="round"/></svg>
+  <svg width={ICONE.md} height={ICONE.md} viewBox="0 0 24 24"><path d="M9 3v4M15 3v4M6 7h12l-1 4H7L6 7Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round"/><path d="M8 11v4a4 4 0 0 0 8 0v-4" fill="none" stroke={color} strokeWidth="2"/><line x1="12" y1="19" x2="12" y2="22" stroke={color} strokeWidth="2" strokeLinecap="round"/></svg>
 );
 const IconCamera = ({ color = "#F3F1EC" }) => (
-  <svg width="20" height="20" viewBox="0 0 64 64"><path d="M8 22 h10 l4 -8 h20 l4 8 h10 a4 4 0 0 1 4 4 v26 a4 4 0 0 1 -4 4 H8 a4 4 0 0 1 -4 -4 V26 a4 4 0 0 1 4 -4 Z" fill="none" stroke={color} strokeWidth="4" strokeLinejoin="round" strokeLinecap="round"/><circle cx="32" cy="38" r="11" fill="none" stroke={color} strokeWidth="4"/><circle cx="32" cy="38" r="4" fill="#B8935A"/><circle cx="49" cy="27" r="1.8" fill="#B8935A"/></svg>
+  <svg width={ICONE.md} height={ICONE.md} viewBox="0 0 64 64"><path d="M8 22 h10 l4 -8 h20 l4 8 h10 a4 4 0 0 1 4 4 v26 a4 4 0 0 1 -4 4 H8 a4 4 0 0 1 -4 -4 V26 a4 4 0 0 1 4 -4 Z" fill="none" stroke={color} strokeWidth="4" strokeLinejoin="round" strokeLinecap="round"/><circle cx="32" cy="38" r="11" fill="none" stroke={color} strokeWidth="4"/><circle cx="32" cy="38" r="4" fill="#B8935A"/><circle cx="49" cy="27" r="1.8" fill="#B8935A"/></svg>
 );
 const IconBaixar = ({ color = "#F3F1EC" }) => (
-  <svg width="16" height="16" viewBox="0 0 24 24"><path d="M12 3v12" stroke={color} strokeWidth="2.2" strokeLinecap="round"/><path d="M7 11l5 5 5-5" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/><path d="M4 19h16" stroke={color} strokeWidth="2.2" strokeLinecap="round"/></svg>
+  <svg width={ICONE.sm} height={ICONE.sm} viewBox="0 0 24 24"><path d="M12 3v12" stroke={color} strokeWidth="2.2" strokeLinecap="round"/><path d="M7 11l5 5 5-5" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/><path d="M4 19h16" stroke={color} strokeWidth="2.2" strokeLinecap="round"/></svg>
 );
 const IconFinanceiro = ({ color = "#F3F1EC" }) => (
-  <svg width="28" height="28" viewBox="0 0 64 64"><path d="M10 50 V26 M26 50 V14 M42 50 V32 M54 50 V22" stroke={color} strokeWidth="5" strokeLinecap="round"/><line x1="6" y1="54" x2="58" y2="54" stroke="#B8935A" strokeWidth="3" strokeLinecap="round"/></svg>
+  <svg width={ICONE.lg} height={ICONE.lg} viewBox="0 0 64 64"><path d="M10 50 V26 M26 50 V14 M42 50 V32 M54 50 V22" stroke={color} strokeWidth="5" strokeLinecap="round"/><line x1="6" y1="54" x2="58" y2="54" stroke="#B8935A" strokeWidth="3" strokeLinecap="round"/></svg>
 );
 const IconMencao = ({ color = "#F3F1EC" }) => (
-  <svg width="28" height="28" viewBox="0 0 64 64"><path d="M32 8 C22 8 16 16 16 26 v10 l-6 10 h44 l-6 -10 v-10 c0 -10 -6 -18 -16 -18 Z" fill="none" stroke={color} strokeWidth="4" strokeLinejoin="round"/><path d="M26 50 a6 6 0 0 0 12 0" fill="none" stroke={color} strokeWidth="4" strokeLinecap="round"/><circle cx="46" cy="14" r="6" fill="#B8935A"/></svg>
+  <svg width={ICONE.lg} height={ICONE.lg} viewBox="0 0 64 64"><path d="M32 8 C22 8 16 16 16 26 v10 l-6 10 h44 l-6 -10 v-10 c0 -10 -6 -18 -16 -18 Z" fill="none" stroke={color} strokeWidth="4" strokeLinejoin="round"/><path d="M26 50 a6 6 0 0 0 12 0" fill="none" stroke={color} strokeWidth="4" strokeLinecap="round"/><circle cx="46" cy="14" r="6" fill="#B8935A"/></svg>
 );
 const IconLocalizacao = ({ color = "#F3F1EC" }) => (
-  <svg width="28" height="28" viewBox="0 0 64 64"><path d="M32 6 C20 6 12 15 12 26 C12 40 32 58 32 58 C32 58 52 40 52 26 C52 15 44 6 32 6 Z" fill="none" stroke={color} strokeWidth="4" strokeLinejoin="round"/><circle cx="32" cy="26" r="8" fill="none" stroke="#B8935A" strokeWidth="4"/></svg>
+  <svg width={ICONE.lg} height={ICONE.lg} viewBox="0 0 64 64"><path d="M32 6 C20 6 12 15 12 26 C12 40 32 58 32 58 C32 58 52 40 52 26 C52 15 44 6 32 6 Z" fill="none" stroke={color} strokeWidth="4" strokeLinejoin="round"/><circle cx="32" cy="26" r="8" fill="none" stroke="#B8935A" strokeWidth="4"/></svg>
 );
 const IconVisao = ({ color = "#F3F1EC" }) => (
-  <svg width="28" height="28" viewBox="0 0 64 64"><path d="M6 32 C14 16 50 16 58 32 C50 48 14 48 6 32 Z" fill="none" stroke={color} strokeWidth="4" strokeLinejoin="round"/><circle cx="32" cy="32" r="8" fill="none" stroke="#B8935A" strokeWidth="4"/><circle cx="32" cy="32" r="2.5" fill="#B8935A"/></svg>
+  <svg width={ICONE.lg} height={ICONE.lg} viewBox="0 0 64 64"><path d="M6 32 C14 16 50 16 58 32 C50 48 14 48 6 32 Z" fill="none" stroke={color} strokeWidth="4" strokeLinejoin="round"/><circle cx="32" cy="32" r="8" fill="none" stroke="#B8935A" strokeWidth="4"/><circle cx="32" cy="32" r="2.5" fill="#B8935A"/></svg>
 );
 const IconSol = ({ color = "#EDEAE3" }) => (
-  <svg width="18" height="18" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="none" stroke={color} strokeWidth="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" stroke={color} strokeWidth="2" strokeLinecap="round"/></svg>
+  <svg width={ICONE.md} height={ICONE.md} viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="none" stroke={color} strokeWidth="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" stroke={color} strokeWidth="2" strokeLinecap="round"/></svg>
 );
 const IconLua = ({ color = "#EDEAE3" }) => (
-  <svg width="18" height="18" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round"/></svg>
+  <svg width={ICONE.md} height={ICONE.md} viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round"/></svg>
 );
 const IconEngrenagem = ({ color = "#EDEAE3" }) => (
-  <svg width="22" height="22" viewBox="0 0 64 64"><circle cx="32" cy="32" r="9" fill="none" stroke={color} strokeWidth="4"/><path d="M32 6 v8 M32 50 v8 M6 32 h8 M50 32 h8 M13 13 l6 6 M45 45 l6 6 M13 51 l6 -6 M45 19 l6 -6" stroke={color} strokeWidth="4" strokeLinecap="round"/></svg>
+  <svg width={ICONE.md} height={ICONE.md} viewBox="0 0 64 64"><circle cx="32" cy="32" r="9" fill="none" stroke={color} strokeWidth="4"/><path d="M32 6 v8 M32 50 v8 M6 32 h8 M50 32 h8 M13 13 l6 6 M45 45 l6 6 M13 51 l6 -6 M45 19 l6 -6" stroke={color} strokeWidth="4" strokeLinecap="round"/></svg>
 );
 const IconFechar = ({ color = "#EDEAE3" }) => (
-  <svg width="18" height="18" viewBox="0 0 24 24"><line x1="5" y1="5" x2="19" y2="19" stroke={color} strokeWidth="2.5" strokeLinecap="round"/><line x1="19" y1="5" x2="5" y2="19" stroke={color} strokeWidth="2.5" strokeLinecap="round"/></svg>
+  <svg width={ICONE.md} height={ICONE.md} viewBox="0 0 24 24"><line x1="5" y1="5" x2="19" y2="19" stroke={color} strokeWidth="2.5" strokeLinecap="round"/><line x1="19" y1="5" x2="5" y2="19" stroke={color} strokeWidth="2.5" strokeLinecap="round"/></svg>
 );
 const IconHamburguer = ({ color = "#EDEAE3" }) => (
-  <svg width="20" height="20" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6" stroke={color} strokeWidth="2.4" strokeLinecap="round"/><line x1="3" y1="12" x2="21" y2="12" stroke={color} strokeWidth="2.4" strokeLinecap="round"/><line x1="3" y1="18" x2="21" y2="18" stroke={color} strokeWidth="2.4" strokeLinecap="round"/></svg>
+  <svg width={ICONE.md} height={ICONE.md} viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6" stroke={color} strokeWidth="2.4" strokeLinecap="round"/><line x1="3" y1="12" x2="21" y2="12" stroke={color} strokeWidth="2.4" strokeLinecap="round"/><line x1="3" y1="18" x2="21" y2="18" stroke={color} strokeWidth="2.4" strokeLinecap="round"/></svg>
 );
 // --- Set adicional (Tarefa 4 — visual premium/futurista): mesma
 // linguagem visual dos ícones acima (linha fina ~2.2-2.4px, geométrico,
 // viewBox 24x24), trocando emoji que ainda apareciam soltos em botões
 // por SVG consistente com o resto do app. ---
 const IconSino = ({ color = "#EDEAE3" }) => (
-  <svg width="18" height="18" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6Z" fill="none" stroke={color} strokeWidth="2.1" strokeLinejoin="round" strokeLinecap="round"/><path d="M10 19a2 2 0 0 0 4 0" fill="none" stroke={color} strokeWidth="2.1" strokeLinecap="round"/></svg>
+  <svg width={ICONE.md} height={ICONE.md} viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6Z" fill="none" stroke={color} strokeWidth="2.1" strokeLinejoin="round" strokeLinecap="round"/><path d="M10 19a2 2 0 0 0 4 0" fill="none" stroke={color} strokeWidth="2.1" strokeLinecap="round"/></svg>
 );
 const IconTelefone = ({ color = "#EDEAE3" }) => (
-  <svg width="16" height="16" viewBox="0 0 24 24"><path d="M5 4h3.2l1.2 4.2-2 1.6a13 13 0 0 0 6.8 6.8l1.6-2 4.2 1.2V19a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"/></svg>
+  <svg width={ICONE.sm} height={ICONE.sm} viewBox="0 0 24 24"><path d="M5 4h3.2l1.2 4.2-2 1.6a13 13 0 0 0 6.8 6.8l1.6-2 4.2 1.2V19a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"/></svg>
 );
 const IconOndas = ({ color = "#EDEAE3" }) => (
-  <svg width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2" fill={color}/><path d="M8 12a4 4 0 0 1 8 0M5 12a7 7 0 0 1 14 0" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"/></svg>
+  <svg width={ICONE.sm} height={ICONE.sm} viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2" fill={color}/><path d="M8 12a4 4 0 0 1 8 0M5 12a7 7 0 0 1 14 0" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"/></svg>
 );
 const IconAudioOn = ({ color = "#EDEAE3" }) => (
-  <svg width="16" height="16" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round"/><path d="M17 9a4 4 0 0 1 0 6M20 6a8 8 0 0 1 0 12" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"/></svg>
+  <svg width={ICONE.sm} height={ICONE.sm} viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round"/><path d="M17 9a4 4 0 0 1 0 6M20 6a8 8 0 0 1 0 12" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"/></svg>
 );
 const IconAudioOff = ({ color = "#EDEAE3" }) => (
-  <svg width="16" height="16" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round"/><line x1="17" y1="9" x2="22" y2="15" stroke={color} strokeWidth="2" strokeLinecap="round"/><line x1="22" y1="9" x2="17" y2="15" stroke={color} strokeWidth="2" strokeLinecap="round"/></svg>
+  <svg width={ICONE.sm} height={ICONE.sm} viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round"/><line x1="17" y1="9" x2="22" y2="15" stroke={color} strokeWidth="2" strokeLinecap="round"/><line x1="22" y1="9" x2="17" y2="15" stroke={color} strokeWidth="2" strokeLinecap="round"/></svg>
 );
 const IconCadeado = ({ color = "#EDEAE3", size = 18 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round"/><circle cx="12" cy="15.5" r="1.4" fill={color}/></svg>

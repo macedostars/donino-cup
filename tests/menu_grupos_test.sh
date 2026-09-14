@@ -58,8 +58,13 @@ echo "=== O cromo: mesmo peso, cada um o seu ==="
 # lista, lê como "menos importante".
 check "existe o invólucro que fixa o tamanho"       "1" \
   "$(grep -c 'const IconeMenu = ' "$FONTE")"
-check "e ele desenha 28px"                          "1" \
-  "$(grep -A1 'const IconeMenu = ' "$FONTE" | grep -c 'width="28" height="28"')"
+# Era width="28" literal. Virou o degrau grande da régua de ícone
+# (ICONE.lg), que vale 28 — a trava passou a ser mais forte, porque agora
+# quem mudar o 28 tem que mudar a régua, não uma linha solta.
+check "e ele desenha no degrau grande da régua"      "1" \
+  "$(grep -A1 'const IconeMenu = ' "$FONTE" | grep -c 'width={ICONE.lg} height={ICONE.lg}')"
+check "e o degrau grande vale 28"                    "1" \
+  "$(grep -c 'const ICONE = { sm: 16, md: 20, lg: 28 };' "$FONTE")"
 # A trava que importa: nenhum grupo pode repetir ícone de outro — foi
 # assim que Painel e Ajustes ficaram com o mesmo sol, e ninguém
 # distinguia um do outro.
