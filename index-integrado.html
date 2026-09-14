@@ -5868,6 +5868,27 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
   // Entrada automática (primeiro login) começa curta. O botão do menu
   // desliga isto e abre a volta completa.
   const [tourCurto, setTourCurto] = useState(true);
+  // ITEM C — cada grupo se explica na primeira vez que é aberto.
+  //
+  // O tour completo continua existindo (botão "Oi, eu sou o Polaris"), e a
+  // porta de entrada continua com três cartões. Isto é a terceira via: o
+  // cartão de um grupo, sozinho, no momento em que a pessoa abre aquele
+  // grupo — quando ela tem a tela na frente pra encaixar o que ele diz.
+  //
+  // É a diferença entre "Saldo tem seu plano, seu gasto e seus pontos"
+  // dito no login (quando ela nunca gastou nada) e dito com o Saldo
+  // aberto na frente dela.
+  const [tourGrupoUnico, setTourGrupoUnico] = useState(null);
+  const jaExplicados = () => {
+    try { return JSON.parse(localStorage.getItem("polaris_grupos_explicados") || "[]"); }
+    catch (e) { return []; }
+  };
+  const marcarGrupoExplicado = (chave) => {
+    try {
+      const l = jaExplicados();
+      if (!l.includes(chave)) localStorage.setItem("polaris_grupos_explicados", JSON.stringify([...l, chave]));
+    } catch (e) {}
+  };
   // Voz do tour: ligada ou desligada, e a escolha fica. O mesmo botão de
   // som que antes só repetia a fala virou a chave — desligar cala o passo
   // atual e todos os seguintes, sem tirar o botão da tela nem esconder a
@@ -5958,20 +5979,32 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
     (!passo.precisaLiveLocation || (liveLocationLiberado && liveLocationLiberado.url)) &&
     (!passo.precisaChamadas || (chamadasLiberado && chamadasLiberado.url))
   );
-  const GUIA_TOUR = tourCurto ? GUIA_TOUR_ENTRADA : GUIA_TOUR_COMPLETO;
+  // Três modos, uma lista: cartão avulso do grupo > entrada curta > volta
+  // completa. O carrossel, as bolinhas e a voz são os mesmos nos três —
+  // um cartão só mostra uma bolinha e já cai no "Entendi ✓".
+  const GUIA_TOUR = tourGrupoUnico
+    ? GUIA_TOUR_COMPLETO.filter((p) => p.grupo === tourGrupoUnico)
+    : (tourCurto ? GUIA_TOUR_ENTRADA : GUIA_TOUR_COMPLETO);
 
   // Onboarding automático: gente nova (primeiro login, sem
   // "polaris_tour_visto" salvo) recebe o tour sozinho, sem precisar achar
   // o botão "Oi, eu sou o Polaris" dentro do menu.
   useEffect(() => {
-    if (tourAutomatico) { setTourCurto(tourEntrada); setTourPasso(0); setTourAberto(true); }
+    if (tourAutomatico) { setTourGrupoUnico(null); setTourCurto(tourEntrada); setTourPasso(0); setTourAberto(true); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tourAutomatico]);
 
   const marcarTourVisto = () => {
     try { localStorage.setItem("polaris_tour_visto", "true"); } catch (e) {}
   };
-  const fecharTour = () => { setTourAberto(false); marcarTourVisto(); };
+  const fecharTour = () => {
+    setTourAberto(false);
+    marcarTourVisto();
+    // Limpar aqui não é detalhe: sem isto o próximo tour — inclusive a
+    // volta completa do menu — nasceria filtrado no último grupo aberto,
+    // mostrando um cartão só e parecendo quebrado.
+    setTourGrupoUnico(null);
+  };
 
   // Fala as duas falas do passo atual em sequência, reaproveitando o
   // mesmo mecanismo de voz (speechSynthesis + voz salva) que o resto do
@@ -5990,6 +6023,28 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
   }, [tourAberto, tourPasso, vozTourLigada]);
 
   const GRUPOS = polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, chamadasLiberado);
+
+  // O GATILHO MORA AQUI, e não no clique.
+  //
+  // Existem DOIS caminhos pra abrir um grupo: a lista dentro do painel e
+  // a gaveta lateral (que passa grupoInicial e vira grupoAtivo direto no
+  // useState, sem passar por clique nenhum). Eu tinha posto a lógica no
+  // clique do painel: funcionava lá e não funcionava pela gaveta — que é
+  // justamente por onde a pessoa costuma entrar.
+  //
+  // grupoAtivo é onde os dois chegam. Um lugar só, os dois cobertos.
+  useEffect(() => {
+    if (!grupoAtivo || tourAberto) return;
+    if (jaExplicados().includes(grupoAtivo)) return;
+    const nomeGrupo = (GRUPOS.find((g) => g.key === grupoAtivo) || {}).nome;
+    const passo = nomeGrupo && GUIA_TOUR_COMPLETO.find((p) => p.grupo === nomeGrupo);
+    if (!passo) return;
+    marcarGrupoExplicado(grupoAtivo);
+    setTourGrupoUnico(nomeGrupo);
+    setTourPasso(0);
+    setTourAberto(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [grupoAtivo]);
 
 
 
@@ -6043,7 +6098,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
 
         {vista === "recursos" && !grupoAtivo && (
           <button
-            onClick={() => { setTourCurto(false); setTourPasso(0); setTourAberto(true); }}
+            onClick={() => { setTourGrupoUnico(null); setTourCurto(false); setTourPasso(0); setTourAberto(true); }}
             style={{
               width: "100%", display: "flex", alignItems: "center", gap: T.esp.md, padding: "14px 16px", marginBottom: T.esp.md,
               background: "rgba(184,147,90,0.08)", border: `1px solid ${T.accent}`, borderRadius: T.raio.lg, cursor: "pointer", textAlign: "left",

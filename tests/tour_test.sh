@@ -109,4 +109,36 @@ check "o botão do menu pede a completa"            "1" \
 check "a volta completa continua existindo"        "1" \
   "$(grep -c 'const GUIA_TOUR_COMPLETO = ' "$FONTE")"
 
+echo ""
+echo "=== Cada grupo se explica na primeira vez (item C) ==="
+# A terceira via: o cartão de UM grupo, sozinho, no momento em que a
+# pessoa abre aquele grupo — com a tela dele atrás, que é quando a
+# informação tem onde encaixar.
+check "existe o modo de cartão avulso"             "1" \
+  "$(grep -c 'const \[tourGrupoUnico, setTourGrupoUnico\]' "$FONTE")"
+check "a lista filtra pelo grupo pedido"           "1" \
+  "$(grep -c 'GUIA_TOUR_COMPLETO.filter((p) => p.grupo === tourGrupoUnico)' "$FONTE")"
+# 2: uma leitura e uma escrita. Contei 1 e o teste me corrigiu.
+check "o que já foi explicado é lido E gravado"    "2" \
+  "$(grep -c 'polaris_grupos_explicados' "$FONTE")"
+
+# O GATILHO. Existem DOIS caminhos pra abrir um grupo: a lista dentro do
+# painel e a gaveta lateral, que passa grupoInicial e vira grupoAtivo
+# direto no useState, sem clique nenhum. Pus a lógica no clique do
+# painel primeiro: funcionava lá e não funcionava pela gaveta — que é
+# por onde a pessoa costuma entrar. grupoAtivo é onde os dois chegam.
+check "o gatilho está em grupoAtivo, não no clique" "1" \
+  "$(grep -c '}, \[grupoAtivo\]);' "$FONTE")"
+check "e depois de GRUPOS existir"                  "1" \
+  "$(test "$(grep -n 'const GRUPOS = polarisGruposMenu' "$FONTE" | cut -d: -f1)" \
+       -lt "$(grep -n 'O GATILHO MORA AQUI' "$FONTE" | cut -d: -f1)" && echo 1 || echo 0)"
+
+# Sem limpar o filtro ao fechar, o PRÓXIMO tour — inclusive a volta
+# completa do menu — nasceria preso no último grupo aberto, mostrando um
+# cartão só e parecendo quebrado.
+check "fechar limpa o filtro do grupo"             "1" \
+  "$(grep -A6 'const fecharTour = ' "$FONTE" | grep -c 'setTourGrupoUnico(null);')"
+check "e os outros dois caminhos também limpam"    "2" \
+  "$(grep -c 'setTourGrupoUnico(null); setTour' "$FONTE")"
+
 resumo "Tour do ecossistema"
