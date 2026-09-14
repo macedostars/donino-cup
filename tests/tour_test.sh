@@ -39,7 +39,7 @@ for flag in apenasAdmin precisaGuia precisaJogos precisaLiveLocation; do
 done
 # O filtro do tour precisa checar as quatro. Já esteve checando só
 # apenasAdmin — e por isso prometia Jogos pra quem não tem Jogos.
-FILTRO=$(sed -n "$(grep -n 'const GUIA_TOUR = GUIA_TOUR_BASE' "$FONTE" | cut -d: -f1),+6p" "$FONTE")
+FILTRO=$(sed -n "$(grep -n 'const GUIA_TOUR_COMPLETO = GUIA_TOUR_BASE' "$FONTE" | cut -d: -f1),+6p" "$FONTE")
 for flag in apenasAdmin precisaGuia precisaJogos precisaLiveLocation; do
   check "filtro do tour olha $flag" "1" "$(echo "$FILTRO" | grep -c "passo.$flag")"
 done
@@ -75,5 +75,38 @@ check "existe número de pedido"       "1" "$(grep -c 'const pedidoVozRef = useR
 check "parar a voz invalida o que vem" "1" "$(grep -A5 'const pararTodaVozAtiva = useCallback' "$FONTE" | grep -c 'pedidoVozRef.current++')"
 check "confere depois de cada espera"  "3" "$(grep -c 'if (!aindaVale()) { setStatus("idle"); return; }' "$FONTE")"
 check "e a voz de reserva também"     "1" "$(grep -B2 'speakNativo(text);' "$FONTE" | grep -c 'aindaVale()')"
+
+echo ""
+echo "=== A porta de entrada são três cartões, não catorze ==="
+# O tour completo tem 7 cartões pra quem assina e 14 pro admin, e abria
+# INTEIRO no primeiro login — antes de a pessoa ter visto o app. O
+# conteúdo é bom e chegava no pior momento: dava pra clicar "Próximo"
+# sete vezes sem ler nada, e a primeira coisa que o produto ensinava
+# era fechar o que ele diz.
+check "existe a lista curta de entrada"            "1" \
+  "$(grep -c 'const GUIA_TOUR_ENTRADA = ' "$FONTE")"
+# Janela delimitada pelo ']' que fecha a lista, não por um número de
+# linhas: a primeira versão usava "+20p" e vazava pra GUIA_TOUR_BASE,
+# contando 6 cartões onde há 3.
+ENTRADA=$(awk '/const GUIA_TOUR_ENTRADA = \[/{d=1} d{print} d&&/^  \];/{exit}' "$FONTE")
+check "e ela tem exatamente três cartões"          "3" \
+  "$(echo "$ENTRADA" | grep -c 'ursao:')"
+check "os três têm as duas falas (ursão e ursinho)" "3" \
+  "$(echo "$ENTRADA" | grep -c 'ursinho:')"
+
+echo ""
+echo "=== Abrir o tour e QUAL tour são coisas diferentes ==="
+# Os dois caminhos usavam a mesma bandeira. Sem separar, o botão "Oi, eu
+# sou o Polaris" — tocado DE PROPÓSITO por quem quer conhecer o app —
+# abriria a versão curta de primeira entrada. Teste de string não pegava:
+# as duas chamadas eram idênticas.
+check "existe a bandeira que separa as duas"       "1" \
+  "$(grep -c 'const \[tourEntrada, setTourEntrada\]' "$FONTE")"
+check "primeiro login pede a curta"                "1" \
+  "$(grep -c 'setTourEntrada(true);   // gente nova' "$FONTE")"
+check "o botão do menu pede a completa"            "1" \
+  "$(grep -c 'setTourEntrada(false);  // pediu a volta guiada' "$FONTE")"
+check "a volta completa continua existindo"        "1" \
+  "$(grep -c 'const GUIA_TOUR_COMPLETO = ' "$FONTE")"
 
 resumo "Tour do ecossistema"

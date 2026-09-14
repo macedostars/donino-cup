@@ -5197,7 +5197,7 @@ function PaletaComandos({ T, itens, grupos, aoFechar }) {
   );
 }
 
-function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, chamadasLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, grupoInicial, paletaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onConversaApagada, onNovaConversa, onFalar, onParar, tourAutomatico, nucleoGenero, escolherNucleoGenero, onStatusKillSwitchMudou }) {
+function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, modo, setTema, setModo, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, chamadasLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, grupoInicial, paletaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onConversaApagada, onNovaConversa, onFalar, onParar, tourAutomatico, nucleoGenero, escolherNucleoGenero, onStatusKillSwitchMudou }) {
   const T = montarPaleta(tema, modo);
   const [vista, setVista] = useState(vistaInicial || "recursos"); // "recursos" | "historico" | "custos" | "notificacoes"
   // A gaveta lateral (hambúrguer) pode abrir o painel já dentro de um grupo
@@ -5865,6 +5865,9 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
 
   const [tourAberto, setTourAberto] = useState(false);
   const [tourPasso, setTourPasso] = useState(0);
+  // Entrada automática (primeiro login) começa curta. O botão do menu
+  // desliga isto e abre a volta completa.
+  const [tourCurto, setTourCurto] = useState(true);
   // Voz do tour: ligada ou desligada, e a escolha fica. O mesmo botão de
   // som que antes só repetia a fala virou a chave — desligar cala o passo
   // atual e todos os seguintes, sem tirar o botão da tela nem esconder a
@@ -5886,6 +5889,32 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
   // sozinho): "Ursão" explica, "Ursinho" reage/pergunta — pensado pra
   // parecer conversa de verdade, não uma lista de instruções. Reaproveita
   // o mesmo conteúdo que já existia por grupo, só reformatado em falas.
+  // TOUR DE ENTRADA — três cartões, e só.
+  //
+  // O tour completo tem 7 cartões pra quem assina e 14 pro admin, e
+  // abria inteiro no PRIMEIRO login — antes de a pessoa ter visto o app.
+  // "Saldo tem seu plano, seu gasto e seus pontos" não diz nada a quem
+  // ainda não gastou nada: o conteúdo é bom e chega no pior momento.
+  // O que acontece é a pessoa clicar "Próximo" sete vezes pra tirar da
+  // frente — e a primeira coisa que o produto ensina vira fechar o que
+  // ele diz.
+  //
+  // Estes três respondem o que alguém REALMENTE precisa saber no
+  // segundo zero: quem é isto, como eu falo com ele, e onde acho o
+  // resto. O tour completo não sumiu — continua inteiro no botão "Oi,
+  // eu sou o Polaris" dentro do menu, pra quem quiser a volta guiada.
+  const GUIA_TOUR_ENTRADA = [
+    { grupo: "Oi", apenasAdmin: false,
+      ursao: "Oi! Eu sou o Polaris. Fui feito pra te ajudar no trabalho de verdade — lembro do que a gente conversa, leio suas fotos e documentos, e falo com os sistemas que você já usa.",
+      ursinho: "Você é tipo um assistente?" },
+    { grupo: "Como falar comigo", apenasAdmin: false,
+      ursao: "Dos dois jeitos: escreve na caixa aqui embaixo, ou toca em mim e fala. Se preferir, liga o modo contínuo e é só dizer \"Polaris\" antes de cada pedido — nem precisa tocar.",
+      ursinho: "E se eu não souber o que perguntar?" },
+    { grupo: "Onde fica o resto", apenasAdmin: false,
+      ursao: "Tudo que não é conversa está no menu ☰, dividido por assunto. Se tiver com pressa, Ctrl+K acha tela, ação e guia pelo nome. E quando quiser a volta completa, toca em \"Oi, eu sou o Polaris\" lá no menu.",
+      ursinho: "Então eu descubro o resto usando?" },
+  ];
+
   const GUIA_TOUR_BASE = [
     { grupo: "Painel", apenasAdmin: false, ursao: "Aqui eu mostro quem está online agora, seus leads capturados e a caixa de feedback — sua visão geral do dia, tudo num lugar só.", ursinho: "Então é tipo o resumo do dia?" },
     // O passo de "Conversar" virou cinco, um por gaveta nova. O tour é a
@@ -5919,19 +5948,23 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
   ];
   // Quem não é admin nem vê os grupos Negócio/Pessoas/Sistema no menu —
   // não faz sentido o tour explicar telas que a pessoa não tem acesso.
-  const GUIA_TOUR = GUIA_TOUR_BASE.filter((passo) =>
+  // Qual lista está no ar. A curta é a da porta de entrada; a completa
+  // é a do botão no menu. As duas usam o MESMO carrossel — bolinhas,
+  // Voltar, Próximo, voz — porque o carrossel nunca foi o problema.
+  const GUIA_TOUR_COMPLETO = GUIA_TOUR_BASE.filter((passo) =>
     (!passo.apenasAdmin || souAdmin) &&
     (!passo.precisaGuia || (guiasDisponiveis || []).length > 0) &&
     (!passo.precisaJogos || (jogosLiberado && jogosLiberado.url)) &&
     (!passo.precisaLiveLocation || (liveLocationLiberado && liveLocationLiberado.url)) &&
     (!passo.precisaChamadas || (chamadasLiberado && chamadasLiberado.url))
   );
+  const GUIA_TOUR = tourCurto ? GUIA_TOUR_ENTRADA : GUIA_TOUR_COMPLETO;
 
   // Onboarding automático: gente nova (primeiro login, sem
   // "polaris_tour_visto" salvo) recebe o tour sozinho, sem precisar achar
   // o botão "Oi, eu sou o Polaris" dentro do menu.
   useEffect(() => {
-    if (tourAutomatico) setTourAberto(true);
+    if (tourAutomatico) { setTourCurto(tourEntrada); setTourPasso(0); setTourAberto(true); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tourAutomatico]);
 
@@ -6010,7 +6043,7 @@ function PainelStatus({ onClose, costToday, token, tema, modo, setTema, setModo,
 
         {vista === "recursos" && !grupoAtivo && (
           <button
-            onClick={() => { setTourAberto(true); setTourPasso(0); }}
+            onClick={() => { setTourCurto(false); setTourPasso(0); setTourAberto(true); }}
             style={{
               width: "100%", display: "flex", alignItems: "center", gap: T.esp.md, padding: "14px 16px", marginBottom: T.esp.md,
               background: "rgba(184,147,90,0.08)", border: `1px solid ${T.accent}`, borderRadius: T.raio.lg, cursor: "pointer", textAlign: "left",
@@ -7314,6 +7347,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     setMenuAberto(false);
   };
   const abrirTourNaGaveta = () => {
+    setTourEntrada(false);  // pediu a volta guiada: mostra o app inteiro
     setTourAutomatico(true);
     setVistaAoAbrirPainel("recursos");
     setGrupoAoAbrirPainel(null);
@@ -7398,10 +7432,18 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   // dos ursos) abre o painel direto na tela de recursos, com o tour já
   // se abrindo sozinho lá dentro — não depende da pessoa achar o botão.
   const [tourAutomatico, setTourAutomatico] = useState(false);
+  // ABRIR O TOUR e QUAL TOUR são coisas diferentes, e os dois caminhos
+  // usavam a mesma bandeira. Sem esta separação, o botão "Oi, eu sou o
+  // Polaris" — que a pessoa toca DE PROPÓSITO pra conhecer o app —
+  // abriria a versão curta de primeira entrada, que é o contrário do
+  // que ela pediu. Peguei isso antes de compilar; teste de string não
+  // pegaria, porque as duas chamadas são idênticas.
+  const [tourEntrada, setTourEntrada] = useState(true);
   useEffect(() => {
     let jaViu = false;
     try { jaViu = localStorage.getItem("polaris_tour_visto") === "true"; } catch (e) {}
     if (!jaViu) {
+      setTourEntrada(true);   // gente nova: os três cartões
       setTourAutomatico(true);
       setVistaAoAbrirPainel("recursos");
       setShowPainel(true);
@@ -8945,7 +8987,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         </div>
       )}
 
-      {showPainel && <PainelStatus onClose={() => { setShowPainel(false); setTourAutomatico(false); setGrupoAoAbrirPainel(null); setPaletaAoAbrirPainel(false); }} costToday={costToday} token={token} tema={tema} modo={modo} setTema={setTema} setModo={setModo} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} liveLocationLiberado={liveLocationLiberado} chamadasLiberado={chamadasLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} grupoInicial={grupoAoAbrirPainel} paletaInicial={paletaAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} onParar={pararTodaVozAtiva} onConversaApagada={aoApagarConversa} tourAutomatico={tourAutomatico} nucleoGenero={nucleoGenero} escolherNucleoGenero={escolherNucleoGenero} onStatusKillSwitchMudou={verificarKillSwitch} />}
+      {showPainel && <PainelStatus tourEntrada={tourEntrada} onClose={() => { setShowPainel(false); setTourAutomatico(false); setGrupoAoAbrirPainel(null); setPaletaAoAbrirPainel(false); }} costToday={costToday} token={token} tema={tema} modo={modo} setTema={setTema} setModo={setModo} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} liveLocationLiberado={liveLocationLiberado} chamadasLiberado={chamadasLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} grupoInicial={grupoAoAbrirPainel} paletaInicial={paletaAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} onParar={pararTodaVozAtiva} onConversaApagada={aoApagarConversa} tourAutomatico={tourAutomatico} nucleoGenero={nucleoGenero} escolherNucleoGenero={escolherNucleoGenero} onStatusKillSwitchMudou={verificarKillSwitch} />}
 
       {/* Barra fixa do kill switch (Master-only) — NUNCA escondida em
           submenu: aparece em qualquer tela, sempre que o kill switch
