@@ -4244,7 +4244,28 @@ if (!defined('RANKING_FILE')) define('RANKING_FILE', POLARIS_SECRETS_DIR . '/ran
 function polaris_ler_ranking() {
     return polaris_json_ler(RANKING_FILE);
 }
+// PODA POR PESSOA, e não global.
+//
+// Este arquivo já é um mapa de slug => lista de registros de evolução.
+// Medido rodando o append de verdade 5.000 vezes, era o ÚNICO arquivo de
+// uso frequente do produto que crescia em linha reta e não parava:
+// 14 KB em 100 registros, 144 KB em 1.000, 725 KB em 5.000.
+//
+// Poda global cortaria o registro mais antigo do arquivo, que pode ser o
+// único de uma pessoa que usa pouco — ela perderia o histórico dela por
+// causa do volume de outra. Por pessoa, cada uma guarda os seus 200
+// últimos e ninguém é podado pelo uso alheio.
+//
+// 200 é o mesmo teto que menções e feedback já usam. Ao ritmo real desta
+// tela, dá alguns anos de histórico por pessoa.
+if (!defined('RANKING_LIMITE_POR_PESSOA')) define('RANKING_LIMITE_POR_PESSOA', 200);
 function polaris_salvar_ranking($dados) {
+    $limite = defined('RANKING_LIMITE_POR_PESSOA') ? RANKING_LIMITE_POR_PESSOA : 200;
+    foreach ($dados as $slug => $registros) {
+        if (is_array($registros) && count($registros) > $limite) {
+            $dados[$slug] = array_slice($registros, -$limite);
+        }
+    }
     return polaris_json_escrever(RANKING_FILE, $dados);
 }
 
