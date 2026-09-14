@@ -1279,6 +1279,57 @@ const IconOuvirMensagem = ({ color = "#F3F1EC" }) => (
 );
 // Estilo comum dos botões da barra de ações por mensagem — em função (não
 // hook) porque só depende de T, chamado direto no JSX de cada botão.
+// BOTÃO PRINCIPAL — o de "faça isto", um por tela.
+//
+// Eram 30 escritos à mão, em SETE formatos: o mesmo botão com padding
+// "11px 18px", "9px 16px", "12px", "11px" e "12px 18px", peso 600 em
+// quase todos e 700 num. O app tem régua de fonte, de espaço e de raio —
+// de botão não tinha, então cada tela reinventou o dela.
+//
+// O QUE EU IA FAZER E MEDI ANTES: DEGRADÊ DE accent PRA accent2
+//
+// A ideia era usar os dois tons de destaque que o tema já declara, como
+// luz caindo no botão. Fui conferir os 14 pares antes de aplicar e a
+// premissa estava errada em dois sentidos:
+//
+//   1. accent2 NÃO é "o accent mais claro". Em três paletas é outra cor
+//      inteira — accent #C400A0 (magenta) com accent2 #00B8AD (turquesa),
+//      e accent #0D8FC0 com accent2 #7C5CFF. Um degradê ali seria magenta
+//      virando verde-água no mesmo botão.
+//   2. Contraste do texto contra o topo do degradê: 8 das 14 paletas
+//      cairiam abaixo de 4.5:1, sendo que hoje, chapado, 6 já estão.
+//      Ou seja: o degradê piorava exatamente o que já era o ponto fraco.
+//
+// Então o volume aqui NÃO vem de mexer na cor sob o texto. Vem da aresta
+// acesa de 1px no topo (que só toca 1px, não o corpo) e da sombra
+// projetada PRA FORA, na própria cor de destaque — o mesmo vocabulário
+// de brilho que o app já usa no ponto de presença. O corpo do botão
+// continua sendo T.accent puro, e o contraste do texto fica exatamente
+// como estava.
+//
+// FICA REGISTRADO, NÃO CONSERTADO DE CARONA: seis das catorze paletas
+// põem o texto do botão principal abaixo de 4.5:1 hoje (a pior, Fogo,
+// em 3.19:1). Consertar é trocar onAccent nessas seis, o que muda a cara
+// de temas que o dono escolheu — decisão dele, não minha.
+//
+// minHeight ALVO no grande: medido no app rodando, nenhum clicável está
+// abaixo de 44px hoje — isto é trava pra continuar assim, não conserto.
+function estiloBotaoPrincipal(T, opcoes) {
+  const pequeno = !!(opcoes && opcoes.pequeno);
+  return {
+    background: T.accent,
+    border: "none",
+    borderRadius: pequeno ? T.raio.sm : T.raio.md,
+    padding: pequeno ? "6px 14px" : "11px 18px",
+    color: T.onAccent,
+    fontWeight: 700,
+    fontSize: pequeno ? T.tam.xs : T.tam.sm,
+    cursor: "pointer",
+    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.22), 0 2px 10px -4px ${T.accent}`,
+    ...(pequeno ? {} : { minHeight: ALVO }),
+  };
+}
+
 function estiloBotaoAcaoMensagem(T) {
   return {
     background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.sm,
@@ -1982,7 +2033,7 @@ function PolarisDashboard({ T, token, souAdmin }) {
           {souAdmin && (
             <div style={{ display: "flex", justifyContent: "flex-end", gap: T.esp.sm, marginBottom: T.esp.sm }}>
               {modoEdicao ? (
-                <button onClick={salvarDadosDashboard} disabled={salvandoDados} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: T.raio.sm, padding: "6px 14px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.xs, cursor: "pointer" }}>
+                <button onClick={salvarDadosDashboard} disabled={salvandoDados} className="polaris-mono" style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), cursor: "pointer" }}>
                   {salvandoDados ? "Salvando..." : "Salvar"}
                 </button>
               ) : (
@@ -2021,7 +2072,7 @@ function PolarisDashboard({ T, token, souAdmin }) {
           {souAdmin && (
             <div style={{ display: "flex", justifyContent: "flex-end", gap: T.esp.sm, marginBottom: T.esp.sm }}>
               {modoEdicao ? (
-                <button onClick={salvarDadosDashboard} disabled={salvandoDados} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: T.raio.sm, padding: "6px 14px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.xs, cursor: "pointer" }}>
+                <button onClick={salvarDadosDashboard} disabled={salvandoDados} className="polaris-mono" style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), cursor: "pointer" }}>
                   {salvandoDados ? "Salvando..." : "Salvar"}
                 </button>
               ) : (
@@ -2823,7 +2874,7 @@ function PublicarRedesSociaisView({ T, token }) {
         </div>
       ))}
 
-      <button onClick={publicar} disabled={enviando} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: T.raio.md, padding: "11px 18px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer", marginTop: T.esp.sm }}>
+      <button onClick={publicar} disabled={enviando} className="polaris-mono" style={{ ...estiloBotaoPrincipal(T), cursor: "pointer", marginTop: T.esp.sm }}>
         {enviando ? "Publicando..." : "Publicar"}
       </button>
 
@@ -2892,7 +2943,7 @@ function VendasPlataformaView({ T, token }) {
           </button>
         ))}
       </div>
-      <button onClick={consultar} disabled={carregando} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: T.raio.md, padding: "11px 18px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+      <button onClick={consultar} disabled={carregando} className="polaris-mono" style={{ ...estiloBotaoPrincipal(T), cursor: "pointer" }}>
         {carregando ? "Consultando..." : "Consultar vendas"}
       </button>
 
@@ -2994,7 +3045,7 @@ function ConectoresRiscoView({ T, token }) {
         {erroParams && <div style={{ color: T.error, fontSize: T.tam.xs, marginTop: T.esp.xs }}>{erroParams}</div>}
       </div>
 
-      <button onClick={executar} disabled={enviando} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: T.raio.md, padding: "11px 18px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+      <button onClick={executar} disabled={enviando} className="polaris-mono" style={{ ...estiloBotaoPrincipal(T), cursor: "pointer" }}>
         {enviando ? "Executando..." : "Executar"}
       </button>
 
@@ -3102,7 +3153,7 @@ function EnviarFeedbackView({ T, token }) {
         rows={4}
         style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "10px 12px", color: T.text, fontSize: T.tam.sm, marginBottom: T.esp.sm, outline: "none", resize: "vertical", fontFamily: "inherit" }}
       />
-      <button onClick={enviar} disabled={enviando} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: T.raio.md, padding: "11px 18px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+      <button onClick={enviar} disabled={enviando} className="polaris-mono" style={{ ...estiloBotaoPrincipal(T), cursor: "pointer" }}>
         {enviando ? "Enviando..." : "Enviar"}
       </button>
       {enviado && <div style={{ marginTop: T.esp.md, fontSize: T.tam.sm, color: T.success }}>Enviado ✓</div>}
@@ -3214,7 +3265,7 @@ function CaixaFeedbackView({ T, token }) {
                 <>
                   <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap" }}>
                     <button onClick={(e) => aprovarPlano(f, e)} disabled={aprovando === f.id} className="polaris-mono" style={{
-                      background: T.accent, border: "none", borderRadius: T.raio.sm, padding: "6px 12px", color: T.onAccent,
+                      ...estiloBotaoPrincipal(T, { pequeno: true }), padding: "6px 12px", color: T.onAccent,
                       fontSize: T.tam.xs, fontWeight: 700, cursor: "pointer",
                     }}>
                       {aprovando === f.id ? "Aprovando…" : `Aprovar → ${f.plano_desejado}`}
@@ -3319,7 +3370,7 @@ function MeuPerfilView({ T, token, onAtualizado, irParaContatos }) {
         rows={4}
         style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "10px 12px", color: T.text, fontSize: T.tam.sm, marginBottom: T.esp.md, outline: "none", resize: "vertical", fontFamily: "inherit" }}
       />
-      <button onClick={salvar} disabled={salvando} className="polaris-mono" style={{ width: "100%", background: T.accent, border: "none", borderRadius: T.raio.md, padding: "11px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+      <button onClick={salvar} disabled={salvando} className="polaris-mono" style={{ width: "100%", ...estiloBotaoPrincipal(T), cursor: "pointer" }}>
         {salvando ? "Salvando..." : "Salvar perfil"}
       </button>
       {salvo && <div style={{ marginTop: T.esp.sm, fontSize: T.tam.sm, color: T.success, textAlign: "center" }}>Salvo ✓</div>}
@@ -3401,8 +3452,8 @@ function FormularioAcessoDireto({ T, token, compacto, aoCriar }) {
         {email.trim() ? "O token vai pro e-mail acima." : "Sem e-mail, a pessoa fica sem como receber o token — passe na mão."}
       </div>
       <button onClick={criar} disabled={criando || !nome.trim()} className="polaris-mono" style={{
-        width: "100%", minHeight: ALVO, background: T.accent, color: T.onAccent, border: "none",
-        borderRadius: T.raio.md, padding: "10px", fontSize: T.tam.sm, fontWeight: 700,
+        ...estiloBotaoPrincipal(T),
+        width: "100%", padding: "10px",
         cursor: criando || !nome.trim() ? "default" : "pointer", opacity: criando || !nome.trim() ? 0.5 : 1,
       }}>
         {criando ? "Gerando…" : "Gerar token agora"}
@@ -3523,7 +3574,7 @@ function MeusContatosView({ T, token }) {
       <div style={{ display: "flex", gap: T.esp.sm, marginBottom: T.esp.md }}>
         <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome" style={{ flex: 1, background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "9px 10px", color: T.text, fontSize: T.tam.sm, outline: "none" }} />
         <input value={telefone} onChange={(e) => setTelefone(e.target.value)} placeholder="Telefone" style={{ flex: 1, background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "9px 10px", color: T.text, fontSize: T.tam.sm, outline: "none" }} />
-        <button onClick={adicionar} style={{ background: T.accent, border: "none", borderRadius: T.raio.md, padding: "0 14px", color: T.onAccent, fontWeight: 600, cursor: "pointer" }}>+</button>
+        <button onClick={adicionar} style={{ ...estiloBotaoPrincipal(T), padding: "0 14px", color: T.onAccent, fontWeight: 600, cursor: "pointer" }}>+</button>
       </div>
 
       {contatos && contatos.length === 0 && (
@@ -3857,7 +3908,7 @@ function BlogAdminView({ T, token }) {
         <input value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder="Título" style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "9px 12px", color: T.text, fontSize: T.tam.sm, marginBottom: T.esp.sm, outline: "none" }} />
         <input value={resumo} onChange={(e) => setResumo(e.target.value)} placeholder="Resumo curto (opcional, aparece na lista)" style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "9px 12px", color: T.text, fontSize: T.tam.sm, marginBottom: T.esp.sm, outline: "none" }} />
         <textarea value={conteudo} onChange={(e) => setConteudo(e.target.value)} placeholder="Conteúdo do post" rows={6} style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "9px 12px", color: T.text, fontSize: T.tam.sm, marginBottom: T.esp.sm, outline: "none", resize: "vertical", fontFamily: "inherit" }} />
-        <button onClick={publicar} disabled={publicando} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: T.raio.md, padding: "9px 16px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+        <button onClick={publicar} disabled={publicando} className="polaris-mono" style={{ ...estiloBotaoPrincipal(T), cursor: "pointer" }}>
           {publicando ? "Publicando..." : "Publicar"}
         </button>
       </div>
@@ -3926,7 +3977,7 @@ function MensagemTodosView({ T, token }) {
         rows={4}
         style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "10px 12px", color: T.text, fontSize: T.tam.sm, marginBottom: T.esp.sm, outline: "none", resize: "vertical", fontFamily: "inherit" }}
       />
-      <button onClick={enviar} disabled={enviando} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: T.raio.md, padding: "11px 18px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+      <button onClick={enviar} disabled={enviando} className="polaris-mono" style={{ ...estiloBotaoPrincipal(T), cursor: "pointer" }}>
         {enviando ? "Enviando..." : "Enviar pra todos os sócios"}
       </button>
       {resultado && (
@@ -3983,7 +4034,7 @@ function NotificacoesView({ T, souAdmin, token, notificacoesProp, marcarComoLida
               }}>{TIPO_ICONE[t]} {t}</button>
             ))}
           </div>
-          <button onClick={publicar} disabled={publicando} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: T.raio.md, padding: "9px 16px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+          <button onClick={publicar} disabled={publicando} className="polaris-mono" style={{ ...estiloBotaoPrincipal(T), cursor: "pointer" }}>
             {publicando ? "Publicando..." : "Publicar"}
           </button>
         </div>
@@ -4141,7 +4192,7 @@ function ConversasView({ T, token, onAbrirConversa, onNovaConversa, onConversaAp
         <button
           type="button"
           onClick={() => onAbrirConversa && onAbrirConversa(conversaAberta)}
-          style={{ background: T.accent, border: "none", borderRadius: T.raio.md, padding: "11px 18px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer", width: "100%" }}
+          style={{ ...estiloBotaoPrincipal(T), cursor: "pointer", width: "100%" }}
         >
           Continuar essa conversa
         </button>
@@ -4192,7 +4243,7 @@ function ConversasView({ T, token, onAbrirConversa, onNovaConversa, onConversaAp
               />
               <button type="button" onClick={() => salvarTitulo(c.id)} disabled={salvandoTitulo}
                 title="Salvar"
-                style={{ minHeight: ALVO, minWidth: ALVO, background: T.accent, border: "none", borderRadius: T.raio.md, color: "#12151A", cursor: "pointer", fontSize: T.tam.sm }}>
+                style={{ minHeight: ALVO, minWidth: ALVO, ...estiloBotaoPrincipal(T), color: "#12151A", cursor: "pointer", fontSize: T.tam.sm }}>
                 {salvandoTitulo ? "…" : "✓"}
               </button>
               <button type="button" onClick={cancelarRenomear}
@@ -4535,7 +4586,7 @@ function GestaoAdminsView({ T, token }) {
           <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome da pessoa" style={{ flex: 1, minWidth: 140, background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "9px 10px", color: T.text, fontSize: T.tam.sm, outline: "none" }} />
           <input value={validadeDias} onChange={(e) => setValidadeDias(e.target.value)} type="number" min="0" placeholder="Dias (0 = sem validade)" style={{ width: 170, background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "9px 10px", color: T.text, fontSize: T.tam.sm, outline: "none" }} />
         </div>
-        <button onClick={criarAdmin} disabled={criando || nome.trim().length < 2} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: T.raio.md, padding: "9px 16px", color: T.onAccent, fontWeight: 700, fontSize: T.tam.sm, cursor: "pointer", opacity: criando ? 0.7 : 1 }}>
+        <button onClick={criarAdmin} disabled={criando || nome.trim().length < 2} className="polaris-mono" style={{ ...estiloBotaoPrincipal(T), cursor: "pointer", opacity: criando ? 0.7 : 1 }}>
           {criando ? "Criando…" : "Criar admin"}
         </button>
         {tokenGerado && (
@@ -4577,7 +4628,7 @@ function GestaoAdminsView({ T, token }) {
                   <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.accent }}>
                     {confirmandoReclassificar.acao === "promover" ? `Tornar ${a.nome} Master Admin?` : `Rebaixar ${a.nome} a admin comum?`}
                   </span>
-                  <button onClick={() => reclassificar(a.slug, confirmandoReclassificar.acao)} disabled={processando === a.slug} style={{ background: T.accent, border: "none", borderRadius: T.raio.sm, padding: "6px 12px", color: T.onAccent, fontSize: T.tam.xs, cursor: "pointer" }}>
+                  <button onClick={() => reclassificar(a.slug, confirmandoReclassificar.acao)} disabled={processando === a.slug} style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), padding: "6px 12px", color: T.onAccent, fontSize: T.tam.xs, cursor: "pointer" }}>
                     Confirmar
                   </button>
                   <button onClick={() => setConfirmandoReclassificar(null)} className="polaris-mono" style={{ background: "none", border: "none", color: T.faint, fontSize: T.tam.xs, cursor: "pointer" }}>Cancelar</button>
@@ -6777,7 +6828,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
                   rows={7}
                   style={{ width: "100%", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: T.esp.md, color: T.text, fontSize: T.tam.sm, outline: "none", resize: "vertical", boxSizing: "border-box", fontFamily: "inherit" }}
                 />
-                <button onClick={salvarSobreMim} disabled={salvandoSobreMim} className="polaris-mono" style={{ marginTop: T.esp.sm, background: T.accent, border: "none", borderRadius: T.raio.md, padding: "11px 18px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+                <button onClick={salvarSobreMim} disabled={salvandoSobreMim} className="polaris-mono" style={{ marginTop: T.esp.sm, ...estiloBotaoPrincipal(T), cursor: "pointer" }}>
                   {salvandoSobreMim ? "Salvando…" : "Salvar"}
                 </button>
               </React.Fragment>
@@ -6824,7 +6875,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
                   rows={3}
                   style={{ width: "100%", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: T.esp.md, color: T.text, fontSize: T.tam.sm, outline: "none", resize: "vertical", boxSizing: "border-box", fontFamily: "inherit", marginBottom: T.esp.md }}
                 />
-                <button onClick={enviarSugestaoLivro} disabled={enviandoLivro || !tituloLivroSugerido.trim()} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: T.raio.md, padding: "11px 18px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+                <button onClick={enviarSugestaoLivro} disabled={enviandoLivro || !tituloLivroSugerido.trim()} className="polaris-mono" style={{ ...estiloBotaoPrincipal(T), cursor: "pointer" }}>
                   {enviandoLivro ? "Enviando…" : "Enviar sugestão"}
                 </button>
               </React.Fragment>
@@ -6866,7 +6917,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
               onClick={() => arquivoInputRef.current && arquivoInputRef.current.click()}
               disabled={enviandoArquivo}
               className="polaris-mono"
-              style={{ width: "100%", background: T.accent, border: "none", borderRadius: T.raio.md, padding: "12px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer", marginBottom: T.esp.md }}
+              style={{ width: "100%", ...estiloBotaoPrincipal(T), cursor: "pointer", marginBottom: T.esp.md }}
             >
               {enviandoArquivo ? "Enviando…" : "+ Enviar arquivo"}
             </button>
@@ -6901,7 +6952,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
                 <input value={novaMetricaRanking} onChange={(e) => setNovaMetricaRanking(e.target.value)} placeholder="Métrica (ex: visualizações)" style={{ flex: 1, background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "10px 12px", color: T.text, fontSize: T.tam.sm, outline: "none" }} />
                 <input value={novoValorRanking} onChange={(e) => setNovoValorRanking(e.target.value)} placeholder="Valor (ex: 100k/mês)" style={{ flex: 1, background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "10px 12px", color: T.text, fontSize: T.tam.sm, outline: "none" }} />
               </div>
-              <button onClick={salvarNovoRanking} disabled={salvandoRanking} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: T.raio.md, padding: "10px", minHeight: ALVO, color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+              <button onClick={salvarNovoRanking} disabled={salvandoRanking} className="polaris-mono" style={{ ...estiloBotaoPrincipal(T), padding: "10px", minHeight: ALVO, color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
                 {salvandoRanking ? "Salvando…" : "+ Adicionar registro"}
               </button>
             </div>
@@ -7038,7 +7089,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
             <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: T.esp.md, marginBottom: T.esp.md, textAlign: "center" }}>
               <div style={{ fontSize: T.tam.md, fontWeight: 600, color: T.text, marginBottom: T.esp.sm }}>Precisa de ajuda?</div>
               <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.6, marginBottom: T.esp.md }}>Manda sua dúvida direto pro time StarsPolaris — cai numa caixa separada da conversa, o admin responde assim que ver.</div>
-              <button onClick={() => setVista("enviarfeedback")} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: T.raio.md, padding: "11px 18px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+              <button onClick={() => setVista("enviarfeedback")} className="polaris-mono" style={{ ...estiloBotaoPrincipal(T), cursor: "pointer" }}>
                 Falar com o admin
               </button>
             </div>
@@ -7053,7 +7104,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
                 : "Ative pra usar digital/rosto do próprio celular como trava. Sua sessão passa de 15 pra 60 minutos, e em vez de deslogar, a tela só trava até você desbloquear com biometria — nenhum dado biométrico sai do seu aparelho, o Polaris nunca vê sua digital."}
             </div>
             {!biometriaAtiva && (
-              <button onClick={onAtivarBiometria} className="polaris-mono" style={{ background: T.accent, border: "none", borderRadius: T.raio.md, padding: "12px 18px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+              <button onClick={onAtivarBiometria} className="polaris-mono" style={{ ...estiloBotaoPrincipal(T), cursor: "pointer" }}>
                 Ativar biometria nesse aparelho
               </button>
             )}
@@ -7201,11 +7252,11 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
                   </button>
                 )}
                 {tourPasso < GUIA_TOUR.length - 1 ? (
-                  <button onClick={() => setTourPasso((p) => p + 1)} style={{ flex: 1, background: T.accent, border: "none", borderRadius: T.raio.md, padding: "10px", minHeight: ALVO, color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+                  <button onClick={() => setTourPasso((p) => p + 1)} style={{ flex: 1, ...estiloBotaoPrincipal(T), padding: "10px", minHeight: ALVO, color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
                     Próximo ›
                   </button>
                 ) : (
-                  <button onClick={fecharTour} style={{ flex: 1, background: T.accent, border: "none", borderRadius: T.raio.md, padding: "10px", minHeight: ALVO, color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+                  <button onClick={fecharTour} style={{ flex: 1, ...estiloBotaoPrincipal(T), padding: "10px", minHeight: ALVO, color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
                     Entendi ✓
                   </button>
                 )}
@@ -9105,7 +9156,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             disabled={comprandoUpgrade}
            
             style={{
-              flexShrink: 0, background: T.accent, border: "none", borderRadius: T.raio.md, padding: "8px 14px",
+              flexShrink: 0, ...estiloBotaoPrincipal(T), padding: "8px 14px",
               color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: comprandoUpgrade ? "default" : "pointer",
               opacity: comprandoUpgrade ? 0.7 : 1,
             }}
@@ -9321,7 +9372,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             </div>
 
             <div style={{ display: "flex", gap: T.esp.sm }}>
-              <button onClick={salvarConectorPessoal} disabled={salvandoConector} style={{ flex: 1, background: T.accent, border: "none", borderRadius: T.raio.md, padding: "12px", color: T.onAccent, fontWeight: 600, fontSize: T.tam.sm, cursor: "pointer" }}>
+              <button onClick={salvarConectorPessoal} disabled={salvandoConector} style={{ flex: 1, ...estiloBotaoPrincipal(T), cursor: "pointer" }}>
                 {salvandoConector ? "Salvando…" : "Salvar"}
               </button>
               {statusConectores?.[conectorEditando.chave] && (
@@ -9987,7 +10038,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
           display: "flex", alignItems: "center", justifyContent: "center", cursor: textInput.trim() ? "pointer" : "default", opacity: textInput.trim() ? 1 : 0.4,
         }}><IconAudioOn color={T.textIcon} /></button>
         <button type="button" onClick={submitText} style={{
-          background: T.accent, border: "none", borderRadius: T.raio.md, padding: "0 14px", height: ALVO, minWidth: ALVO, alignSelf: "flex-end",
+          ...estiloBotaoPrincipal(T), padding: "0 14px", height: ALVO, minWidth: ALVO, alignSelf: "flex-end",
           display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontSize: T.tam.md,
         }}>➤</button>
       </div>
@@ -10945,7 +10996,7 @@ function CobrancasView({ T, token }) {
                  style={{ flex: "1 1 200px", minWidth: 0, background: T.panel, border: `1px solid ${T.border}`,
                           borderRadius: T.raio.sm, padding: "10px 12px", color: T.text, fontSize: T.tam.xs, minHeight: 44 }} />
           <button onClick={testarWhatsApp} disabled={waOcupado || !waNumero.trim()}
-                  style={{ background: T.accent, border: "none", borderRadius: T.raio.sm, padding: "0 18px",
+                  style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), padding: "0 18px",
                            minHeight: 44, color: "#fff", fontSize: T.tam.sm, fontWeight: 700,
                            cursor: waOcupado || !waNumero.trim() ? "default" : "pointer",
                            opacity: waOcupado || !waNumero.trim() ? 0.5 : 1 }}>
@@ -10978,7 +11029,7 @@ function CobrancasView({ T, token }) {
                  style={{ flex: "1 1 260px", minWidth: 0, background: T.panel, border: `1px solid ${T.border}`,
                           borderRadius: T.raio.sm, padding: "10px 12px", color: T.text, fontSize: T.tam.xs, minHeight: 44 }} />
           <button onClick={diagnosticar} disabled={dgOcupado || !dgEntrada.trim()}
-                  style={{ background: T.accent, border: "none", borderRadius: T.raio.sm, padding: "0 18px",
+                  style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), padding: "0 18px",
                            minHeight: 44, color: "#fff", fontSize: T.tam.sm, fontWeight: 700,
                            cursor: dgOcupado || !dgEntrada.trim() ? "default" : "pointer",
                            opacity: dgOcupado || !dgEntrada.trim() ? 0.5 : 1 }}>
