@@ -63,13 +63,15 @@ check "mas guarda quando foi vista" "sim" \
 echo ""
 echo "=== Quem nunca entrou aparece, com a data em branco ==="
 # Some da lista seria pior: o admin não saberia que a conta existe e nunca
-# foi usada. A tela escreve "nunca usou" quando este campo vem nulo.
+# foi usada. A tela escreve "Nunca entrou" quando este campo vem nulo
+# ("nunca usou" até 14/09 — o texto virou frase junto com o resto do
+# estado, ver cartao_pessoa_test.sh).
 rm -f "$SEGREDOS/ultima-atividade.json"
 RESP3="$(polaris_post TOKEN_ADMIN '{"acao":"ver_quem_esta_online"}')"
 check "continua na lista"            "false" "$(echo "$RESP3" | campo_pessoa comum online)"
 check "sem data de última atividade" "null"  "$(echo "$RESP3" | campo_pessoa comum ultima_atividade)"
 FONTE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/index-integrado.html"
-check "a tela escreve 'nunca usou'"  "1" "$(grep -c 'if (!ts) return "nunca usou"' "$FONTE")"
+check "a tela escreve 'Nunca entrou'" "1" "$(grep -c 'if (!ts) return "Nunca entrou"' "$FONTE")"
 
 echo ""
 echo "=== Quem usa o app APARECE — equipe inclusive (decisão de 13/09) ==="

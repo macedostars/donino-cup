@@ -173,6 +173,20 @@ if (!defined('PRECADASTROS_FILE')) define('PRECADASTROS_FILE', POLARIS_SECRETS_D
 if (!defined('CONECTORES_PESSOAIS_FILE')) define('CONECTORES_PESSOAIS_FILE', POLARIS_SECRETS_DIR . '/conectores-pessoais.enc');
 if (!defined('TENTATIVAS_LOGIN_FILE')) define('TENTATIVAS_LOGIN_FILE', POLARIS_SECRETS_DIR . '/tentativas-login.json');
 if (!defined('NOTIFICACOES_FILE')) define('NOTIFICACOES_FILE', POLARIS_SECRETS_DIR . '/notificacoes.json');
+// Estas duas moravam na seção "PERFIL", lá pela linha 4790, coladas nos
+// helpers que as usam. Parecia arrumado e era uma armadilha: função é
+// içada pelo PHP, CONSTANTE NÃO. define() executa na ordem em que
+// aparece — então polaris_ler_perfis_publicos(), chamada por qualquer
+// ação tratada ANTES daquela linha, morria com "Undefined constant" e a
+// pessoa via 500 em branco.
+//
+// Ficou latente enquanto só 'chamada_listar_pessoas' (linha ~5850, DEPOIS
+// da define) usava o helper. Estourou quando 'ver_quem_esta_online'
+// (linha ~3760, ANTES) passou a mostrar foto. Achado pela suíte de
+// presença, não na tela: o endpoint devolvia vazio e 14 checks viraram
+// AUSENTE de uma vez.
+if (!defined('AVATARES_DIR')) define('AVATARES_DIR', __DIR__ . '/../avatares');
+if (!defined('PERFIS_PUBLICOS_FILE')) define('PERFIS_PUBLICOS_FILE', POLARIS_SECRETS_DIR . '/perfis-publicos.json');
 // Achado testando o item 3 (mecanismo de nível por ação): definido bem
 // mais abaixo no arquivo (perto de onde as ações de livros vivem), mas
 // polaris_ler_livros() já era chamada por 'ver_metricas' (mais acima,
@@ -3765,6 +3779,20 @@ if (($body['acao'] ?? '') === 'ver_quem_esta_online') {
     }
     $todasAtividadesConsulta = polaris_json_ler(ULTIMA_ATIVIDADE_FILE);
     $limiteOnline = time() - 300; // 5 minutos
+    // FOTO DE VERDADE também aqui. O avatar já existia no produto (a
+    // pessoa envia em Meu Perfil e o arquivo vai pra /avatares/), e o
+    // painel era a última lista de gente que ainda não mostrava rosto.
+    //
+    // Caminho RELATIVO, ao contrário de chamada_listar_pessoas, que
+    // devolve URL absoluta. Não é descuido: lá quem consome é o serviço
+    // Node de Chamadas, que roda em outro domínio. Aqui quem consome é a
+    // própria página, mesma origem — e montar a URL absoluta exigiria
+    // carregar o conectores.php inteiro (74 KB) num endpoint que a tela
+    // chama de 30 em 30 segundos.
+    //
+    // Lido UMA vez, fora do laço: dentro dele seria uma leitura de
+    // arquivo por pessoa.
+    $perfisPainel = polaris_ler_perfis_publicos();
     $resultadoOnline = [];
     foreach (polaris_todos_usuarios() as $infoUsuarioOnline) {
         // NÃO pula mais os admins.
@@ -3790,6 +3818,11 @@ if (($body['acao'] ?? '') === 'ver_quem_esta_online') {
             // adivinhar pelo nome.
             'admin' => !empty($infoUsuarioOnline['admin']),
             'eu' => ($infoUsuarioOnline['slug'] ?? '') === $currentUserSlug,
+            // null (não string vazia) quando nunca enviou foto: a tela
+            // testa presença e cai na inicial, sem quadrado vazio.
+            'avatar_url' => ($perfisPainel[$infoUsuarioOnline['slug']]['avatar'] ?? '') !== ''
+                ? '/avatares/' . $perfisPainel[$infoUsuarioOnline['slug']]['avatar']
+                : null,
         ];
     }
     usort($resultadoOnline, fn($a, $b) => ($b['ultima_atividade'] ?? 0) - ($a['ultima_atividade'] ?? 0));
@@ -4774,8 +4807,8 @@ if (($body['acao'] ?? '') === 'remover_contato') {
 
 // --- PERFIL: bio + foto, visível pra quem for autorizado (diferente do
 // "Sobre mim", que é privado). Foto vira arquivo real numa pasta própria. ---
-if (!defined('AVATARES_DIR')) define('AVATARES_DIR', __DIR__ . '/../avatares');
-if (!defined('PERFIS_PUBLICOS_FILE')) define('PERFIS_PUBLICOS_FILE', POLARIS_SECRETS_DIR . '/perfis-publicos.json');
+// AVATARES_DIR e PERFIS_PUBLICOS_FILE subiram pro bloco de constantes de
+// arquivo, junto das outras. Ver o comentário lá.
 function polaris_ler_perfis_publicos() {
     return polaris_json_ler(PERFIS_PUBLICOS_FILE);
 }

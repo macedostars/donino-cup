@@ -3629,14 +3629,25 @@ function PainelHomeView({ T, token, souAdmin, souMasterAdmin, irParaCaixaFeedbac
     return () => clearInterval(intervalo);
   }, [souMasterAdmin]);
 
+  // ESTADO DA PESSOA, ESCRITO COMO SE FALA.
+  //
+  // Era "online" e "há 12 min" — dois fragmentos sem verbo, do tamanho e
+  // da cor de uma legenda. "há 12 min" sozinho nem diz do que se trata:
+  // há 12 minutos o quê? A frase inteira cabe no mesmo espaço e responde
+  // a pergunta que a pessoa está realmente fazendo, que é "dá pra falar
+  // com ela agora?".
+  //
+  // "dia(s)" saiu junto: parêntese de plural é linguagem de formulário,
+  // não de produto.
   const formatarUltimaVez = (ts) => {
-    if (!ts) return "nunca usou";
+    if (!ts) return "Nunca entrou";
     const diffMin = Math.floor((Date.now() / 1000 - ts) / 60);
-    if (diffMin < 1) return "agora mesmo";
-    if (diffMin < 60) return `há ${diffMin} min`;
+    if (diffMin < 1) return "Visto agora mesmo";
+    if (diffMin < 60) return `Visto há ${diffMin} min`;
     const diffH = Math.floor(diffMin / 60);
-    if (diffH < 24) return `há ${diffH}h`;
-    return `há ${Math.floor(diffH / 24)} dia(s)`;
+    if (diffH < 24) return `Visto há ${diffH}h`;
+    const diffD = Math.floor(diffH / 24);
+    return diffD === 1 ? "Visto ontem" : `Visto há ${diffD} dias`;
   };
 
   if (!souAdmin) {
@@ -3736,10 +3747,29 @@ function PainelHomeView({ T, token, souAdmin, souMasterAdmin, irParaCaixaFeedbac
 
           <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, textTransform: "uppercase", marginBottom: T.esp.sm }}>Cada pessoa</div>
           {pessoas && pessoas.map((p) => (
-            <div key={p.slug} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "9px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
-              <div style={{ display: "flex", alignItems: "center", gap: T.esp.sm }}>
-                <span style={{ width: 8, height: 8, borderRadius: T.raio.pill, background: p.online ? T.successDot : "#5C6068", boxShadow: p.online ? "0 0 6px #3E6B63" : "none" }} />
-                <span style={{ fontSize: T.tam.sm, color: T.text }}>{p.nome}</span>
+            // A frase inteira ("Disponível agora") é mais larga que o
+            // "online" de antes. Medido a 360px com nome de 26 letras, o
+            // nome encostava no estado sem folga nenhuma — não vazava a
+            // tela, só ficava grudado, que é pior porque parece texto
+            // corrido. O estado não encolhe (é curto e é a informação),
+            // o nome corta com reticência, e o gap garante o respiro.
+            <div key={p.slug} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: T.esp.md, padding: "9px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
+              <div style={{ display: "flex", alignItems: "center", gap: T.esp.sm, minWidth: 0, flex: 1 }}>
+                {/* Foto no lugar da bolinha solta. A bolinha continua,
+                    encostada na foto: é o estado, e estado tem que ficar
+                    junto de quem ele descreve. Sem foto, a inicial — e
+                    nunca um quadrado vazio. */}
+                <span style={{ position: "relative", flexShrink: 0 }}>
+                  {p.avatar_url ? (
+                    <img src={p.avatar_url} alt="" style={{ width: 30, height: 30, borderRadius: T.raio.pill, objectFit: "cover", display: "block", border: `1px solid ${T.borderSoft}` }} />
+                  ) : (
+                    <span style={{ width: 30, height: 30, borderRadius: T.raio.pill, background: T.panelAlt, border: `1px solid ${T.borderSoft}`, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: T.tam.sm, color: T.muted, fontWeight: 700 }}>
+                      {p.nome ? p.nome.charAt(0).toUpperCase() : "?"}
+                    </span>
+                  )}
+                  <span style={{ position: "absolute", right: -1, bottom: -1, width: 9, height: 9, borderRadius: T.raio.pill, background: p.online ? T.successDot : "#5C6068", border: `2px solid ${T.panel}`, boxShadow: p.online ? "0 0 6px #3E6B63" : "none" }} />
+                </span>
+                <span style={{ fontSize: T.tam.sm, color: T.text, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.nome}</span>
                 {/* A lista voltou a incluir admins (antes o backend pulava
                     todos e a tela ficava quase vazia com o time inteiro
                     usando). O selo diz quem é da equipe, pra não parecer
@@ -3751,8 +3781,8 @@ function PainelHomeView({ T, token, souAdmin, souMasterAdmin, irParaCaixaFeedbac
                   <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.accent, border: `1px solid ${T.accent}`, borderRadius: T.raio.pill, padding: "1px 6px", opacity: 0.75 }}>equipe</span>
                 )}
               </div>
-              <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: p.online ? T.success : T.faint }}>
-                {p.online ? "online" : formatarUltimaVez(p.ultima_atividade)}
+              <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: p.online ? T.success : T.faint, flexShrink: 0, whiteSpace: "nowrap" }}>
+                {p.online ? "Disponível agora" : formatarUltimaVez(p.ultima_atividade)}
               </span>
             </div>
           ))}
