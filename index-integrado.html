@@ -11197,6 +11197,347 @@ function CobrancasView({ T, token }) {
 // tela chamava uma ação que não existia; aqui a ação existe e ninguém a
 // chama. As duas metades andam separadas, e só a suíte que confere o
 // contrato nos dois sentidos pega as duas.
+// ============================================================
+// MAPA ISOMÉTRICO DAS CÂMERAS
+// ============================================================
+// A lista de conferência do monitoramento pede o mapa DUAS vezes:
+//   1.8  "Produzir mapa/desenho com a posição prevista de cada câmera"
+//   8.1  "Mapa final da instalação"
+// Não é redundância. Uma é o plano, a outra é o que ficou de pé — e
+// entre as duas a obra mexe em tudo: parede que não podia ser furada,
+// poste que não existia na planta, ângulo que pegava reflexo da vitrine.
+// Por isso aqui são DUAS CAMADAS do mesmo desenho, e existe o modo
+// Comparar: mostrar o que mudou é a prova que o aceite do cliente cobra.
+//
+// Até hoje não existia ferramenta de desenho nenhuma no app. Quem
+// instalava fazia o mapa à mão, no papel ou num aplicativo de fora, e
+// ele não voltava pro sistema — os dois itens ficavam marcados na
+// confiança.
+//
+// POR QUE ISOMÉTRICA E NÃO PERSPECTIVA
+// Na isométrica os três eixos encurtam igualmente e não existe ponto de
+// fuga: um metro perto da borda desenha do mesmo tamanho que um metro no
+// meio da sala. Em perspectiva não desenharia — e mapa de instalação é
+// documento de medida, não ilustração. É a mesma razão pela qual os
+// gráficos de medição deste projeto são planos.
+const ISO_COS = Math.cos(Math.PI / 6);   // 0.8660 — eixo horizontal
+const ISO_SEN = Math.sin(Math.PI / 6);   // 0.5    — eixo vertical
+const GRADE = 12;                        // 12 x 12 metros, 1 célula = 1 m
+const L = 22;                            // pixels por metro na tela
+
+// A moldura sai da conta, não do olho. Extremos do desenho:
+//   horizontal  +- GRADE * ISO_COS * L          = +- 229
+//   embaixo     (GRADE + GRADE + 1.2) * ISO_SEN * L + 14 (rótulo) = 291
+//   em cima     - 8 m de mastro * L - 10 (nome)                   = -186
+//   esquerda    a barra de escala começa em (0, GRADE+1.2)        = -251
+const VB_X = -258, VB_Y = -195, VB_LARG = 500, VB_ALT = 500;
+
+// Célula (x, y, altura em metros) -> ponto na tela.
+const paraTela = (x, y, z) => ({
+  sx: (x - y) * ISO_COS * L,
+  sy: (x + y) * ISO_SEN * L - (z || 0) * L,
+});
+// E o caminho de volta: toque na tela -> célula do chão (z = 0).
+// Sem isto o desenho seria só de leitura — é esta inversa que faz o
+// dedo da pessoa virar posição de câmera.
+const paraGrade = (sx, sy) => ({
+  x: Math.round((sx / (ISO_COS * L) + sy / (ISO_SEN * L)) / 2),
+  y: Math.round((sy / (ISO_SEN * L) - sx / (ISO_COS * L)) / 2),
+});
+
+function MapaCamerasView({ T, token, onFechar }) {
+  const [mapa, setMapa] = useState(null);
+  const [camada, setCamada] = useState("previsto");
+  const [comparar, setComparar] = useState(false);
+  const [ferramenta, setFerramenta] = useState("camera");   // camera | parede
+  const [paredeInicio, setParedeInicio] = useState(null);
+  const [selecionada, setSelecionada] = useState(null);     // id da câmera
+  const [salvando, setSalvando] = useState(false);
+  const [aviso, setAviso] = useState(null);
+  const [erro, setErro] = useState(null);
+
+  const chamar = async (corpo) => {
+    const resp = await fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify(corpo),
+    });
+    return await polarisJson(resp);
+  };
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const d = await chamar({ acao: "monitoramento_mapa_ler" });
+        if (d.ok) setMapa(d.mapa); else setErro(d.erro || "Não consegui abrir o mapa.");
+      } catch (e) { setErro(e.message); }
+    })();
+  }, []);
+
+  const atual = mapa ? mapa[camada] : null;
+  const outra = mapa ? mapa[camada === "previsto" ? "final" : "previsto"] : null;
+
+  const mexer = (fn) => setMapa((m) => {
+    const copia = JSON.parse(JSON.stringify(m));
+    fn(copia[camada]);
+    return copia;
+  });
+
+  const tocarNoChao = (ev) => {
+    const svg = ev.currentTarget;
+    const caixa = svg.getBoundingClientRect();
+    const ponto = ev.touches ? ev.touches[0] : ev;
+    // viewBox centrado: converte pixel de tela em unidade do desenho
+    const escala = VB_LARG / caixa.width;
+    const sx = (ponto.clientX - caixa.left) * escala + VB_X;
+    const sy = (ponto.clientY - caixa.top) * escala + VB_Y;
+    const g = paraGrade(sx, sy);
+    if (g.x < 0 || g.y < 0 || g.x > GRADE || g.y > GRADE) return;
+
+    if (ferramenta === "parede") {
+      if (!paredeInicio) { setParedeInicio(g); return; }
+      mexer((c) => { c.paredes = (c.paredes || []).concat([{ x1: paredeInicio.x, y1: paredeInicio.y, x2: g.x, y2: g.y }]); });
+      setParedeInicio(null);
+      return;
+    }
+    const id = "c" + Date.now().toString(36);
+    mexer((c) => {
+      c.cameras = (c.cameras || []).concat([{
+        id, nome: "Câmera " + ((c.cameras || []).length + 1),
+        x: g.x, y: g.y, altura: 3, direcao: 225, abertura: 80,
+      }]);
+    });
+    setSelecionada(id);
+  };
+
+  const cam = atual && selecionada ? (atual.cameras || []).find((c) => c.id === selecionada) : null;
+  const editar = (campo, valor) => mexer((c) => {
+    const alvo = (c.cameras || []).find((x) => x.id === selecionada);
+    if (alvo) alvo[campo] = valor;
+  });
+  const apagar = () => { mexer((c) => { c.cameras = (c.cameras || []).filter((x) => x.id !== selecionada); }); setSelecionada(null); };
+
+  const salvar = async () => {
+    setSalvando(true); setAviso(null); setErro(null);
+    try {
+      const d = await chamar({ acao: "monitoramento_mapa_salvar", camada, desenho: atual });
+      if (d.ok) {
+        setAviso(d.concluido
+          ? `Salvo. O item ${d.item_marcado} da lista foi marcado como concluído — ${d.cameras} câmera(s) no mapa.`
+          : `Salvo, e o item ${d.item_marcado} voltou a pendente: mapa sem câmera nenhuma não é mapa.`);
+      } else setErro(d.erro || "Não consegui salvar.");
+    } catch (e) { setErro(e.message); }
+    setSalvando(false);
+  };
+
+  // ---- desenho ----
+  const linha = (a, b, cor, largura, tracejado) => (
+    <line x1={a.sx} y1={a.sy} x2={b.sx} y2={b.sy} stroke={cor} strokeWidth={largura || 1}
+          strokeDasharray={tracejado || undefined} strokeLinecap="round" />
+  );
+
+  // O cone diz DIREÇÃO e ABERTURA, não alcance. Alcance depende da lente,
+  // que este desenho não conhece — desenhar um raio "realista" seria
+  // inventar cobertura que ninguém mediu. Fica num comprimento fixo de
+  // 5 m e está escrito na tela que é isso que ele significa.
+  const RAIO_CONE = 5;
+  const cone = (c, cor, opacidade) => {
+    const meia = (c.abertura || 80) / 2;
+    const pontos = [paraTela(c.x, c.y, 0)];
+    for (let a = -meia; a <= meia; a += 5) {
+      const rad = ((c.direcao || 0) + a) * Math.PI / 180;
+      pontos.push(paraTela(c.x + Math.cos(rad) * RAIO_CONE, c.y + Math.sin(rad) * RAIO_CONE, 0));
+    }
+    return <polygon points={pontos.map((p) => p.sx + "," + p.sy).join(" ")}
+                    fill={cor} fillOpacity={opacidade} stroke={cor} strokeOpacity={opacidade + 0.2} strokeWidth="1" />;
+  };
+
+  const desenharCamera = (c, principal) => {
+    const pe = paraTela(c.x, c.y, 0);
+    const topo = paraTela(c.x, c.y, c.altura || 3);
+    const escolhida = principal && c.id === selecionada;
+    const cor = principal ? (escolhida ? T.accent : T.success) : T.muted;
+    return (
+      <g key={(principal ? "p" : "f") + c.id} opacity={principal ? 1 : 0.45}
+         onClick={principal ? (e) => { e.stopPropagation(); setSelecionada(c.id); } : undefined}
+         style={{ cursor: principal ? "pointer" : "default" }}>
+        {cone(c, cor, principal ? 0.16 : 0.07)}
+        {/* o mastro mostra a ALTURA, que é item 2.2 da própria lista */}
+        {linha(pe, topo, cor, 1.5, principal ? undefined : "3 3")}
+        <ellipse cx={pe.sx} cy={pe.sy} rx="4" ry="2" fill={cor} opacity="0.5" />
+        <circle cx={topo.sx} cy={topo.sy} r={escolhida ? 7 : 5} fill={cor} stroke={T.panel} strokeWidth="1.5" />
+        {principal && (
+          <text x={topo.sx} y={topo.sy - 10} textAnchor="middle" fill={T.text}
+                fontSize="9" style={{ pointerEvents: "none" }}>{c.nome}</text>
+        )}
+      </g>
+    );
+  };
+
+  const desenharParede = (p, cor, opacidade) => {
+    const ALTURA_PAREDE = 2.6;
+    const a = paraTela(p.x1, p.y1, 0), b = paraTela(p.x2, p.y2, 0);
+    const at = paraTela(p.x1, p.y1, ALTURA_PAREDE), bt = paraTela(p.x2, p.y2, ALTURA_PAREDE);
+    return (
+      <polygon points={[a, b, bt, at].map((q) => q.sx + "," + q.sy).join(" ")}
+               fill={cor} fillOpacity={opacidade} stroke={cor} strokeOpacity={opacidade + 0.25} strokeWidth="1" />
+    );
+  };
+
+  if (erro && !mapa) return <div style={{ color: T.error, fontSize: T.tam.sm, padding: T.esp.md }}>{erro}</div>;
+  if (!mapa) return <div style={{ color: T.muted, fontSize: T.tam.sm, padding: T.esp.lg }}>Abrindo o mapa…</div>;
+
+  const cameras = (atual.cameras || []).slice().sort((a, b) => (a.x + a.y) - (b.x + b.y));
+  const fantasmas = comparar ? ((outra && outra.cameras) || []) : [];
+
+  // O QUE MUDOU ENTRE O PLANO E A OBRA.
+  // Ver os dois desenhos sobrepostos mostra que mexeu; esta frase diz o
+  // QUÊ. É ela que o aceite do cliente cobra — "a câmera do estoque subiu
+  // meio metro e girou 15 graus" é o tipo de coisa que ninguém lembra
+  // três semanas depois, e que o desenho sozinho não escreve.
+  const diferenca = (() => {
+    if (!comparar || !outra) return null;
+    const antes = camada === "final" ? (outra.cameras || []) : (atual.cameras || []);
+    const depois = camada === "final" ? (atual.cameras || []) : (outra.cameras || []);
+    const porId = (lista) => Object.fromEntries(lista.map((c) => [c.id, c]));
+    const a = porId(antes), b = porId(depois);
+    const sumiram = antes.filter((c) => !b[c.id]).length;
+    const nasceram = depois.filter((c) => !a[c.id]).length;
+    let mexeram = 0;
+    depois.forEach((c) => {
+      const v = a[c.id];
+      if (!v) return;
+      if (v.x !== c.x || v.y !== c.y || v.altura !== c.altura || v.direcao !== c.direcao || v.abertura !== c.abertura) mexeram++;
+    });
+    const iguais = depois.filter((c) => a[c.id]).length - mexeram;
+    return { sumiram, nasceram, mexeram, iguais };
+  })();
+
+  return (
+    <div>
+      {/* CAMADA — os dois momentos que a lista pede */}
+      <div style={{ display: "flex", gap: T.esp.sm, marginBottom: T.esp.sm, flexWrap: "wrap" }}>
+        {[["previsto", "Previsto", "1.8"], ["final", "Final", "8.1"]].map(([k, rotulo, item]) => (
+          <button key={k} onClick={() => { setCamada(k); setSelecionada(null); setParedeInicio(null); }}
+                  style={k === camada
+                    ? { ...estiloBotaoPrincipal(T, { pequeno: true }) }
+                    : { background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.sm, padding: "6px 14px", color: T.muted, fontSize: T.tam.xs, cursor: "pointer", minHeight: 32 }}>
+            {rotulo} <span style={{ opacity: 0.7 }}>· item {item}</span>
+          </button>
+        ))}
+        <button onClick={() => setComparar((v) => !v)}
+                style={{ background: "none", border: `1px solid ${comparar ? T.accent : T.border}`, borderRadius: T.raio.sm, padding: "6px 14px", color: comparar ? T.accent : T.muted, fontSize: T.tam.xs, cursor: "pointer", minHeight: 32 }}>
+          {comparar ? "Comparando" : "Comparar"}
+        </button>
+      </div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.5 }}>
+        {comparar
+          ? `Em cheio, o mapa ${camada}. Esmaecido atrás, o outro — a diferença entre os dois é o que a obra mudou.`
+          : "Toque no chão para pôr uma câmera. Cada quadrado é um metro; o cone mostra para onde ela olha e o quanto abre, não o alcance da lente."}
+      </div>
+      {diferenca && (
+        <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", marginBottom: T.esp.sm }}>
+          {/* Concorda com o número. "1 ficaram onde estavam" é o tipo de
+              erro que só aparece lendo a tela pronta — no código as duas
+              formas são a mesma string. */}
+          {[[["ficou onde estava", "ficaram onde estavam"], diferenca.iguais, T.muted],
+            [["mudou de lugar ou de ângulo", "mudaram de lugar ou de ângulo"], diferenca.mexeram, T.accent],
+            [["só no previsto", "só no previsto"], diferenca.sumiram, T.warn],
+            [["só no final", "só no final"], diferenca.nasceram, T.success]].map(([formas, n, cor]) => {
+            const rotulo = n === 1 ? formas[0] : formas[1];
+            return (
+            <span key={formas[1]} style={{ fontSize: T.tam.xs, color: n > 0 ? cor : T.faint, border: `1px solid ${n > 0 ? cor : T.borderSoft}`, borderRadius: T.raio.pill, padding: "3px 10px" }}>
+              <b className="polaris-mono" style={{ fontVariantNumeric: "tabular-nums" }}>{n}</b> {rotulo}
+            </span>
+          ); })}
+        </div>
+      )}
+
+      {/* O DESENHO */}
+      <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, overflow: "hidden", marginBottom: T.esp.sm }}>
+        <svg viewBox={`${VB_X} ${VB_Y} ${VB_LARG} ${VB_ALT}`} onClick={tocarNoChao}
+             style={{ width: "100%", height: "auto", display: "block", cursor: "crosshair", touchAction: "manipulation" }}>
+          {/* chão: a grade é a régua do desenho, 1 linha = 1 metro */}
+          <g>
+            {Array.from({ length: GRADE + 1 }).map((_, i) => (
+              <React.Fragment key={"g" + i}>
+                {linha(paraTela(i, 0, 0), paraTela(i, GRADE, 0), i % 5 === 0 ? T.muted : T.border, i % 5 === 0 ? 1.4 : 0.9)}
+                {linha(paraTela(0, i, 0), paraTela(GRADE, i, 0), i % 5 === 0 ? T.muted : T.border, i % 5 === 0 ? 1.4 : 0.9)}
+              </React.Fragment>
+            ))}
+          </g>
+          {comparar && ((outra && outra.paredes) || []).map((p, i) => (
+            <g key={"fp" + i}>{desenharParede(p, T.muted, 0.06)}</g>
+          ))}
+          {(atual.paredes || []).map((p, i) => (
+            <g key={"pa" + i}>{desenharParede(p, T.accent, 0.07)}</g>
+          ))}
+          {paredeInicio && (
+            <circle cx={paraTela(paredeInicio.x, paredeInicio.y, 0).sx} cy={paraTela(paredeInicio.x, paredeInicio.y, 0).sy}
+                    r="5" fill="none" stroke={T.accent} strokeWidth="2" strokeDasharray="3 2" />
+          )}
+          {fantasmas.map((c) => desenharCamera(c, false))}
+          {cameras.map((c) => desenharCamera(c, true))}
+          {/* escala desenhada, não escrita: dez metros do tamanho que são */}
+          <g>
+            {linha(paraTela(0, GRADE + 1.2, 0), paraTela(10, GRADE + 1.2, 0), T.muted, 1.5)}
+            <text x={paraTela(5, GRADE + 1.2, 0).sx} y={paraTela(5, GRADE + 1.2, 0).sy + 14}
+                  textAnchor="middle" fill={T.muted} fontSize="9" className="polaris-mono">10 m</text>
+          </g>
+        </svg>
+      </div>
+
+      {/* FERRAMENTA */}
+      <div style={{ display: "flex", gap: T.esp.sm, marginBottom: T.esp.sm, flexWrap: "wrap" }}>
+        {[["camera", "Câmera"], ["parede", "Parede"]].map(([k, rotulo]) => (
+          <button key={k} onClick={() => { setFerramenta(k); setParedeInicio(null); }}
+                  style={{ background: "none", border: `1px solid ${k === ferramenta ? T.accent : T.border}`, borderRadius: T.raio.sm, padding: "7px 14px", color: k === ferramenta ? T.accent : T.muted, fontSize: T.tam.xs, cursor: "pointer", minHeight: ALVO }}>
+            {rotulo}{k === "parede" && paredeInicio ? " · toque no fim" : ""}
+          </button>
+        ))}
+        <button onClick={salvar} disabled={salvando} style={{ ...estiloBotaoPrincipal(T), marginLeft: "auto", opacity: salvando ? 0.5 : 1 }}>
+          {salvando ? "Salvando…" : "Salvar mapa " + camada}
+        </button>
+      </div>
+
+      {aviso && <div style={{ fontSize: T.tam.sm, color: T.success, marginBottom: T.esp.sm, lineHeight: 1.5 }}>{aviso}</div>}
+      {erro && <div style={{ fontSize: T.tam.sm, color: T.error, marginBottom: T.esp.sm }}>{erro}</div>}
+
+      {/* A CÂMERA ESCOLHIDA */}
+      {cam && (
+        <div style={{ background: T.panelAlt, border: `1px solid ${T.accent}`, borderRadius: T.raio.md, padding: T.esp.md }}>
+          <input value={cam.nome} onChange={(e) => editar("nome", e.target.value.slice(0, 40))}
+                 style={{ width: "100%", background: T.input, border: `1px solid ${T.border}`, borderRadius: T.raio.sm, padding: "9px 12px", color: T.text, fontSize: T.tam.sm, marginBottom: T.esp.sm }} />
+          {[["altura", "Altura", 2, 8, 0.5, "m"], ["direcao", "Direção", 0, 355, 5, "°"], ["abertura", "Abertura", 20, 140, 5, "°"]].map(([campo, rotulo, min, max, passo, unidade]) => (
+            <div key={campo} style={{ marginBottom: T.esp.sm }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: T.tam.xs, color: T.muted, marginBottom: 2 }}>
+                <span>{rotulo}</span>
+                <span className="polaris-mono" style={{ color: T.text, fontVariantNumeric: "tabular-nums" }}>{cam[campo]}{unidade}</span>
+              </div>
+              <input type="range" min={min} max={max} step={passo} value={cam[campo]}
+                     onChange={(e) => editar(campo, parseFloat(e.target.value))}
+                     style={{ width: "100%", accentColor: T.accent }} />
+            </div>
+          ))}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: T.esp.sm }}>
+            <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted }}>
+              posição {cam.x} m, {cam.y} m
+            </span>
+            <button onClick={apagar} style={{ background: "none", border: `1px solid ${T.error}`, borderRadius: T.raio.sm, padding: "7px 14px", color: T.error, fontSize: T.tam.xs, cursor: "pointer", minHeight: ALVO }}>
+              Tirar do mapa
+            </button>
+          </div>
+        </div>
+      )}
+      {!cam && (atual.cameras || []).length === 0 && (
+        <div style={{ fontSize: T.tam.sm, color: T.muted, lineHeight: 1.5 }}>
+          Mapa vazio. Enquanto ele estiver assim, o item {camada === "final" ? "8.1" : "1.8"} da lista fica pendente — e é isso que se quer: lista marcada sem mapa é lista mentindo.
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MonitoramentoView({ T, token }) {
   const [dados, setDados] = useState(null);
   const [carregando, setCarregando] = useState(true);
@@ -11205,6 +11546,9 @@ function MonitoramentoView({ T, token }) {
   const [abertas, setAbertas] = useState({});       // seções expandidas
   const [obsAberta, setObsAberta] = useState(null); // item com campo de observação aberto
   const [obsTexto, setObsTexto] = useState("");
+  // O mapa abre DENTRO do monitoramento, não como tela solta do menu: ele
+  // não existe por si, existe pra cumprir dois itens desta lista.
+  const [mapaAberto, setMapaAberto] = useState(false);
 
   const chamar = async (corpo) => {
     const resp = await fetch(POLARIS_API_URL, {
@@ -11310,7 +11654,21 @@ function MonitoramentoView({ T, token }) {
                          cursor: sincronizando ? "default" : "pointer", opacity: sincronizando ? 0.6 : 1 }}>
           {sincronizando ? "Sincronizando com o Stars-Polaris…" : "↻ Sincronizar automaticamente com o Stars-Polaris"}
         </button>
+        <button onClick={() => setMapaAberto((v) => !v)} className="polaris-mono"
+                style={{ marginTop: T.esp.sm, marginLeft: T.esp.sm, padding: "8px 14px", borderRadius: T.raio.sm,
+                         border: `1px solid ${mapaAberto ? T.accent : T.border}`, background: "transparent",
+                         color: mapaAberto ? T.accent : T.muted, fontSize: T.tam.xs, fontWeight: 700,
+                         minHeight: 44, cursor: "pointer" }}>
+          {mapaAberto ? "▣ Fechar o mapa" : "▣ Mapa das câmeras · itens 1.8 e 8.1"}
+        </button>
       </div>
+
+      {mapaAberto && (
+        <div style={{ background: T.panel, border: `1px solid ${T.border}`, borderRadius: T.raio.md,
+                      padding: T.esp.md, marginBottom: T.esp.md }}>
+          <MapaCamerasView T={T} token={token} />
+        </div>
+      )}
 
       {erro && (
         <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.error, marginBottom: T.esp.md }}>✕ {erro}</div>

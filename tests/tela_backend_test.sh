@@ -140,7 +140,18 @@ echo
 echo "=== A Central de Monitoramento está ligada nas duas pontas ==="
 check "a tela chama monitoramento_status" "1" "$(grep -c 'acao: \"monitoramento_status\"' "$FONTE")"
 check "e monitoramento_marcar" "1" "$(grep -c 'acao: \"monitoramento_marcar\"' "$FONTE")"
-check "o backend atende as três" "3" "$(grep -c "acaoSolicitada === 'monitoramento_" polaris.php)"
+# Esta linha fixava o número 3. Bastou o mapa isométrico nascer com duas
+# ações novas pra ela acusar falha num acerto — de novo a conta medindo
+# o passado em vez da regra. A regra é: toda ação de monitoramento que o
+# backend atende tem que ser chamada por alguma tela. Foi exatamente por
+# faltar isso que a Central inteira passou meses pronta e sem porta.
+MONIT_ORFA=""
+for A in $(grep -oE "acaoSolicitada === 'monitoramento_[a-z_]+'" polaris.php | sed "s/.*'\(.*\)'/\1/" | sort -u); do
+  grep -q "acao: \"$A\"" "$FONTE" || MONIT_ORFA="$MONIT_ORFA $A"
+done
+check "toda ação de monitoramento tem tela" "" "$(echo $MONIT_ORFA)"
+check "e são mais que as três do começo" "sim" \
+  "$([ "$(grep -c "acaoSolicitada === 'monitoramento_" polaris.php)" -ge 5 ] && echo sim || echo nao)"
 check "tem card no menu" "1" "$(grep -c 'setVista(\"monitoramento\")' "$FONTE")"
 check "e a vista renderiza o componente" "1" "$(grep -c '<MonitoramentoView' "$FONTE")"
 

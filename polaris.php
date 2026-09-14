@@ -185,6 +185,11 @@ if (!defined('NOTIFICACOES_FILE')) define('NOTIFICACOES_FILE', POLARIS_SECRETS_D
 // (linha ~3760, ANTES) passou a mostrar foto. Achado pela suíte de
 // presença, não na tela: o endpoint devolvia vazio e 14 checks viraram
 // AUSENTE de uma vez.
+// Mapa isométrico das câmeras — arquivo próprio, não dentro do
+// monitoramento-status.json. O status é indexado por "secao.item" e a
+// marcação automática reescreve esse array inteiro; um desenho morando
+// junto seria apagado por uma sincronização.
+if (!defined('MONITORAMENTO_MAPA_FILE')) define('MONITORAMENTO_MAPA_FILE', POLARIS_SECRETS_DIR . '/monitoramento-mapa.json');
 if (!defined('AVATARES_DIR')) define('AVATARES_DIR', __DIR__ . '/../avatares');
 if (!defined('PERFIS_PUBLICOS_FILE')) define('PERFIS_PUBLICOS_FILE', POLARIS_SECRETS_DIR . '/perfis-publicos.json');
 // Achado testando o item 3 (mecanismo de nível por ação): definido bem
@@ -1508,6 +1513,86 @@ function polaris_monitoramento_marcar_auto($secaoId, $itemId, $concluido, $obser
         'observacao' => $observacao,
     ];
     polaris_monitoramento_salvar_status($status);
+}
+
+// ============================================================
+// MAPA ISOMÉTRICO DAS CÂMERAS
+// ============================================================
+// A lista de conferência pede o mapa DUAS vezes, e não é redundância:
+//   1.8  "Produzir mapa/desenho com a posição prevista de cada câmera"
+//   8.1  "Mapa final da instalação"
+// Uma é o plano, a outra é o que ficou de pé. Entre as duas a obra mexe
+// em tudo: parede que não podia ser furada, poste que não existia na
+// planta, ângulo que pegava reflexo. Por isso aqui são DUAS camadas do
+// mesmo desenho, não dois desenhos — comparar as duas é o que prova o
+// que mudou, e é exatamente essa prova que o aceite do cliente cobra.
+//
+// Projeção isométrica e não perspectiva: na isométrica os três eixos são
+// encurtados igualmente e não existe ponto de fuga, então um metro perto
+// da borda desenha do mesmo tamanho que um metro no meio. Em perspectiva
+// não desenharia — e mapa de instalação é documento de medida.
+function polaris_monitoramento_ler_mapa() {
+    $mapa = polaris_json_ler(MONITORAMENTO_MAPA_FILE);
+    return [
+        'previsto' => $mapa['previsto'] ?? ['cameras' => [], 'paredes' => []],
+        'final'    => $mapa['final']    ?? ['cameras' => [], 'paredes' => []],
+    ];
+}
+
+if ($currentUserIsAdmin && $acaoSolicitada === 'monitoramento_mapa_ler') {
+    echo json_encode(['ok' => true, 'mapa' => polaris_monitoramento_ler_mapa()]);
+    exit;
+}
+
+if ($currentUserIsAdmin && $acaoSolicitada === 'monitoramento_mapa_salvar') {
+    $camada = ($body['camada'] ?? '') === 'final' ? 'final' : 'previsto';
+    $desenho = $body['desenho'] ?? [];
+    // Saneia em vez de confiar: o que vem da tela é desenho, não comando.
+    // Cada campo entra com tipo e faixa próprios — altura negativa ou
+    // abertura de 400 graus não é erro de digitação, é dado que quebra o
+    // desenho de quem abrir depois.
+    $cameras = [];
+    foreach (array_slice((array) ($desenho['cameras'] ?? []), 0, 60) as $c) {
+        $cameras[] = [
+            'id'       => substr(preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($c['id'] ?? '')), 0, 24),
+            'nome'     => substr(trim((string) ($c['nome'] ?? '')), 0, 40),
+            'x'        => max(0, min(24, (int) ($c['x'] ?? 0))),
+            'y'        => max(0, min(24, (int) ($c['y'] ?? 0))),
+            'altura'   => max(2.0, min(8.0, round((float) ($c['altura'] ?? 3), 1))),
+            'direcao'  => ((int) ($c['direcao'] ?? 0) % 360 + 360) % 360,
+            'abertura' => max(20, min(140, (int) ($c['abertura'] ?? 80))),
+        ];
+    }
+    $paredes = [];
+    foreach (array_slice((array) ($desenho['paredes'] ?? []), 0, 80) as $p) {
+        $paredes[] = [
+            'x1' => max(0, min(24, (int) ($p['x1'] ?? 0))),
+            'y1' => max(0, min(24, (int) ($p['y1'] ?? 0))),
+            'x2' => max(0, min(24, (int) ($p['x2'] ?? 0))),
+            'y2' => max(0, min(24, (int) ($p['y2'] ?? 0))),
+        ];
+    }
+    $mapa = polaris_monitoramento_ler_mapa();
+    $mapa[$camada] = [
+        'cameras' => $cameras,
+        'paredes' => $paredes,
+        'salvo_por' => $currentUserSlug,
+        'salvo_em' => date('Y-m-d H:i:s'),
+    ];
+    polaris_json_escrever(MONITORAMENTO_MAPA_FILE, $mapa, JSON_PRETTY_PRINT);
+
+    // O item da lista se marca pelo ato de desenhar, não por alguém
+    // lembrar de tocar na caixinha depois. Mesmo mecanismo que 9.1 já
+    // usa. Mapa sem câmera nenhuma DESMARCA — arquivo vazio não é mapa.
+    $temCamera = count($cameras) > 0;
+    $qual = $camada === 'final' ? ['8_documentacao', '8.1'] : ['1_levantamento', '1.8'];
+    $obs = $temCamera
+        ? count($cameras) . ' câmera(s) no mapa ' . $camada . ' — desenhado em ' . date('d/m/Y H:i')
+        : 'Mapa ' . $camada . ' está vazio.';
+    polaris_monitoramento_marcar_auto($qual[0], $qual[1], $temCamera, $obs);
+    polaris_registrar_auditoria($currentUserSlug, 'monitoramento_mapa_salvar', "camada {$camada}: " . count($cameras) . ' câmera(s), ' . count($paredes) . ' parede(s)');
+    echo json_encode(['ok' => true, 'camada' => $camada, 'cameras' => count($cameras), 'item_marcado' => $qual[1], 'concluido' => $temCamera]);
+    exit;
 }
 
 if ($currentUserIsAdmin && $acaoSolicitada === 'monitoramento_sincronizar') {

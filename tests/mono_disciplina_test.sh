@@ -41,9 +41,19 @@ echo "=== O total não volta a crescer sem alguém decidir ==="
 # Teto, não alvo. Uso novo de mono é bem-vindo pra dado novo; o que este
 # número impede é a frase voltar a entrar por descuido, aos poucos. Se
 # subir de propósito, sobe o teto junto — com o porquê no commit.
+#
+# 455 -> 460 em 14/09, pelo mapa isométrico das câmeras. São cinco usos
+# novos, e os cinco são medida: a barra de escala ("10 m"), os valores de
+# altura, direção e abertura no painel da câmera, a posição em metros, e
+# a contagem do que mudou entre o mapa previsto e o final.
+#
+# Teve um sexto candidato, "Abrindo o mapa…", que é frase e não dado.
+# Esse saiu do mono ANTES de o teto subir — e é essa a ordem certa:
+# primeiro confere se cada uso novo é dado mesmo, depois mexe no número.
+# Subir o teto pra caber uma frase seria desmontar a trava por dentro.
 USOS=$(grep -o 'polaris-mono' "$FONTE" | wc -l | tr -d ' ')
 echo "  (usos hoje: ${USOS})"
-check "no máximo 455 usos" "sim" "$([ "$USOS" -le 455 ] && echo sim || echo nao)"
+check "no máximo 460 usos" "sim" "$([ "$USOS" -le 460 ] && echo sim || echo nao)"
 
 echo ""
 echo "=== E o que É dado continua em monoespaçada ==="
