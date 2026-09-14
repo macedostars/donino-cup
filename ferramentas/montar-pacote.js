@@ -524,6 +524,29 @@ leia.push('');
 leia.push('> `htaccess.txt` sobe renomeado para `.htaccess` (o ponto na frente some');
 leia.push('> em muitos gerenciadores de arquivo, por isso ele viaja sem o ponto).');
 leia.push('');
+// --- Onde os videos dos guias vao. Esta nota existe porque o pacote
+// entregava o guias-capitulos.json e nao dizia em lugar nenhum onde o mp4
+// deve cair. Quem grava os videos e sobe o pacote sem saber disso ve a
+// area continuar dizendo "so escrito" em todos, sem nenhum erro na tela
+// pra explicar por que. A contagem e derivada da varredura, nao escrita a
+// mao: pacote sem video nenhum diz isso, e o numero sobe sozinho conforme
+// os mp4 forem sendo gravados. ---
+leia.push('> **Os videos dos guias vao em `videos/guias/<slug>.mp4`.** O nome do');
+leia.push('> arquivo tem que ser o slug do guia, igual ao que esta no');
+leia.push('> `guias-capitulos.json` (exemplo: `app-conversar.mp4`). Ter video e o');
+leia.push('> arquivo existir — nao ha segunda lista pra atualizar. Guia sem mp4');
+leia.push('> aparece como "so escrito" e abre os passos em texto, que e o estado');
+leia.push('> normal, nao erro.');
+if (VIDEOS_GUIAS.length === 0) {
+  leia.push('>');
+  leia.push('> Este pacote nao leva nenhum video de guia — a pasta `videos/guias/`');
+  leia.push('> esta vazia na origem. Todos os guias vao subir como "so escrito".');
+} else {
+  leia.push('>');
+  leia.push(`> Este pacote leva ${VIDEOS_GUIAS.length} video(s) de guia: ` +
+            VIDEOS_GUIAS.map((a) => `\`${a}\``).join(', ') + '.');
+}
+leia.push('');
 leia.push('## 2. O que TEM que ja estar no servidor');
 leia.push('');
 leia.push('Nao vai no pacote por peso. Se algum destes faltar, o app sobe quebrado');

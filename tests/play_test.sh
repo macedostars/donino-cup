@@ -108,6 +108,36 @@ check "guias-capitulos.json vai no pacote"           "1" \
   "$([ -f "$PAC/pacote/guias-capitulos.json" ] && echo 1 || echo 0)"
 check "e a pasta de vídeo é varrida, não listada"    "1" \
   "$(grep -c "readdirSync(path.join(RAIZ, 'videos/guias'))" "$RAIZ/ferramentas/montar-pacote.js")"
+
+# --- E o LEIA do pacote diz ONDE o mp4 cai. O pacote levava o
+# guias-capitulos.json e não dizia isso em lugar nenhum: quem gravasse os
+# vídeos e subisse o pacote veria a área continuar dizendo "só escrito" em
+# todos, sem nenhum erro na tela pra explicar por quê. Falha silenciosa da
+# mesma família das outras desta suíte. ---
+LEIA_PAC="$PAC/pacote/LEIA-COMO-SUBIR-E-TESTAR.md"
+check "o LEIA diz onde o mp4 vai"                    "1" \
+  "$(grep -c 'videos/guias/<slug>.mp4' "$LEIA_PAC")"
+check "e diz que o nome do arquivo é o slug"         "1" \
+  "$(grep -c 'app-conversar.mp4' "$LEIA_PAC")"
+check "sem nenhum mp4, o LEIA diz isso"              "1" \
+  "$(grep -c 'nao leva nenhum video de guia' "$LEIA_PAC")"
 rm -rf "$PAC"
+
+# A contagem tem que sair da varredura. Uma frase escrita à mão passaria
+# nos três testes acima e passaria a mentir no dia em que o primeiro vídeo
+# entrasse — que é exatamente o dia em que alguém vai ler essa linha.
+FALSO="$RAIZ/videos/guias/zz-video-de-teste.mp4"
+trap 'rm -f "$FALSO"' EXIT
+mkdir -p "$RAIZ/videos/guias"
+printf 'nao e video de verdade' > "$FALSO"
+PAC2="$(mktemp -d)"
+node "$RAIZ/ferramentas/montar-pacote.js" v2.9.0 "$PAC2" >/dev/null 2>&1
+check "com um mp4, o LEIA conta e nomeia"            "1" \
+  "$(grep -cF 'Este pacote leva 1 video(s) de guia: `zz-video-de-teste.mp4`' "$PAC2/pacote/LEIA-COMO-SUBIR-E-TESTAR.md")"
+check "e o mp4 entra no pacote"                      "1" \
+  "$([ -f "$PAC2/pacote/videos/guias/zz-video-de-teste.mp4" ] && echo 1 || echo 0)"
+rm -rf "$PAC2"
+rm -f "$FALSO"
+trap - EXIT
 
 resumo "Polaris Play"
