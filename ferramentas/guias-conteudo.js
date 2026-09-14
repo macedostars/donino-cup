@@ -3,6 +3,39 @@
 // não do que seria bonito prometer: se o app não faz, não está aqui.
 module.exports = {
 
+'app-recompensas': [
+  ['Seu código nasce com você', 'Menu → Saldo → Recompensas. O código é um só, seu, e dá pra usar quantas vezes você quiser — não é de uso único. Ele sai do seu nome mais quatro caracteres, tipo DANIELA-3F9C.'],
+  ['Como a pessoa entra pela sua indicação', 'Mande o link que a tela monta. Quem abrir cai no cadastro com o código já preenchido, e o nome de quem indicou aparece na tela pra pessoa confirmar que é você.'],
+  ['Quando os 500 pontos caem', 'A indicação entra na sua lista assim que a pessoa se cadastra, mas os 500 pontos só entram quando o admin confirma que ela virou assinante de verdade. É de propósito: cadastro não é venda, e ninguém ganha ponto por cadastro que não vira nada.'],
+  ['Ponto vira crédito de IA, não dinheiro na conta', 'Cem pontos viram um real de saldo extra — crédito de uso do Polaris. Digite quantos pontos quer resgatar e o servidor faz a conta na hora; a tela não repete a taxa, justamente pra ela nunca discordar do servidor.'],
+  ['Tudo fica registrado', 'Cada resgate e cada crédito manual entram na auditoria com quem fez, quanto e por quê. Se o número não bater, o histórico responde.'],
+],
+
+'app-custo': [
+  ['O que o número é', 'Menu → Saldo → Custo mostra o que a SUA conta gastou de IA hoje, em dólar, com quatro casas. Não é o gasto da empresa nem o de outra pessoa: é o seu dia.'],
+  ['Por que ele zera', 'A conta é por dia, contada a partir da primeira mensagem. Vira o dia, começa do zero — o número que você viu ontem não some, só não é mais o de hoje.'],
+  ['O limite ao lado', 'Cada conta tem um teto diário próprio. Quando você chega nele, o Polaris para de responder até virar o dia ou até você resgatar saldo extra em Recompensas.'],
+  ['Voz e imagem contam separado', 'A voz premium tem teto próprio, e imagem e vídeo também. Estourar o teto da voz não derruba o chat: ele cai na voz do navegador e continua respondendo.'],
+  ['Se você for admin, a tela muda', 'Administrador vê a linha de cada pessoa e o total do dia, com o provedor de cada uma. É a mesma tela — o que muda é quem ela deixa enxergar.'],
+],
+
+'eco-whatsapp': [
+  ['São dois WhatsApps, e confundir os dois custa caro', 'O Polaris tem um número próprio, automatizado, que fala COM você em nome da plataforma. E tem o conector de WhatsApp, que é a SUA conta comercial ligada ao Polaris pra ele trabalhar as suas conversas. Um avisa, o outro trabalha.'],
+  ['O número da plataforma: quando ele te procura', 'É por ele que chega o aviso de chamada perdida com o link pra entrar na sala, e o aviso de que alguém que você acompanha parou de atualizar a localização. Você não configura nada: ele já é do Polaris.'],
+  ['O seu conector: quando VOCÊ liga o seu número', 'Menu → Núcleo → Conectores. Ali entra a sua conta do WhatsApp Business pela API oficial da Meta. A partir daí o Polaris lê e responde as suas conversas, com as suas credenciais — que ficam cifradas e nunca aparecem na tela de novo.'],
+  ['Por que o serviço é separado', 'O número da plataforma roda como serviço Node à parte, em porta própria, porque hospedagem PHP compartilhada não sustenta conexão viva de WhatsApp. Se ele cair, o app continua inteiro — o que para é o aviso, não o Polaris.'],
+  ['Quando o aviso não chega', 'Menu → Sistema → Diagnóstico diz se o canal está de pé e o motivo se não estiver. Aviso que não chega quase sempre é chave faltando no servidor, não número errado.'],
+],
+
+'eco-live-location': [
+  ['Aparece só pra quem tem a área liberada', 'Live Location não é plano, é permissão. Se o item não está no seu menu, a área não foi liberada pra sua conta — quem libera é o admin, pessoa por pessoa.'],
+  ['Você entra com o login que já tem', 'Não existe conta nova nem senha nova: o mapa aceita o mesmo token do Polaris. Token inválido é recusado em toda rota, sem exceção.'],
+  ['O mapa guarda onde você está, não por onde passou', 'Só a posição atual fica, e fica na memória do serviço. Não existe histórico de trajeto pra consultar depois — foi decisão de projeto, não limitação.'],
+  ['Cinco minutos sem atualizar e você some do mapa', 'Quem fecha o app, perde sinal ou desliga o celular sai da lista sozinho. Some do mapa não quer dizer que a pessoa sumiu: quer dizer que o mapa parou de ter notícia dela.'],
+  ['Monitoramento parental é declarado, não escondido', 'Conta marcada como menor fica ligada ao responsável, e a interface diz "monitoramento parental ativo" em letra visível. Dá pra configurar uma área segura (casa, escola) com raio em metros: entrar e sair dela avisa o responsável no WhatsApp, e ficar cinco minutos sem sinal também.'],
+  ['O que ainda depende do aplicativo', 'Rastreamento com o app fechado só acontece pelo aplicativo Android, que ainda está em desenvolvimento. Pelo navegador, a posição atualiza enquanto a página estiver aberta.'],
+],
+
 'app-guia-completo': [
   ['Onde tudo começa', 'A caixa de texto embaixo e o urso no meio da tela são as duas portas. Escreva, ou toque no urso e fale — as duas levam ao mesmo lugar.'],
   ['Achar qualquer coisa em um passo', 'Ctrl+K (ou "Buscar tela, ação ou guia" no menu) procura por tela, ação e guia ao mesmo tempo. É mais rápido que lembrar em que grupo a coisa mora.'],

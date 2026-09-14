@@ -75,8 +75,26 @@ echo ""
 echo "=== O ecossistema, não só o app ==="
 # O pedido era "cobre cada área do software inteiro, o Polaris sabe todas
 # as áreas do ecossistema" — não só as telas do aplicativo.
-check "monitoramento, bling, woo, produção, jogos e master" "6" \
-  "$(ls "$DIR"/eco-*.html 2>/dev/null | wc -l | tr -d ' ')"
+#
+# Esta trava nomeava as seis áreas no texto e fixava o número 6 na conta.
+# Bastou nascerem duas áreas novas (WhatsApp e Live Location) pra ela
+# acusar falha num acerto — a conta media o passado, não a regra. Agora
+# ela percorre a lista: cada área nomeada precisa do seu guia, e área
+# nova entra acrescentando um nome aqui, não mudando um número.
+AREAS_ECO="monitoramento bling-erp woocommerce producao jogos central-master whatsapp live-location"
+SEM_GUIA=""
+for A in $AREAS_ECO; do
+  [ -f "$DIR/eco-$A.html" ] || SEM_GUIA="$SEM_GUIA $A"
+done
+check "toda área do ecossistema tem guia" "" "$(echo $SEM_GUIA)"
+# E nenhum eco-*.html órfão, sem nome na lista acima: guia que existe em
+# disco e ninguém declarou é guia que ninguém mantém.
+ORFAO=""
+for F in "$DIR"/eco-*.html; do
+  N="$(basename "$F" .html)"; N="${N#eco-}"
+  echo " $AREAS_ECO " | grep -q " $N " || ORFAO="$ORFAO $N"
+done
+check "e nenhum guia de área fora da lista" "" "$(echo $ORFAO)"
 
 echo ""
 echo "=== Conteúdo e config andam juntos ==="

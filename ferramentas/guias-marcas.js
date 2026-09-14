@@ -29,6 +29,14 @@ const or = (x, y, w, h, rx) => '<rect x="' + x + '" y="' + y + '" width="' + w +
 const tr = (x, y, w, h, rx) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="' + (rx||3) + '" stroke="' + T + '"/>';
 
 module.exports = {
+  // ---- recompensas: quem indica puxa alguém pra roda ----
+  'app-recompensas': svg(oc(24,32,12) + t('M40 22a12 12 0 010 20') + t('M48 18a18 18 0 010 28') + o('M19 32l4 4 7-8')),
+  // ---- custo: a barra do dia contra o teto ----
+  'app-custo': svg(or(12,36,40,14) + o('M12 36h22') + t('M12 22h40M12 28h28') + t('M44 14v10')),
+  // ---- whatsapp: dois balões, um que avisa e um que trabalha ----
+  'eco-whatsapp': svg(o('M12 20h24v16H24l-8 6v-6h-4z') + t('M32 30h20v14H42l-6 5v-5h-4') + oc(24,28,2)),
+  // ---- live location: o alfinete com o raio da área segura ----
+  'eco-live-location': svg(o('M32 52c0 0-13-13-13-22a13 13 0 0126 0c0 9-13 22-13 22z') + oc(32,29,5) + t('M12 44a24 24 0 0040 0')),
   // ---- o mapa geral: bússola apontando pro norte (a estrela Polaris) ----
   'app-guia-completo': svg(oc(32,32,20) + o('M32 12v4M32 48v4M12 32h4M48 32h4') + t('M25 39l6-14 8 14-7-3z')),
   // ---- conversa: dois balões que se encaixam ----

@@ -194,4 +194,24 @@ define('POLARIS_GUIAS', [
         'url'    => '/guias/eco-central-master.html',
         'resumo' => 'O console de quem governa o sistema, com onze abas: Diagnóstico, Dashboard Executivo, Gastos Contínuos, Saldos de API, Painel de Tarefas, Gestão de Admins, Reclassificar Ações, Controle do Sistema, Painel de Ações, Auditoria e Perfil Secreto. Visual sempre Gelo Polar, qualquer que seja o tema pessoal.',
     ],
+    'app-recompensas' => [
+        'titulo' => 'Recompensas',
+        'url'    => '/guias/app-recompensas.html',
+        'resumo' => 'Código de indicação único e reutilizável, 500 pontos por indicação que vira assinatura (confirmada pelo admin, não automática) e resgate na taxa de 100 pontos por R$ 1,00 de saldo extra — crédito de uso de IA, não dinheiro na conta. Todo resgate e todo crédito manual ficam na auditoria.',
+    ],
+    'app-custo' => [
+        'titulo' => 'Custo',
+        'url'    => '/guias/app-custo.html',
+        'resumo' => 'Quanto a própria conta gastou de IA hoje, em dólar, contra o teto diário dela. A conta é por dia e zera na virada. Voz premium e geração de imagem/vídeo têm tetos próprios, separados deste. Administrador vê a linha de cada pessoa e o total do dia na mesma tela.',
+    ],
+    'eco-whatsapp' => [
+        'titulo' => 'WhatsApp',
+        'url'    => '/guias/eco-whatsapp.html',
+        'resumo' => 'São dois WhatsApps diferentes no produto: o número automatizado da própria plataforma, que avisa sobre chamada perdida e localização, e o conector da conta comercial de cada pessoa pela API oficial da Meta, que faz o Polaris trabalhar as conversas dela. O primeiro roda como serviço Node separado; o segundo se liga em Conectores.',
+    ],
+    'eco-live-location' => [
+        'titulo' => 'Live Location',
+        'url'    => '/guias/eco-live-location.html',
+        'resumo' => 'Mapa ao vivo entre pessoas autorizadas, liberado por área e não por plano, entrando com o mesmo token do Polaris. Guarda só a posição atual, em memória, sem histórico de trajeto, e some do mapa depois de cinco minutos sem atualização. Conta marcada como menor mostra monitoramento parental declarado, com área segura por raio que avisa o responsável no WhatsApp.',
+    ],
 ]);
