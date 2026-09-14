@@ -51,9 +51,19 @@ echo "=== O total não volta a crescer sem alguém decidir ==="
 # Esse saiu do mono ANTES de o teto subir — e é essa a ordem certa:
 # primeiro confere se cada uso novo é dado mesmo, depois mexe no número.
 # Subir o teto pra caber uma frase seria desmontar a trava por dentro.
+#
+# 460 -> 466 em 14/09, pelo Polaris Play. Seis usos: o "‹ Voltar pro
+# Play" (mesma forma do "‹ Voltar pra lista" que já existia), o rótulo
+# "Os N passos deste guia", o número do capítulo, o carimbo de tempo, o
+# selo do card ("só escrito", "visto", "continuar", "novo") e a linha de
+# "N passos · duração". Rótulo, selo e carimbo é literalmente o que a
+# régua documenta como trabalho do mono.
+#
+# O sétimo candidato era "Mesmo conteúdo em texto ›", que é frase. Saiu
+# do mono e subiu pro degrau de texto, de novo antes de o teto mexer.
 USOS=$(grep -o 'polaris-mono' "$FONTE" | wc -l | tr -d ' ')
 echo "  (usos hoje: ${USOS})"
-check "no máximo 460 usos" "sim" "$([ "$USOS" -le 460 ] && echo sim || echo nao)"
+check "no máximo 466 usos" "sim" "$([ "$USOS" -le 466 ] && echo sim || echo nao)"
 
 echo ""
 echo "=== E o que É dado continua em monoespaçada ==="

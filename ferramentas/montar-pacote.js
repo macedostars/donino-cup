@@ -154,6 +154,26 @@ const GUIAS_DA_PASTA = fs.existsSync(path.join(RAIZ, 'guias'))
 for (const arq of GUIAS_DA_PASTA) {
   CONTEUDO.push([`guias/${arq}`, `guias/${arq}`, 'raiz do site, pasta guias/']);
 }
+// POLARIS PLAY: o arquivo de capítulos e os vídeos gravados.
+//
+// Mesma lição dos 32 guias que ficaram de fora: o polaris.php lê
+// guias-capitulos.json pra montar a tela, e sem ele a área sobe e mostra
+// zero capítulo em todos os guias — quebra silenciosa, do tipo que só
+// aparece pra quem usa. O arquivo é gerado por ferramentas/gerar-capitulos.js
+// e mora na raiz do site, ao lado do index.
+if (fs.existsSync(path.join(RAIZ, 'guias-capitulos.json'))) {
+  CONTEUDO.push(['guias-capitulos.json', 'guias-capitulos.json', 'raiz do site']);
+}
+// Os vídeos. Varre a pasta, não mantém lista: gravar um vídeo novo é pôr
+// o mp4 em videos/guias/ e o card deixa de dizer "só escrito" — quem
+// gravou não precisa vir aqui registrar.
+const VIDEOS_GUIAS = fs.existsSync(path.join(RAIZ, 'videos/guias'))
+  ? fs.readdirSync(path.join(RAIZ, 'videos/guias')).filter((f) => f.endsWith('.mp4')).sort()
+  : [];
+for (const arq of VIDEOS_GUIAS) {
+  CONTEUDO.push([`videos/guias/${arq}`, `videos/guias/${arq}`, 'raiz do site, pasta videos/guias/']);
+}
+
 // E o que os guias pedem de imagem (a família de ursos do cabeçalho).
 const ASSETS_GUIAS = fs.existsSync(path.join(RAIZ, 'guias/assets'))
   ? fs.readdirSync(path.join(RAIZ, 'guias/assets')).sort()

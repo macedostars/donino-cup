@@ -189,6 +189,14 @@ if (!defined('NOTIFICACOES_FILE')) define('NOTIFICACOES_FILE', POLARIS_SECRETS_D
 // monitoramento-status.json. O status é indexado por "secao.item" e a
 // marcação automática reescreve esse array inteiro; um desenho morando
 // junto seria apagado por uma sincronização.
+// POLARIS PLAY — os guias em vídeo.
+// Onde cada pessoa parou em cada guia. Indexado por pessoa, como planos,
+// pontos e saldo: cresce com gente e não com tempo, que é a forma medida
+// em 14/09 de não ter teto de arquivo escondido.
+if (!defined('PLAY_PROGRESSO_FILE')) define('PLAY_PROGRESSO_FILE', POLARIS_SECRETS_DIR . '/play-progresso.json');
+// Quantos guias uma pessoa pode ter em andamento ao mesmo tempo. Teto por
+// pessoa, mesmo padrão do ranking.
+if (!defined('PLAY_LIMITE_POR_PESSOA')) define('PLAY_LIMITE_POR_PESSOA', 60);
 if (!defined('MONITORAMENTO_MAPA_FILE')) define('MONITORAMENTO_MAPA_FILE', POLARIS_SECRETS_DIR . '/monitoramento-mapa.json');
 if (!defined('AVATARES_DIR')) define('AVATARES_DIR', __DIR__ . '/../avatares');
 if (!defined('PERFIS_PUBLICOS_FILE')) define('PERFIS_PUBLICOS_FILE', POLARIS_SECRETS_DIR . '/perfis-publicos.json');
@@ -5788,6 +5796,97 @@ if (($body['acao'] ?? '') === 'guias_disponiveis') {
         }
     }
     echo json_encode(['guias' => $guiasResp]);
+    exit;
+}
+
+// ============================================================
+// POLARIS PLAY — o mesmo guia, em vídeo
+// ============================================================
+// Não é catálogo novo nem permissão nova: é a MESMA lista de
+// 'guias_disponiveis', filtrada pela mesma área, vista de outro jeito.
+// Quem não pode ler o guia escrito também não vê o vídeo dele.
+//
+// TER VÍDEO É O ARQUIVO EXISTIR — não há segunda lista dizendo quais
+// guias têm vídeo. Basta pôr videos/guias/<slug>.mp4 no lugar e o card
+// deixa de dizer "só escrito". Lista à mão apodrece na primeira vez que
+// alguém sobe um arquivo e esquece de anotar; presença de arquivo, não.
+//
+// Os capítulos vêm de guias-capitulos.json, gerado de guias-conteudo.js
+// por ferramentas/gerar-capitulos.js — os passos escritos SÃO os
+// capítulos, então não existe roteiro pra manter em paralelo.
+function polaris_play_dir_videos() {
+    return __DIR__ . '/../videos/guias';
+}
+function polaris_play_capitulos_todos() {
+    static $cache = null;
+    if ($cache !== null) return $cache;
+    $arq = __DIR__ . '/../guias-capitulos.json';
+    if (!file_exists($arq)) { $cache = []; return $cache; }
+    $dados = json_decode(@file_get_contents($arq), true);
+    $cache = is_array($dados) ? $dados : [];
+    return $cache;
+}
+function polaris_play_ler_progresso() {
+    return polaris_json_ler(PLAY_PROGRESSO_FILE);
+}
+
+if (($body['acao'] ?? '') === 'play_listar') {
+    $capitulosTodos = polaris_play_capitulos_todos();
+    $dirVideos = polaris_play_dir_videos();
+    $progressoTodos = polaris_play_ler_progresso();
+    $meuProgresso = $progressoTodos[$currentUserSlug] ?? [];
+    $playResp = [];
+    foreach (polaris_catalogo_guias() as $slugPlay => $infoPlay) {
+        if (!polaris_usuario_tem_area($currentUser, $infoPlay['area'] ?? '')) continue;
+        // Slug já é validado pelo catálogo (chave fixa do config), mas a
+        // concatenação com caminho de arquivo merece a trava explícita.
+        $slugSeguro = preg_replace('/[^a-z0-9-]/', '', $slugPlay);
+        $temVideo = $slugSeguro !== '' && file_exists($dirVideos . '/' . $slugSeguro . '.mp4');
+        $capsGuia = $capitulosTodos[$slugPlay] ?? null;
+        $playResp[] = [
+            'slug' => $slugPlay,
+            'titulo' => $infoPlay['titulo'] ?? $slugPlay,
+            'url' => $infoPlay['url'] ?? "/guias/{$slugPlay}.html",
+            // null (não string vazia) quando não há vídeo: a tela testa
+            // presença e desenha o estado "só escrito", sem player quebrado.
+            'video' => $temVideo ? "/videos/guias/{$slugSeguro}.mp4" : null,
+            // A marca daquele guia, o mesmo desenho do topo da versão
+            // escrita, já com currentColor no lugar das variáveis CSS da
+            // página de guia. Capa igual pra todos é o defeito que os 33
+            // guias antigos tinham, com a mesma foto em todos.
+            'marca' => $capsGuia['marca'] ?? '',
+            'capitulos' => $capsGuia['capitulos'] ?? [],
+            'total' => $capsGuia['total'] ?? 0,
+            // Estimado = o tempo saiu do tamanho do texto, não de uma
+            // gravação. A tela diz isso, pra ninguém tomar estimativa por
+            // medida.
+            'estimado' => $capsGuia['estimado'] ?? true,
+            'segundo' => (int) ($meuProgresso[$slugPlay] ?? 0),
+        ];
+    }
+    echo json_encode(['ok' => true, 'guias' => $playResp]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'play_marcar') {
+    $slugMarcar = trim($body['guia'] ?? '');
+    $infoMarcar = polaris_catalogo_guias()[$slugMarcar] ?? null;
+    if (!$infoMarcar || !polaris_usuario_tem_area($currentUser, $infoMarcar['area'] ?? '')) {
+        echo json_encode(['ok' => false, 'erro' => 'Guia não encontrado.']);
+        exit;
+    }
+    $segundoMarcar = max(0, min(86400, (int) ($body['segundo'] ?? 0)));
+    polaris_json_transacao(PLAY_PROGRESSO_FILE, function ($progresso) use ($currentUserSlug, $slugMarcar, $segundoMarcar) {
+        $meu = $progresso[$currentUserSlug] ?? [];
+        $meu[$slugMarcar] = $segundoMarcar;
+        $limite = defined('PLAY_LIMITE_POR_PESSOA') ? PLAY_LIMITE_POR_PESSOA : 60;
+        // Teto por pessoa: quem passou por mais guias do que o teto perde
+        // a marca dos mais antigos, não a de outra pessoa.
+        if (count($meu) > $limite) $meu = array_slice($meu, -$limite, null, true);
+        $progresso[$currentUserSlug] = $meu;
+        return [$progresso, true];
+    });
+    echo json_encode(['ok' => true]);
     exit;
 }
 

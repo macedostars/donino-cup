@@ -149,6 +149,9 @@
      "sans-serif limpa pro corpo"), Orbitron é só pra título por ser
      pesada/menos legível em texto corrido. */
   .polaris-titulo-premium { font-family: 'Orbitron', 'Space Grotesk', sans-serif; letter-spacing: 0.06em; }
+  /* A marca do guia no Polaris Play: o SVG vem com viewBox 64x64 e sem
+     largura própria — quem dá o tamanho é o quadrado que a envolve. */
+  .polaris-marca-guia svg { width: 100%; height: 100%; display: block; }
   @keyframes ringSlow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
   @keyframes flocoCaindo { 0% { transform: translateY(0); opacity: 0; } 10% { opacity: 1; } 100% { transform: translateY(110px); opacity: 0; } }
   @keyframes ursoCorrendo { 0% { left: -40px; } 100% { left: 105%; } }
@@ -301,6 +304,7 @@ const ICONE = { sm: 16, md: 20, lg: 28 };
 // título, porque inventar um nome de área aqui seria mentira.
 const TELAS_DO_PAINEL = {
   conversas:             ["Núcleo",   "Conversas"],
+  play:                  ["Guias",    "Guias em vídeo"],
   minhatarefa:           ["Operação", "Minha tarefa"],
   tarefasadmin:          ["Sistema",  "Painel de tarefas"],
   historico:             ["Núcleo",   "Histórico de conversas"],
@@ -6011,6 +6015,16 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
     // (acao "guias_disponiveis"), então quem não tem a área nem tem o
     // item aqui pra começo de conversa. Abre em aba nova, é uma página
     // estática em /guias/, fora do painel React. ---
+    // --- POLARIS PLAY: o mesmo guia, em vídeo. Entra no grupo "Guias"
+    // que já existe, e NÃO como grupo novo: guia escrito e guia em vídeo
+    // são o mesmo assunto, e o raio-X do menu mostrou que assunto partido
+    // entre dois grupos é o defeito que mais aparece pra quem usa. Fica
+    // em primeiro dentro do grupo porque é a porta pra todos eles. ---
+    ...((guiasDisponiveis || []).length > 0 ? [{
+      grupo: "guias", Icon: IconVisao, nome: "Guias em vídeo",
+      detalhe: "Os mesmos passos, assistidos — abre aqui dentro",
+      acao: () => setVista("play"), acaoLabel: "Abrir",
+    }] : []),
     ...(guiasDisponiveis || []).map((g) => ({
       grupo: "guias", Icon: IconMemoria, nome: g.titulo, detalhe: "Guia passo a passo — abre em uma aba nova",
       acao: () => window.open(g.url, "_blank", "noopener"), acaoLabel: "Abrir guia",
@@ -6775,6 +6789,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
         {vista === "publicarRedes" && <PublicarRedesSociaisView T={T} token={token} />}
         {vista === "vendasPlataforma" && <VendasPlataformaView T={T} token={token} />}
         {vista === "conectoresRisco" && <ConectoresRiscoView T={T} token={token} />}
+        {vista === "play" && <PlayView T={T} token={token} />}
         {vista === "monitoramento" && <MonitoramentoView T={T} token={token} />}
         {vista === "recompensas" && <RecompensasView T={T} token={token} souAdmin={souAdmin} />}
         {vista === "cobrancas" && <CobrancasView T={T} token={token} />}
@@ -11534,6 +11549,232 @@ function MapaCamerasView({ T, token, onFechar }) {
           Mapa vazio. Enquanto ele estiver assim, o item {camada === "final" ? "8.1" : "1.8"} da lista fica pendente — e é isso que se quer: lista marcada sem mapa é lista mentindo.
         </div>
       )}
+    </div>
+  );
+}
+
+// ============================================================
+// POLARIS PLAY — os guias em vídeo
+// ============================================================
+// Mesma lista, mesma permissão e mesmo conteúdo dos guias escritos: o
+// backend ('play_listar') devolve o catálogo já filtrado pela área da
+// pessoa, e cada guia traz os capítulos que SÃO os passos escritos dele.
+// Não existe roteiro em paralelo pra manter.
+//
+// TER VÍDEO É O ARQUIVO EXISTIR. Enquanto não existir, o guia aparece em
+// "só escrito" e abre o texto. Esse é o estado da maioria no primeiro
+// dia — 43 guias não nascem com vídeo juntos — então ele é desenhado
+// como estado normal, não como erro.
+//
+// COMECE POR AQUI é curadoria, e curadoria é lista à mão por natureza:
+// alguém decide quais quatro ensinam o produto mais rápido. Já as
+// prateleiras de baixo são DERIVADAS do prefixo do slug ('app-' e
+// 'eco-'), que o catálogo já fixa — categoria escrita à mão apodrece na
+// primeira vez que nasce um guia e ninguém lembra de encaixá-lo.
+const PLAY_COMECE_POR_AQUI = ["app-guia-completo", "app-conversar", "app-falar-por-voz", "app-modo-continuo"];
+
+const playMMSS = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+
+function PlayView({ T, token }) {
+  const [guias, setGuias] = useState(null);
+  const [erro, setErro] = useState(null);
+  const [aberto, setAberto] = useState(null);     // slug do guia aberto
+  const [capAtual, setCapAtual] = useState(0);
+  const [segundo, setSegundo] = useState(0);
+  const refVideo = useRef(null);
+
+  const chamar = async (corpo) => {
+    const resp = await fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify(corpo),
+    });
+    return await polarisJson(resp);
+  };
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const d = await chamar({ acao: "play_listar" });
+        if (d.ok) setGuias(d.guias || []); else setErro(d.erro || "Não consegui abrir o Play.");
+      } catch (e) { setErro(e.message); }
+    })();
+  }, []);
+
+  const guia = guias && aberto ? guias.find((g) => g.slug === aberto) : null;
+
+  // Guarda onde a pessoa parou. Só quando ela sai ou pausa — salvar a
+  // cada segundo seria uma gravação de arquivo por segundo, e o custo
+  // disso está medido: 13,9 ms por MB, por escrita.
+  const guardar = async (slug, seg) => {
+    try { await chamar({ acao: "play_marcar", guia: slug, segundo: Math.floor(seg) }); } catch (e) {}
+  };
+
+  const abrir = (g) => {
+    setAberto(g.slug);
+    setSegundo(g.segundo || 0);
+    setCapAtual(0);
+    // Retoma de onde parou: acha o capítulo que contém aquele segundo.
+    (g.capitulos || []).forEach((c, i) => { if ((g.segundo || 0) >= c.inicio) setCapAtual(i); });
+  };
+
+  const fechar = () => {
+    if (guia && refVideo.current) guardar(guia.slug, refVideo.current.currentTime);
+    setAberto(null);
+  };
+
+  const irCapitulo = (i) => {
+    setCapAtual(i);
+    const c = guia.capitulos[i];
+    if (refVideo.current) refVideo.current.currentTime = c.inicio;
+    setSegundo(c.inicio);
+  };
+
+  if (erro) return <div style={{ color: T.error, fontSize: T.tam.sm, padding: T.esp.md }}>{erro}</div>;
+  if (!guias) return <div style={{ color: T.muted, fontSize: T.tam.sm, padding: T.esp.lg }}>Abrindo o Play…</div>;
+  if (!guias.length) return (
+    <div style={{ color: T.muted, fontSize: T.tam.sm, lineHeight: 1.5, padding: T.esp.md }}>
+      Nenhum guia liberado pra sua conta ainda. Guia é permissão por área — quem libera é o admin.
+    </div>
+  );
+
+  // ---- o guia aberto ----
+  if (guia) {
+    const semVideo = !guia.video;
+    return (
+      <div>
+        <button onClick={fechar} className="polaris-mono" style={{ background: "none", border: "none", color: T.muted, fontSize: T.tam.xs, cursor: "pointer", padding: "4px 0", marginBottom: T.esp.sm, minHeight: ALVO }}>
+          ‹ Voltar pro Play
+        </button>
+        <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text, marginBottom: T.esp.md }}>{guia.titulo}</div>
+
+        {semVideo ? (
+          /* O estado da maioria no primeiro dia. Não é erro: é um guia que
+             ainda não foi gravado, e o texto dele está pronto. */
+          <div style={{ background: T.panelAlt, border: `1px dashed ${T.border}`, borderRadius: T.raio.md, padding: T.esp.lg, textAlign: "center" }}>
+            <div style={{ fontSize: T.tam.sm, color: T.muted, lineHeight: 1.55, marginBottom: T.esp.md, maxWidth: "44ch", margin: `0 auto ${T.esp.md}px` }}>
+              Este ainda não tem vídeo. Os {(guia.capitulos || []).length} passos escritos estão prontos.
+            </div>
+            <button onClick={() => window.open(guia.url, "_blank", "noopener")} style={{ ...estiloBotaoPrincipal(T) }}>
+              Ler o guia
+            </button>
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: T.esp.md }}>
+            <video ref={refVideo} src={guia.video} controls playsInline preload="metadata"
+                   onLoadedMetadata={(e) => { if (segundo > 0) e.target.currentTime = segundo; }}
+                   onPause={(e) => guardar(guia.slug, e.target.currentTime)}
+                   onEnded={(e) => guardar(guia.slug, 0)}
+                   onTimeUpdate={(e) => {
+                     const t = e.target.currentTime;
+                     setSegundo(t);
+                     // O capítulo aceso acompanha o vídeo, mesmo quando a
+                     // pessoa arrasta a barra nativa em vez de clicar aqui.
+                     let i = 0;
+                     (guia.capitulos || []).forEach((c, k) => { if (t >= c.inicio) i = k; });
+                     setCapAtual(i);
+                   }}
+                   style={{ width: "100%", background: "#000", borderRadius: T.raio.md, display: "block" }} />
+            <div style={{ fontSize: T.tam.sm, color: T.text, lineHeight: 1.5, background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: T.esp.md }}>
+              {((guia.capitulos || [])[capAtual] || {}).texto || ""}
+            </div>
+          </div>
+        )}
+
+        {/* Os passos, que são os capítulos. Existem com ou sem vídeo: sem
+            vídeo eles ainda dizem o que o guia cobre. */}
+        <div style={{ marginTop: T.esp.md, border: `1px solid ${T.border}`, borderRadius: T.raio.md, overflow: "hidden" }}>
+          <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, textTransform: "uppercase", letterSpacing: "0.12em", padding: `${T.esp.sm}px ${T.esp.md}px`, borderBottom: `1px solid ${T.border}` }}>
+            Os {(guia.capitulos || []).length} passos deste guia
+          </div>
+          {(guia.capitulos || []).map((c, i) => (
+            <button key={c.n} onClick={() => !semVideo && irCapitulo(i)}
+                    style={{ display: "flex", gap: T.esp.sm, width: "100%", textAlign: "left", background: (!semVideo && i === capAtual) ? T.userBubble : "none", border: "none", borderBottom: `1px solid ${T.borderSoft}`, padding: `${T.esp.sm}px ${T.esp.md}px`, cursor: semVideo ? "default" : "pointer", minHeight: ALVO, alignItems: "flex-start" }}>
+              <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: (!semVideo && i === capAtual) ? T.accent : T.muted, flexShrink: 0, width: 16, paddingTop: 2 }}>{c.n}</span>
+              <span style={{ minWidth: 0 }}>
+                <span style={{ display: "block", fontSize: T.tam.sm, color: T.text, lineHeight: 1.4 }}>{c.titulo}</span>
+                {!semVideo && (
+                  <span className="polaris-mono" style={{ display: "block", fontSize: T.tam.xs, color: T.muted, marginTop: 3 }}>
+                    {playMMSS(c.inicio)}{guia.estimado ? " · tempo estimado" : ""}
+                  </span>
+                )}
+              </span>
+            </button>
+          ))}
+          {/* Frase, não rótulo — fora do mono. */}
+          <button onClick={() => window.open(guia.url, "_blank", "noopener")}
+                  style={{ width: "100%", background: "none", border: "none", color: T.accent, fontSize: T.tam.sm, padding: `${T.esp.sm}px ${T.esp.md}px`, cursor: "pointer", minHeight: ALVO, textAlign: "left" }}>
+            Mesmo conteúdo em texto ›
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // ---- a estante ----
+  const porSlug = Object.fromEntries(guias.map((g) => [g.slug, g]));
+  const comece = PLAY_COMECE_POR_AQUI.map((s) => porSlug[s]).filter(Boolean);
+  const jaNoComece = new Set(comece.map((g) => g.slug));
+  // Prateleiras derivadas do prefixo que o catálogo já fixa.
+  const prateleiras = [
+    ["Comece por aqui", "Os quatro que ensinam o produto mais rápido", comece],
+    ["O aplicativo", "As telas do dia a dia", guias.filter((g) => g.slug.startsWith("app-") && !jaNoComece.has(g.slug))],
+    ["O ecossistema", "As áreas que existem fora do chat", guias.filter((g) => g.slug.startsWith("eco-"))],
+    ["Referência", "Material de apoio", guias.filter((g) => !g.slug.startsWith("app-") && !g.slug.startsWith("eco-"))],
+  ].filter(([, , lista]) => lista.length > 0);
+
+  const cartao = (g) => {
+    const pct = g.total > 0 && g.segundo > 0 ? Math.min(100, Math.round(g.segundo / g.total * 100)) : 0;
+    const semVideo = !g.video;
+    return (
+      <button key={g.slug} onClick={() => abrir(g)}
+              style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, overflow: "hidden", padding: 0, textAlign: "left", cursor: "pointer", color: "inherit", font: "inherit", minHeight: ALVO }}>
+        <div style={{ position: "relative", aspectRatio: "16/10", display: "flex", alignItems: "center", justifyContent: "center", background: T.panel }}>
+          {/* A marca daquele guia, não um ícone genérico. Vem do
+              guias-capitulos.json, que é artefato do nosso próprio build
+              — não é conteúdo de usuário. A cor é herdada por
+              currentColor, então quem manda é o 'color' daqui. */}
+          {g.marca
+            ? <span className="polaris-marca-guia" style={{ color: semVideo ? T.faint : T.accent, width: 40, height: 40, display: "block" }}
+                    dangerouslySetInnerHTML={{ __html: g.marca }} />
+            : <IconMemoria color={semVideo ? T.faint : T.accent} />}
+          <span className="polaris-mono" style={{ position: "absolute", top: 6, right: 6, fontSize: T.tam.xs, letterSpacing: "0.06em", textTransform: "uppercase", padding: "2px 6px", borderRadius: T.raio.sm, background: T.panelAlt, color: semVideo ? T.muted : (pct >= 98 ? T.success : T.accent) }}>
+            {semVideo ? "só escrito" : (pct >= 98 ? "visto" : (pct > 0 ? "continuar" : "novo"))}
+          </span>
+          {pct > 0 && pct < 98 && (
+            <span style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 3, background: T.borderSoft }}>
+              <span style={{ display: "block", height: "100%", width: pct + "%", background: T.accent }} />
+            </span>
+          )}
+        </div>
+        <div style={{ padding: `${T.esp.sm}px ${T.esp.sm}px ${T.esp.md}px` }}>
+          <span style={{ display: "block", fontSize: T.tam.sm, color: T.text, lineHeight: 1.35 }}>{g.titulo}</span>
+          <span className="polaris-mono" style={{ display: "flex", justifyContent: "space-between", gap: 6, fontSize: T.tam.xs, color: T.muted, marginTop: 4 }}>
+            <span>{(g.capitulos || []).length} passos</span>
+            <span>{semVideo ? "—" : playMMSS(g.total)}</span>
+          </span>
+        </div>
+      </button>
+    );
+  };
+
+  const comVideo = guias.filter((g) => g.video).length;
+  return (
+    <div>
+      <div style={{ fontSize: T.tam.sm, color: T.muted, lineHeight: 1.5, marginBottom: T.esp.md }}>
+        {comVideo === 0
+          ? `Nenhum guia tem vídeo ainda. Os ${guias.length} estão aqui com os passos escritos, e cada um ganha vídeo quando for gravado.`
+          : `${comVideo} de ${guias.length} já em vídeo. Os outros abrem o guia escrito.`}
+      </div>
+      {prateleiras.map(([nome, quando, lista]) => (
+        <div key={nome} style={{ marginBottom: T.esp.lg }}>
+          <div style={{ fontSize: T.tam.sm, fontWeight: 700, color: T.text }}>{nome}</div>
+          <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm }}>{quando}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: T.esp.sm }}>
+            {lista.map(cartao)}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
