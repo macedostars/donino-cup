@@ -265,6 +265,68 @@ const ESP  = { xs: 4, sm: 8, md: 14, lg: 22, xl: 34 };
 //   pill  pílula, avatar, chip
 const RAIO = { sm: 6, md: 10, lg: 14, pill: 999 };
 
+// TÍTULO DE TELA — as 47 telas do painel saem daqui.
+// Era uma cadeia de 41 ternários numa linha só, com "Menu" no fim como
+// fallback. Seis telas não estavam na cadeia e caíam nesse fallback:
+// auditoria, controleSistema, gastosContinuos, saldosApis, gestaoadmins e
+// gestaoperfissecretos escreviam "Menu" no próprio cabeçalho. Achado
+// contando os alvos de setVista contra os ramos do ternário.
+// Cada entrada é [área, título]. A área é o nome do grupo de menu que abre
+// a tela — não uma segunda tabela escrita à mão: foi extraída do campo
+// "grupo" de cada item. Tela que não vem do menu (Painel, Meu Perfil, Meus
+// Contatos, Notificações, Leads) fica com a área vazia e desenha só o
+// título, porque inventar um nome de área aqui seria mentira.
+const TELAS_DO_PAINEL = {
+  conversas:             ["Núcleo",   "Conversas"],
+  minhatarefa:           ["Operação", "Minha tarefa"],
+  tarefasadmin:          ["Sistema",  "Painel de tarefas"],
+  historico:             ["Núcleo",   "Histórico de conversas"],
+  custos:                ["Saldo",    "Gastos de hoje"],
+  localizacao:           ["Sistema",  "Localização"],
+  mencoes:               ["Sistema",  "Menções ao seu nome"],
+  midias:                ["Sistema",  "Fotos e vídeos"],
+  voz:                   ["Núcleo",   "Escolher voz"],
+  financeiro:            ["Negócio",  "Financeiro"],
+  dashboardExecutivo:    ["Negócio",  "Dashboard Executivo"],
+  publicarRedes:         ["Negócio",  "Publicar nas redes sociais"],
+  vendasPlataforma:      ["Negócio",  "Vendas por plataforma"],
+  conectoresRisco:       ["Negócio",  "Conectores de risco (Governed Executor)"],
+  aparencia:             ["Ajustes",  "Aparência"],
+  diagnostico:           ["Sistema",  "Diagnóstico"],
+  precadastros:          ["Pessoas",  "Pré-cadastros"],
+  conectoresTodos:       ["Pessoas",  "Conectores das pessoas"],
+  sobremim:              ["Núcleo",   "Sobre mim"],
+  versiculo:             ["Núcleo",   "Versículo do dia"],
+  sugerirlivro:          ["Ajuda",    "Sugerir livro"],
+  pedidoslivros:         ["Pessoas",  "Pedidos de livros"],
+  meusarquivos:          ["Operação", "Meus arquivos"],
+  ranking:               ["Saldo",    "Meu desempenho"],
+  meuplano:              ["Saldo",    "Meu plano"],
+  seguranca:             ["Ajustes",  "Segurança"],
+  suporte:               ["Ajuda",    "Suporte"],
+  biometria:             ["Ajustes",  "Biometria"],
+  notificacoes:          ["",         "Notificações"],
+  mensagemtodos:         ["Pessoas",  "Mensagem pra todos"],
+  enviarfeedback:        ["Ajuda",    "Falar com o admin"],
+  caixafeedback:         ["Sistema",  "Caixa de feedback"],
+  blogadmin:             ["Negócio",  "Blog"],
+  painelhome:            ["",         "Painel"],
+  leadsview:             ["",         "Leads capturados"],
+  meuperfil:             ["",         "Meu Perfil"],
+  meuscontatos:          ["",         "Meus Contatos"],
+  recompensas:           ["Saldo",    "Recompensas"],
+  cobrancas:             ["Negócio",  "Cobranças (Mercado Pago)"],
+  monitoramento:         ["Negócio",  "Central de Monitoramento"],
+  acessodireto:          ["Pessoas",  "Criar acesso direto"],
+  auditoria:             ["Sistema",  "Auditoria"],
+  controleSistema:       ["Sistema",  "Controle do Sistema"],
+  gastosContinuos:       ["Sistema",  "Gastos contínuos"],
+  saldosApis:            ["Sistema",  "Saldos de API"],
+  gestaoadmins:          ["Pessoas",  "Multiusuário"],
+  gestaoperfissecretos:  ["Pessoas",  "Perfil secreto"],
+};
+
+
 const VOICES_LANG = "pt-BR";
 // Personagem é um comandante/protetor calmo — grave, ritmo tranquilo, nada
 // "animado" nem robótico. As engines de TTS (Chrome/Edge/Android) não expõem
@@ -6049,6 +6111,12 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
 
 
 
+  const telaAtual = TELAS_DO_PAINEL[vista];
+  const areaDaTela = vista === "recursos" ? "" : (telaAtual ? telaAtual[0] : "");
+  const tituloDaTela = vista === "recursos"
+    ? (grupoAtivo ? ((GRUPOS.find((g) => g.key === grupoAtivo) || {}).nome || "Menu") : "Menu")
+    : (telaAtual ? telaAtual[1] : "Menu");
+
   return (
     <div className="polaris-folha-fundo" style={{
       position: "fixed", inset: 0, background: "rgba(11,14,20,0.72)", backdropFilter: "blur(2px)",
@@ -6064,7 +6132,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
         }}
         className="polaris-scroll polaris-folha"
       >
-        {/* CABEÇALHO DE TELA — 44 telas saem daqui.
+        {/* CABEÇALHO DE TELA — as 47 telas do painel saem daqui.
             Era tam.xs (11px, mono, cinza apagado): o MENOR degrau da
             escala, o que a própria régua documenta como "rótulo, selo,
             carimbo de hora". Ou seja: todo título de tela do app estava
@@ -6074,10 +6142,24 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
             Agora: Orbitron (a fonte de título que já estava carregada e
             só era usada em 5 lugares), tam.md e cor de texto cheia.
             md e não lg porque "Conectores de risco (Governed Executor)"
-            tem 39 caracteres e precisa caber ao lado dos botões. */}
+            tem 39 caracteres e precisa caber ao lado dos botões.
+            Em cima do título vai o SOBRENOME: o nome do grupo de menu a
+            que a tela pertence. Ele responde "onde eu estou" sem gastar
+            uma linha de texto, e é justamente o que faltava depois que o
+            menu virou cinco gavetas. Tela que não vem do menu (Painel,
+            Meu Perfil, Meus Contatos, Notificações, Leads) não tem
+            sobrenome e desenha só o título — inventar um nome de área
+            seria mentira. Título e sobrenome saem de TELAS_DO_PAINEL. */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: T.esp.sm, marginBottom: T.esp.md }}>
-          <div className="polaris-titulo-premium" style={{ fontSize: T.tam.md, fontWeight: 700, letterSpacing: "0.08em", color: T.text, textTransform: "uppercase", flex: 1, minWidth: 0, lineHeight: 1.25, paddingTop: 2 }}>
-            {vista === "conversas" ? "Conversas" : vista === "minhatarefa" ? "Minha tarefa" : vista === "tarefasadmin" ? "Painel de tarefas" : vista === "historico" ? "Histórico de conversas" : vista === "custos" ? "Gastos de hoje" : vista === "localizacao" ? "Localização" : vista === "mencoes" ? "Menções ao seu nome" : vista === "midias" ? "Fotos e vídeos" : vista === "voz" ? "Escolher voz" : vista === "financeiro" ? "Financeiro" : vista === "dashboardExecutivo" ? "Dashboard Executivo" : vista === "publicarRedes" ? "Publicar nas redes sociais" : vista === "vendasPlataforma" ? "Vendas por plataforma" : vista === "conectoresRisco" ? "Conectores de risco (Governed Executor)" : vista === "aparencia" ? "Aparência" : vista === "diagnostico" ? "Diagnóstico" : vista === "precadastros" ? "Pré-cadastros" : vista === "conectoresTodos" ? "Conectores das pessoas" : vista === "sobremim" ? "Sobre mim" : vista === "versiculo" ? "Versículo do dia" : vista === "sugerirlivro" ? "Sugerir livro" : vista === "pedidoslivros" ? "Pedidos de livros" : vista === "meusarquivos" ? "Meus arquivos" : vista === "ranking" ? "Meu desempenho" : vista === "meuplano" ? "Meu plano" : vista === "seguranca" ? "Segurança" : vista === "suporte" ? "Suporte" : vista === "biometria" ? "Biometria" : vista === "notificacoes" ? "Notificações" : vista === "mensagemtodos" ? "Mensagem pra todos" : vista === "enviarfeedback" ? "Falar com o admin" : vista === "caixafeedback" ? "Caixa de feedback" : vista === "blogadmin" ? "Blog" : vista === "painelhome" ? "Painel" : vista === "leadsview" ? "Leads capturados" : vista === "meuperfil" ? "Meu Perfil" : vista === "meuscontatos" ? "Meus Contatos" : vista === "recompensas" ? "Recompensas" : vista === "cobrancas" ? "Cobranças (Mercado Pago)" : vista === "monitoramento" ? "Central de Monitoramento" : vista === "acessodireto" ? "Criar acesso direto" : (vista === "recursos" && grupoAtivo) ? (GRUPOS.find((g) => g.key === grupoAtivo)?.nome || "Menu") : "Menu"}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {areaDaTela && (
+              <div className="polaris-mono" style={{ fontSize: T.tam.xs, letterSpacing: "0.18em", textTransform: "uppercase", color: T.muted, lineHeight: 1.2, marginBottom: 3 }}>
+                {areaDaTela}
+              </div>
+            )}
+            <div className="polaris-titulo-premium" style={{ fontSize: T.tam.md, fontWeight: 700, letterSpacing: "0.08em", color: T.text, textTransform: "uppercase", minWidth: 0, lineHeight: 1.25 }}>
+              {tituloDaTela}
+            </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: T.esp.sm, flexShrink: 0 }}>
             {vista !== "recursos" && (

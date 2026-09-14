@@ -94,6 +94,7 @@ rodar "Governed Executor"            tests/governed_executor_test.sh
 rodar "Config documentado"           tests/config_documentado_test.sh
 rodar "Conhecimento do Polaris"      tests/conhecimento_polaris_test.sh
 rodar "Hierarquia tipográfica"           tests/tipografia_test.sh
+rodar "Título de tela"                   tests/titulo_de_tela_test.sh
 rodar "Menu + e nome do modelo"          tests/menu_mais_e_modelo_test.sh
 rodar "Conteúdo dos guias"               tests/guias_conteudo_test.sh
 rodar "Recompensas"                      tests/recompensas_test.sh
