@@ -7,7 +7,7 @@ import {
   OnGatewayConnection,
   OnGatewayDisconnect,
 } from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
+import { Server, Socket, Namespace } from 'socket.io';
 import { PolarisAuthService } from './polaris-auth.service';
 import { CallsService } from './calls.service';
 
@@ -37,7 +37,20 @@ interface SocketAutenticado extends Socket {
 })
 export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
-  server: Server;
+  // O TIPO ESTAVA MENTINDO, E FOI POR ISSO QUE O DEFEITO SOBREVIVEU.
+  //
+  // Quando o gateway declara um namespace, o Nest injeta aqui um
+  // Namespace — não um Server. Declarado como Server, o TypeScript
+  // aprovava `this.server.sockets.sockets.get(...)`, porque em Server
+  // `.sockets` é o Namespace padrão e tem `.sockets` dentro. Em tempo de
+  // execução, sendo Namespace, `.sockets` já É o Map e o segundo acesso
+  // estourava.
+  //
+  // Compilava limpo, passava em revisão, e não funcionava. Trocar o tipo
+  // pelo verdadeiro faz o compilador voltar a ser útil: com Namespace
+  // declarado, `.sockets.sockets` vira erro de compilação — o defeito
+  // não teria como nascer de novo em silêncio.
+  server: Namespace;
 
   // slug -> socket.id, pra achar rápido quem está com o app aberto
   // agora (mesmo processo, cabe em memória — não precisa de Redis pro
@@ -95,7 +108,23 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       // conectado e tiver uma chamada pendente exatamente nesta sala.
       const socketOrigem = this.presentes.get(validado.origem as string);
       if (socketOrigem) {
-        const origemClient = this.server.sockets.sockets.get(socketOrigem) as SocketAutenticado | undefined;
+        // UM NÍVEL, NÃO DOIS. Este gateway declara namespace '/chamadas',
+        // e aí o Nest injeta em @WebSocketServer() o NAMESPACE, não o
+        // Server. No socket.io v4 isso muda o significado de .sockets:
+        //   Server.sockets    -> o Namespace padrão (daí .sockets.sockets = Map)
+        //   Namespace.sockets -> JÁ é o Map (daí .sockets.sockets = undefined)
+        //
+        // Com '.sockets.sockets' o acesso estourava
+        // "Cannot read properties of undefined (reading 'get')", o Nest
+        // engolia a exceção no WsExceptionsHandler, e o evento
+        // simplesmente não saía. Sem erro na tela, sem log no cliente:
+        // a chamada tocava do lado de quem liga e nunca chegava no
+        // outro. Medido em 15/09/2026 com dois navegadores reais — foi
+        // a primeira vez que alguém rodou uma chamada de ponta a ponta.
+        //
+        // Três lugares tinham o mesmo erro: aqui (reentrada por link de
+        // toque), no 'chamar' e no 'aceitar'.
+        const origemClient = this.server.sockets.get(socketOrigem) as SocketAutenticado | undefined;
         const pendente = origemClient?.data?.chamada;
         if (pendente && pendente.destinoSlug === validado.destino && pendente.sala === validado.sala) {
           origemClient?.join(validado.sala as string);
@@ -141,7 +170,7 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       sala: body.sala,
       video: !!body.video,
     };
-    const destinoClient = this.server.sockets.sockets.get(socketDestino) as SocketAutenticado | undefined;
+    const destinoClient = this.server.sockets.get(socketDestino) as SocketAutenticado | undefined;
     if (destinoClient) {
       destinoClient.data.chamada = client.data.chamada;
       destinoClient.emit('chamada-recebida', {
@@ -166,7 +195,7 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     client.join(body.sala);
     const socketOrigem = this.presentes.get(body.paraSlug);
     if (socketOrigem) {
-      const origemClient = this.server.sockets.sockets.get(socketOrigem) as SocketAutenticado | undefined;
+      const origemClient = this.server.sockets.get(socketOrigem) as SocketAutenticado | undefined;
       origemClient?.join(body.sala);
       this.server.to(socketOrigem).emit('chamada-aceita', { sala: body.sala });
     }
