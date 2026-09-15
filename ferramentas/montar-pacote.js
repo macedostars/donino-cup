@@ -164,6 +164,15 @@ for (const arq of GUIAS_DA_PASTA) {
 if (fs.existsSync(path.join(RAIZ, 'guias-capitulos.json'))) {
   CONTEUDO.push(['guias-capitulos.json', 'guias-capitulos.json', 'raiz do site']);
 }
+// ACERVO EM DOMÍNIO PÚBLICO: o catálogo, mesma história.
+//
+// Gerado por ferramentas/gerar-acervo.js contra o archive.org, mora na
+// raiz do site ao lado do index. Sem ele a tela sobe e diz que o acervo
+// está vazio — que é o estado honesto quando não há catálogo, e é
+// exatamente o que a tela deve dizer enquanto ninguém rodou o gerador.
+if (fs.existsSync(path.join(RAIZ, 'acervo-publico.json'))) {
+  CONTEUDO.push(['acervo-publico.json', 'acervo-publico.json', 'raiz do site']);
+}
 // Os vídeos. Varre a pasta, não mantém lista: gravar um vídeo novo é pôr
 // o mp4 em videos/guias/ e o card deixa de dizer "só escrito" — quem
 // gravou não precisa vir aqui registrar.
@@ -546,6 +555,27 @@ if (VIDEOS_GUIAS.length === 0) {
   leia.push(`> Este pacote leva ${VIDEOS_GUIAS.length} video(s) de guia: ` +
             VIDEOS_GUIAS.map((a) => `\`${a}\``).join(', ') + '.');
 }
+leia.push('');
+// --- Acervo em dominio publico. Mesma razao da nota acima: o catalogo e
+// gerado, e quem sobe o pacote sem saber disso ve a area dizer que esta
+// vazia sem entender por que. A contagem sai do arquivo, nao de frase
+// escrita a mao. ---
+const ACERVO_ARQ = path.join(RAIZ, 'acervo-publico.json');
+let acervoN = null;
+if (fs.existsSync(ACERVO_ARQ)) {
+  try { const a = JSON.parse(fs.readFileSync(ACERVO_ARQ, 'utf8')); acervoN = Array.isArray(a) ? a.length : null; }
+  catch (e) { acervoN = null; }
+}
+leia.push('> **O acervo em dominio publico vem de `acervo-publico.json`**, gerado por');
+leia.push('> `node ferramentas/gerar-acervo.js`. O gerador vai no archive.org, confere');
+leia.push('> titulo por titulo e so escreve o que conseguiu confirmar — e se o');
+leia.push('> archive.org nao responder ele NAO apaga o catalogo que ja existia.');
+leia.push('> Sem o arquivo, a tela sobe dizendo que o acervo esta vazio, que e o');
+leia.push('> estado honesto, nao erro.');
+leia.push('>');
+leia.push(acervoN === null
+  ? '> Este pacote nao leva catalogo de acervo — rode o gerador de uma maquina com saida pra archive.org.'
+  : `> Este pacote leva ${acervoN} titulo(s) no acervo.`);
 leia.push('');
 leia.push('## 2. O que TEM que ja estar no servidor');
 leia.push('');

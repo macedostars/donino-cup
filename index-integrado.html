@@ -305,6 +305,7 @@ const ICONE = { sm: 16, md: 20, lg: 28 };
 const TELAS_DO_PAINEL = {
   conversas:             ["Núcleo",   "Conversas"],
   play:                  ["Guias",    "Guias em vídeo"],
+  acervo:                ["Guias",    "Acervo em domínio público"],
   minhatarefa:           ["Operação", "Minha tarefa"],
   tarefasadmin:          ["Sistema",  "Painel de tarefas"],
   historico:             ["Núcleo",   "Histórico de conversas"],
@@ -6025,6 +6026,16 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
       detalhe: "Os mesmos passos, assistidos — abre aqui dentro",
       acao: () => setVista("play"), acaoLabel: "Abrir",
     }] : []),
+    // --- O acervo entra pela MESMA porta dos guias em vídeo: quem tem a
+    // área "guias" tem os dois. Permissão nova é permissão que alguém vai
+    // esquecer de dar, e aí a área existe e ninguém vê — foi assim que a
+    // Central de Monitoramento ficou meses invisível. O item aparece na
+    // mesma condição do Play, logo abaixo dele. ---
+    ...((guiasDisponiveis || []).length > 0 ? [{
+      grupo: "guias", Icon: IconMemoria, nome: "Acervo em domínio público",
+      detalhe: "Filmes cujo direito já caiu, servidos pelo Internet Archive",
+      acao: () => setVista("acervo"), acaoLabel: "Abrir",
+    }] : []),
     ...(guiasDisponiveis || []).map((g) => ({
       grupo: "guias", Icon: IconMemoria, nome: g.titulo, detalhe: "Guia passo a passo — abre em uma aba nova",
       acao: () => window.open(g.url, "_blank", "noopener"), acaoLabel: "Abrir guia",
@@ -6790,6 +6801,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
         {vista === "vendasPlataforma" && <VendasPlataformaView T={T} token={token} />}
         {vista === "conectoresRisco" && <ConectoresRiscoView T={T} token={token} />}
         {vista === "play" && <PlayView T={T} token={token} />}
+        {vista === "acervo" && <AcervoView T={T} token={token} />}
         {vista === "monitoramento" && <MonitoramentoView T={T} token={token} />}
         {vista === "recompensas" && <RecompensasView T={T} token={token} souAdmin={souAdmin} />}
         {vista === "cobrancas" && <CobrancasView T={T} token={token} />}
@@ -11772,6 +11784,196 @@ function PlayView({ T, token }) {
           <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm }}>{quando}</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: T.esp.sm }}>
             {lista.map(cartao)}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// =====================================================================
+// ACERVO EM DOMÍNIO PÚBLICO
+//
+// A segunda prateleira de vídeo do produto, e a que não depende de
+// contrato com ninguém: filme cujo direito já caiu, servido pelo
+// Internet Archive, que é uma biblioteca pública.
+//
+// POR QUE ELA É UMA TELA SEPARADA DO PLAY, E NÃO MAIS UMA PRATELEIRA LÁ
+// Não é a mesma coisa e misturar mentiria. O Play são OS NOSSOS guias:
+// conteúdo que a Stars Polaris escreveu, com passo, capítulo e marca. O
+// acervo é obra de terceiro, hospedada por terceiro, com direitos
+// declarados por terceiro — e o cartão precisa dizer isso, o que um
+// cartão de guia não precisa. Prateleiras com regras diferentes dentro
+// da mesma tela é como o usuário perde a noção do que é de quem.
+//
+// A ATRIBUIÇÃO VAI NO CARTÃO, NÃO NO RODAPÉ
+// Rodapé é onde a atribuição vai morrer. Cada título carrega o link pro
+// archive.org e o que ELES declaram de direitos — inclusive quando não
+// declaram nada, que é quando a tela mais precisa falar.
+// =====================================================================
+const acervoMMSS = (s) => {
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h > 0 ? `${h}h${String(m).padStart(2, "0")}` : `${m} min`;
+};
+
+function AcervoView({ T, token }) {
+  const [titulos, setTitulos] = useState(null);
+  const [erro, setErro] = useState(null);
+  const [aberto, setAberto] = useState(null);
+  const refVideo = useRef(null);
+
+  const chamar = async (corpo) => {
+    const resp = await fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify(corpo),
+    });
+    return await polarisJson(resp);
+  };
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const d = await chamar({ acao: "acervo_listar" });
+        if (d.ok) setTitulos(d.titulos || []); else setErro(d.erro || "Não consegui abrir o acervo.");
+      } catch (e) { setErro(e.message); }
+    })();
+  }, []);
+
+  // Mesma economia do Play: guarda onde parou quando sai ou pausa, não a
+  // cada segundo. Uma gravação por segundo custa 13,9 ms por MB, medido.
+  const guardar = async (slug, seg) => {
+    try { await chamar({ acao: "acervo_marcar", titulo: slug, segundo: Math.floor(seg) }); } catch (e) {}
+  };
+
+  if (erro) return <div style={{ fontSize: T.tam.sm, color: T.error, padding: T.esp.md }}>{erro}</div>;
+  if (!titulos) return <div style={{ fontSize: T.tam.sm, color: T.muted, padding: T.esp.md }}>Abrindo o acervo…</div>;
+
+  // ---- um título aberto ----
+  const t = aberto ? titulos.find((x) => x.slug === aberto) : null;
+  if (t) {
+    const semDeclaracao = t.direitos === "nao-declarado";
+    return (
+      <div>
+        <button className="polaris-mono" onClick={() => { const v = refVideo.current; if (v) guardar(t.slug, v.currentTime); setAberto(null); }}
+                style={{ background: "none", border: "none", color: T.accent, fontSize: T.tam.sm, cursor: "pointer", padding: `${T.esp.xs}px 0`, minHeight: ALVO }}>
+          ‹ Voltar pro acervo
+        </button>
+        <video ref={refVideo} src={t.video} controls playsInline preload="metadata"
+               onLoadedMetadata={(e) => { if (t.segundo > 0) e.currentTarget.currentTime = t.segundo; }}
+               onPause={(e) => guardar(t.slug, e.currentTarget.currentTime)}
+               style={{ width: "100%", maxWidth: "100%", aspectRatio: "16/9", background: "#000", borderRadius: T.raio.md, display: "block" }} />
+        <div style={{ marginTop: T.esp.md }}>
+          <span style={{ display: "block", fontSize: T.tam.lg, color: T.text, lineHeight: 1.25 }}>{t.titulo}</span>
+          <span className="polaris-mono" style={{ display: "block", fontSize: T.tam.xs, color: T.muted, marginTop: 4 }}>
+            {[t.ano, t.autor, t.total > 0 ? acervoMMSS(t.total) : null, t.mb > 0 ? `${t.mb} MB` : null].filter(Boolean).join(" · ")}
+          </span>
+        </div>
+        {t.porque && (
+          <p style={{ fontSize: T.tam.sm, color: T.text, lineHeight: 1.55, marginTop: T.esp.md }}>{t.porque}</p>
+        )}
+        {t.resumo && (
+          <p style={{ fontSize: T.tam.sm, color: T.muted, lineHeight: 1.55, marginTop: T.esp.sm }}>{t.resumo}</p>
+        )}
+        {/* A parte que não é enfeite: de quem é, quem serve, e o que a
+            fonte declara. Quando não declaram nada, isso é dito — não
+            escondido atrás de um silêncio que parece aprovação. */}
+        <div style={{ marginTop: T.esp.lg, padding: T.esp.md, background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md }}>
+          <span className="polaris-mono" style={{ display: "block", fontSize: T.tam.xs, letterSpacing: "0.06em", textTransform: "uppercase", color: T.muted, marginBottom: 6 }}>
+            De onde vem
+          </span>
+          <span style={{ display: "block", fontSize: T.tam.sm, color: T.text, lineHeight: 1.5 }}>
+            Hospedado pelo Internet Archive, uma biblioteca pública. O Polaris não guarda cópia deste filme.
+          </span>
+          <span style={{ display: "block", fontSize: T.tam.sm, color: semDeclaracao ? T.warn : T.muted, lineHeight: 1.5, marginTop: 6 }}>
+            {semDeclaracao
+              ? "A fonte não declara licença para esta obra. Ela está no acervo por curadoria, não por declaração."
+              : `Direitos declarados pela fonte: ${t.direitos}`}
+          </span>
+          <button onClick={() => window.open(t.fonte, "_blank", "noopener")}
+                  style={{ background: "none", border: "none", color: T.accent, fontSize: T.tam.sm, padding: `${T.esp.sm}px 0 0`, cursor: "pointer", minHeight: ALVO, textAlign: "left" }}>
+            Ver no Internet Archive ›
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // ---- a estante ----
+  if (titulos.length === 0) {
+    return (
+      <div style={{ fontSize: T.tam.sm, color: T.muted, lineHeight: 1.6, padding: `${T.esp.md}px 0` }}>
+        O acervo ainda está vazio. Os títulos entram por curadoria, um a um — cada
+        um conferido contra o Internet Archive antes de aparecer aqui.
+      </div>
+    );
+  }
+
+  // Prateleiras derivadas do próprio catálogo. Sem lista separada pra
+  // manter em dia: quem acrescenta um título com prateleira nova ganha a
+  // prateleira nova sem mexer nesta tela.
+  const nomes = [];
+  for (const x of titulos) if (!nomes.includes(x.prateleira)) nomes.push(x.prateleira);
+  nomes.sort((a, b) => a.localeCompare(b, "pt-BR"));
+
+  const cartao = (x) => {
+    const pct = x.total > 0 && x.segundo > 0 ? Math.min(100, Math.round(x.segundo / x.total * 100)) : 0;
+    return (
+      <button key={x.slug} onClick={() => setAberto(x.slug)}
+              style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, overflow: "hidden", padding: 0, textAlign: "left", cursor: "pointer", color: "inherit", font: "inherit", minHeight: ALVO }}>
+        <div style={{ position: "relative", aspectRatio: "16/10", display: "flex", alignItems: "center", justifyContent: "center", background: T.panel, overflow: "hidden" }}>
+          {/* A capa daquele filme. Ícone igual em todo cartão é o defeito
+              dos 33 guias com a mesma foto, e numa estante de filme é
+              pior: a capa é como a pessoa reconhece o que está vendo.
+              Quando a imagem não vem — sem capa no catálogo, ou o pedido
+              falhou — o ícone entra no lugar. Degrada, não quebra. */}
+          {/* O ícone fica ATRÁS da capa, sempre desenhado. Assim, quando
+              a imagem não carrega e se esconde, ele já está lá — não há
+              momento nenhum em que o cartão fique vazio. Esconder a
+              imagem sem pôr nada no lugar era o que esta linha fazia
+              antes, e "degrada" virava "some". */}
+          <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <IconVisao color={T.accent} />
+          </span>
+          {x.capa && (
+            <img src={x.capa} alt="" loading="lazy"
+                 onError={(e) => { e.currentTarget.style.visibility = "hidden"; }}
+                 style={{ position: "relative", width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+          )}
+          {x.ano && (
+            <span className="polaris-mono" style={{ position: "absolute", top: 6, right: 6, fontSize: T.tam.xs, letterSpacing: "0.06em", padding: "2px 6px", borderRadius: T.raio.sm, background: T.panelAlt, color: pct >= 98 ? T.success : T.muted }}>
+              {x.ano}
+            </span>
+          )}
+          {pct > 0 && pct < 98 && (
+            <span style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 3, background: T.borderSoft }}>
+              <span style={{ display: "block", height: "100%", width: pct + "%", background: T.accent }} />
+            </span>
+          )}
+        </div>
+        <div style={{ padding: `${T.esp.sm}px ${T.esp.sm}px ${T.esp.md}px` }}>
+          <span style={{ display: "block", fontSize: T.tam.sm, color: T.text, lineHeight: 1.35 }}>{x.titulo}</span>
+          <span className="polaris-mono" style={{ display: "block", fontSize: T.tam.xs, color: T.muted, marginTop: 4 }}>
+            {x.total > 0 ? acervoMMSS(x.total) : "—"}
+          </span>
+        </div>
+      </button>
+    );
+  };
+
+  return (
+    <div>
+      <div style={{ fontSize: T.tam.sm, color: T.muted, lineHeight: 1.5, marginBottom: T.esp.md }}>
+        {titulos.length === 1
+          ? "Um título em domínio público, escolhido a dedo e servido pelo Internet Archive."
+          : `${titulos.length} títulos em domínio público, escolhidos a dedo e servidos pelo Internet Archive.`}
+      </div>
+      {nomes.map((nome) => (
+        <div key={nome} style={{ marginBottom: T.esp.lg }}>
+          <div style={{ fontSize: T.tam.sm, fontWeight: 700, color: T.text, marginBottom: T.esp.sm }}>{nome}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: T.esp.sm }}>
+            {titulos.filter((x) => x.prateleira === nome).map(cartao)}
           </div>
         </div>
       ))}

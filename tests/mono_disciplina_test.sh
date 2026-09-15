@@ -61,9 +61,26 @@ echo "=== O total não volta a crescer sem alguém decidir ==="
 #
 # O sétimo candidato era "Mesmo conteúdo em texto ›", que é frase. Saiu
 # do mono e subiu pro degrau de texto, de novo antes de o teto mexer.
+#
+# 466 -> 471 em 15/09, pelo acervo em domínio público. Cinco usos: a
+# ficha técnica do título (ano · autor · duração · MB), o rótulo "De onde
+# vem", o selo de ano no canto do cartão, a duração no rodapé do cartão,
+# e o "‹ Voltar pro acervo".
+#
+# Esse último merece a nota, porque não é uso novo: é uso que estava
+# ERRADO. O "‹ Voltar pro acervo" tinha ficado fora do mono enquanto o
+# "‹ Voltar pro Play" — o mesmo controle, na tela irmã, a um clique de
+# distância — estava dentro. Duas fontes para o mesmo botão em duas telas
+# vizinhas é o tipo de diferença que ninguém sabe nomear e todo mundo
+# sente. Entrou no mono por consistência, não por ser dado.
+#
+# Os outros quatro são ficha, rótulo e selo — literalmente o que a régua
+# documenta como trabalho do mono. Nenhum candidato era frase desta vez:
+# a frase da tela ("Hospedado pelo Internet Archive…", "A fonte não
+# declara licença…") nasceu no degrau de texto e ficou lá.
 USOS=$(grep -o 'polaris-mono' "$FONTE" | wc -l | tr -d ' ')
 echo "  (usos hoje: ${USOS})"
-check "no máximo 466 usos" "sim" "$([ "$USOS" -le 466 ] && echo sim || echo nao)"
+check "no máximo 471 usos" "sim" "$([ "$USOS" -le 471 ] && echo sim || echo nao)"
 
 echo ""
 echo "=== E o que É dado continua em monoespaçada ==="

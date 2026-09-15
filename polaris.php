@@ -197,6 +197,21 @@ if (!defined('PLAY_PROGRESSO_FILE')) define('PLAY_PROGRESSO_FILE', POLARIS_SECRE
 // Quantos guias uma pessoa pode ter em andamento ao mesmo tempo. Teto por
 // pessoa, mesmo padrão do ranking.
 if (!defined('PLAY_LIMITE_POR_PESSOA')) define('PLAY_LIMITE_POR_PESSOA', 60);
+// ACERVO EM DOMÍNIO PÚBLICO — a outra prateleira, a que não depende de
+// contrato com ninguém. O catálogo é artefato do build (gerado por
+// ferramentas/gerar-acervo.js contra o archive.org) e mora na raiz do
+// site, ao lado do index — não em polaris-secrets, porque não é segredo:
+// é uma lista de filmes que qualquer pessoa pode ver.
+if (!defined('ACERVO_PUBLICO_FILE')) define('ACERVO_PUBLICO_FILE', __DIR__ . '/../acervo-publico.json');
+// Onde cada pessoa parou em cada título. Mesmo desenho do Play: indexado
+// por pessoa, com teto por pessoa, pra crescer com gente e não com tempo.
+if (!defined('ACERVO_PROGRESSO_FILE')) define('ACERVO_PROGRESSO_FILE', POLARIS_SECRETS_DIR . '/acervo-progresso.json');
+if (!defined('ACERVO_LIMITE_POR_PESSOA')) define('ACERVO_LIMITE_POR_PESSOA', 60);
+// A área que manda no acervo. É a MESMA dos guias em vídeo, de propósito:
+// quem vê o Play vê o acervo, e não nasce uma permissão nova que alguém
+// vai ter que lembrar de dar. Área separada e esquecida foi o que deixou
+// a Central de Monitoramento invisível por meses.
+if (!defined('ACERVO_AREA')) define('ACERVO_AREA', 'guias');
 if (!defined('MONITORAMENTO_MAPA_FILE')) define('MONITORAMENTO_MAPA_FILE', POLARIS_SECRETS_DIR . '/monitoramento-mapa.json');
 if (!defined('AVATARES_DIR')) define('AVATARES_DIR', __DIR__ . '/../avatares');
 if (!defined('PERFIS_PUBLICOS_FILE')) define('PERFIS_PUBLICOS_FILE', POLARIS_SECRETS_DIR . '/perfis-publicos.json');
@@ -5882,6 +5897,121 @@ if (($body['acao'] ?? '') === 'play_marcar') {
         $limite = defined('PLAY_LIMITE_POR_PESSOA') ? PLAY_LIMITE_POR_PESSOA : 60;
         // Teto por pessoa: quem passou por mais guias do que o teto perde
         // a marca dos mais antigos, não a de outra pessoa.
+        if (count($meu) > $limite) $meu = array_slice($meu, -$limite, null, true);
+        $progresso[$currentUserSlug] = $meu;
+        return [$progresso, true];
+    });
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// =====================================================================
+// ACERVO EM DOMÍNIO PÚBLICO
+//
+// A prateleira que não depende de contrato com ninguém. O catálogo é
+// artefato do build: ferramentas/gerar-acervo.js vai no archive.org,
+// confere título por título e só escreve o que conseguiu confirmar.
+// Aqui a gente lê o resultado — não busca nada na hora da requisição.
+//
+// POR QUE NÃO TEM CHAMADA DE REDE NESTE CAMINHO
+// Buscar no archive.org a cada abertura de tela penduraria a resposta do
+// app no tempo de um servidor de terceiro. É exatamente o defeito do
+// @file_get_contents() sem timeout que eu apontei na especificação que
+// chegou ontem — não vou cometer aqui o que critiquei lá.
+// =====================================================================
+
+// A URL do vídeo vem de um arquivo do nosso próprio build, então é
+// confiável — mas confiar sem conferir é como o ?stream= daquela
+// especificação virou porta aberta. Um catálogo adulterado (por deploy
+// errado, por edição à mão, por qualquer motivo) não vai conseguir
+// apontar o player do cliente pra fora do archive.org.
+function polaris_acervo_url_confiavel($url) {
+    $u = (string) $url;
+    return $u !== '' && (strpos($u, 'https://archive.org/') === 0);
+}
+
+function polaris_acervo_catalogo() {
+    static $cache = null;
+    if ($cache !== null) return $cache;
+    $bruto = polaris_json_ler(ACERVO_PUBLICO_FILE);
+    $limpo = [];
+    foreach ($bruto as $t) {
+        if (!is_array($t)) continue;
+        $slug = preg_replace('/[^a-z0-9-]/', '', (string) ($t['slug'] ?? ''));
+        // Sem slug, sem vídeo confiável ou sem fonte pra atribuir, o
+        // título simplesmente não existe pra esta tela. Descartar é a
+        // resposta certa: cartão quebrado é pior que cartão ausente.
+        if ($slug === '') continue;
+        if (!polaris_acervo_url_confiavel($t['video'] ?? '')) continue;
+        if (!polaris_acervo_url_confiavel($t['fonte'] ?? '')) continue;
+        $limpo[] = [
+            'slug'       => $slug,
+            'titulo'     => (string) ($t['titulo'] ?? $slug),
+            'prateleira' => (string) ($t['prateleira'] ?? 'Acervo'),
+            'porque'     => (string) ($t['porque'] ?? ''),
+            'ano'        => isset($t['ano']) && $t['ano'] ? (int) $t['ano'] : null,
+            'autor'      => (string) ($t['autor'] ?? ''),
+            'resumo'     => (string) ($t['resumo'] ?? ''),
+            'video'      => (string) $t['video'],
+            'fonte'      => (string) $t['fonte'],
+            // A capa daquele filme. Passa pela mesma trava de URL: capa
+            // apontando pra fora do archive.org seria um pedido a um
+            // servidor de terceiro feito pelo navegador do cliente, com
+            // o referer dele junto. Sem capa confiável, vai vazia e a
+            // tela desenha o ícone — degrada, não quebra.
+            'capa'       => polaris_acervo_url_confiavel($t['capa'] ?? '') ? (string) $t['capa'] : '',
+            'total'      => max(0, (int) ($t['total'] ?? 0)),
+            'mb'         => max(0, (int) ($t['mb'] ?? 0)),
+            // O que o archive.org DECLARA sobre direitos, copiado sem
+            // maquiagem. O produto não afirma que a obra é livre — mostra
+            // o que a fonte afirma. A tela diz quando não há declaração.
+            'direitos'   => (string) ($t['direitos'] ?? 'nao-declarado'),
+        ];
+    }
+    $cache = $limpo;
+    return $cache;
+}
+
+function polaris_acervo_ler_progresso() {
+    return polaris_json_ler(ACERVO_PROGRESSO_FILE);
+}
+
+if (($body['acao'] ?? '') === 'acervo_listar') {
+    if (!polaris_usuario_tem_area($currentUser, ACERVO_AREA)) {
+        echo json_encode(['ok' => false, 'erro' => 'Sem acesso a esta área.']);
+        exit;
+    }
+    $meuAcervo = polaris_acervo_ler_progresso()[$currentUserSlug] ?? [];
+    $listaAcervo = [];
+    foreach (polaris_acervo_catalogo() as $t) {
+        $t['segundo'] = (int) ($meuAcervo[$t['slug']] ?? 0);
+        $listaAcervo[] = $t;
+    }
+    echo json_encode(['ok' => true, 'titulos' => $listaAcervo]);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'acervo_marcar') {
+    if (!polaris_usuario_tem_area($currentUser, ACERVO_AREA)) {
+        echo json_encode(['ok' => false, 'erro' => 'Sem acesso a esta área.']);
+        exit;
+    }
+    $slugAcervo = trim($body['titulo'] ?? '');
+    $existe = false;
+    foreach (polaris_acervo_catalogo() as $t) {
+        if ($t['slug'] === $slugAcervo) { $existe = true; break; }
+    }
+    if (!$existe) {
+        echo json_encode(['ok' => false, 'erro' => 'Título não encontrado.']);
+        exit;
+    }
+    // Teto de 24h: filme mais longo do acervo não chega perto, e o número
+    // que vem da tela é número que veio de fora.
+    $segAcervo = max(0, min(86400, (int) ($body['segundo'] ?? 0)));
+    polaris_json_transacao(ACERVO_PROGRESSO_FILE, function ($progresso) use ($currentUserSlug, $slugAcervo, $segAcervo) {
+        $meu = $progresso[$currentUserSlug] ?? [];
+        $meu[$slugAcervo] = $segAcervo;
+        $limite = defined('ACERVO_LIMITE_POR_PESSOA') ? ACERVO_LIMITE_POR_PESSOA : 60;
         if (count($meu) > $limite) $meu = array_slice($meu, -$limite, null, true);
         $progresso[$currentUserSlug] = $meu;
         return [$progresso, true];
