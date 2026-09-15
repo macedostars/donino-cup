@@ -1344,7 +1344,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
         // Medido em 15/09/2026: o Premium de R$ 139,90 liberava R$ 713 de
         // custo real, e ainda por cima ALÉM do plano, porque a mesma
         // aprovação credita saldo e atualiza o plano.
-        $creditoUsd = polaris_brl_para_usd($valorPago);
+        // RECARGA ou PAGAMENTO DE PLANO? A diferença muda quanto se credita.
+        //
+        // Recarga tem preço de tabela, com margem. O crédito dela é o que
+        // $PACOTES_SALDO_EXTRA DECLARA — nunca uma conversão do valor
+        // pago, que daria break-even (R$ 1,00 pago comprando R$ 1,00 de
+        // uso), e nunca um número mandado pelo cliente. O casamento é
+        // entre o preço da tabela e o transaction_amount que a própria
+        // MercadoPago confirmou ter recebido.
+        //
+        // Se o valor não bater com pacote nenhum, NÃO credita: cai na
+        // revisão manual, do mesmo jeito que um valor fora do limite de
+        // sanidade. Pagamento estranho parado é problema de uma pessoa;
+        // pagamento estranho creditado é problema do caixa.
+        $ehRecarga = strpos((string) $planoPagamento, 'saldo:') === 0;
+        if ($ehRecarga) {
+            [$idPacotePago, $pacotePago] = polaris_pacote_saldo_por_valor($valorPago);
+            if ($pacotePago === null) {
+                polaris_registrar_auditoria('webhook-mercadopago', 'mp_recarga_sem_pacote',
+                    "Pagamento {$paymentIdReal} marcado como recarga ('{$planoPagamento}') veio com R\$ " . number_format($valorPago, 2, ',', '.') . ", que nao bate com nenhum pacote da tabela — NAO creditado, aguardando conferencia manual.", 'webhook');
+                polaris_mp_notificar_admin_revisao($slugPagamento, $valorPago, $paymentIdReal);
+                echo json_encode(['ok' => true]);
+                exit;
+            }
+            $creditoUsd = (float) $pacotePago['usd'];
+        } else {
+            // Pagamento de plano, link manual, checkout: segue como era.
+            $creditoUsd = polaris_brl_para_usd($valorPago);
+        }
         polaris_adicionar_saldo_extra($slugPagamento, $creditoUsd);
         if ($planoPagamento) {
             polaris_atualizar_plano_usuario($slugPagamento, $planoPagamento);
@@ -1355,7 +1382,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
         polaris_registrar_auditoria(
             'webhook-mercadopago',
             'pagamento_automatico',
-            "Pagamento MercadoPago {$paymentIdReal} aprovado: R\$ " . number_format($valorPago, 2, ',', '.') . " (US\$ " . number_format($creditoUsd, 2, ',', '.') . " na carteira, cotação " . COTACAO_USD_BRL . ") creditado pra '{$slugPagamento}'" . ($planoPagamento ? ", plano atualizado pra '{$planoPagamento}'" : '') . ". R\$ " . number_format($valorReservadoFundoInfra, 2, ',', '.') . ' reservado pro Fundo de Infra (total agora R$ ' . number_format($totalFundoInfraAtual ?? 0, 2, ',', '.') . ').',
+            "Pagamento MercadoPago {$paymentIdReal} aprovado: R\$ " . number_format($valorPago, 2, ',', '.') . " (" . ($ehRecarga ? "recarga {$idPacotePago}, US\$ " . number_format($creditoUsd, 2, ',', '.') . " de tabela" : "US\$ " . number_format($creditoUsd, 2, ',', '.') . " na carteira, cotação " . COTACAO_USD_BRL) . ") creditado pra '{$slugPagamento}'" . ($planoPagamento ? ", plano atualizado pra '{$planoPagamento}'" : '') . ". R\$ " . number_format($valorReservadoFundoInfra, 2, ',', '.') . ' reservado pro Fundo de Infra (total agora R$ ' . number_format($totalFundoInfraAtual ?? 0, 2, ',', '.') . ').',
             'webhook'
         );
     }

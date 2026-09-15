@@ -168,4 +168,104 @@ check "e manda apagar o script depois"            "1" \
 check "a conferência final olha a moeda na tela"  "1" \
   "$(grep -c 'O saldo extra fala em dolar' "$PAC")"
 
+echo ""
+echo "=== A COMPRA: preço com margem, não break-even ==="
+# polaris_brl_para_usd converte com fidelidade — e conversão fiel é
+# break-even: R$ 19,90 vira US$ 3,90, que custa exatamente R$ 19,90 pra
+# servir. Certo COMO CONVERSÃO, errado COMO PREÇO. Por isso cada pacote
+# DECLARA quanto de dólar entrega, seguindo a regra de 3x que já estava
+# escrita em $PLANOS_DEFINICAO.
+check "a tabela de pacotes mora no estado.php" "1" \
+  "$(grep -c 'PACOTES_SALDO_EXTRA = \[' "$EST")"
+check "e não duplicada no polaris.php"         "0" \
+  "$(grep -c 'PACOTES_SALDO_EXTRA = \[' "$PHP")"
+MARGENS="$(php -r '
+  define("POLARIS_SECRETS_DIR", sys_get_temp_dir() . "/polaris-teste-pac");
+  @mkdir(POLARIS_SECRETS_DIR, 0700, true);
+  require_once $argv[1];
+  $fora = 0;
+  foreach ($PACOTES_SALDO_EXTRA as $id => $p) {
+    $mult = $p["brl"] / ($p["usd"] * COTACAO_USD_BRL);
+    if ($mult < 2.5 || $mult > 3.5) $fora++;
+  }
+  echo $fora;
+' "$EST")"
+check "todo pacote fica entre 2,5x e 3,5x o custo" "0" "$MARGENS"
+
+echo ""
+echo "=== O crédito segue o que foi PAGO, nunca o que foi pedido ==="
+# Esta é a trava que impede alguém pedir o pacote grande e pagar R$ 1.
+# O casamento é entre a tabela e o transaction_amount que a própria
+# MercadoPago confirmou ter recebido.
+DECIDE="$(php -r '
+  define("POLARIS_SECRETS_DIR", sys_get_temp_dir() . "/polaris-teste-pac2");
+  @mkdir(POLARIS_SECRETS_DIR, 0700, true);
+  require_once $argv[1];
+  $r = [];
+  foreach ([[19.90,"p20"], [99.90,"p100"], [1.00,"NENHUM"], [20.00,"NENHUM"]] as [$v,$esp]) {
+    [$id,] = polaris_pacote_saldo_por_valor($v);
+    $r[] = (($id ?: "NENHUM") === $esp) ? "ok" : "ERRO($v)";
+  }
+  echo implode(",", $r);
+' "$EST")"
+check "R\$19,90→p20, R\$99,90→p100, R\$1 e R\$20 não batem" "ok,ok,ok,ok" "$DECIDE"
+check "o webhook recusa recarga sem pacote"     "1" \
+  "$(grep -c 'mp_recarga_sem_pacote' "$CON")"
+check "e credita o valor DECLARADO na tabela"   "1" \
+  "$(grep -c '\$creditoUsd = (float) \$pacotePago\[.usd.\];' "$CON")"
+check "compra de plano segue pela conversão"    "1" \
+  "$(grep -c '\$creditoUsd = polaris_brl_para_usd(\$valorPago);' "$CON")"
+# 'saldo:<id>' no lugar do plano faz duas coisas: marca a recarga E
+# garante que polaris_atualizar_plano_usuario recuse — ele confere contra
+# a lista de planos válidos. Recarga nunca muda o plano de ninguém.
+check "a marca da recarga não é um plano válido" "sim" \
+  "$(php -r '
+     preg_match("/\\\$PLANOS_DEFINICAO = \\[.*?\\n\\];/s", file_get_contents($argv[1]), $m);
+     eval($m[0]);
+     echo array_key_exists("saldo:p20", $PLANOS_DEFINICAO) ? "NAO" : "sim";
+   ' "$PHP")"
+
+echo ""
+echo "=== A ação não move dinheiro — ela pede ==="
+# A segurança aqui não é uma trava, é o desenho: comprar_saldo_extra cria
+# uma cobrança que a pessoa vai pagar no banco. Não existe caminho em que
+# falar com o Polaris debite algo. Por isso não precisa ser só-admin.
+#
+# O bloco é extraído UMA vez, e a primeira conferência é que ele não veio
+# vazio. A versão anterior deste teste tinha o awk com aspas erradas: ele
+# errava, devolvia nada, e os dois checks que esperavam ZERO passavam com
+# o medidor quebrado. Passe falso é pior que falha — falha avisa.
+BLOCO_COMPRA="$(awk "/=== 'comprar_saldo_extra'/,/^}$/" "$PHP")"
+BLOCO_LEITURA="$(awk "/=== 'meu_saldo_extra'/,/^}$/" "$PHP")"
+check "o medidor achou o bloco da compra"  "sim" \
+  "$([ -n "$BLOCO_COMPRA" ] && echo sim || echo "NAO — o awk nao pegou nada")"
+check "e o bloco da leitura"               "sim" \
+  "$([ -n "$BLOCO_LEITURA" ] && echo sim || echo "NAO — o awk nao pegou nada")"
+check "comprar_saldo_extra NÃO credita nada" "0" \
+  "$(printf '%s' "$BLOCO_COMPRA" | grep -c 'polaris_adicionar_saldo_extra')"
+check "ela só gera o Pix"                    "1" \
+  "$(printf '%s' "$BLOCO_COMPRA" | grep -c 'polaris_mp_criar_pagamento_pix')"
+check "e registra que não creditou"          "1" \
+  "$(grep -c 'NAO creditou nada; quem credita e o webhook' "$PHP")"
+check "meu_saldo_extra é leitura pura"       "0" \
+  "$(printf '%s' "$BLOCO_LEITURA" | grep -cE 'adicionar_saldo_extra|usar_saldo_extra')"
+
+echo "=== A tela oferece, e não mente sobre o que o QR significa ==="
+check "os pacotes viram botão"                  "1" \
+  "$(grep -c 'recarga.pacotes.map' "$FONTE")"
+check "o QR diz que NÃO é confirmação"          "1" \
+  "$(grep -c 'Esta tela não confirma nada' "$FONTE")"
+check "e explica que o saldo entra sozinho"     "1" \
+  "$(grep -c 'entra sozinho' "$FONTE")"
+# A mensagem de limite mandava falar com o admin. Agora há um caminho de
+# dois toques na própria tela — mandar esperar por outra pessoa virou
+# instrução errada.
+check "nenhuma mensagem manda pedir recarga ao admin" "0" \
+  "$(grep -c 'admin pra recarregar' "$PHP")"
+# Cinco, como o nome_do_dono_test já tinha medido: conversa (teto do
+# mês), conversa (teto do dia), o catálogo de frases, imagem e vídeo.
+# Contei três de cabeça. Segunda vez que erro esta mesma contagem.
+check "e elas apontam pro caminho que existe"   "5" \
+  "$(grep -c 'recarregar agora em Saldo → Meu plano\|recarrega agora em Saldo → Meu plano' "$PHP")"
+
 resumo "Saldo extra"

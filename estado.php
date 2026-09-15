@@ -202,3 +202,51 @@ function polaris_brl_para_usd($valorReais) {
     if ($cotacao <= 0) return 0.0; // cotação inválida no config: não credita nada
     return round(((float) $valorReais) / $cotacao, 4);
 }
+
+// ============================================================
+// PACOTES DE SALDO EXTRA — a tabela de preço da recarga.
+// ============================================================
+// Mora aqui pelo MESMO motivo da cotação logo acima: o webhook da
+// MercadoPago entra por conectores.php, que não inclui o polaris.php. A
+// tabela precisa ser lida pelos dois — o polaris.php pra oferecer, o
+// conectores.php pra creditar.
+//
+// POR QUE O CRÉDITO É DECLARADO E NÃO DERIVADO DO VALOR PAGO
+// polaris_brl_para_usd() converte com fidelidade: R$ 19,90 vira US$ 3,90,
+// que custa exatamente R$ 19,90 pra servir. Margem zero. Isso está certo
+// COMO CONVERSÃO e errado COMO PREÇO — conversão fiel é break-even, e
+// break-even não é preço, é custo.
+//
+// A regra de preço do produto já estava escrita em $PLANOS_DEFINICAO:
+// cobrar cerca de 3x o custo típico. Estes pacotes seguem a mesma régua,
+// com desconto leve por volume, e por isso cada um DECLARA quanto de
+// dólar entrega. O webhook credita o valor declarado aqui, nunca uma
+// conta feita em cima do que chegou.
+//
+// E nunca, em hipótese nenhuma, credita valor mandado pelo cliente: ele
+// casa o que a MercadoPago confirmou que recebeu (transaction_amount)
+// com o preço desta tabela. Se não bater, não credita.
+if (!isset($PACOTES_SALDO_EXTRA)) {
+    $PACOTES_SALDO_EXTRA = [
+        // id     preço em real   crédito em dólar   como explicar pra quem compra
+        'p20'  => ['brl' => 19.90, 'usd' => 1.30, 'nome' => 'Recarga pequena'],
+        'p50'  => ['brl' => 49.90, 'usd' => 3.50, 'nome' => 'Recarga média'],
+        'p100' => ['brl' => 99.90, 'usd' => 7.20, 'nome' => 'Recarga grande'],
+    ];
+}
+
+// Acha o pacote pelo VALOR QUE A MERCADOPAGO CONFIRMOU ter recebido.
+// A tolerância de um centavo existe porque valor em ponto flutuante
+// vindo de JSON não volta exatamente igual ao que saiu — comparar com
+// === reprovaria um pagamento legítimo, e recusar dinheiro de quem pagou
+// certo é pior defeito que aceitar um centavo de diferença.
+function polaris_pacote_saldo_por_valor($valorReais) {
+    global $PACOTES_SALDO_EXTRA;
+    foreach ($PACOTES_SALDO_EXTRA as $id => $pac) {
+        if (abs(((float) $valorReais) - $pac['brl']) < 0.011) {
+            return [$id, $pac];
+        }
+    }
+    return [null, null];
+}
+

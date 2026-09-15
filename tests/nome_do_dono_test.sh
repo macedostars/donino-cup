@@ -70,11 +70,22 @@ echo "=== O papel substituiu a pessoa, não sumiu ==="
 # Trocar o nome por nada deixaria "fala com pra recarregar". A troca certa
 # preserva a frase inteira — o usuário tem que continuar sabendo A QUEM
 # recorrer.
-# Cinco, não quatro: conversa (teto do mês), conversa (teto do dia),
-# a do catálogo de frases, imagem e vídeo. Contei quatro de cabeça e o
-# teste me corrigiu — que é o trabalho dele.
-check "as mensagens de limite mandam falar com o admin" "5" \
-  "$(grep -c 'fala com o admin pra recarregar\|Fala com o admin pra recarregar' "$RAIZ/polaris.php")"
+# ESTA CONFERÊNCIA MUDOU DE ALVO EM 15/09, E O MOTIVO IMPORTA.
+#
+# Ela exigia que as cinco mensagens de limite mandassem "falar com o
+# admin pra recarregar". Isso estava certo enquanto recarregar dependia
+# mesmo de outra pessoa. Quando a compra de saldo extra entrou, passou a
+# existir um caminho de dois toques na própria tela — e mandar a pessoa
+# esperar por alguém virou instrução errada.
+#
+# O que este teste protege continua sendo o mesmo: que a troca do nome
+# pelo papel não tenha apagado a saída. Antes a saída era "procure o
+# admin"; agora é "recarregue aqui". O que não pode acontecer é a frase
+# ficar sem saída nenhuma.
+check "as mensagens de limite apontam uma saída" "5" \
+  "$(grep -c 'recarregar agora em Saldo → Meu plano\|recarrega agora em Saldo → Meu plano' "$RAIZ/polaris.php")"
+check "e nenhuma manda mais esperar pelo admin" "0" \
+  "$(grep -c 'admin pra recarregar' "$RAIZ/polaris.php")"
 check "e as de recurso bloqueado também"                "4" \
   "$(grep -c 'Fala com o admin se precisar desse recurso' "$RAIZ/polaris.php")"
 check "o item de menu fala do papel"                    "1" \

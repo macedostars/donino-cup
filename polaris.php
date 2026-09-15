@@ -5866,6 +5866,95 @@ function polaris_usuario_tem_area($infoUsuario, $area) {
 // permissão de área pra ver. Quem não tem a área nem recebe o item nesta
 // resposta — o item não fica "escondido" no frontend, ele simplesmente
 // nunca chega até lá. ---
+// --- SALDO EXTRA: ver o que eu tenho e o que dá pra comprar.
+// Leitura pura. Não muda nada, não cobra nada, e por isso é segura de
+// responder por voz ("Polaris, quanto eu tenho de saldo?").
+//
+// Só devolve o do dono do token. Não aceita 'usuario' no corpo: quem
+// quer ver o de outro usa o painel de admin, que já confere permissão.
+if (($body['acao'] ?? '') === 'meu_saldo_extra') {
+    $saldoMeu = (float) polaris_saldo_extra_de($currentUserSlug);
+    $pacotesResp = [];
+    foreach ($PACOTES_SALDO_EXTRA as $idPac => $pac) {
+        $pacotesResp[] = [
+            'id' => $idPac,
+            'nome' => $pac['nome'],
+            'brl' => $pac['brl'],
+            'usd' => $pac['usd'],
+        ];
+    }
+    echo json_encode([
+        'ok' => true,
+        'saldo_usd' => round($saldoMeu, 4),
+        'saldo_brl' => round($saldoMeu * COTACAO_USD_BRL, 2),
+        'pacotes' => $pacotesResp,
+    ]);
+    exit;
+}
+
+// --- Comprar uma recarga. Gera o Pix e devolve o QR; NÃO credita nada.
+//
+// A SEGURANÇA AQUI NÃO É UMA TRAVA, É O DESENHO.
+// Esta ação não move dinheiro: ela cria uma cobrança que a pessoa
+// precisa ir pagar no banco dela. Não existe caminho em que falar com o
+// Polaris debite alguma coisa — nem por voz, nem por texto, nem por
+// engano. Quem credita é o webhook, e só depois de a MercadoPago
+// confirmar o pagamento aprovado.
+//
+// Por isso ela é aberta a qualquer pessoa autenticada, e não só ao
+// admin: gerar a própria cobrança é o oposto de um poder perigoso.
+if (($body['acao'] ?? '') === 'comprar_saldo_extra') {
+    $idPacote = trim((string) ($body['pacote'] ?? ''));
+    if (!isset($PACOTES_SALDO_EXTRA[$idPacote])) {
+        echo json_encode(['ok' => false, 'erro' => 'Escolha uma das recargas disponíveis.']);
+        exit;
+    }
+    $pac = $PACOTES_SALDO_EXTRA[$idPacote];
+
+    // O e-mail é da MercadoPago, não nosso: é pra onde ela manda o
+    // comprovante. Sem ele a cobrança nem nasce.
+    $emailCobranca = trim((string) ($body['email'] ?? ($currentUser['email'] ?? '')));
+    if ($emailCobranca === '' || !filter_var($emailCobranca, FILTER_VALIDATE_EMAIL)) {
+        echo json_encode(['ok' => false, 'erro' => 'Informe um e-mail válido — é pra onde a MercadoPago manda o comprovante.']);
+        exit;
+    }
+
+    if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+    require_once __DIR__ . '/conectores.php';
+
+    // O 'saldo:<id>' vai no lugar do plano dentro do external_reference.
+    // Isso faz DUAS coisas de uma vez: diz ao webhook que é recarga, e
+    // garante que polaris_atualizar_plano_usuario RECUSE esse valor (ele
+    // confere contra a lista de planos válidos), então uma recarga nunca
+    // muda o plano de ninguém por acidente.
+    $resultado = polaris_mp_criar_pagamento_pix(
+        $currentUserSlug,
+        'saldo:' . $idPacote,
+        $pac['brl'],
+        'StarsPolaris — ' . $pac['nome'] . ' (US$ ' . number_format($pac['usd'], 2, ',', '.') . ' de saldo extra)',
+        $emailCobranca
+    );
+
+    polaris_registrar_auditoria($currentUserSlug, 'comprar_saldo_extra',
+        "Gerou cobranca de {$idPacote} (R\$ " . number_format($pac['brl'], 2, ',', '.') . " -> US\$ " . number_format($pac['usd'], 2, ',', '.') . "). NAO creditou nada; quem credita e o webhook.");
+
+    if (empty($resultado['ok'])) {
+        echo json_encode(['ok' => false, 'erro' => $resultado['erro'] ?? 'Não consegui gerar a cobrança agora.']);
+        exit;
+    }
+    echo json_encode([
+        'ok' => true,
+        'pacote' => $idPacote,
+        'brl' => $pac['brl'],
+        'usd' => $pac['usd'],
+        'payment_id' => $resultado['payment_id'] ?? null,
+        'qr_code_copia_cola' => $resultado['qr_code_copia_cola'] ?? null,
+        'qr_code_base64' => $resultado['qr_code_base64'] ?? null,
+        'expira_em' => $resultado['expira_em'] ?? null,
+    ]);
+    exit;
+}
+
 if (($body['acao'] ?? '') === 'guias_disponiveis') {
     $guiasResp = [];
     foreach (polaris_catalogo_guias() as $slugGuia => $infoGuia) {
@@ -6487,7 +6576,7 @@ if (($body['acao'] ?? '') === 'gerar_voz') {
     // (cada resposta é diferente) NUNCA entra aqui — só o catálogo
     // explícito abaixo, comparação exata, não parecida.
     $FRASES_FIXAS_VOZ_CACHE = [
-        'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. Fala com o admin pra recarregar.',
+        'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. Dá pra recarregar agora em Saldo → Meu plano, ou esperar até amanhã.',
         'Isso que você trouxe é importante, e eu quero que você converse sobre isso com um adulto de confiança agora — seus pais, um professor, ou alguém da sua família. Você não precisa passar por isso sozinho(a). Se precisar falar com alguém agora, o CVV (Centro de Valorização da Vida) atende de graça, 24h, pelo telefone 188 — não precisa ser uma emergência pra ligar.',
         'Vamos falar sobre outra coisa? Isso não é algo que eu posso conversar aqui.',
         'Esse recurso não está disponível nessa conta. Se quiser uma imagem pra algo do colégio, pede pra um adulto responsável te ajudar.',
@@ -8289,7 +8378,7 @@ if (!$currentUserIsAdmin) {
         if (!polaris_usar_saldo_extra($currentUserSlug, 0.01)) {
             echo json_encode([
                 'reply' => 'Chegamos no limite de uso deste mês, e você não tem saldo extra pra continuar. '
-                         . 'Ele vira de novo no dia 1º — ou fala com o admin pra recarregar antes disso.',
+                         . 'Ele vira de novo no dia 1º — ou você recarrega agora em Saldo → Meu plano.',
                 'cost_today_usd' => round($gastoHojeUsuario, 4),
                 'cost_month_usd' => round($gastoMesUsuario, 4),
             ]);
@@ -8301,7 +8390,7 @@ if (!$currentUserIsAdmin) {
         if (!polaris_usar_saldo_extra($currentUserSlug, 0.01)) {
             echo json_encode([
                 'reply' => 'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. '
-                         . 'Ele vira de novo amanhã — ou fala com o admin pra recarregar.',
+                         . 'Ele vira de novo amanhã — ou você recarrega agora em Saldo → Meu plano.',
                 'cost_today_usd' => round($gastoHojeUsuario, 4),
                 'cost_month_usd' => round($gastoMesUsuario, 4),
             ]);
@@ -8369,7 +8458,7 @@ if ($temInequivoco || ($temAmbiguo && $temTipoImg)) {
         }
         if ($gastoHojeImg >= $limiteDiarioUsuario) {
             if (!polaris_usar_saldo_extra($currentUserSlug, IMAGE_GEN_COST_USD)) {
-                echo json_encode(['reply' => 'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. Fala com o admin pra recarregar.', 'cost_today_usd' => round($gastoHojeImg, 4)]);
+                echo json_encode(['reply' => 'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. Dá pra recarregar agora em Saldo → Meu plano, ou esperar até amanhã.', 'cost_today_usd' => round($gastoHojeImg, 4)]);
                 exit;
             }
         }
@@ -8547,7 +8636,7 @@ if (($temInequivocoVideo || ($temAmbiguo && $temTipoVideo)) && !($temInequivoco 
         }
         if ($gastoHojeVid >= $limiteDiarioUsuario) {
             if (!polaris_usar_saldo_extra($currentUserSlug, VIDEO_GEN_COST_FAST_USD)) {
-                echo json_encode(['reply' => 'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. Fala com o admin pra recarregar.', 'cost_today_usd' => round($gastoHojeVid, 4)]);
+                echo json_encode(['reply' => 'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. Dá pra recarregar agora em Saldo → Meu plano, ou esperar até amanhã.', 'cost_today_usd' => round($gastoHojeVid, 4)]);
                 exit;
             }
         }

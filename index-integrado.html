@@ -5512,6 +5512,14 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
   };
 
   const [meuPlano, setMeuPlano] = useState(null);
+  // Recarga de saldo extra. O 'cobranca' guarda o Pix gerado — ele NÃO
+  // é prova de pagamento: quem credita é o webhook, quando a MercadoPago
+  // confirmar. A tela diz isso com todas as letras pra ninguém achar que
+  // ver o QR já resolveu.
+  const [recarga, setRecarga] = useState(null);      // catálogo de pacotes
+  const [comprandoPacote, setComprandoPacote] = useState(null);
+  const [cobranca, setCobranca] = useState(null);
+  const [erroRecarga, setErroRecarga] = useState("");
   const [pedindoPlano, setPedindoPlano] = useState(null); // slug do plano em pedido, pra desabilitar o botão certo
   const [pedidoPlanoMsg, setPedidoPlanoMsg] = useState("");
   const abrirMeuPlano = async () => {
@@ -5528,10 +5536,44 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
       const data = await polarisJson(resp);
       if (!resp.ok) throw new Error(data.error || "Falha ao carregar plano");
       setMeuPlano(data);
+      // O catálogo de recargas vem numa chamada própria, e o erro dela
+      // NÃO derruba a tela: quem veio ver o plano tem que ver o plano
+      // mesmo que a tabela de preço não carregue.
+      try {
+        const r2 = await fetch(POLARIS_API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+          body: JSON.stringify({ acao: "meu_saldo_extra" }),
+        });
+        const d2 = await polarisJson(r2);
+        if (d2 && d2.ok) setRecarga(d2);
+      } catch (e2) { /* a tela do plano continua de pé sem o catálogo */ }
     } catch (e) {
       setErroHistorico("Não foi possível carregar seu plano agora.");
     } finally {
       setCarregando(false);
+    }
+  };
+  // Gera a cobrança. NÃO debita nada de ninguém — cria um Pix que a
+  // pessoa vai pagar no banco dela. Por isso não tem confirmação
+  // digitada: não há o que confirmar, o dinheiro só sai se ela pagar.
+  const comprarRecarga = async (idPacote) => {
+    setComprandoPacote(idPacote);
+    setErroRecarga("");
+    setCobranca(null);
+    try {
+      const resp = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify({ acao: "comprar_saldo_extra", pacote: idPacote }),
+      });
+      const data = await polarisJson(resp);
+      if (!data.ok) { setErroRecarga(data.erro || "Não consegui gerar a cobrança agora."); return; }
+      setCobranca(data);
+    } catch (e) {
+      setErroRecarga(e.message || "Não consegui falar com o servidor.");
+    } finally {
+      setComprandoPacote(null);
     }
   };
   const solicitarMudancaPlano = async (planoDesejado) => {
@@ -7141,6 +7183,70 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
                   {!meuPlano.admin && meuPlano.saldo_extra_usd > 0 && (
                     <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.success, marginTop: T.esp.md }}>
                       Saldo extra: US$ {meuPlano.saldo_extra_usd?.toFixed(2)} (cerca de {fmtBRL(meuPlano.saldo_extra_brl)}) — continua valendo depois que o limite estoura
+                    </div>
+                  )}
+                  {/* RECARGA. O saldo extra existia no código desde sempre,
+                      com carteira, trava de concorrência e webhook — e não
+                      havia preço nem jeito de comprar. Função pronta que
+                      ninguém alcança é trabalho parado. */}
+                  {!meuPlano.admin && recarga && Array.isArray(recarga.pacotes) && recarga.pacotes.length > 0 && (
+                    <div style={{ marginTop: T.esp.lg, borderTop: `1px solid ${T.border}`, paddingTop: T.esp.lg }}>
+                      <div style={{ fontSize: T.tam.sm, fontWeight: 600, marginBottom: T.esp.xs }}>Recarregar saldo extra</div>
+                      <div style={{ fontSize: T.tam.sm, color: T.muted, marginBottom: T.esp.md }}>
+                        Saldo extra não reseta. Ele fica guardado e só é usado quando o limite do dia ou do mês estoura.
+                      </div>
+                      <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap" }}>
+                        {recarga.pacotes.map((p) => (
+                          <button key={p.id} onClick={() => comprarRecarga(p.id)} disabled={comprandoPacote !== null}
+                                  style={{ flex: "1 1 150px", minWidth: 0, textAlign: "left", background: "none",
+                                           border: `1px solid ${T.border}`, borderRadius: T.raio.md,
+                                           padding: `${T.esp.md}px ${T.esp.md}px`, color: T.text,
+                                           cursor: comprandoPacote !== null ? "wait" : "pointer", minHeight: ALVO }}>
+                            <div style={{ fontSize: T.tam.sm, fontWeight: 600 }}>{p.nome}</div>
+                            <div className="polaris-mono" style={{ fontSize: T.tam.md, color: T.accent, marginTop: 2 }}>
+                              {comprandoPacote === p.id ? "gerando…" : fmtBRL(p.brl)}
+                            </div>
+                            <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, marginTop: 2 }}>
+                              US$ {Number(p.usd).toFixed(2)} de saldo
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                      {erroRecarga && (
+                        <div role="alert" style={{ marginTop: T.esp.md, fontSize: T.tam.sm, color: T.error }}>{erroRecarga}</div>
+                      )}
+                      {/* O QR não é recibo. Esta distinção é o ponto todo do
+                          bloco: a pessoa vê um código bonito na tela e acha
+                          que acabou. Só o webhook credita, e só depois da
+                          MercadoPago confirmar. */}
+                      {cobranca && (
+                        <div style={{ marginTop: T.esp.md, border: `1px solid ${T.accent}`, borderRadius: T.raio.md, padding: T.esp.md }}>
+                          <div style={{ fontSize: T.tam.sm, fontWeight: 600, marginBottom: T.esp.xs }}>
+                            Pix de {fmtBRL(cobranca.brl)} gerado
+                          </div>
+                          <div style={{ fontSize: T.tam.sm, color: T.muted, marginBottom: T.esp.md }}>
+                            Pague no seu banco. O saldo de US$ {Number(cobranca.usd).toFixed(2)} entra sozinho
+                            quando o pagamento for confirmado — pode levar alguns minutos. Esta tela não confirma nada.
+                          </div>
+                          {cobranca.qr_code_base64 && (
+                            <img src={`data:image/png;base64,${cobranca.qr_code_base64}`} alt="QR code do Pix"
+                                 style={{ width: 180, height: 180, maxWidth: "100%", display: "block", marginBottom: T.esp.md }} />
+                          )}
+                          {cobranca.qr_code_copia_cola && (
+                            <div>
+                              <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, marginBottom: T.esp.xs }}>copia e cola:</div>
+                              <div className="polaris-mono" style={{ fontSize: T.tam.xs, wordBreak: "break-all", color: T.muted, marginBottom: T.esp.sm }}>
+                                {cobranca.qr_code_copia_cola}
+                              </div>
+                              <button onClick={() => navigator.clipboard && navigator.clipboard.writeText(cobranca.qr_code_copia_cola)}
+                                      style={{ background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.sm,
+                                               padding: "6px 12px", color: T.accent, cursor: "pointer", fontSize: T.tam.sm, minHeight: ALVO }}>
+                                Copiar código
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                   <div style={{ display: "flex", gap: T.esp.md, marginTop: T.esp.md, flexWrap: "wrap" }}>

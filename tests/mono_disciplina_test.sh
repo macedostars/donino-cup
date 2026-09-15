@@ -90,7 +90,16 @@ echo "  (usos hoje: ${USOS})"
 # Nenhum candidato precisou sair desta vez: o texto explicativo do saldo
 # ("continua valendo depois que o limite estoura") entrou como frase
 # comum desde a primeira escrita, não como mono.
-check "no máximo 473 usos" "sim" "$([ "$USOS" -le 473 ] && echo sim || echo nao)"
+#
+# 473 -> 477 em 15/09, pela compra de saldo extra. Quatro usos, os quatro
+# dado puro: o preço de cada pacote (`R$ 49,90`), a linha do crédito
+# (`US$ 3.50 de saldo`), o rótulo `copia e cola:` e o próprio código do
+# Pix — que é um identificador de 100 e poucos caracteres, o caso mais
+# literal de "isto é dado, não é frase" que a régua descreve.
+#
+# O texto explicativo do bloco ("Saldo extra não reseta...") e o aviso de
+# que o QR não confirma nada entraram como frase comum, não como mono.
+check "no máximo 477 usos" "sim" "$([ "$USOS" -le 477 ] && echo sim || echo nao)"
 
 echo ""
 echo "=== E o que É dado continua em monoespaçada ==="
