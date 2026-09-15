@@ -55,6 +55,12 @@ const CONTEUDO = [
   ['polaris.php',                      'api/polaris.php',                  'raiz E 3.0'],
   ['estado.php',                       'api/estado.php',                   'raiz E 3.0'],
   ['conectores.php',                   'api/conectores.php',               'raiz E 3.0'],
+  // MIGRACAO DE UMA VEZ SO, e o unico arquivo do pacote que se apaga
+  // depois de usar. Vai para a MESMA pasta do config, fora do webroot:
+  // ele mexe em saldo, e arquivo que mexe em dinheiro nao mora onde o
+  // navegador alcanca. Ele proprio se recusa a rodar por HTTP, mas
+  // defesa em profundidade e nao confiar so na propria trava.
+  ['migrar-saldo-para-usd.php',        'migrar-saldo-para-usd.php',        'polaris-secrets/ (FORA do site) — rode e apague'],
   // Dependência de TEMPO DE EXECUÇÃO, não de require: o polaris.php roda
   // este arquivo com proc_open, num sandbox (open_basedir, disable_functions,
   // allow_url_fopen=0, ulimit). Faltando ele, polaris_sandbox_conector()
@@ -577,14 +583,53 @@ leia.push(acervoN === null
   ? '> Este pacote nao leva catalogo de acervo — rode o gerador de uma maquina com saida pra archive.org.'
   : `> Este pacote leva ${acervoN} titulo(s) no acervo.`);
 leia.push('');
-leia.push('## 2. O que TEM que ja estar no servidor');
+// --- A MIGRACAO DA MOEDA. Este bloco existe porque o conserto de 15/09
+// mudou a UNIDADE de um arquivo que ja esta gravado no servidor, e
+// conserto que depende de alguem lembrar de rodar um script nao e
+// conserto: e uma armadilha com data marcada. ---
+leia.push('## 2. ANTES DE TUDO: a migracao do saldo extra');
+leia.push('');
+leia.push('**So precisa fazer isto UMA VEZ, e so se voce ja subiu uma versao anterior a 15/09/2026.**');
+leia.push('Se este e o primeiro pacote que voce sobe, pule para a secao 3.');
+leia.push('');
+leia.push('Ate 15/09 o saldo extra era CREDITADO em real (o webhook da MercadoPago');
+leia.push('gravava o valor pago) e GASTO em dolar (e em dolar que a Anthropic e a');
+leia.push('OpenAI cobram). Nao havia conversao entre os dois lados: uma unidade');
+leia.push('nascia valendo R$ 1,00 e morria valendo US$ 1,00 — 5,1x a mais de uso');
+leia.push('liberado do que entrou de dinheiro.');
+leia.push('');
+leia.push('O codigo deste pacote ja credita em dolar. Mas o que **ja esta gravado**');
+leia.push('continua sendo numero de real sendo gasto como dolar. O vazamento');
+leia.push('sobrevive nos saldos antigos ate esta passagem rodar.');
+leia.push('');
+leia.push('1. Suba `migrar-saldo-para-usd.php` para a pasta `polaris-secrets/`,');
+leia.push('   a MESMA do config — **nao** para dentro do site.');
+leia.push('2. Abra o Terminal do cPanel (ou SSH) e rode o ENSAIO primeiro:');
+leia.push('');
+leia.push('       php migrar-saldo-para-usd.php polaris-secrets/saldos-extra.json');
+leia.push('');
+leia.push('   Ele mostra o que faria e **nao escreve nada**. Se disser que o arquivo');
+leia.push('   nao existe, esta certo: quer dizer que ninguem tem saldo e acabou aqui.');
+leia.push('3. Se a lista fizer sentido, rode de verdade:');
+leia.push('');
+leia.push('       php migrar-saldo-para-usd.php polaris-secrets/saldos-extra.json --aplicar');
+leia.push('');
+leia.push('   Ele guarda copia do original antes de escrever, e rodar duas vezes');
+leia.push('   **nao** divide duas vezes — ele carimba o arquivo e se recusa.');
+leia.push('4. **Apague o script do servidor.**');
+leia.push('');
+leia.push('> Se abrir esse arquivo no navegador por engano, ele responde 403 e nao');
+leia.push('> mostra o saldo de ninguem. Mas ele nao tem por que estar onde o');
+leia.push('> navegador alcanca.');
+leia.push('');
+leia.push('## 3. O que TEM que ja estar no servidor');
 leia.push('');
 leia.push('Nao vai no pacote por peso. Se algum destes faltar, o app sobe quebrado');
 leia.push('e o erro nao aparece no upload — aparece na cara do usuario.');
 leia.push('');
 for (const d of declarados) leia.push(`- [ ] \`${d}\``);
 leia.push('');
-leia.push('## 3. Conferencia, um teste por vez');
+leia.push('## 4. Conferencia, um teste por vez');
 leia.push('');
 leia.push('Cada item e uma coisa so, com um resultado observavel. Se um falhar,');
 leia.push('pare nele: os de baixo dependem dos de cima.');
@@ -594,6 +639,7 @@ const passos = [
   ['A versao certa subiu', 'Abra `SEU-SITE/index.html` e olhe o rodape, sem entrar.', `Deve dizer \`${versaoPhp} · build ${HOJE_ISO}\`. Data diferente = arquivo antigo no ar.`],
   ['A tela abre', 'Na mesma pagina, sem fazer login.', 'A tela de entrada aparece inteira. Se ficar em "Carregando…", abra o console do navegador — quase sempre e o index.html que nao subiu completo.'],
   ['Entrar funciona', 'Entre com o seu token.', 'Cai no Painel. Token errado tem que ser recusado pelo servidor, nao aceito pela tela.'],
+  ['O saldo extra fala em dolar', 'Menu → Saldo → "Meu plano" → "Ver plano".', 'Se voce tem saldo, a linha diz `Saldo extra: US$ x,xx (cerca de R$ y,yy)` — com as DUAS moedas. So `R$` ali significa que o index.html antigo ficou no ar, e a conta que a pessoa faz na cabeca vai sair 5x errada.'],
   ['O preco aparece', 'Menu → busca (Ctrl K) → "Meu plano".', 'O plano atual mostra o valor em real logo abaixo do nome, e cada plano da lista mostra `R$ 39,90/mês`, `R$ 84,90/mês`, `R$ 139,90/mês`. O plano gratuito diz "Sem custo mensal" — nao um travessao.'],
   ['A landing abre', 'Abra `SEU-SITE/landing.html`.', 'As quatro imagens carregam (o urso no topo, o de seguranca, o de suporte e o simbolo do menu). Nenhum quadrado vazio.'],
   ['A landing leva ao funil', 'Na landing, clique em "Criar uma conta", volte, clique em "Assinar um plano", volte, clique em "Termo de Uso".', 'Levam a `/cadastro.php`, `/planos.html` e `/termos`. Nenhum recarrega a propria pagina — isso e o link morto voltando.'],
@@ -613,7 +659,7 @@ passos.forEach(([titulo, comoTestar, oQueEsperar], i) => {
   leia.push(`**Esperado:** ${oQueEsperar}`);
   leia.push('');
 });
-leia.push('## 4. O que este pacote NAO resolve');
+leia.push('## 5. O que este pacote NAO resolve');
 leia.push('');
 leia.push('- **Chaves reais.** O `config.php` fica fora do repositorio e fora do');
 leia.push('  pacote, de proposito. Chave de Mercado Pago, senha de app do Gmail e');

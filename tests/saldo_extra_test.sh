@@ -123,4 +123,49 @@ check "arquivo ausente: não inventa nada" "0" \
   "$([ -f "$TMP/nao-existe.json" ] && echo 1 || echo 0)"
 rm -rf "$TMP"
 
+echo ""
+echo "=== A migração roda ONDE o arquivo está ==="
+# A primeira versão desta migração era só Node. O arquivo mora em
+# polaris-secrets/ NO SERVIDOR, e cPanel compartilhado quase nunca tem
+# Node — ferramenta que não roda onde o arquivo está não conserta nada.
+PHPMIG="$RAIZ/migrar-saldo-para-usd.php"
+check "existe a versão PHP, que roda no servidor" "sim" \
+  "$([ -f "$PHPMIG" ] && echo sim || echo NAO)"
+# Ele mexe em dinheiro. Pelo navegador não roda e não mostra saldo.
+check "recusa rodar por HTTP"                     "1" \
+  "$(grep -c "PHP_SAPI !== 'cli'" "$PHPMIG")"
+check "e a cotação dela bate com a do servidor"   "sim" \
+  "$([ "$(grep -oP "(?<=^const COTACAO = )[0-9.]+" "$PHPMIG" | tr -d ';')" = "$A" ] && echo sim || echo NAO)"
+
+# Duas implementações da mesma conta divergem no dia em que alguém mexe
+# numa só. Esta conferência roda as DUAS no mesmo arquivo e compara.
+TMP2="$(mktemp -d)"
+echo '{"joao": 84.90, "maria": 20.00}' > "$TMP2/n.json"
+cp "$TMP2/n.json" "$TMP2/p.json"
+node "$MIG" "$TMP2/n.json" --aplicar >/dev/null 2>&1
+php "$PHPMIG" "$TMP2/p.json" --aplicar >/dev/null 2>&1
+check "Node e PHP convertem IGUAL" "sim" \
+  "$(php -r 'echo (json_decode(file_get_contents($argv[1]),true) == json_decode(file_get_contents($argv[2]),true)) ? "sim" : "NAO";' "$TMP2/n.json" "$TMP2/p.json")"
+rm -rf "$TMP2"
+
+echo ""
+echo "=== E o pacote leva a migração junto com o código ==="
+# Conserto que depende de alguém lembrar de rodar um script não é
+# conserto: é armadilha com data marcada. O código deste pacote credita
+# em dólar; o que já está gravado no servidor continua sendo real. Quem
+# sobe sem migrar mantém o vazamento e não tem como saber disso.
+PAC="$RAIZ/ferramentas/montar-pacote.js"
+check "o script vai no pacote"                    "1" \
+  "$(grep -c "\['migrar-saldo-para-usd.php'," "$PAC")"
+check "e vai FORA do webroot, junto do config"    "1" \
+  "$(grep -c "polaris-secrets/ (FORA do site) — rode e apague" "$PAC")"
+check "o LEIA tem a seção da migração"            "1" \
+  "$(grep -c "ANTES DE TUDO: a migracao do saldo extra" "$PAC")"
+check "manda fazer o ensaio antes de aplicar"     "1" \
+  "$(grep -c 'rode o ENSAIO primeiro' "$PAC")"
+check "e manda apagar o script depois"            "1" \
+  "$(grep -c 'Apague o script do servidor' "$PAC")"
+check "a conferência final olha a moeda na tela"  "1" \
+  "$(grep -c 'O saldo extra fala em dolar' "$PAC")"
+
 resumo "Saldo extra"
