@@ -344,12 +344,43 @@ function polaris_salvar_precadastros($dados) {
 // modelado desse tier, ~US$9/mês — exposição de pior caso desproporcional;
 // 2.20 fica em ~7.3x, dentro da faixa de 5x-8x pedida, e continua acima do
 // limite do Plus pra manter a hierarquia dos tiers).
+// --- 15/09/2026: DOIS TETOS VIRARAM TRÊS, E O DE VOZ PASSOU A SER DO PLANO.
+//
+// O QUE ESTAVA ERRADO
+// Existiam dois tetos diários por pessoa e só um deles morava aqui. O de
+// voz (LIMITE_DIARIO_VOZ_NAO_ADMIN) era US$0,50/dia GLOBAL, pra todo
+// mundo — inclusive o 'free'. Uma conta grátis podia consumir US$15/mês
+// de voz premium, R$76,50 de custo pra quem paga R$0,00. Não era decisão
+// de ninguém: era o campo não existir aqui, e cair no padrão global.
+//
+// A REGRA NÃO É NOVA, SÓ NUNCA TINHA SIDO APLICADA AO TOTAL
+// A nota logo acima já fixava a faixa de 5x a 8x o custo típico modelado,
+// quando o 'premium' caiu de 5,00 pra 2,20. Só que essa conta olhou o
+// teto de IA sozinho (2,20 x 30 / US$9 = 7,3x) e ignorou a voz. Somando
+// os dois, o premium estava em 9,0x, o pro em 12,0x e o plus em 13,6x —
+// os três fora da faixa que já tinha sido decidida. Aqui a faixa é
+// aplicada ao TOTAL, no meio dela: 6,5x.
+//
+// E ENTROU UM TETO MENSAL, QUE É O QUE FALTAVA
+// Teto diário protege contra um pico e não protege contra trinta dias
+// seguidos de uso alto. 'limite_mes' é o orçamento de verdade (IA + voz
+// somados); o diário continua sendo a trava de pico. Os dois juntos
+// fazem o mês NUNCA passar do orçamento, mesmo que todo dia seja cheio.
+//
+// Medido em 14/09, antes: a margem de cada plano zerava com 22% a 34% do
+// teto usado todo dia. Com o teto mensal, o pior mês passa a ser 6,5x o
+// típico em vez de 9x a 13,6x.
 $PLANOS_DEFINICAO = [
-    'free'    => ['limite' => 0.10, 'imagem' => false, 'video' => false, 'conectores' => false],
-    'pro'     => ['limite' => 0.50, 'imagem' => true,  'video' => false, 'conectores' => false],
-    'plus'    => ['limite' => 2.00, 'imagem' => true,  'video' => true,  'conectores' => true],
-    'premium' => ['limite' => 2.20, 'imagem' => true,  'video' => true,  'conectores' => true],
+    'free'    => ['limite' => 0.10, 'limite_voz' => 0.05, 'limite_mes' => 4.00,  'imagem' => false, 'video' => false, 'conectores' => false],
+    'pro'     => ['limite' => 0.50, 'limite_voz' => 0.12, 'limite_mes' => 16.25, 'imagem' => true,  'video' => false, 'conectores' => false],
+    'plus'    => ['limite' => 1.20, 'limite_voz' => 0.25, 'limite_mes' => 35.75, 'imagem' => true,  'video' => true,  'conectores' => true],
+    'premium' => ['limite' => 1.60, 'limite_voz' => 0.40, 'limite_mes' => 58.50, 'imagem' => true,  'video' => true,  'conectores' => true],
 ];
+// Em que porcentagem do teto a pessoa é avisada. Hoje o limite é uma
+// parede invisível: a pessoa bate e o serviço para, sem nunca ter sido
+// avisada. Isso é churn e é ticket de suporte, os dois evitáveis por uma
+// linha de texto na resposta.
+if (!defined('AVISO_TETO_PERCENTUAL')) { define('AVISO_TETO_PERCENTUAL', 0.70); }
 // Preço de venda fechado (BRL/mês, 11/08/2026) — 3× o custo típico
 // modelado de cada tier. Free nunca é vendido, sem entrada aqui de
 // propósito. Fonte da verdade usada como padrão em
@@ -6454,8 +6485,20 @@ if (($body['acao'] ?? '') === 'gerar_voz') {
     // chat/imagem/vídeo): perder a voz premium não impede continuar
     // conversando, então não há necessidade do escape valve.
     if (!$currentUserIsAdmin) {
+        // limite_voz agora VEM DO PLANO: polaris_aplicar_plano() preenche o
+        // campo a partir de $PLANOS_DEFINICAO, então esta linha não mudou e
+        // passou a respeitar o plano sozinha. O padrão global continua
+        // atrás, pra conta antiga que tenha o campo fixado à mão.
         $limiteVozUsuario = $currentUser['limite_voz'] ?? LIMITE_DIARIO_VOZ_NAO_ADMIN;
         $gastoVozHoje = polaris_gasto_hoje_provedor($currentUserSlug, 'elevenlabs_voz');
+        // A quarta porta. O orçamento do mês é IA + voz somados, então a
+        // voz também conta pra ele — e quem estourou o mês perde a voz
+        // premium até virar, caindo na voz do navegador sem quebrar nada.
+        if (polaris_teto_mes_estourado($currentUserSlug, $currentUser['limite_mes'] ?? null)) {
+            http_response_code(429);
+            echo json_encode(['ok' => false, 'error' => 'voz_limite_mensal_atingido']);
+            exit;
+        }
         if ($gastoVozHoje >= $limiteVozUsuario) {
             http_response_code(429);
             echo json_encode(['ok' => false, 'error' => 'voz_limite_diario_atingido', 'gasto_voz_hoje_usd' => round($gastoVozHoje, 4)]);
@@ -7381,25 +7424,94 @@ function polaris_track_cost($usage, $userSlug, $modeloUsado, $provedor = 'anthro
 
 // --- Registra um valor de custo (já calculado) pra um usuário, separado por
 // provedor (anthropic/openai/etc) — usado tanto pelo texto quanto pela imagem. ---
+// --- O PLANO DA PESSOA NO DIA EM QUE ELA GASTOU.
+//
+// POR QUE ISTO EXISTE, E POR QUE NÃO É PARÂMETRO
+// O cost.json sempre guardou dinheiro por pessoa e por provedor, mas não
+// em QUE PLANO a pessoa estava. Sem isso, olhar pra trás em 90 dias dá o
+// gasto por slug e nenhuma forma honesta de dizer "a mediana do Pro foi
+// X" — porque plano muda (polaris_atualizar_plano_usuario existe justo
+// pra isso), e o plano de hoje não era o plano de ontem.
+//
+// E dia gravado sem o carimbo NÃO tem como ser recarimbado depois. Por
+// isso isto entra antes da primeira pessoa usar, não quando o relatório
+// for pedido.
+//
+// A tentação era passar o plano como parâmetro de quem chama. Não fiz:
+// são sete pontos de chamada hoje, vai ter um oitavo, e quem escrever o
+// oitavo vai esquecer — que é a mesma doença das "duas listas separadas"
+// que este projeto já pagou três vezes nesta sessão. Resolvido aqui
+// dentro, ninguém pode esquecer.
+function polaris_plano_no_momento($slug) {
+    static $cache = [];
+    if (isset($cache[$slug])) return $cache[$slug];
+    $plano = 'pro'; // mesmo padrão documentado em polaris_aplicar_plano()
+    // O CARIMBO É METADADO; O DINHEIRO NÃO É.
+    //
+    // Esta função passou a ser chamada de dentro de polaris_registrar_custo,
+    // que é caminho de dinheiro. Isso pendurou a gravação do gasto numa
+    // dependência que ela nunca teve: a lista de pessoas, que lê quatro
+    // arquivos. Se essa leitura falhar, o gasto TEM que ser gravado assim
+    // mesmo — perder o carimbo custa uma linha de relatório, perder o
+    // lançamento custa dinheiro e ainda afrouxa o teto diário.
+    //
+    // Não é hipótese: a suíte de concorrência do estado quebrou na hora em
+    // que eu liguei as duas coisas, porque lá a lista de pessoas não
+    // existe. O teste estava certo e eu estava errado.
+    if (function_exists('polaris_todos_usuarios')) {
+        try {
+            foreach (polaris_todos_usuarios() as $info) {
+                if (($info['slug'] ?? '') === $slug) {
+                    // Admin não tem plano de verdade — tem acesso sem teto.
+                    // Marcar como 'premium' faria a mediana do Premium
+                    // mentir pra sempre, e justamente pra cima.
+                    $plano = !empty($info['admin']) ? 'admin' : ($info['plano'] ?? 'pro');
+                    break;
+                }
+            }
+        } catch (Throwable $e) {
+            // Fica no padrão. Silencioso de propósito: isto roda dentro de
+            // uma transação com trava de arquivo, e log aqui viraria ruído
+            // a cada lançamento se a causa fosse permanente.
+        }
+    }
+    $cache[$slug] = $plano;
+    return $plano;
+}
+
 function polaris_registrar_custo($userSlug, $valor, $provedor) {
     $today = date('Y-m-d');
+    $planoDaPessoa = polaris_plano_no_momento($userSlug);
     // Acumulador de gasto: ler, somar, gravar. Solto, duas chamadas de IA
     // simultâneas liam o mesmo total e gravavam a mesma soma — o gasto
     // registrado ficava MENOR que o gasto real, e o teto diário
     // (LIMITE_DIARIO_NAO_ADMIN) deixava passar mais do que devia. A conta da
     // API quem paga é o dono do sistema, então o lado seguro é contar tudo.
-    [, $totalDaPessoa] = polaris_json_transacao(COST_FILE, function ($costs) use ($today, $userSlug, $valor, $provedor) {
+    [, $totalDaPessoa] = polaris_json_transacao(COST_FILE, function ($costs) use ($today, $userSlug, $valor, $provedor, $planoDaPessoa) {
         // Estrutura: $costs[data]['total'], ['por_usuario'][slug] (total da pessoa),
         // e ['por_usuario_provedor'][slug][provedor] (separado por API)
         if (!isset($costs[$today]) || !is_array($costs[$today])) {
-            $costs[$today] = ['total' => 0, 'por_usuario' => [], 'por_usuario_provedor' => []];
+            $costs[$today] = ['total' => 0, 'por_usuario' => [], 'por_usuario_provedor' => [], 'plano_do_usuario' => []];
         }
         if (!isset($costs[$today]['por_usuario_provedor'])) $costs[$today]['por_usuario_provedor'] = [];
+
 
         $costs[$today]['total'] = ($costs[$today]['total'] ?? 0) + $valor;
         $costs[$today]['por_usuario'][$userSlug] = ($costs[$today]['por_usuario'][$userSlug] ?? 0) + $valor;
         $costs[$today]['por_usuario_provedor'][$userSlug][$provedor] =
             ($costs[$today]['por_usuario_provedor'][$userSlug][$provedor] ?? 0) + $valor;
+        // O carimbo. Grava o plano a cada lançamento, então o valor que
+        // fica é o do ÚLTIMO gasto daquele dia — troca de plano no meio do
+        // dia é rara, e quando acontece o dia inteiro conta pro plano novo,
+        // que é o lado conservador (o plano novo costuma ser o mais caro).
+        // Dia gravado ANTES deste carimbo existir não tem esta chave — e não
+        // precisa de defensiva: atribuir a um índice que não existe cria o
+        // array, em silêncio. (Eu tinha posto um isset() aqui dizendo que
+        // evitava um 500. Não evitava nada: tirei a linha e o teste passou
+        // igual. Aviso de índice indefinido em PHP sai na LEITURA, não na
+        // escrita. Linha morta com justificativa falsa é pior que linha
+        // nenhuma, porque o próximo leitor acredita nela.)
+        $costs[$today]['plano_do_usuario'][$userSlug] = $planoDaPessoa;
 
         // Mantém só os últimos 90 dias no arquivo
         if (count($costs) > 90) {
@@ -7414,6 +7526,40 @@ function polaris_registrar_custo($userSlug, $valor, $provedor) {
 // 'elevenlabs_voz') — usado pro teto diário de voz, que não pode competir
 // com o teto de mídia (ambos lêem o mesmo COST_FILE, só a comparação é
 // separada; nada de log paralelo). ---
+// --- O GASTO DO MÊS DE UMA PESSOA, E A TRAVA QUE USA ELE.
+//
+// POR QUE É FUNÇÃO, E NÃO O TRECHO REPETIDO EM CADA PORTA
+// O teto DIÁRIO está copiado em quatro lugares deste arquivo: conversa,
+// imagem, vídeo e voz. Cada cópia lê o COST_FILE do seu jeito. Quando eu
+// pus o teto mensal só na conversa, ele guardava uma porta de quatro — e
+// um vídeo custa US$0,80 a US$3,20 por geração, ou seja, a porta que eu
+// tinha deixado aberta era justamente a mais cara.
+//
+// É o mesmo defeito da porta única de estado, que este projeto já pagou:
+// regra aplicada em um escritor e não nos outros não é regra, é sorte.
+// Aqui a conta do mês existe uma vez só e as quatro portas chamam ela.
+function polaris_gasto_mes($userSlug) {
+    if (!file_exists(COST_FILE)) return 0.0;
+    $todos = polaris_json_ler(COST_FILE);
+    // O arquivo guarda os últimos 90 dias indexados por data, então o mês
+    // corrente é um prefixo — sem varrer nada além disso.
+    $prefixo = date('Y-m-');
+    $soma = 0.0;
+    foreach ($todos as $dia => $dados) {
+        if (strpos((string) $dia, $prefixo) !== 0) continue;
+        if (!is_array($dados)) continue;
+        $soma += $dados['por_usuario'][$userSlug] ?? 0;
+    }
+    return $soma;
+}
+
+// Plano sem 'limite_mes' (config antigo, conta com limite fixado à mão)
+// não é travado — o padrão é não inventar teto pra quem não tem um.
+function polaris_teto_mes_estourado($userSlug, $limiteMes) {
+    if ($limiteMes === null || $limiteMes <= 0) return false;
+    return polaris_gasto_mes($userSlug) >= $limiteMes;
+}
+
 function polaris_gasto_hoje_provedor($userSlug, $provedor) {
     if (!file_exists(COST_FILE)) return 0;
     $costs = polaris_json_ler(COST_FILE);
@@ -8038,8 +8184,15 @@ $modeloEscolhido = $profileContext ? CLAUDE_MODEL_SONNET : polaris_escolher_mode
 // Sem esse campo, usa o padrão geral (LIMITE_DIARIO_NAO_ADMIN).
 $limiteDiarioUsuario = $currentUser['limite'] ?? LIMITE_DIARIO_NAO_ADMIN;
 
+// O teto do MÊS, que é o orçamento de verdade. O diário sozinho não
+// protege contra trinta dias seguidos de uso alto — protege contra um
+// pico. Este soma tudo do mês corrente: IA e voz, todos os provedores.
+$limiteMesUsuario = $currentUser['limite_mes'] ?? null;
+$avisoTetoParaResposta = null;
+
 if (!$currentUserIsAdmin) {
     $gastoHojeUsuario = 0;
+    $gastoMesUsuario = 0;
     if (file_exists(COST_FILE)) {
         $todosCustos = polaris_json_ler(COST_FILE);
         $hojeData = $todosCustos[date('Y-m-d')] ?? null;
@@ -8047,14 +8200,43 @@ if (!$currentUserIsAdmin) {
             $gastoHojeUsuario = $hojeData['por_usuario'][$currentUserSlug] ?? 0;
         }
     }
-    if ($gastoHojeUsuario >= $limiteDiarioUsuario) {
+    $gastoMesUsuario = polaris_gasto_mes($currentUserSlug);
+
+    // Ordem de propósito: o mês barra ANTES do dia. Quem estourou o mês
+    // não deve passar só porque o dia de hoje ainda está no começo.
+    if (polaris_teto_mes_estourado($currentUserSlug, $limiteMesUsuario)) {
         if (!polaris_usar_saldo_extra($currentUserSlug, 0.01)) {
             echo json_encode([
-                'reply' => 'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. Fala com o Sérgio pra recarregar.',
+                'reply' => 'Chegamos no limite de uso deste mês, e você não tem saldo extra pra continuar. '
+                         . 'Ele vira de novo no dia 1º — ou fala com o Sérgio pra recarregar antes disso.',
                 'cost_today_usd' => round($gastoHojeUsuario, 4),
+                'cost_month_usd' => round($gastoMesUsuario, 4),
             ]);
             exit;
         }
+    }
+
+    if ($gastoHojeUsuario >= $limiteDiarioUsuario) {
+        if (!polaris_usar_saldo_extra($currentUserSlug, 0.01)) {
+            echo json_encode([
+                'reply' => 'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. '
+                         . 'Ele vira de novo amanhã — ou fala com o Sérgio pra recarregar.',
+                'cost_today_usd' => round($gastoHojeUsuario, 4),
+                'cost_month_usd' => round($gastoMesUsuario, 4),
+            ]);
+            exit;
+        }
+    }
+
+    // O AVISO, antes da parede. Quem passou do percentual fica sabendo na
+    // própria resposta, em vez de descobrir quando o serviço já parou.
+    // Avisa pelo teto que está MAIS perto de estourar, não pelos dois.
+    $pctDia = $limiteDiarioUsuario > 0 ? $gastoHojeUsuario / $limiteDiarioUsuario : 0;
+    $pctMes = ($limiteMesUsuario !== null && $limiteMesUsuario > 0) ? $gastoMesUsuario / $limiteMesUsuario : 0;
+    if ($pctMes >= AVISO_TETO_PERCENTUAL && $pctMes >= $pctDia) {
+        $avisoTetoParaResposta = 'Você já usou ' . round($pctMes * 100) . '% do seu limite deste mês.';
+    } elseif ($pctDia >= AVISO_TETO_PERCENTUAL) {
+        $avisoTetoParaResposta = 'Você já usou ' . round($pctDia * 100) . '% do seu limite de hoje.';
     }
 }
 
@@ -8095,6 +8277,14 @@ if ($temInequivoco || ($temAmbiguo && $temTipoImg)) {
             $todosCustosImg = polaris_json_ler(COST_FILE);
             $hojeDataImg = $todosCustosImg[date('Y-m-d')] ?? null;
             if (is_array($hojeDataImg)) $gastoHojeImg = $hojeDataImg['por_usuario'][$currentUserSlug] ?? 0;
+        }
+        // O mês, antes do dia. Uma imagem custa US$0,04; o que fecha a
+        // porta aqui é o orçamento do mês, não o pico do dia.
+        if (polaris_teto_mes_estourado($currentUserSlug, $currentUser['limite_mes'] ?? null)) {
+            if (!polaris_usar_saldo_extra($currentUserSlug, IMAGE_GEN_COST_USD)) {
+                echo json_encode(['reply' => 'Chegamos no limite de uso deste mês, e você não tem saldo extra pra continuar. Ele vira de novo no dia 1º.', 'cost_today_usd' => round($gastoHojeImg, 4)]);
+                exit;
+            }
         }
         if ($gastoHojeImg >= $limiteDiarioUsuario) {
             if (!polaris_usar_saldo_extra($currentUserSlug, IMAGE_GEN_COST_USD)) {
@@ -8264,6 +8454,15 @@ if (($temInequivocoVideo || ($temAmbiguo && $temTipoVideo)) && !($temInequivoco 
             $todosCustosVid = polaris_json_ler(COST_FILE);
             $hojeDataVid = $todosCustosVid[date('Y-m-d')] ?? null;
             if (is_array($hojeDataVid)) $gastoHojeVid = $hojeDataVid['por_usuario'][$currentUserSlug] ?? 0;
+        }
+        // A porta mais cara do arquivo: uma geração custa US$0,80 a
+        // US$3,20. Sem a trava do mês aqui, um punhado de vídeos passa por
+        // cima do orçamento inteiro sem nunca encostar no teto do dia.
+        if (polaris_teto_mes_estourado($currentUserSlug, $currentUser['limite_mes'] ?? null)) {
+            if (!polaris_usar_saldo_extra($currentUserSlug, VIDEO_GEN_COST_FAST_USD)) {
+                echo json_encode(['reply' => 'Chegamos no limite de uso deste mês, e você não tem saldo extra pra continuar. Ele vira de novo no dia 1º.', 'cost_today_usd' => round($gastoHojeVid, 4)]);
+                exit;
+            }
         }
         if ($gastoHojeVid >= $limiteDiarioUsuario) {
             if (!polaris_usar_saldo_extra($currentUserSlug, VIDEO_GEN_COST_FAST_USD)) {
@@ -8849,6 +9048,11 @@ echo json_encode([
     'reply' => $replyText,
     'cost_today_usd' => $costToday,
     'cost_today_total_usd' => $costTodayTotal,
+    // O aviso de teto, calculado lá em cima antes da parede. Vai como
+    // campo próprio, não grudado no texto da resposta: assim a tela mostra
+    // do jeito dela (uma faixa, um ícone) e a IA não fica parecendo que
+    // disse isso. null quando não há o que avisar.
+    'aviso_teto' => $avisoTetoParaResposta,
     'sugestoes' => $sugestoesRapidas,
     'conversa_id' => $conversaIdAtual,
     // Ids reais das duas linhas que acabaram de entrar em "mensagens" —

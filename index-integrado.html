@@ -7632,6 +7632,12 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     } catch (e) {}
   };
   const [costToday, setCostToday] = useState(null);
+  // O aviso de teto que o backend manda quando a pessoa passa de 70% do
+  // limite (do dia ou do mês, o que estiver mais perto). Antes disso o
+  // limite era uma parede invisível: a pessoa batia e o serviço parava,
+  // sem nunca ter sido avisada — churn e ticket de suporte, os dois
+  // evitáveis por uma linha de texto.
+  const [avisoTeto, setAvisoTeto] = useState(null);
   const [vistaAoAbrirPainel, setVistaAoAbrirPainel] = useState("recursos");
   // Grupo pré-selecionado ao abrir o painel pela gaveta lateral (hambúrguer)
   // — null significa "abre na lista de grupos", igual ao fluxo antigo.
@@ -8546,6 +8552,9 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       }
       const replyText = data.reply || "Não consegui processar isso agora.";
       if (typeof data.cost_today_usd === "number") setCostToday(data.cost_today_usd);
+      // Campo próprio, não grudado no texto: assim o aviso não parece
+      // coisa que a IA disse. null limpa o aviso anterior sozinho.
+      setAvisoTeto(typeof data.aviso_teto === "string" && data.aviso_teto ? data.aviso_teto : null);
       if (data.conversa_id) {
         setConversaIdAtual(data.conversa_id);
         try { localStorage.setItem(conversaAtivaKey(token), data.conversa_id); } catch (e) {}
@@ -9956,6 +9965,38 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         </div>
       )}
 
+      {/* O aviso de teto. Fica logo acima de onde a pessoa digita, que é
+          onde ela está olhando quando decide mandar mais uma — e não no
+          painel, que ela só abre de vez em quando. Tom de atenção, não
+          de erro: ainda não parou nada.
+
+          Frase, não rótulo — fora do mono, mesma decisão que tirou
+          "Abrindo o mapa…" e "Mesmo conteúdo em texto ›" de lá. O número
+          dentro dela é dado, mas o elemento é uma frase, e quem manda na
+          régua é o elemento.
+
+          E ELE MORA AQUI, NÃO NO OUTRO CAMPO. Este arquivo tem DOIS
+          compositores: um <input> e esta <textarea>. Quem renderiza é
+          esta. Eu tinha posto o aviso acima do <input> e os testes
+          passaram — porque eles procuram o trecho no fonte, e o trecho
+          estava lá, só que num galho morto. Quem pegou foi abrir no
+          Chrome e ver que o campo da tela é uma textarea.
+
+          E FICA FORA DA LINHA DO COMPOSITOR, não dentro. Dentro,
+          ele virou item de um flex e foi espremido entre o "+" e o
+          botão de enviar — apareceu no Chrome como uma tarja
+          minúscula de duas linhas no meio dos botões. */}
+      {avisoTeto && (
+        <div role="status" style={{
+          width: "100%", marginBottom: T.esp.xs, padding: `${T.esp.xs}px ${T.esp.sm}px`,
+          borderRadius: T.raio.sm, border: `1px solid ${T.warn}`, color: T.warn,
+          background: "rgba(0,0,0,0.18)", fontSize: T.tam.xs, lineHeight: 1.5, textAlign: "center",
+          boxSizing: "border-box",
+        }}>
+          {avisoTeto}
+        </div>
+      )}
+
       <div style={{ width: "100%", maxWidth: 480, display: "flex", alignItems: "flex-end", gap: T.esp.sm, marginTop: T.esp.sm, position: "relative" }}>
         <input ref={fileInputRef} type="file" accept="image/*" onChange={handleFileSelect} style={{ display: "none" }} />
 
@@ -10103,6 +10144,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
             </div>
           )}
         </div>
+
 
         <textarea
           ref={textareaMensagemRef}

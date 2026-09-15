@@ -41,7 +41,12 @@ php "$ROOT_DIR/tests/extrair_funcoes.php" "$AREA/funcoes.php" \
     polaris_ler_notificacoes polaris_salvar_notificacoes \
     polaris_detectar_ataque_login polaris_ip_esta_bloqueado \
     polaris_ler_contatos_pessoais polaris_salvar_contatos_pessoais \
-    polaris_registrar_custo || exit 1
+    polaris_registrar_custo polaris_plano_no_momento || exit 1
+# polaris_plano_no_momento entrou em 15/09 junto com o carimbo de plano no
+# cost.json: polaris_registrar_custo passou a chamá-la. Sem ela recortada
+# aqui, os 20 processos morriam com função indefinida e o teste acusava
+# "perdeu parcela" — que é exatamente o defeito que esta suíte existe pra
+# pegar. O teste estava certo: faltava mesmo uma peça pra somar.
 
 cat > "$AREA/base.php" <<'PHP'
 <?php

@@ -101,6 +101,8 @@ rodar "Balão de mensagem"                tests/balao_mensagem_test.sh
 rodar "Régua de ícone"                   tests/regua_icone_test.sh
 rodar "Mapa das câmeras"                 tests/mapa_cameras_test.sh
 rodar "Crescimento do estado"            tests/crescimento_estado_test.sh
+rodar "Tetos por plano"                 tests/tetos_por_plano_test.sh
+rodar "Custo carimbado por plano"      tests/custo_por_plano_test.sh
 rodar "Polaris Play"                     tests/play_test.sh
 rodar "Acervo em domínio público"      tests/acervo_test.sh
 rodar "Menu + e nome do modelo"          tests/menu_mais_e_modelo_test.sh

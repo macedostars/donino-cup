@@ -85,4 +85,25 @@ POLARIS_RAIZ="$CLONE2" node "$MONTADOR" teste "$SAIDA3" > /dev/null 2>&1
 check "duas fontes de verdade: recusou" "1" "$?"
 rm -rf "$CLONE2" "$SAIDA3"
 
+echo ""
+echo "=== E o JSX compila — nenhuma suíte conferia isso ==="
+# Achado em 15/09: quebrei o index-integrado.html pondo um comentário JSX
+# dentro de uma expressão, o compilador recusou, e as 59 suítes passaram
+# mesmo assim. Nenhuma delas compilava — elas conferem TEXTO no fonte e no
+# compilado, então um compilado velho continua respondendo certo às
+# conferências antigas enquanto a mudança nova simplesmente não chegou.
+#
+# É a mesma família do pacote que levava 1 de 33 guias: a peça existe, o
+# teste olha pro lugar errado, e a falha só aparece pra quem usa.
+SAIDA_JSX="$(mktemp -d)"
+node "$RAIZ/ferramentas/compilar-index.js" "$RAIZ/index-integrado.html" "$SAIDA_JSX/index.html" > /dev/null 2>&1
+check "o compilador aceita o fonte de hoje" "0" "$?"
+check "e produziu arquivo com conteúdo"     "sim" \
+  "$([ -s "$SAIDA_JSX/index.html" ] && echo sim || echo nao)"
+# O compilado que está no disco tem que ser ESTE, não um de ontem. Sem
+# isto, alguém edita o fonte, esquece de compilar, e o pacote sobe velho.
+check "o index.html do disco está em dia"   "sim" \
+  "$(cmp -s "$SAIDA_JSX/index.html" "$RAIZ/index.html" && echo sim || echo "NAO — rode: node ferramentas/compilar-index.js index-integrado.html index.html")"
+rm -rf "$SAIDA_JSX"
+
 resumo "Versão e data de build"
