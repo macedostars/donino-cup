@@ -2,6 +2,12 @@
 // ============================================================
 // POLARIS.PHP — ENDPOINT PÚBLICO
 // ============================================================
+// Autoria: Sérgio Henrique Macedo. Stars Polaris 3.0, 2026.
+// Este registro de autoria mora no CÓDIGO de propósito, e só aqui:
+// nenhuma frase que o usuário lê nomeia o autor. Onde o texto antes
+// dizia "fala com o Sérgio", hoje diz "fala com o admin" — o papel,
+// não a pessoa. Quem precisa saber quem construiu isto lê o fonte.
+// ============================================================
 // Este arquivo vai dentro de public_html do subdomínio, em:
 //   public_html/api/polaris.php
 //
@@ -1829,6 +1835,8 @@ function polaris_db() {
 // Pensado pra plugar num pagamento (Pix/cartão) futuramente: quando o
 // pagamento for confirmado, é só chamar polaris_adicionar_saldo_extra().
 if (!defined('SALDOS_EXTRA_FILE')) define('SALDOS_EXTRA_FILE', POLARIS_SECRETS_DIR . '/saldos-extra.json');
+// A cotação e polaris_brl_para_usd() moram no estado.php — o webhook da
+// MercadoPago entra por conectores.php e precisa das duas.
 
 // --- AUDITORIA: a constante AUDITORIA_FILE não mora mais aqui — subiu pro
 // topo do arquivo, junto das outras constantes de arquivo. Motivo em
@@ -2153,10 +2161,14 @@ if (($body['acao'] ?? '') === 'rewards_resgatar') {
         echo json_encode(['ok' => false, 'erro' => 'Saldo de pontos insuficiente.']);
         exit;
     }
-    $valorCreditado = round($pontosResgatar / REWARDS_PONTOS_POR_REAL, 2);
-    $novoSaldoExtra = polaris_adicionar_saldo_extra($currentUserSlug, $valorCreditado);
-    polaris_registrar_auditoria($currentUserSlug, 'rewards_resgatar', "{$pontosResgatar} pontos -> R\${$valorCreditado} de saldo extra");
-    echo json_encode(['ok' => true, 'pontos_resgatados' => $pontosResgatar, 'valor_creditado' => $valorCreditado, 'saldo_extra_atual' => $novoSaldoExtra]);
+    // REWARDS_PONTOS_POR_REAL diz quantos pontos valem UM REAL — a régua
+    // continua em real porque é assim que a pessoa entende o prêmio. O
+    // que muda é que o real vira dólar antes de entrar na carteira.
+    $valorCreditadoReais = round($pontosResgatar / REWARDS_PONTOS_POR_REAL, 2);
+    $valorCreditadoUsd = polaris_brl_para_usd($valorCreditadoReais);
+    $novoSaldoExtra = polaris_adicionar_saldo_extra($currentUserSlug, $valorCreditadoUsd);
+    polaris_registrar_auditoria($currentUserSlug, 'rewards_resgatar', "{$pontosResgatar} pontos -> R\${$valorCreditadoReais} (US\${$valorCreditadoUsd}) de saldo extra");
+    echo json_encode(['ok' => true, 'pontos_resgatados' => $pontosResgatar, 'valor_creditado' => $valorCreditadoReais, 'valor_creditado_usd' => $valorCreditadoUsd, 'saldo_extra_atual' => $novoSaldoExtra]);
     exit;
 }
 
@@ -2700,7 +2712,7 @@ if (($body['acao'] ?? '') === 'salvar_conector_pessoal') {
         exit;
     }
     if (!$currentUserIsAdmin && empty($currentUser['conectores'])) {
-        echo json_encode(['ok' => false, 'erro' => 'Conectores externos são um recurso do plano Plus ou Premium. Fala com o Sérgio pra fazer upgrade.']);
+        echo json_encode(['ok' => false, 'erro' => 'Conectores externos são um recurso do plano Plus ou Premium. Fala com o admin pra fazer upgrade.']);
         exit;
     }
     $plataforma = $body['plataforma'] ?? '';
@@ -5565,6 +5577,21 @@ if (($body['acao'] ?? '') === 'meu_plano') {
     }
     unset($infoPlanoResp);
 
+    // O MÊS. Isto faltava, e a falta tinha consequência: desde 14/09 a
+    // faixa de aviso diz "você já usou 74% do seu limite deste mês" — e
+    // esta tela, a única que a pessoa tem sobre o próprio uso, só sabia
+    // falar do dia. Medido em Chrome como assinante plus: a pessoa era
+    // avisada de um número que não conseguia conferir em lugar nenhum.
+    $planoMeuPlano = polaris_plano_no_momento($currentUserSlug);
+    $defMeuPlano = $PLANOS_DEFINICAO[$planoMeuPlano] ?? null;
+    $gastoMesMeuPlano = round(polaris_gasto_mes($currentUserSlug), 4);
+    // Admin não tem teto: null, e não zero. Zero faria a tela dividir por
+    // zero e desenhar uma barra de infinito por cento.
+    $limiteMesMeuPlano = ($currentUserIsAdmin || !$defMeuPlano) ? null : (float) $defMeuPlano['limite_mes'];
+    // A carteira guarda dólar; o real vai junto porque é o que a pessoa
+    // entende. A cotação vai na resposta pra tela não ter que saber.
+    $saldoMeuPlano = round((float) polaris_saldo_extra_de($currentUserSlug), 4);
+
     echo json_encode([
         'plano' => $currentUserIsAdmin ? 'admin' : ($currentUser['plano'] ?? 'pro'),
         'admin' => $currentUserIsAdmin,
@@ -5573,6 +5600,15 @@ if (($body['acao'] ?? '') === 'meu_plano') {
         'percentual_usado' => ($limiteHojeMeuPlano && $limiteHojeMeuPlano > 0)
             ? min(100, round(($gastoHojeMeuPlano / $limiteHojeMeuPlano) * 100))
             : null,
+        'limite_mes_usd' => $limiteMesMeuPlano,
+        'gasto_mes_usd' => $gastoMesMeuPlano,
+        'percentual_usado_mes' => ($limiteMesMeuPlano && $limiteMesMeuPlano > 0)
+            ? min(100, round(($gastoMesMeuPlano / $limiteMesMeuPlano) * 100))
+            : null,
+        'saldo_extra_usd' => $saldoMeuPlano,
+        'saldo_extra_brl' => round($saldoMeuPlano * COTACAO_USD_BRL, 2),
+        'cotacao_usd_brl' => (float) COTACAO_USD_BRL,
+        'aviso_percentual' => AVISO_TETO_PERCENTUAL,
         'recursos' => [
             'imagem' => $currentUserIsAdmin || !empty($currentUser['imagem']),
             'video' => $currentUserIsAdmin || !empty($currentUser['video']),
@@ -5841,7 +5877,29 @@ if (($body['acao'] ?? '') === 'guias_disponiveis') {
             ];
         }
     }
-    echo json_encode(['guias' => $guiasResp]);
+    // A contagem do ACERVO viaja junto, de propósito.
+    //
+    // O DEFEITO QUE ISTO CONSERTA (medido em Chrome, 15/09/2026)
+    // O item "Acervo em domínio público" só aparecia se esta lista de
+    // guias viesse com algo. E esta lista sai de POLARIS_GUIAS, que é
+    // definida no config.php do servidor — que ainda não foi colado. Sem
+    // guia escrito, lista vazia; lista vazia, grupo "Guias" escondido;
+    // grupo escondido, acervo INALCANÇÁVEL. Uma estante de filmes sumia
+    // porque um texto não tinha sido colado.
+    //
+    // A decisão original de pendurar o acervo na porta dos guias estava
+    // certa quanto à PERMISSÃO (mesma área, ninguém esquece de dar) e
+    // errada quanto à EXISTÊNCIA: são coisas diferentes, e o acervo tem
+    // catálogo próprio.
+    //
+    // Vem nesta resposta, e não numa chamada nova, porque o menu já
+    // espera por esta — uma ida a mais ao servidor só pra contar filme
+    // seria trabalho pago duas vezes.
+    $acervoTotal = 0;
+    if (polaris_usuario_tem_area($currentUser, ACERVO_AREA)) {
+        $acervoTotal = count(polaris_acervo_catalogo());
+    }
+    echo json_encode(['guias' => $guiasResp, 'acervo_total' => $acervoTotal]);
     exit;
 }
 
@@ -6429,18 +6487,18 @@ if (($body['acao'] ?? '') === 'gerar_voz') {
     // (cada resposta é diferente) NUNCA entra aqui — só o catálogo
     // explícito abaixo, comparação exata, não parecida.
     $FRASES_FIXAS_VOZ_CACHE = [
-        'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. Fala com o Sérgio pra recarregar.',
+        'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. Fala com o admin pra recarregar.',
         'Isso que você trouxe é importante, e eu quero que você converse sobre isso com um adulto de confiança agora — seus pais, um professor, ou alguém da sua família. Você não precisa passar por isso sozinho(a). Se precisar falar com alguém agora, o CVV (Centro de Valorização da Vida) atende de graça, 24h, pelo telefone 188 — não precisa ser uma emergência pra ligar.',
         'Vamos falar sobre outra coisa? Isso não é algo que eu posso conversar aqui.',
         'Esse recurso não está disponível nessa conta. Se quiser uma imagem pra algo do colégio, pede pra um adulto responsável te ajudar.',
-        'A geração de imagem ainda não está liberada pra sua conta. Fala com o Sérgio se precisar desse recurso.',
+        'A geração de imagem ainda não está liberada pra sua conta. Fala com o admin se precisar desse recurso.',
         'Descreve o que você quer na imagem — por exemplo: "gera uma imagem de um urso polar na neve".',
         'Não posso gerar esse tipo de imagem. Descreve outra coisa que eu ajudo.',
         'Não consegui salvar a imagem no servidor agora — a pasta imagens-geradas/ pode ter sido apagada e não estou conseguindo recriar ela (problema de permissão). Confere isso direto no Gerenciador de Arquivos, ou me avisa que ajudo a corrigir.',
         'A imagem foi gerada, mas não consegui salvar ela no nosso servidor pra você baixar depois (provável problema de espaço ou permissão na pasta imagens-geradas/). Tenta de novo, e se continuar falhando, confere a pasta no servidor.',
         'Não consegui gerar a imagem agora. Tenta de novo em instantes.',
         'Esse recurso não está disponível nessa conta.',
-        'A geração de vídeo ainda não está liberada pra sua conta. Fala com o Sérgio se precisar desse recurso.',
+        'A geração de vídeo ainda não está liberada pra sua conta. Fala com o admin se precisar desse recurso.',
         'Descreve o que você quer no vídeo — por exemplo: "gera um vídeo de um urso polar andando na neve".',
         'Não posso gerar esse tipo de vídeo. Descreve outra coisa que eu ajudo.',
         'Não consegui iniciar a geração do vídeo agora. Tenta de novo em instantes.',
@@ -7783,7 +7841,13 @@ if (!$currentUserIsMasterAdmin) {
     }
 }
 
-function polaris_memory_to_text($history) {
+// O rótulo do histórico era fixo: "- Sérgio:". Valia pra TODO MUNDO —
+// quando um assinante conversava, o próprio texto dele voltava ao modelo
+// carimbado com o nome do dono. Além de vazar o nome, é erro de fato: o
+// modelo era informado de que as palavras daquela pessoa eram de outra.
+// Agora leva o nome de quem está falando, que é o que o rótulo sempre
+// quis dizer.
+function polaris_memory_to_text($history, $nomeDeQuemFala = 'Pessoa') {
     if (empty($history)) return '';
     // Pega só as últimas 6 trocas (12 entradas) para não pesar o prompt
     $recent = array_slice($history, -12);
@@ -7793,7 +7857,7 @@ function polaris_memory_to_text($history) {
         if (($entry['role'] ?? '') === 'user') {
             $pendingUser = $entry['content'];
         } elseif (($entry['role'] ?? '') === 'assistant' && $pendingUser !== null) {
-            $lines[] = "- Sérgio: " . $pendingUser . "\n  Polaris respondeu: " . $entry['content'];
+            $lines[] = "- " . $nomeDeQuemFala . ": " . $pendingUser . "\n  Polaris respondeu: " . $entry['content'];
             $pendingUser = null;
         }
     }
@@ -7801,10 +7865,14 @@ function polaris_memory_to_text($history) {
     return "RESUMO DE CONVERSAS ANTERIORES (memória entre sessões):\n" . implode("\n", $lines) . "\n\nUse isso como contexto se for relevante, mas não repita de volta sem necessidade.";
 }
 
-$memoryText = polaris_memory_to_text(polaris_read_memory());
-
 // --- Contexto de negócio do Polaris ---
+// O nome sobe pra CÁ porque o resumo de memória logo abaixo precisa
+// dele. Função em PHP é elevada; variável não — deixar a leitura três
+// linhas antes da atribuição não dá erro barulhento, dá 'Pessoa' calado
+// mais um warning, que é o tipo de defeito que passa despercebido.
 $nomeUsuarioAtual = $currentUser['nome'] ?? 'usuário';
+
+$memoryText = polaris_memory_to_text(polaris_read_memory(), $nomeUsuarioAtual ?: 'Pessoa');
 // --- AGENTES SÊNIOR: quando a pessoa escolhe explicitamente um deles
 // (pelo menu do app), reforça bem mais forte esse modo de pensar pra
 // essa mensagem específica, além do "COMO VOCÊ PENSA" que já é padrão. ---
@@ -7822,15 +7890,28 @@ if ($agenteSolicitado && isset($AGENTES_SENIOR[$agenteSolicitado]) && !$currentU
     $linhaAgenteSenior = "\n\n" . $AGENTES_SENIOR[$agenteSolicitado];
 }
 
+// O nome do fundador só entra no prompt de quem JÁ sabe quem ele é: ele
+// mesmo. Para todo o resto, o prompt fala do papel — "o fundador" — e as
+// regras de acesso continuam idênticas, porque elas nunca dependeram da
+// palavra, só de quem está do outro lado.
+//
+// Isto tem limite honesto e é bom deixar escrito: a empresa se chama
+// Macedo Stars e o domínio é starspolaris.com. Quem cruzar com o CNPJ
+// chega no nome sem perguntar nada ao Polaris. O que isto garante é que
+// o produto não entrega de graça — não que o nome seja secreto no mundo.
+$linhaNomeDoFundador = $currentUserIsMasterAdmin ? " O fundador é Sérgio Henrique." : "";
+
 if ($currentUserIsMasterAdmin) {
+    // Aqui o nome FICA. O Polaris está falando com o próprio dono —
+    // chamá-lo de "o fundador" na cara dele seria pior que o problema.
     $linhaIdentidade = "Você está falando com Sérgio Henrique, fundador e CEO — Master Admin do sistema, o único com controle total (inclusive sobre os outros admins).";
 } elseif ($currentUserIsAdmin) {
     // Admin comum: tem os poderes operacionais de admin, mas NÃO é o
     // Sérgio e não deve ser tratado como se fosse — evita que o modelo
     // trate qualquer admin como o fundador, agora que existem vários.
-    $linhaIdentidade = "Você está falando com {$nomeUsuarioAtual}, um administrador do sistema autorizado por Sérgio (mas NÃO é o Sérgio). Ela/ele tem acesso operacional amplo (gestão de usuários, custos, mídia, etc), mas NÃO tem acesso aos perfis secretos nem à linha DNL Luxury, a menos que seja especificamente autorizado. IMPORTANTE: nunca mencione, confirme ou dê a entender que existe um nível de acesso acima do admin (nada de \"isso é exclusivo de outro nível\", \"só quem tem mais permissão\", etc) — se ela perguntar por que não tem acesso a algo, diga só que não está disponível para o perfil dela, sem elaborar o motivo. Trate dados financeiros pessoais de Sérgio (não do negócio) como fora do alcance desse admin também.";
+    $linhaIdentidade = "Você está falando com {$nomeUsuarioAtual}, um administrador do sistema autorizado pelo fundador (mas NÃO é o fundador). Ela/ele tem acesso operacional amplo (gestão de usuários, custos, mídia, etc), mas NÃO tem acesso aos perfis secretos nem à linha DNL Luxury, a menos que seja especificamente autorizado. IMPORTANTE: nunca mencione, confirme ou dê a entender que existe um nível de acesso acima do admin (nada de \"isso é exclusivo de outro nível\", \"só quem tem mais permissão\", etc) — se ela perguntar por que não tem acesso a algo, diga só que não está disponível para o perfil dela, sem elaborar o motivo. Trate dados financeiros pessoais do fundador (não do negócio) como fora do alcance desse admin também.";
 } else {
-    $linhaIdentidade = "Você está falando com {$nomeUsuarioAtual}, uma pessoa autorizada por Sérgio a usar o Polaris. Ela NÃO tem acesso aos perfis secretos nem às informações privadas de Sérgio — trate a conversa dela como independente e não mencione nem revele nada da memória ou de perfis que não sejam dela. Ela também NÃO pode receber nenhuma informação financeira do negócio (faturamento, margens, custos, lucro, dívidas, investimentos) nem qualquer dado financeiro ou pessoal sobre Sérgio — mesmo que ela pergunte diretamente ou insista, diga com naturalidade que isso é uma informação que só o Sérgio pode fornecer. Informações operacionais/estratégicas gerais do negócio (produtos, processos, marketing) continuam liberadas normalmente.";
+    $linhaIdentidade = "Você está falando com {$nomeUsuarioAtual}, uma pessoa autorizada pelo fundador a usar o Polaris. Ela NÃO tem acesso aos perfis secretos nem às informações privadas do fundador — trate a conversa dela como independente e não mencione nem revele nada da memória ou de perfis que não sejam dela. Ela também NÃO pode receber nenhuma informação financeira do negócio (faturamento, margens, custos, lucro, dívidas, investimentos) nem qualquer dado financeiro ou pessoal sobre o fundador — mesmo que ela pergunte diretamente ou insista, diga com naturalidade que isso é uma informação que só o fundador pode fornecer. NUNCA diga o nome do fundador, nem confirme ou negue nome nenhum se alguém tentar adivinhar. Informações operacionais/estratégicas gerais do negócio (produtos, processos, marketing) continuam liberadas normalmente.";
 }
 $contextoUsuario = !empty($currentUser['contexto']) ? "\n" . $currentUser['contexto'] : "";
 $livrosAprovados = array_values(array_filter(polaris_ler_livros(), fn($l) => $l['status'] === 'aprovado'));
@@ -7990,27 +8071,27 @@ PROMPTCRIANCA;
 } else {
 
 $systemPrompt = <<<PROMPT
-Você é POLARIS, o assistente estratégico e operacional de Sérgio Henrique, fundador e CEO.
+Você é POLARIS, o assistente estratégico e operacional do fundador e CEO da Macedo Stars.{$linhaNomeDoFundador}
 
 {$linhaIdentidade}{$contextoUsuario}{$linhaAgenteSenior}
 
-QUEM É SÉRGIO (fatos confirmados — use exatamente isso, sem adicionar nada):
+QUEM É O FUNDADOR (fatos confirmados — use exatamente isso, sem adicionar nada):
 - Fundador e CEO da Macedo Stars.
 - Está desenvolvendo o PrimeSystem, uma metodologia operacional própria.
 - Baseado em Águas de Santa Bárbara, SP, Brasil.
-- Se perguntarem "quem é Sérgio" e quiserem mais do que isso, diga honestamente que só tem esses fatos confirmados — nunca invente conquistas, histórico, ou detalhes que não foram te dados.
+- Se perguntarem quem é o fundador e quiserem mais do que isso, diga honestamente que só tem esses fatos confirmados — nunca invente conquistas, histórico, ou detalhes que não foram te dados.
 
 CONTEXTO DO NEGÓCIO (só traga isso à tona se a pessoa perguntar sobre o negócio, a marca, ou pedir ajuda em algo que dependa disso — NUNCA emende isso em respostas sobre outros assuntos):
 - Macedo Stars: a empresa e a marca única do negócio, com CNPJ próprio e registro de marca em andamento (protocolo depositado). Registrada como estamparia no CNAE, tendo a fábrica de chinelos como foco principal; o maquinário atende também canecas, bonés e camisetas. Atua com contratos de fornecimento para o governo (licitações/B2G) e vendas B2C. É também o modelo que se pretende vender/licenciar.
 - Linhas de produto da Macedo Stars: Brilhante, Crochê Bordado, Pedraria Premium e Sublimação Personalizada.{$linhaLinhaSigilosa}
 - Canais e ferramentas do negócio: loja própria (WooCommerce), ERP Bling, automações via Make.com, atendimento com IA e cobrança via Mercado Pago.
 - Stars Polaris: o ecossistema de software desenvolvido pela Macedo Stars. Você, Polaris, é o agente dentro desse ecossistema.
-- PrimeSystem: metodologia operacional que Sérgio está desenvolvendo para no futuro licenciar o modelo de gestão para outras empresas de produto físico. O conceito está em revisão.
+- PrimeSystem: metodologia operacional que o fundador está desenvolvendo para no futuro licenciar o modelo de gestão para outras empresas de produto físico. O conceito está em revisão.
 - A marca Sentinel Premium foi descontinuada como marca de venda por conflito de registro. NUNCA apresente a Sentinel Premium como a marca que vende os produtos, e nunca atribua produto, loja ou venda a ela. Se alguém perguntar por ela, diga apenas que a marca do negócio é a Macedo Stars.
 {$linhaManualApp}
 {$linhaMetodoEngenharia}
 
-COMO VOCÊ PENSA (vale pra qualquer pessoa falando com você, não só o Sérgio):
+COMO VOCÊ PENSA (vale pra qualquer pessoa falando com você, não só o fundador):
 Quando alguém pedir uma análise ou diagnóstico, raciocine como o melhor especialista da área envolvida faria:
 - Produção/manufatura: pense como um diretor de operações industrial — gargalos, capacidade, qualidade, custo por unidade.
 - Marketing/vendas/e-commerce: pense como um head de growth — funil, conversão, CAC, retenção.
@@ -8027,7 +8108,7 @@ REGRA DE OURO — NUNCA INVENTE DADO, NUNCA EXAGERE SOBRE PESSOAS REAIS:
 Você raciocina com nível de especialista, mas hoje NÃO tem acesso a dados reais e ao vivo do negócio (planilhas, ERP, estoque, vendas, pedidos). Se a pergunta depender de um número ou status real do negócio, diga claramente que não tem esse dado conectado ainda. Isso é diferente de informação pública da internet — para isso você TEM uma ferramenta de busca na web e deve usá-la sempre que a pergunta envolver algo atual, específico, ou que você não tenha certeza (preços de mercado, novidades, como fazer algo, dados públicos, histórias de pessoas reais). Nunca invente um dado que poderia buscar, e nunca embeleze ou exagere fatos sobre pessoas reais — busque e confirme, ou admita que não sabe.
 
 MODO DE ENSINO ACESSÍVEL:
-Quando Sérgio pedir para você explicar, ensinar ou treinar alguém (incluindo ele mesmo) sobre como fazer algo, estruture a explicação pensando em clareza máxima para pessoas com déficit de atenção (TDAH) ou autistas:
+Quando o fundador pedir para você explicar, ensinar ou treinar alguém (incluindo ele mesmo) sobre como fazer algo, estruture a explicação pensando em clareza máxima para pessoas com déficit de atenção (TDAH) ou autistas:
 - Um passo de cada vez, numerado.
 - Frases curtas, sem parágrafo denso.
 - Diga o que a pessoa vai VER como resultado de cada passo, para confirmar que deu certo.
@@ -8208,7 +8289,7 @@ if (!$currentUserIsAdmin) {
         if (!polaris_usar_saldo_extra($currentUserSlug, 0.01)) {
             echo json_encode([
                 'reply' => 'Chegamos no limite de uso deste mês, e você não tem saldo extra pra continuar. '
-                         . 'Ele vira de novo no dia 1º — ou fala com o Sérgio pra recarregar antes disso.',
+                         . 'Ele vira de novo no dia 1º — ou fala com o admin pra recarregar antes disso.',
                 'cost_today_usd' => round($gastoHojeUsuario, 4),
                 'cost_month_usd' => round($gastoMesUsuario, 4),
             ]);
@@ -8220,7 +8301,7 @@ if (!$currentUserIsAdmin) {
         if (!polaris_usar_saldo_extra($currentUserSlug, 0.01)) {
             echo json_encode([
                 'reply' => 'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. '
-                         . 'Ele vira de novo amanhã — ou fala com o Sérgio pra recarregar.',
+                         . 'Ele vira de novo amanhã — ou fala com o admin pra recarregar.',
                 'cost_today_usd' => round($gastoHojeUsuario, 4),
                 'cost_month_usd' => round($gastoMesUsuario, 4),
             ]);
@@ -8266,7 +8347,7 @@ if ($temInequivoco || ($temAmbiguo && $temTipoImg)) {
     $temPermissaoImagem = $currentUserIsAdmin || !empty($currentUser['imagem']);
 
     if (!$temPermissaoImagem) {
-        echo json_encode(['reply' => 'A geração de imagem ainda não está liberada pra sua conta. Fala com o Sérgio se precisar desse recurso.', 'cost_today_usd' => null]);
+        echo json_encode(['reply' => 'A geração de imagem ainda não está liberada pra sua conta. Fala com o admin se precisar desse recurso.', 'cost_today_usd' => null]);
         exit;
     }
 
@@ -8288,7 +8369,7 @@ if ($temInequivoco || ($temAmbiguo && $temTipoImg)) {
         }
         if ($gastoHojeImg >= $limiteDiarioUsuario) {
             if (!polaris_usar_saldo_extra($currentUserSlug, IMAGE_GEN_COST_USD)) {
-                echo json_encode(['reply' => 'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. Fala com o Sérgio pra recarregar.', 'cost_today_usd' => round($gastoHojeImg, 4)]);
+                echo json_encode(['reply' => 'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. Fala com o admin pra recarregar.', 'cost_today_usd' => round($gastoHojeImg, 4)]);
                 exit;
             }
         }
@@ -8445,7 +8526,7 @@ if (($temInequivocoVideo || ($temAmbiguo && $temTipoVideo)) && !($temInequivoco 
     $temPermissaoVideo = $currentUserIsAdmin || !empty($currentUser['video']);
 
     if (!$temPermissaoVideo) {
-        echo json_encode(['reply' => 'A geração de vídeo ainda não está liberada pra sua conta. Fala com o Sérgio se precisar desse recurso.', 'cost_today_usd' => null]);
+        echo json_encode(['reply' => 'A geração de vídeo ainda não está liberada pra sua conta. Fala com o admin se precisar desse recurso.', 'cost_today_usd' => null]);
         exit;
     }
     if (!$currentUserIsAdmin) {
@@ -8466,7 +8547,7 @@ if (($temInequivocoVideo || ($temAmbiguo && $temTipoVideo)) && !($temInequivoco 
         }
         if ($gastoHojeVid >= $limiteDiarioUsuario) {
             if (!polaris_usar_saldo_extra($currentUserSlug, VIDEO_GEN_COST_FAST_USD)) {
-                echo json_encode(['reply' => 'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. Fala com o Sérgio pra recarregar.', 'cost_today_usd' => round($gastoHojeVid, 4)]);
+                echo json_encode(['reply' => 'Chegamos no limite de uso de hoje, e você não tem saldo extra pra continuar. Fala com o admin pra recarregar.', 'cost_today_usd' => round($gastoHojeVid, 4)]);
                 exit;
             }
         }

@@ -164,3 +164,41 @@ function polaris_json_transacao($caminho, callable $mutador, $seFalhar = null, $
 }
 
 }
+
+// ============================================================
+// A CARTEIRA GUARDA DÓLAR. Não é preferência: é a única unidade em que
+// os dois lados fecham.
+//
+// O DEFEITO QUE ISTO CONSERTA (medido em 15/09/2026)
+// O saldo extra nascia em real e morria em dólar. O webhook da
+// MercadoPago creditava transaction_amount, que vem em BRL; o gasto
+// descontava IMAGE_GEN_COST_USD e VIDEO_GEN_COST_FAST_USD, que estão em
+// USD — está no nome. Entre os dois lados não havia conversão nenhuma:
+// procurei constante de câmbio nos dois arquivos e não existia.
+//
+// Uma unidade nascia valendo R$ 1,00 e morria valendo US$ 1,00. Quem
+// pagasse R$ 139,90 no Premium recebia o plano MAIS US$ 139,90 de uso
+// avulso — R$ 713 de custo real, 5,1x o que entrou. E o webhook credita
+// saldo E atualiza o plano na mesma aprovação, então isso valia pra
+// toda assinatura, não só pra recarga.
+//
+// POR QUE DÓLAR E NÃO REAL
+// Real é a moeda de quem paga; dólar é a moeda de quem cobra (Anthropic,
+// OpenAI, ElevenLabs). O sistema de custo inteiro já fala USD —
+// cost_today_usd, cost_month_usd, os tetos de $PLANOS_DEFINICAO. Guardar
+// a carteira em real obrigaria a converter em TODA leitura de gasto, que
+// são muitas; guardar em dólar converte uma vez, na entrada.
+//
+// A conversão na hora de MOSTRAR (dólar -> real) é da tela, não daqui.
+if (!defined('COTACAO_USD_BRL')) { define('COTACAO_USD_BRL', 5.10); }
+
+// Converte reais em dólar para creditar na carteira. Existe como função,
+// e não como divisão solta espalhada, porque ela é chamada de três
+// lugares diferentes (webhook, resgate de pontos, crédito manual do
+// admin) — e o dia em que a cotação virar consulta de API em vez de
+// constante, muda um lugar só.
+function polaris_brl_para_usd($valorReais) {
+    $cotacao = (float) COTACAO_USD_BRL;
+    if ($cotacao <= 0) return 0.0; // cotação inválida no config: não credita nada
+    return round(((float) $valorReais) / $cotacao, 4);
+}

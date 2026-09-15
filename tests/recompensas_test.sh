@@ -35,8 +35,11 @@ check "indicação convertida vale 500 pontos"        "1" \
   "$(grep -c "define('REWARDS_PONTOS_POR_INDICACAO', 500)" "$PHP")"
 check "o resgate divide pela constante, não por 100 solto" "1" \
   "$(grep -c 'round(\$pontosResgatar / REWARDS_PONTOS_POR_REAL, 2)' "$PHP")"
+# A variável virou $valorCreditadoUsd: agora existem DUAS grandezas, o
+# real do prêmio e o dólar que entra na carteira, e um nome só pros dois
+# era justamente como o defeito de moeda passou despercebido.
 check "e vira saldo_extra, não dinheiro na conta"   "1" \
-  "$(grep -c 'polaris_adicionar_saldo_extra(\$currentUserSlug, \$valorCreditado)' "$PHP")"
+  "$(grep -c 'polaris_adicionar_saldo_extra(\$currentUserSlug, \$valorCreditadoUsd)' "$PHP")"
 
 echo ""
 echo "=== O elo que estava partido: o cadastro ==="

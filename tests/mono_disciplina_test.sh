@@ -80,7 +80,17 @@ echo "=== O total não volta a crescer sem alguém decidir ==="
 # declara licença…") nasceu no degrau de texto e ficou lá.
 USOS=$(grep -o 'polaris-mono' "$FONTE" | wc -l | tr -d ' ')
 echo "  (usos hoje: ${USOS})"
-check "no máximo 471 usos" "sim" "$([ "$USOS" -le 471 ] && echo sim || echo nao)"
+#
+# 471 -> 473 em 15/09, pela tela "Meu plano" passar a mostrar o MÊS.
+# Dois usos, os dois número puro: a linha "N% do limite do mês usado —
+# vira no dia 1º" (gêmea exata da do dia, que já era mono desde sempre) e
+# a do saldo extra, "US$ x,xx (cerca de R$ y,yy)", que é dinheiro em duas
+# moedas — o caso mais claro de dado que existe na régua.
+#
+# Nenhum candidato precisou sair desta vez: o texto explicativo do saldo
+# ("continua valendo depois que o limite estoura") entrou como frase
+# comum desde a primeira escrita, não como mono.
+check "no máximo 473 usos" "sim" "$([ "$USOS" -le 473 ] && echo sim || echo nao)"
 
 echo ""
 echo "=== E o que É dado continua em monoespaçada ==="

@@ -53,11 +53,30 @@ rm -f "$SEGREDOS/saldos-extra.json"
 RESP="$(polaris_post 'TOKEN_COMUM' '{"acao":"rewards_resgatar","pontos":500}')"
 check "resgate aceito" "true" "$(echo "$RESP" | campo ok)"
 check "pontos resgatados batem" "500" "$(echo "$RESP" | campo pontos_resgatados)"
-# REWARDS_PONTOS_POR_REAL = 100, então 500 pontos = R$ 5,00
+# REWARDS_PONTOS_POR_REAL = 100, então 500 pontos = R$ 5,00.
+# O PRÊMIO continua sendo em real — é assim que a pessoa entende o que
+# ganhou, e esta linha não mudou.
 check "conversão 100 pontos = R\$ 1,00" "5" "$(echo "$RESP" | campo valor_creditado)"
-check "saldo extra devolvido bate" "5" "$(echo "$RESP" | campo saldo_extra_atual)"
 check "pontos foram debitados de verdade" "0" "$(ler_pontos)"
-check "saldo extra foi gravado no arquivo" "5" "$(ler_saldo)"
+
+# MAS A CARTEIRA GUARDA DÓLAR, E ESTE TESTE AFIRMAVA O CONTRÁRIO.
+#
+# Até 15/09/2026 as duas conferências abaixo esperavam 5 — o mesmo número
+# do prêmio em real. Elas passavam. E o que elas provavam é que R$ 5,00
+# de prêmio viravam 5 unidades de carteira, gastas depois como US$ 5,00:
+# R$ 25,50 de uso liberado por R$ 5,00 de prêmio.
+#
+# O teste não deixou de encontrar o defeito. Ele o AFIRMAVA. Era uma
+# conferência escrita a partir do código, não a partir do que deveria
+# acontecer — e por isso passou por cima do erro em vez de barrá-lo.
+# Vale registrar: suíte verde não é o mesmo que produto certo quando a
+# régua saiu do próprio objeto medido.
+#
+# R$ 5,00 / 5,10 = US$ 0,9804 — que continua valendo R$ 5,00 de uso.
+check "a carteira recebe DÓLAR, não real" "0.9804" "$(echo "$RESP" | campo saldo_extra_atual)"
+check "e é isso que fica gravado"          "0.9804" "$(ler_saldo)"
+check "o prêmio em real também viaja"      "5" "$(echo "$RESP" | campo valor_creditado)"
+check "e o dólar viaja junto, nomeado"     "0.9804" "$(echo "$RESP" | campo valor_creditado_usd)"
 
 echo ""
 echo "=== Resgate parcial ==="
@@ -76,7 +95,11 @@ semear_pontos 1000
 rm -f "$SEGREDOS/saldos-extra.json"
 polaris_post 'TOKEN_COMUM' '{"acao":"rewards_resgatar","pontos":300}' > /dev/null
 polaris_post 'TOKEN_COMUM' '{"acao":"rewards_resgatar","pontos":200}' > /dev/null
-check "dois resgates somam no saldo (R\$ 3 + R\$ 2)" "5" "$(ler_saldo)"
+# R$ 3,00 + R$ 2,00 = R$ 5,00 de prêmio, que na carteira é
+# 0,5882 + 0,3922 = US$ 0,9804. A soma acontece em dólar porque é essa a
+# unidade guardada — e esta conferência existe pra garantir que
+# converter na entrada não quebrou o acúmulo.
+check "dois resgates somam na carteira, em dólar" "0.9804" "$(ler_saldo)"
 check "pontos restantes corretos" "500" "$(ler_pontos)"
 
 echo ""

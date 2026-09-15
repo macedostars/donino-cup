@@ -302,6 +302,12 @@ const ICONE = { sm: 16, md: 20, lg: 28 };
 // "grupo" de cada item. Tela que não vem do menu (Painel, Meu Perfil, Meus
 // Contatos, Notificações, Leads) fica com a área vazia e desenha só o
 // título, porque inventar um nome de área aqui seria mentira.
+// Espelho de COTACAO_USD_BRL do estado.php. A carteira de saldo extra
+// guarda dólar (é em dólar que a Anthropic cobra); a tela mostra real,
+// que é o que a pessoa entende. As duas TÊM que ser iguais — o
+// saldo_extra_test.sh falha se alguém mudar uma e esquecer a outra.
+const COTACAO_USD_BRL = 5.10;
+
 const TELAS_DO_PAINEL = {
   conversas:             ["Núcleo",   "Conversas"],
   play:                  ["Guias",    "Guias em vídeo"],
@@ -2215,7 +2221,7 @@ function PolarisDashboard({ T, token, souAdmin }) {
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: u.saldo_extra > 0 ? T.success : T.faint }}>
-                  Saldo extra: ${u.saldo_extra.toFixed(2)}
+                  Saldo extra: US$ {u.saldo_extra.toFixed(2)} (~R$ {(u.saldo_extra * COTACAO_USD_BRL).toFixed(2)})
                 </span>
                 <button onClick={() => adicionarCredito(u.slug, u.nome)} className="polaris-mono" style={{ fontSize: T.tam.xs, background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.sm, padding: "4px 10px", color: T.accent, cursor: "pointer" }}>
                   + Adicionar crédito
@@ -3212,7 +3218,7 @@ function EnviarFeedbackView({ T, token }) {
   return (
     <div>
       <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.md, lineHeight: 1.7 }}>
-        Isso vai direto pro Sérgio, numa caixa separada — não se mistura com sua conversa normal.
+        Isso vai direto pro admin, numa caixa separada — não se mistura com sua conversa normal.
       </div>
       <textarea
         value={mensagem}
@@ -5172,7 +5178,7 @@ function AuditoriaView({ T, token }) {
 // pra ser a MESMA fonte de verdade tanto no painel de recursos quanto na
 // gaveta lateral (hambúrguer). Evita duplicar a lista/filtro em dois
 // lugares que poderiam ficar dessincronizados.
-function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, chamadasLiberado) {
+function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, chamadasLiberado, acervoTotal = 0) {
   return [
     { key: "painel", nome: "Painel", desc: "Visão geral do dia — quem está online agora", Icon: IconGrupoPainel, apenasAdmin: false },
     // OS CINCO GRUPOS DE QUEM ASSINA.
@@ -5210,7 +5216,7 @@ function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocati
     // Serviço separado (Node/NestJS na porta 2705), mesma razão de
     // Jogos/Live Location: HostGator/PHP não sustenta WebSocket.
     { key: "chamadas", nome: "Chamadas", desc: "Vídeo e voz em tempo real com pessoas do ecossistema", Icon: IconGrupoChamadas, apenasAdmin: false, precisaChamadas: true },
-  ].filter((g) => (!g.apenasAdmin || souAdmin) && (!g.precisaGuia || (guiasDisponiveis || []).length > 0) && (!g.precisaJogos || (jogosLiberado && jogosLiberado.url)) && (!g.precisaLiveLocation || (liveLocationLiberado && liveLocationLiberado.url)) && (!g.precisaChamadas || (chamadasLiberado && chamadasLiberado.url)));
+  ].filter((g) => (!g.apenasAdmin || souAdmin) && (!g.precisaGuia || (guiasDisponiveis || []).length > 0 || acervoTotal > 0) && (!g.precisaJogos || (jogosLiberado && jogosLiberado.url)) && (!g.precisaLiveLocation || (liveLocationLiberado && liveLocationLiberado.url)) && (!g.precisaChamadas || (chamadasLiberado && chamadasLiberado.url)));
 }
 
 // --- BUSCA DE COMANDO --------------------------------------------------
@@ -5406,7 +5412,7 @@ function PaletaComandos({ T, itens, grupos, aoFechar }) {
   );
 }
 
-function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, modo, setTema, setModo, souAdmin, souMasterAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, chamadasLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, grupoInicial, paletaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onConversaApagada, onNovaConversa, onFalar, onParar, tourAutomatico, nucleoGenero, escolherNucleoGenero, onStatusKillSwitchMudou }) {
+function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, modo, setTema, setModo, souAdmin, souMasterAdmin, guiasDisponiveis, acervoTotal = 0, jogosLiberado, liveLocationLiberado, chamadasLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, grupoInicial, paletaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onConversaApagada, onNovaConversa, onFalar, onParar, tourAutomatico, nucleoGenero, escolherNucleoGenero, onStatusKillSwitchMudou }) {
   const T = montarPaleta(tema, modo);
   const [vista, setVista] = useState(vistaInicial || "recursos"); // "recursos" | "historico" | "custos" | "notificacoes"
   // A gaveta lateral (hambúrguer) pode abrir o painel já dentro de um grupo
@@ -5980,7 +5986,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
     { grupo: "operacao", Icon: IconBaixar, nome: "Meus arquivos", detalhe: "Livros e vídeos que você já possui — sobe o próprio arquivo, só você acessa", acao: abrirMeusArquivos, acaoLabel: "Gerenciar" },
     { grupo: "ajustes", Icon: IconPerfilSecreto, nome: "Polaris Shield", detalhe: "Limpeza de cache e arquivos temporários — só no app Android nativo instalado", acao: () => { if (window.AndroidNative && window.AndroidNative.abrirLimpeza) { window.AndroidNative.abrirLimpeza(); } else { alert("Esse recurso só funciona no app Android nativo instalado, não no navegador."); } }, acaoLabel: "Abrir" },
     { grupo: "saldo", Icon: IconFinanceiro, nome: "Meu desempenho", detalhe: "Registra sua evolução em qualquer projeto (mapa, canal, conteúdo) — com data automática", acao: abrirRanking, acaoLabel: "Ver/Adicionar" },
-    { grupo: "saldo", Icon: IconFinanceiro, nome: "Meu plano", detalhe: "Seu plano atual, uso do limite diário, e como pedir upgrade", acao: abrirMeuPlano, acaoLabel: "Ver plano" },
+    { grupo: "saldo", Icon: IconFinanceiro, nome: "Meu plano", detalhe: "Seu plano, quanto você já usou hoje e no mês, seu saldo extra, e como pedir upgrade", acao: abrirMeuPlano, acaoLabel: "Ver plano" },
     { grupo: "ajustes", Icon: IconFinanceiro, nome: "Aparência", detalhe: "Escolhe seu tema (7 opções) e claro/escuro — só muda a sua tela, ninguém mais vê", acao: () => setVista("aparencia"), acaoLabel: "Escolher tema" },
     { grupo: "ajustes", Icon: IconPerfilSecreto, nome: "Segurança", detalhe: "Como seu acesso e suas conversas são protegidos", acao: () => setVista("seguranca"), acaoLabel: "Ver segurança" },
     { grupo: "ajuda", Icon: IconMultiusuario, nome: "Suporte", detalhe: "Precisa de ajuda? Fale direto com o time StarsPolaris", acao: () => setVista("suporte"), acaoLabel: "Ver suporte" },
@@ -5996,11 +6002,14 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
     { grupo: "pessoas", Icon: IconConector, nome: "Conectores das pessoas", detalhe: "Quais plataformas cada um já conectou (nunca as credenciais em si)", acao: abrirConectoresTodos, acaoLabel: "Ver conectores", apenasAdmin: true },
     { grupo: "pessoas", Icon: IconMultiusuario, nome: "Pedidos de livros", detalhe: "Livros sugeridos pelas pessoas, aguardando sua aprovação", acao: abrirPedidosLivros, acaoLabel: "Ver pedidos", apenasAdmin: true },
     { grupo: "pessoas", Icon: IconMultiusuario, nome: "Pré-cadastros", detalhe: "Pedidos de acesso feitos pelo link público, aguardando sua aprovação", acao: abrirPrecadastros, acaoLabel: "Ver pedidos", apenasAdmin: true },
-    { grupo: "ajuda", Icon: IconFinanceiro, nome: "Falar com o admin", detalhe: "Manda uma mensagem direto pro Sérgio, numa caixa separada da conversa", acao: () => setVista("enviarfeedback"), acaoLabel: "Enviar" },
+    { grupo: "ajuda", Icon: IconFinanceiro, nome: "Falar com o admin", detalhe: "Manda uma mensagem direto pro admin, numa caixa separada da conversa", acao: () => setVista("enviarfeedback"), acaoLabel: "Enviar" },
     { grupo: "pessoas", Icon: IconMultiusuario, nome: "Mensagem pra todos", detalhe: "Manda um recado que aparece direto na conversa de cada sócio", acao: () => setVista("mensagemtodos"), acaoLabel: "Enviar", apenasAdmin: true },
     { grupo: "pessoas", Icon: IconMultiusuario, nome: "Criar acesso direto", detalhe: "Gera um token pronto pra mandar pra cliente/lead — sem precisar dele criar senha", acao: () => setVista("acessodireto"), acaoLabel: "Criar", apenasAdmin: true },
     { grupo: "negocio", Icon: IconFinanceiro, nome: "Blog", detalhe: "Publica posts no blog público do StarsPolaris (starspolaris.com/blog.php)", acao: () => setVista("blogadmin"), acaoLabel: "Gerenciar", apenasAdmin: true },
-    { grupo: "saldo", Icon: IconCusto, nome: "Custo", detalhe: costToday !== null ? `$${costToday.toFixed(3)} gastos hoje (sua conta)` : "Calculado a partir da primeira mensagem", acao: abrirCustos, acaoLabel: "Ver gastos de hoje", apenasAdmin: true },
+    // O item de admin mostra o gasto de TODO MUNDO. Renomeado pra dizer
+    // isso: "Custo" sozinho parecia ser o gasto de quem está olhando —
+    // e quem olha tem o dele em "Meu plano", que já existe logo abaixo.
+    { grupo: "saldo", Icon: IconCusto, nome: "Custo de todos", detalhe: costToday !== null ? `$${costToday.toFixed(3)} gastos hoje (sua conta)` : "Calculado a partir da primeira mensagem", acao: abrirCustos, acaoLabel: "Ver gastos de hoje", apenasAdmin: true },
     { grupo: "sistema", Icon: IconCusto, nome: "Caixa de feedback", detalhe: "Mensagens que sócios/assinantes te mandaram, tudo num lugar só", acao: () => setVista("caixafeedback"), acaoLabel: "Ver caixa", apenasAdmin: true },
     { grupo: "sistema", Icon: IconVisao, nome: "Fotos e vídeos", detalhe: "Registro de fotos/vídeos enviados, baixados ou gerados por todo mundo", acao: abrirMidias, acaoLabel: "Ver fotos/vídeos", apenasAdmin: true },
     { grupo: "sistema", Icon: IconLocalizacao, nome: "Localização", detalhe: "Só no app Android nativo, com permissão aceita — mostra uma notificação fixa enquanto ativo", acao: abrirLocalizacoes, acaoLabel: "Ver localizações", apenasAdmin: true },
@@ -6031,9 +6040,9 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
     // esquecer de dar, e aí a área existe e ninguém vê — foi assim que a
     // Central de Monitoramento ficou meses invisível. O item aparece na
     // mesma condição do Play, logo abaixo dele. ---
-    ...((guiasDisponiveis || []).length > 0 ? [{
+    ...(acervoTotal > 0 ? [{
       grupo: "guias", Icon: IconMemoria, nome: "Acervo em domínio público",
-      detalhe: "Filmes cujo direito já caiu, servidos pelo Internet Archive",
+      detalhe: `${acervoTotal} ${acervoTotal === 1 ? "filme cujo direito já caiu" : "filmes cujo direito já caiu"}, servidos pelo Internet Archive`,
       acao: () => setVista("acervo"), acaoLabel: "Abrir",
     }] : []),
     ...(guiasDisponiveis || []).map((g) => ({
@@ -6203,7 +6212,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
   // Voltar, Próximo, voz — porque o carrossel nunca foi o problema.
   const GUIA_TOUR_COMPLETO = GUIA_TOUR_BASE.filter((passo) =>
     (!passo.apenasAdmin || souAdmin) &&
-    (!passo.precisaGuia || (guiasDisponiveis || []).length > 0) &&
+    (!passo.precisaGuia || (guiasDisponiveis || []).length > 0 || acervoTotal > 0) &&
     (!passo.precisaJogos || (jogosLiberado && jogosLiberado.url)) &&
     (!passo.precisaLiveLocation || (liveLocationLiberado && liveLocationLiberado.url)) &&
     (!passo.precisaChamadas || (chamadasLiberado && chamadasLiberado.url))
@@ -6251,7 +6260,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tourAberto, tourPasso, vozTourLigada]);
 
-  const GRUPOS = polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, chamadasLiberado);
+  const GRUPOS = polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, chamadasLiberado, acervoTotal);
 
   // O GATILHO MORA AQUI, e não no clique.
   //
@@ -7098,6 +7107,42 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
                       <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, marginTop: T.esp.sm }}>{meuPlano.percentual_usado ?? 0}% do limite diário usado — reseta à meia-noite</div>
                     </div>
                   )}
+                  {/* O MÊS. A faixa de aviso diz "você já usou 74% do seu
+                      limite deste mês" desde 14/09, e até agora esta tela
+                      — a única que a pessoa tem sobre o próprio uso — só
+                      sabia falar do dia. Aviso que a pessoa não consegue
+                      conferir em lugar nenhum não protege: assusta.
+                      A cor vira alerta no MESMO percentual do aviso
+                      (aviso_percentual vem do servidor), pra barra e texto
+                      não discordarem: nada pior que a tela dizer que está
+                      tudo bem logo depois do aviso dizer que não está. */}
+                  {!meuPlano.admin && meuPlano.limite_mes_usd > 0 && (
+                    <div style={{ marginTop: T.esp.lg }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: T.tam.sm, color: T.muted, marginBottom: T.esp.sm }}>
+                        <span>Uso do mês</span>
+                        <span>${meuPlano.gasto_mes_usd?.toFixed(2)} / ${meuPlano.limite_mes_usd?.toFixed(2)}</span>
+                      </div>
+                      <div style={{ width: "100%", height: 8, background: T.border, borderRadius: T.raio.pill, overflow: "hidden" }}>
+                        <div style={{
+                          width: `${meuPlano.percentual_usado_mes ?? 0}%`, height: "100%",
+                          background: (meuPlano.percentual_usado_mes ?? 0) >= (meuPlano.aviso_percentual ?? 0.7) * 100 ? T.warn : T.accent,
+                          transition: "width 0.3s ease",
+                        }} />
+                      </div>
+                      <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, marginTop: T.esp.sm }}>
+                        {meuPlano.percentual_usado_mes ?? 0}% do limite do mês usado — vira no dia 1º
+                      </div>
+                    </div>
+                  )}
+                  {/* O saldo extra em REAL, que é o que a pessoa entende.
+                      A carteira guarda dólar porque é em dólar que o custo
+                      é cobrado; a conversão é feita no servidor e vem
+                      pronta, pra tela não carregar cotação de cabeça. */}
+                  {!meuPlano.admin && meuPlano.saldo_extra_usd > 0 && (
+                    <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.success, marginTop: T.esp.md }}>
+                      Saldo extra: US$ {meuPlano.saldo_extra_usd?.toFixed(2)} (cerca de {fmtBRL(meuPlano.saldo_extra_brl)}) — continua valendo depois que o limite estoura
+                    </div>
+                  )}
                   <div style={{ display: "flex", gap: T.esp.md, marginTop: T.esp.md, flexWrap: "wrap" }}>
                     {[["imagem", "🖼️ Imagem"], ["video", "🎬 Vídeo"], ["conectores", "🔌 Conectores"]].map(([chave, rotulo]) => (
                       <span key={chave} className="polaris-mono" style={{ fontSize: T.tam.xs, color: meuPlano.recursos?.[chave] ? "#8FBF8F" : T.faint }}>
@@ -7932,6 +7977,11 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   // backend por área de permissão (acao "guias_disponiveis"), nunca pelo
   // frontend. Ver PainelStatus/GRUPOS para onde isso vira item de menu.
   const [guiasDisponiveis, setGuiasDisponiveis] = useState([]);
+  // Quantos títulos o acervo tem para ESTA pessoa. Estado separado dos
+  // guias porque são catálogos separados: o acervo existe mesmo quando
+  // nenhum guia escrito foi cadastrado, e era exatamente aí que ele
+  // sumia. Vem na mesma resposta, sem ida extra ao servidor.
+  const [acervoTotal, setAcervoTotal] = useState(0);
   useEffect(() => {
     fetch(POLARIS_API_URL, {
       method: "POST",
@@ -7939,8 +7989,11 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       body: JSON.stringify({ acao: "guias_disponiveis" }),
     })
       .then((r) => polarisJson(r))
-      .then((data) => setGuiasDisponiveis(Array.isArray(data.guias) ? data.guias : []))
-      .catch(() => setGuiasDisponiveis([]));
+      .then((data) => {
+        setGuiasDisponiveis(Array.isArray(data.guias) ? data.guias : []);
+        setAcervoTotal(Number(data.acervo_total) > 0 ? Number(data.acervo_total) : 0);
+      })
+      .catch(() => { setGuiasDisponiveis([]); setAcervoTotal(0); });
   }, [token]);
   // Área de Jogos — mesma ideia dos guias: o backend decide se essa
   // pessoa tem a área 'jogos' liberada e, se tiver, devolve a URL do
@@ -7987,7 +8040,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   }, [token]);
   // Mesma fonte de verdade usada dentro de PainelStatus — a gaveta lateral
   // (hambúrguer) só espelha essa lista, nunca reorganiza ou renomeia nada.
-  const gruposMenu = polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, chamadasLiberado);
+  const gruposMenu = polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocationLiberado, chamadasLiberado, acervoTotal);
   // Migração: quem já tinha "dark"/"light" salvo do sistema antigo (sem
   // conta de temas nomeados) cai em Claro/lua ou Claro/sol — mesma cara de
   // antes, sem trocar a cara do app pra ninguém sem avisar. Gente nova
@@ -9302,7 +9355,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
         </div>
       )}
 
-      {showPainel && <PainelStatus tourEntrada={tourEntrada} onClose={() => { setShowPainel(false); setTourAutomatico(false); setGrupoAoAbrirPainel(null); setPaletaAoAbrirPainel(false); }} costToday={costToday} token={token} tema={tema} modo={modo} setTema={setTema} setModo={setModo} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} jogosLiberado={jogosLiberado} liveLocationLiberado={liveLocationLiberado} chamadasLiberado={chamadasLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} grupoInicial={grupoAoAbrirPainel} paletaInicial={paletaAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} onParar={pararTodaVozAtiva} onConversaApagada={aoApagarConversa} tourAutomatico={tourAutomatico} nucleoGenero={nucleoGenero} escolherNucleoGenero={escolherNucleoGenero} onStatusKillSwitchMudou={verificarKillSwitch} />}
+      {showPainel && <PainelStatus tourEntrada={tourEntrada} onClose={() => { setShowPainel(false); setTourAutomatico(false); setGrupoAoAbrirPainel(null); setPaletaAoAbrirPainel(false); }} costToday={costToday} token={token} tema={tema} modo={modo} setTema={setTema} setModo={setModo} souAdmin={souAdmin} souMasterAdmin={souMasterAdmin} guiasDisponiveis={guiasDisponiveis} acervoTotal={acervoTotal} jogosLiberado={jogosLiberado} liveLocationLiberado={liveLocationLiberado} chamadasLiberado={chamadasLiberado} onAtivarBiometria={onAtivarBiometria} biometriaAtiva={biometriaAtiva} erroBiometria={erroBiometria} onSair={onAuthFailure} vistaInicial={vistaAoAbrirPainel} grupoInicial={grupoAoAbrirPainel} paletaInicial={paletaAoAbrirPainel} notificacoesProp={notificacoes} naoLidas={naoLidas} marcarComoLida={marcarComoLida} buscarNotificacoes={buscarNotificacoes} buscarMeuPerfil={buscarMeuPerfil} onAbrirConversa={abrirConversaSalva} onNovaConversa={novaConversa} onFalar={speak} onParar={pararTodaVozAtiva} onConversaApagada={aoApagarConversa} tourAutomatico={tourAutomatico} nucleoGenero={nucleoGenero} escolherNucleoGenero={escolherNucleoGenero} onStatusKillSwitchMudou={verificarKillSwitch} />}
 
       {/* Barra fixa do kill switch (Master-only) — NUNCA escondida em
           submenu: aparece em qualquer tela, sempre que o kill switch
@@ -10279,8 +10332,13 @@ function RecompensasView({ T, token, souAdmin }) {
     try {
       const d = await chamar({ acao: "rewards_resgatar", pontos: n });
       if (d.ok) {
+        // O prêmio continua em real, porque é assim que a pessoa entende
+        // o que ganhou. Mas a carteira guarda dólar — 'saldo_extra_atual'
+        // vem em USD. Mostrar os dois evita a conta errada: antes desta
+        // linha ser corrigida, ela rotulava dólar como real.
         setAviso({ ok: true, texto: d.pontos_resgatados + " pontos viraram R$ " + Number(d.valor_creditado).toFixed(2)
-                   + " de saldo extra. Saldo extra agora: R$ " + Number(d.saldo_extra_atual).toFixed(2) + "." });
+                   + " de saldo extra. Saldo agora: US$ " + Number(d.saldo_extra_atual).toFixed(2)
+                   + " (cerca de R$ " + (Number(d.saldo_extra_atual) * COTACAO_USD_BRL).toFixed(2) + ")." });
         setPontosResgate("");
         await carregar();
       } else setAviso({ ok: false, texto: d.erro || "Não deu certo." });

@@ -34,7 +34,7 @@ item_em() {  # nome do item, grupo esperado
 }
 for par in "Voz:nucleo" "Memória:nucleo" "Conversas:nucleo" "Sobre mim:nucleo" \
            "Visão:nucleo" "Busca na web:nucleo" "Versículo do dia:nucleo" \
-           "Meu plano:saldo" "Custo:saldo" "Recompensas:saldo" "Meu desempenho:saldo" \
+           "Meu plano:saldo" "Custo de todos:saldo" "Recompensas:saldo" "Meu desempenho:saldo" \
            "Minha tarefa:operacao" "Meus arquivos:operacao" \
            "Suporte:ajuda" "Falar com o admin:ajuda" "Sugerir livro:ajuda" \
            "Segurança:ajustes" "Biometria:ajustes" "Aparência:ajustes" "Polaris Shield:ajustes"; do
@@ -48,7 +48,7 @@ echo "=== O item que não dava pra achar ==="
 # que é. Pra quem assina ele aparecia no Ctrl+K e não existia navegando
 # — único item do app nessa situação.
 check "Custo saiu de Sistema"                       "0" \
-  "$(grep -cE '\{ grupo: "sistema", Icon: [A-Za-z]+, nome: "Custo"' "$FONTE")"
+  "$(grep -cE '\{ grupo: "sistema", Icon: [A-Za-z]+, nome: "Custo' "$FONTE")"
 
 echo ""
 echo "=== O cromo: mesmo peso, cada um o seu ==="

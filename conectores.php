@@ -1335,7 +1335,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
         }
 
         // 'novo' — primeira vez confirmada, credita de verdade.
-        polaris_adicionar_saldo_extra($slugPagamento, $valorPago);
+        //
+        // A CONVERSÃO NÃO É DETALHE: era o vazamento.
+        // $valorPago vem da MercadoPago em REAIS. A carteira é gasta em
+        // DÓLAR (IMAGE_GEN_COST_USD, VIDEO_GEN_COST_FAST_USD, os tetos de
+        // $PLANOS_DEFINICAO). Creditar o número cru fazia R$ 1,00 virar
+        // US$ 1,00 — 5,1x a mais de uso liberado do que entrou de dinheiro.
+        // Medido em 15/09/2026: o Premium de R$ 139,90 liberava R$ 713 de
+        // custo real, e ainda por cima ALÉM do plano, porque a mesma
+        // aprovação credita saldo e atualiza o plano.
+        $creditoUsd = polaris_brl_para_usd($valorPago);
+        polaris_adicionar_saldo_extra($slugPagamento, $creditoUsd);
         if ($planoPagamento) {
             polaris_atualizar_plano_usuario($slugPagamento, $planoPagamento);
         }
@@ -1345,7 +1355,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
         polaris_registrar_auditoria(
             'webhook-mercadopago',
             'pagamento_automatico',
-            "Pagamento MercadoPago {$paymentIdReal} aprovado: R\$ " . number_format($valorPago, 2, ',', '.') . " creditado pra '{$slugPagamento}'" . ($planoPagamento ? ", plano atualizado pra '{$planoPagamento}'" : '') . ". R\$ " . number_format($valorReservadoFundoInfra, 2, ',', '.') . ' reservado pro Fundo de Infra (total agora R$ ' . number_format($totalFundoInfraAtual ?? 0, 2, ',', '.') . ').',
+            "Pagamento MercadoPago {$paymentIdReal} aprovado: R\$ " . number_format($valorPago, 2, ',', '.') . " (US\$ " . number_format($creditoUsd, 2, ',', '.') . " na carteira, cotação " . COTACAO_USD_BRL . ") creditado pra '{$slugPagamento}'" . ($planoPagamento ? ", plano atualizado pra '{$planoPagamento}'" : '') . ". R\$ " . number_format($valorReservadoFundoInfra, 2, ',', '.') . ' reservado pro Fundo de Infra (total agora R$ ' . number_format($totalFundoInfraAtual ?? 0, 2, ',', '.') . ').',
             'webhook'
         );
     }

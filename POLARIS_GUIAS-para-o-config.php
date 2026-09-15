@@ -97,7 +97,7 @@ define('POLARIS_GUIAS', [
     'app-falar-com-admin' => [
         'titulo' => 'Falar com o admin',
         'url'    => '/guias/app-falar-com-admin.html',
-        'resumo' => 'Manda uma mensagem direta para o Sérgio, numa caixa separada da conversa com a IA.',
+        'resumo' => 'Manda uma mensagem direta para o admin, numa caixa separada da conversa com a IA.',
     ],
     'app-suporte' => [
         'titulo' => 'Suporte',

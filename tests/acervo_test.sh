@@ -119,7 +119,12 @@ check "acervo_listar existe"                         "1" \
   "$(grep -c "=== 'acervo_listar'" "$PHP")"
 check "acervo_marcar existe"                         "1" \
   "$(grep -c "=== 'acervo_marcar'" "$PHP")"
-check "as duas conferem a área"                      "2" \
+# TRÊS, não duas: acervo_listar, acervo_marcar, e agora a contagem que
+# viaja com guias_disponiveis para o menu saber se há título a mostrar.
+# Essa terceira nasceu em 15/09, quando o Chrome mostrou que o Acervo
+# ficava invisível no servidor real — o item dependia da lista de guias
+# escritos, que vem do config e ainda não foi colado.
+check "as três conferem a área"                     "3" \
   "$(grep -c "polaris_usuario_tem_area(\$currentUser, ACERVO_AREA)" "$PHP")"
 # Área nova é área que alguém esquece de dar. Esta reusa a dos guias.
 check "e a área é a mesma dos guias"                 "1" \
