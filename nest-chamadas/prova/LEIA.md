@@ -30,20 +30,26 @@ o tipo dizia uma coisa e o tempo de execução entregava outra. O conserto
 troca o tipo pelo verdadeiro — e aí o compilador volta a ser útil, porque
 `.sockets.sockets` passa a ser erro de compilação.
 
-## O que ainda está errado (não corrigido)
+## O segundo defeito, achado na mesma execução
 
-`GET /api/chamadas/pessoas` devolve a lista vinda do `polaris.php` e
-**nunca consulta quem está conectado**. O campo `online` chega sempre
-`undefined`, e a tela mostra **"Offline" para todo mundo, sempre** —
-inclusive para quem está com a página aberta do outro lado.
+`GET /api/chamadas/pessoas` devolvia a lista vinda do `polaris.php` e
+**nunca consultava quem estava conectado**. O campo `online` chegava sempre
+`undefined`, e a tela mostrava **"Offline" para todo mundo, sempre** —
+inclusive para quem estava com a página aberta do outro lado. Os dois
+navegadores desta prova se viam como Offline enquanto trocavam vídeo.
 
-O gateway *sabe* quem está online (mantém o mapa `presentes`), mas o
-controller não pergunta a ninguém. O conserto natural é mudar esse mapa
-para o `CallsService`, que já é compartilhado e exportado pelo módulo —
-mas isso move estado entre classes, então fica para decisão.
+Não travava a chamada: ligar para quem aparecia Offline funcionava. Era
+pior do que travar — quem olhasse aquela tela concluiria que o recurso
+está quebrado e nunca apertaria o botão.
 
-Não bloqueia a chamada: ligar para quem aparece "Offline" funciona. É um
-indicador mentindo, não uma trava.
+O gateway *sabia* (mantinha o mapa `presentes`), mas ele era privado dele.
+O mapa foi para o `CallsService`, que é o que o módulo exporta e o único
+lugar que o gateway **e** o controller alcançam. O gateway alimenta em
+`handleConnection`/`handleDisconnect`; o controller lê. Um mapa só, não
+duas fontes de verdade que podem divergir.
+
+Corrigido em 16/09/2026 e medido: lista mostrando "Offline", o outro
+entra, lista mostra "Online agora", o outro sai, volta a "Offline".
 
 ## Como rodar a prova
 

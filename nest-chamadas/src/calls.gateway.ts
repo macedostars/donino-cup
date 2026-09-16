@@ -52,10 +52,10 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   // não teria como nascer de novo em silêncio.
   server: Namespace;
 
-  // slug -> socket.id, pra achar rápido quem está com o app aberto
-  // agora (mesmo processo, cabe em memória — não precisa de Redis pro
-  // volume desta operação).
-  private presentes = new Map<string, string>();
+  // A presença mudou de casa: mora no CallsService, que é o que o módulo
+  // exporta e o único lugar que o gateway E o controller alcançam.
+  // Enquanto era privada daqui, o controller não tinha como perguntar
+  // quem estava online, e a tela dizia "Offline" para todo mundo.
 
   constructor(
     private readonly polarisAuth: PolarisAuthService,
@@ -106,7 +106,7 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       // O token só é emitido pelo PHP para uma chamada criada por aquele
       // usuário. Só confirma o atendimento se o chamador ainda estiver
       // conectado e tiver uma chamada pendente exatamente nesta sala.
-      const socketOrigem = this.presentes.get(validado.origem as string);
+      const socketOrigem = this.callsService.socketDe(validado.origem as string);
       if (socketOrigem) {
         // UM NÍVEL, NÃO DOIS. Este gateway declara namespace '/chamadas',
         // e aí o Nest injeta em @WebSocketServer() o NAMESPACE, não o
@@ -137,15 +137,13 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return;
     }
 
-    this.presentes.set(client.data.slug as string, client.id);
+    this.callsService.marcarPresente(client.data.slug as string, client.id);
     client.emit('conectado', { slug: client.data.slug, nome: client.data.nome });
   }
 
   handleDisconnect(client: SocketAutenticado) {
     const slug = client.data?.slug;
-    if (slug && this.presentes.get(slug) === client.id) {
-      this.presentes.delete(slug);
-    }
+    if (slug) this.callsService.removerSePresente(slug, client.id);
   }
 
   // --- Convite: quem liga avisa o destino que tem uma chamada chegando.
@@ -158,7 +156,7 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() body: { destinoSlug: string; sala: string; video: boolean },
   ) {
     if (!body.destinoSlug || !body.sala || body.sala.length > 120) return;
-    const socketDestino = this.presentes.get(body.destinoSlug);
+    const socketDestino = this.callsService.socketDe(body.destinoSlug);
     if (!socketDestino) {
       client.emit('destino_ausente', { destinoSlug: body.destinoSlug });
       return;
@@ -193,7 +191,7 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return;
     }
     client.join(body.sala);
-    const socketOrigem = this.presentes.get(body.paraSlug);
+    const socketOrigem = this.callsService.socketDe(body.paraSlug);
     if (socketOrigem) {
       const origemClient = this.server.sockets.get(socketOrigem) as SocketAutenticado | undefined;
       origemClient?.join(body.sala);
@@ -205,7 +203,7 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   aoRecusar(@ConnectedSocket() client: SocketAutenticado, @MessageBody() body: { paraSlug: string; sala: string }) {
     const chamada = client.data.chamada;
     if (!chamada || chamada.sala !== body.sala || chamada.origemSlug !== body.paraSlug || chamada.destinoSlug !== client.data.slug) return;
-    const socketOrigem = this.presentes.get(body.paraSlug);
+    const socketOrigem = this.callsService.socketDe(body.paraSlug);
     if (socketOrigem) this.server.to(socketOrigem).emit('chamada-recusada', { sala: body.sala });
     client.data.chamada = undefined;
   }

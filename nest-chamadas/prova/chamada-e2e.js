@@ -170,6 +170,12 @@ async function remotoTemImagem(pg) {
     catch (e) { rel.passos.push(`${nome}: FALHOU — ${String(e.message).split('\n')[0]}`); return false; }
   };
 
+  // Com os DOIS já dentro, recarrego o diretório — que é o estado que
+  // uma pessoa encontra ao abrir a tela quando o outro já está lá.
+  await ana.reload({ waitUntil: 'domcontentloaded' });
+  await bruno.reload({ waitUntil: 'domcontentloaded' });
+  await ana.waitForTimeout(2500);
+
   // Os dois entraram? O gateway confirma com 'conectado'.
   rel.entrada = {
     ana: await ana.evaluate(() => document.body.innerText.slice(0, 200)),

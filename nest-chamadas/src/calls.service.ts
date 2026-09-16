@@ -3,6 +3,48 @@ import * as crypto from 'crypto';
 
 @Injectable()
 export class CallsService {
+  // QUEM ESTÁ COM O APP ABERTO AGORA: slug -> socket.id.
+  //
+  // Este mapa morava dentro do CallsGateway, e era privado dele. O
+  // efeito disso, medido em 15/09/2026: o GET /api/chamadas/pessoas
+  // devolvia a lista vinda do polaris.php sem consultar ninguém, o campo
+  // `online` chegava sempre undefined, e a tela mostrava "Offline" para
+  // TODO MUNDO, SEMPRE — inclusive para quem estava com a página aberta
+  // do outro lado, pronto pra atender.
+  //
+  // Não travava a chamada: ligar para quem aparecia "Offline" funcionava.
+  // Era pior que isso — quem olhasse aquela tela concluiria que o recurso
+  // está quebrado e nunca apertaria o botão.
+  //
+  // Mora aqui porque este serviço já é o que o módulo exporta, e por isso
+  // é o único lugar que o gateway E o controller alcançam. Em memória,
+  // no mesmo processo: cabe no volume desta operação e não precisa de
+  // Redis. Se um dia o serviço rodar em mais de um processo, é ESTE
+  // mapa que vira o ponto de troca — e é por isso que ele é uma
+  // interface de quatro métodos, não um Map exposto.
+  private readonly presentes = new Map<string, string>();
+
+  marcarPresente(slug: string, socketId: string): void {
+    this.presentes.set(slug, socketId);
+  }
+
+  // Só remove se o socket que está saindo for o MESMO que está
+  // registrado. Sem essa conferência, uma reconexão rápida (a pessoa
+  // troca de rede e o socket novo entra antes do 'disconnect' do velho
+  // chegar) apagaria o registro do socket NOVO, e a pessoa ficaria
+  // invisível estando conectada.
+  removerSePresente(slug: string, socketId: string): void {
+    if (this.presentes.get(slug) === socketId) this.presentes.delete(slug);
+  }
+
+  socketDe(slug: string): string | undefined {
+    return this.presentes.get(slug);
+  }
+
+  estaPresente(slug: string): boolean {
+    return this.presentes.has(slug);
+  }
+
   // REMOVIDO (13/09/2026): whatsappClient, setWhatsappClient() e
   // dispararNotificacaoChamada().
   //

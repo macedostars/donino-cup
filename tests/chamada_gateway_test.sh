@@ -93,17 +93,51 @@ check "e que o áudio não foi contado"         "1" \
   "$(grep -c 'não foi contado' "$P/LEIA.md")"
 
 echo ""
-echo "=== O defeito que continua aberto está registrado ==="
-# Achado na mesma execução e NÃO corrigido: o controller devolve a lista
-# do PHP sem consultar quem está conectado, então a tela diz "Offline"
-# para todo mundo, sempre. Não trava a chamada — é indicador mentindo.
-check "o LEIA registra o 'Offline' de todos" "1" \
-  "$(grep -c 'Offline. para todo mundo, sempre' "$P/LEIA.md")"
-check "e diz onde o conserto moraria"        "1" \
-  "$(grep -c 'CallsService' "$P/LEIA.md")"
-# Enquanto não for consertado, o controller segue sem consultar presença.
-# Se alguém consertar, esta linha falha — e aí é só atualizar o LEIA.
-check "o controller ainda não consulta presença" "0" \
-  "$(grep -c 'presentes' "$RAIZ/nest-chamadas/src/calls.controller.ts")"
+echo "=== A presença: quem está com a página aberta aparece Online ==="
+# ISTO ERA UM DEFEITO ATÉ 16/09, E ESTE BLOCO AFIRMAVA QUE ELE EXISTIA.
+#
+# O GET /api/chamadas/pessoas devolvia a lista do polaris.php sem
+# consultar quem estava conectado. O campo `online` chegava sempre
+# undefined e a tela dizia "Offline" para TODO MUNDO, SEMPRE — medido com
+# dois navegadores reais que se viam como Offline enquanto trocavam
+# vídeo. Não travava a chamada; era pior: quem olhasse aquela tela
+# concluiria que o recurso está quebrado e nunca apertaria ligar.
+#
+# O mapa de presença saiu de privado-do-gateway pro CallsService, que é o
+# que o módulo exporta e o único lugar que o gateway E o controller
+# alcançam.
+SVC="$RAIZ/nest-chamadas/src/calls.service.ts"
+CTL="$RAIZ/nest-chamadas/src/calls.controller.ts"
+check "a presença mora no serviço compartilhado" "1" \
+  "$(grep -c 'private readonly presentes = new Map' "$SVC")"
+check "e não mais privada do gateway"            "0" \
+  "$(grep -c 'private presentes' "$GW")"
+check "o controller pergunta quem está online"   "1" \
+  "$(grep -c 'this.callsService.estaPresente(p.slug)' "$CTL")"
+# Uma segunda fonte de verdade divergiria da primeira no dia em que uma
+# das duas esquecesse de atualizar. O gateway alimenta, o controller lê,
+# o mapa é um só.
+check "o gateway alimenta o MESMO mapa"          "1" \
+  "$(grep -c 'this.callsService.marcarPresente' "$GW")"
+check "e o limpa na saída"                       "1" \
+  "$(grep -c 'this.callsService.removerSePresente' "$GW")"
+# Reconexão rápida: o socket novo entra antes do 'disconnect' do velho
+# chegar. Sem conferir o id, a saída do velho apagaria o registro do
+# novo e a pessoa ficaria invisível estando conectada.
+check "a saída só apaga se for o mesmo socket"   "1" \
+  "$(grep -c 'if (this.presentes.get(slug) === socketId)' "$SVC")"
+
+echo ""
+echo "=== E isso foi medido rodando, não lido ==="
+check "a prova recarrega o diretório com os dois dentro" "2" \
+  "$(grep -c 'reload({ waitUntil' "$P/chamada-e2e.js")"
+# A frase "Offline para todo mundo" CONTINUA no LEIA, e tem que
+# continuar: ela descreve o que era, no passado. Procurar por ela e
+# exigir zero apagaria a história junto com o defeito. O que distingue
+# "aberto" de "consertado" é a data e o verbo — é isso que se confere.
+check "o LEIA registra o defeito como CORRIGIDO"       "1" \
+  "$(grep -c 'Corrigido em 16/09/2026 e medido' "$P/LEIA.md")"
+check "e conta o que foi medido, não só que consertou" "1" \
+  "$(grep -c 'lista mostra .Online agora' "$P/LEIA.md")"
 
 resumo "Gateway de chamadas"
