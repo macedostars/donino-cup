@@ -112,7 +112,17 @@ echo ""
 echo "=== As DUAS portas gravam igual ==="
 # polaris.php e api/core/antifraude.php escrevem no MESMO arquivo. Se uma
 # divergir, o vazamento volta pela porta do router.
-check "polaris.php marca somente_master"  "2" \
+# 2 -> 3 em 16/09/2026. O terceiro é o aviso de INSUMO: quando a conta do
+# fornecedor de IA fica sem crédito ou tem a chave recusada, o Master é
+# avisado no mural. Antes desse dia o produto só escrevia no error.log, e
+# o primeiro a descobrir que a conta da Anthropic tinha zerado foi um
+# usuário, lendo inglês numa caixa vermelha.
+#
+# Ele pertence a esta suíte pelo mesmo motivo que o de força bruta: é
+# aviso que SÓ o Master pode ver e que exige ação dele. Se um dia esse
+# número subir sem alguém escrever aqui por quê, é sinal de que apareceu
+# um aviso de master que ninguém revisou.
+check "polaris.php marca somente_master"  "3" \
   "$(grep -c 'somente_master. => true,' "$RAIZ/polaris.php")"
 check "antifraude.php marca também"       "1" \
   "$(grep -c 'somente_master. => true,' "$RAIZ/api/core/antifraude.php")"

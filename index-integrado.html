@@ -8713,7 +8713,14 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
       if (typeof data.cost_today_usd === "number") setCostToday(data.cost_today_usd);
       // Campo próprio, não grudado no texto: assim o aviso não parece
       // coisa que a IA disse. null limpa o aviso anterior sozinho.
-      setAvisoTeto(typeof data.aviso_teto === "string" && data.aviso_teto ? data.aviso_teto : null);
+      // Dois avisos podem chegar na mesma resposta. O da reserva vem
+      // primeiro porque ele diz que a RESPOSTA está pior — sem busca na
+      // web, sem leitura de imagem. O do teto diz quanto sobra, e isso a
+      // pessoa reconfere em "Meu plano" quando quiser.
+      const avisoDaVez = (data.via_reserva && typeof data.aviso_reserva === "string" && data.aviso_reserva)
+        ? data.aviso_reserva
+        : (typeof data.aviso_teto === "string" && data.aviso_teto ? data.aviso_teto : null);
+      setAvisoTeto(avisoDaVez);
       if (data.conversa_id) {
         setConversaIdAtual(data.conversa_id);
         try { localStorage.setItem(conversaAtivaKey(token), data.conversa_id); } catch (e) {}

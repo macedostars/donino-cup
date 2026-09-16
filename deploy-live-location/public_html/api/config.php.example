@@ -437,3 +437,15 @@ define('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO', 500.00);
 // define('NOTIFICACOES_LIMITE', 400);      // quantos avisos o arquivo guarda
 // define('WOO_TIMEOUT_SEGUNDOS', 20);      // espera máxima pela loja
 // define('POLARIS_HOST_PUBLICO', 'starspolaris.com');  // domínio nos links
+
+// --- A ordem dos cérebros RESERVA, quando a conta do fornecedor
+// principal falha por falta de crédito ou sobrecarga.
+//
+// TEM PADRÃO de 'gpt,gemini' no polaris.php, então NÃO é obrigatória.
+// Define só pra mudar a ordem, ou como string VAZIA pra desligar a
+// reserva inteira e voltar a simplesmente devolver erro.
+//
+// A reserva não pesquisa na web nem lê imagem — ela se anuncia na tela
+// quando responde, de propósito. E ela nunca entra quando a chave foi
+// recusada: nesse caso cair esconderia a chave errada pra sempre.
+// define('POLARIS_IA_RESERVA', 'gpt,gemini');

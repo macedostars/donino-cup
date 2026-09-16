@@ -5359,6 +5359,176 @@ function polaris_llm_headers($headersOriginais, $provedor) {
     return $headersOriginais;
 }
 
+// ============================================================
+// O INSUMO: quando a conta do FORNECEDOR falha
+// ============================================================
+// Existem DOIS saldos neste produto, e eles não se falam:
+//
+//   o saldo do cliente   escrituração interna — plano, teto do mês,
+//                        carteira em dólar. Se zera, aquela pessoa para.
+//   a conta na Anthropic dinheiro de verdade, do dono, pago por fora.
+//                        Se zera, TODO MUNDO para, ao mesmo tempo.
+//
+// Em 16/09/2026 a segunda zerou e o primeiro a descobrir foi um usuário
+// olhando "Your credit balance is too low" em inglês numa caixa vermelha.
+// O produto sabia — e só escrevia uma linha no error.log, que só ajuda
+// quem vai olhar. A função de avisar o Master já existia e era usada em
+// três lugares, nenhum deles aqui.
+
+// Por que classificar em vez de só olhar o código HTTP: o erro que
+// derrubou tudo foi um 400, e 400 normalmente significa "seu pedido está
+// errado" — cair pra outro provedor nesse caso queima dinheiro em dois
+// lugares em vez de um. O que distingue é o MOTIVO dentro do corpo.
+function polaris_classificar_falha_ia($httpCode, $corpo, $curlError = '') {
+    if ($curlError !== '') return ['tipo' => 'rede', 'motivo' => $curlError];
+    $texto = mb_strtolower(is_string($corpo) ? $corpo : json_encode($corpo));
+    // Cobrança: o pedido estava certo, o que faltou foi dinheiro. Vale
+    // tentar outro fornecedor, e o dono TEM que saber agora.
+    $ehCobranca = $httpCode === 402
+        || strpos($texto, 'credit balance') !== false
+        || strpos($texto, 'insufficient_quota') !== false
+        || strpos($texto, 'billing') !== false
+        || strpos($texto, 'quota') !== false;
+    if ($ehCobranca) return ['tipo' => 'cobranca', 'motivo' => 'a conta do fornecedor está sem crédito'];
+    // Chave: NUNCA cair. Cair esconderia uma chave errada pra sempre, e o
+    // dono descobriria meses depois pela fatura do fornecedor reserva.
+    if ($httpCode === 401 || $httpCode === 403) return ['tipo' => 'chave', 'motivo' => 'a chave foi recusada'];
+    if ($httpCode === 429 || $httpCode === 529 || $httpCode >= 500)
+        return ['tipo' => 'capacidade', 'motivo' => 'o fornecedor está sobrecarregado'];
+    // 400 comum: o pedido está errado e vai falhar igual em todo mundo.
+    return ['tipo' => 'pedido', 'motivo' => 'o pedido foi recusado'];
+}
+
+// Só cobrança e chave viram aviso: são os dois que EXIGEM ação do dono e
+// não passam sozinhos. Sobrecarga passa, e avisar a cada pico viraria
+// ruído — e aviso que vira ruído é aviso que ninguém lê.
+function polaris_falha_ia_exige_dono($classe) {
+    return $classe['tipo'] === 'cobranca' || $classe['tipo'] === 'chave';
+}
+
+// Cair pra outro fornecedor só faz sentido quando o pedido estava certo.
+function polaris_falha_ia_permite_reserva($classe) {
+    return $classe['tipo'] === 'cobranca' || $classe['tipo'] === 'capacidade' || $classe['tipo'] === 'rede';
+}
+
+// Conta seca falha em TODA mensagem. Sem freio, uma tarde de uso encheria
+// o mural com o mesmo aviso centenas de vezes e empurraria pra fora tudo
+// o mais que estivesse lá — a poda é em 400. O freio olha o próprio mural
+// em vez de guardar estado num arquivo novo: menos peça pra manter, e
+// limpa sozinho junto com a poda.
+if (!defined('AVISO_INSUMO_INTERVALO')) { define('AVISO_INSUMO_INTERVALO', 900); }
+function polaris_avisar_master_insumo($provedor, $classe) {
+    $agora = time();
+    $todas = polaris_ler_notificacoes();
+    foreach ($todas as $n) {
+        if (($n['origem'] ?? '') !== 'insumo') continue;
+        if (($n['provedor'] ?? '') !== $provedor) continue;
+        if (($n['classe'] ?? '') !== $classe['tipo']) continue;
+        if ($agora - (int) ($n['ts'] ?? 0) < AVISO_INSUMO_INTERVALO) return false; // já avisado há pouco
+    }
+    $comoResolver = $classe['tipo'] === 'cobranca'
+        ? 'Põe crédito na conta do fornecedor. Enquanto não puser, ninguém recebe resposta — não é o saldo de um cliente, é o insumo do produto inteiro.'
+        : 'Confere a chave no config.php do servidor. O fornecedor recusou ela.';
+    $todas[] = [
+        'id' => uniqid(),
+        'titulo' => 'A IA parou: ' . $provedor,
+        'mensagem' => ucfirst($classe['motivo']) . '. ' . $comoResolver,
+        'tipo' => 'urgente',
+        'ts' => $agora,
+        'lida_por' => [],
+        'somente_master' => true,
+        'origem' => 'insumo',
+        'provedor' => $provedor,
+        'classe' => $classe['tipo'],
+    ];
+    polaris_salvar_notificacoes($todas);
+    return true;
+}
+
+// --- Os cérebros reserva ---------------------------------------------
+// Estavam escritos dentro do bloco de "escolher IA", que só Premium
+// alcança. Viraram função porque agora servem duas coisas: a escolha da
+// pessoa E a reserva automática. Duas cópias divergiriam no dia em que
+// uma das duas ganhasse um ajuste.
+function polaris_chamar_gpt($systemPrompt, $messages) {
+    if (!defined('OPENAI_API_KEY') || trim(OPENAI_API_KEY) === '' || strpos(OPENAI_API_KEY, 'COLE_') === 0) {
+        return ['texto' => null, 'erro' => 'OPENAI_API_KEY não está configurada'];
+    }
+    $msgs = [['role' => 'system', 'content' => $systemPrompt]];
+    foreach ($messages as $m) {
+        $msgs[] = ['role' => $m['role'], 'content' => polaris_extract_user_text($m['content'] ?? '')];
+    }
+    $ch = curl_init(polaris_llm_endpoint('https://api.openai.com/v1/chat/completions', 'openai'));
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode(['model' => OPENAI_CHAT_MODEL, 'messages' => $msgs]),
+        CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'Authorization: Bearer ' . trim(OPENAI_API_KEY)], 'openai'),
+        CURLOPT_TIMEOUT => 60,
+    ]);
+    $resp = curl_exec($ch);
+    $http = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $erroCurl = curl_error($ch);
+    curl_close($ch);
+    $dados = json_decode($resp, true);
+    $texto = $dados['choices'][0]['message']['content'] ?? null;
+    if ($texto) return ['texto' => $texto, 'erro' => null];
+    return ['texto' => null, 'erro' => $dados['error']['message'] ?? ($erroCurl ?: 'HTTP ' . $http),
+            'classe' => polaris_classificar_falha_ia($http, $resp, $erroCurl)];
+}
+
+function polaris_chamar_gemini($systemPrompt, $messages) {
+    if (!defined('GEMINI_API_KEY') || trim(GEMINI_API_KEY) === '' || strpos(GEMINI_API_KEY, 'COLE_') === 0) {
+        return ['texto' => null, 'erro' => 'GEMINI_API_KEY não está configurada'];
+    }
+    $contatos = [];
+    foreach ($messages as $m) {
+        $contatos[] = ['role' => $m['role'] === 'assistant' ? 'model' : 'user',
+                       'parts' => [['text' => polaris_extract_user_text($m['content'] ?? '')]]];
+    }
+    $ch = curl_init(polaris_llm_endpoint('https://generativelanguage.googleapis.com/v1beta/models/' . GEMINI_CHAT_MODEL . ':generateContent', 'google'));
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode(['contents' => $contatos, 'systemInstruction' => ['parts' => [['text' => $systemPrompt]]]]),
+        CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'x-goog-api-key: ' . trim(GEMINI_API_KEY)], 'google'),
+        CURLOPT_TIMEOUT => 60,
+    ]);
+    $resp = curl_exec($ch);
+    $http = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $erroCurl = curl_error($ch);
+    curl_close($ch);
+    $dados = json_decode($resp, true);
+    $texto = $dados['candidates'][0]['content']['parts'][0]['text'] ?? null;
+    if ($texto) return ['texto' => $texto, 'erro' => null];
+    return ['texto' => null, 'erro' => $dados['error']['message'] ?? ($erroCurl ?: 'HTTP ' . $http),
+            'classe' => polaris_classificar_falha_ia($http, $resp, $erroCurl)];
+}
+
+// A ordem em que se tenta. Vazia desliga a reserva inteira.
+if (!defined('POLARIS_IA_RESERVA')) { define('POLARIS_IA_RESERVA', 'gpt,gemini'); }
+
+// O que a reserva NÃO faz, e por isso ela se anuncia em vez de responder
+// disfarçada de Claude:
+//   - não pesquisa na web (a chamada do Claude leva a ferramenta
+//     web_search; estas não levam)
+//   - não enxerga imagem (polaris_extract_user_text pega só o texto)
+//   - não tem o prompt em cache, que no Claude corta ~90% daquela parte
+function polaris_reserva_de_ia($systemPrompt, $messages) {
+    $ordem = array_filter(array_map('trim', explode(',', POLARIS_IA_RESERVA)));
+    $tentativas = [];
+    foreach ($ordem as $qual) {
+        $r = $qual === 'gpt' ? polaris_chamar_gpt($systemPrompt, $messages)
+           : ($qual === 'gemini' ? polaris_chamar_gemini($systemPrompt, $messages) : ['texto' => null, 'erro' => 'reserva desconhecida: ' . $qual]);
+        if (!empty($r['texto'])) return ['texto' => $r['texto'], 'modelo' => $qual, 'tentativas' => $tentativas];
+        $tentativas[] = $qual . ': ' . ($r['erro'] ?? 'sem detalhe');
+        // Se a reserva caiu por cobrança ou chave, o dono precisa saber
+        // dela também — senão só a primeira conta seca aparece no mural.
+        if (isset($r['classe']) && polaris_falha_ia_exige_dono($r['classe'])) {
+            polaris_avisar_master_insumo($qual === 'gpt' ? 'OpenAI' : 'Google', $r['classe']);
+        }
+    }
+    return ['texto' => null, 'modelo' => null, 'tentativas' => $tentativas];
+}
+
 // --- Modo "verificar_video": consulta se um vídeo pedido já terminou de
 // gerar. Só quem pediu pode consultar o próprio vídeo. ---
 if (($body['acao'] ?? '') === 'verificar_video') {
@@ -8765,7 +8935,24 @@ PROMPTDOC;
         CURLOPT_TIMEOUT => 30,
     ]);
     $respDoc = curl_exec($chDoc);
+    $httpDoc = curl_getinfo($chDoc, CURLINFO_HTTP_CODE);
     curl_close($chDoc);
+    // Este sítio não conferia o código HTTP: lia ['content'][0]['text'] ?? ''
+    // e seguia com string vazia. Com a conta do fornecedor seca, o cliente
+    // recebia "Tenta descrever de um jeito mais específico" — o produto
+    // culpando a pessoa pelo insumo que acabou do outro lado.
+    if ($httpDoc !== 200) {
+        $classeDoc = polaris_classificar_falha_ia($httpDoc, $respDoc);
+        polaris_log_error('Erro API Anthropic no documento (HTTP ' . $httpDoc . '): ' . substr((string) $respDoc, 0, 300));
+        if (polaris_falha_ia_exige_dono($classeDoc)) polaris_avisar_master_insumo('Anthropic', $classeDoc);
+        echo json_encode([
+            'reply' => $classeDoc['tipo'] === 'cobranca'
+                ? 'A IA está temporariamente fora do ar, então não consigo montar o documento agora. Já avisei o administrador — não é nada com o seu pedido.'
+                : 'Não consegui falar com a IA pra montar o documento. Tenta de novo em alguns minutos.',
+            'cost_today_usd' => null,
+        ]);
+        exit;
+    }
     $textoDoc = json_decode($respDoc, true)['content'][0]['text'] ?? '';
     $textoDoc = preg_replace('/^```json\s*|\s*```$/m', '', trim($textoDoc));
     $dadosDoc = json_decode($textoDoc, true);
@@ -8863,7 +9050,18 @@ PROMPTCONN;
         CURLOPT_TIMEOUT => 20,
     ]);
     $respExtr = curl_exec($chExtr);
+    $httpExtr = curl_getinfo($chExtr, CURLINFO_HTTP_CODE);
     curl_close($chExtr);
+    // Mesmo defeito do sítio do documento: sem conferir o HTTP, uma conta
+    // seca virava extração vazia e o fluxo seguia como se a pessoa tivesse
+    // escrito algo incompleto. Aqui NÃO se interrompe a conversa — esta
+    // chamada é só a detecção de intenção, e o chat logo abaixo ainda
+    // pode responder (inclusive pela reserva). Só o dono é avisado.
+    if ($httpExtr !== 200) {
+        $classeExtr = polaris_classificar_falha_ia($httpExtr, $respExtr);
+        polaris_log_error('Erro API Anthropic na extração (HTTP ' . $httpExtr . '): ' . substr((string) $respExtr, 0, 300));
+        if (polaris_falha_ia_exige_dono($classeExtr)) polaris_avisar_master_insumo('Anthropic', $classeExtr);
+    }
     $textoExtr = json_decode($respExtr, true)['content'][0]['text'] ?? '';
     $textoExtr = preg_replace('/^```json\s*|\s*```$/m', '', trim($textoExtr));
     $dadosExtr = json_decode($textoExtr, true);
@@ -8948,45 +9146,18 @@ $modeloIaEscolhido = $body['modelo_ia'] ?? 'claude';
 $podeEscolherModelo = $currentUserIsAdmin || ($currentUser['plano'] ?? '') === 'premium';
 
 if ($modeloIaEscolhido !== 'claude' && $podeEscolherModelo && in_array($modeloIaEscolhido, ['gpt', 'gemini'])) {
-    $respostaAlternativa = null;
-    $erroAlternativo = null;
-
-    if ($modeloIaEscolhido === 'gpt') {
-        $mensagensGpt = [['role' => 'system', 'content' => $systemPrompt]];
-        foreach ($messages as $m) {
-            $mensagensGpt[] = ['role' => $m['role'], 'content' => polaris_extract_user_text($m['content'] ?? '')];
-        }
-        $chGpt = curl_init(polaris_llm_endpoint('https://api.openai.com/v1/chat/completions', 'openai'));
-        curl_setopt_array($chGpt, [
-            CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => json_encode(['model' => OPENAI_CHAT_MODEL, 'messages' => $mensagensGpt]),
-            CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY], 'openai'),
-            CURLOPT_TIMEOUT => 60,
-        ]);
-        $respGpt = curl_exec($chGpt);
-        curl_close($chGpt);
-        $dadosGpt = json_decode($respGpt, true);
-        $respostaAlternativa = $dadosGpt['choices'][0]['message']['content'] ?? null;
-        if (!$respostaAlternativa) $erroAlternativo = $dadosGpt['error']['message'] ?? 'Falha ao chamar o GPT.';
-    }
-
-    if ($modeloIaEscolhido === 'gemini') {
-        $contatosGemini = [];
-        foreach ($messages as $m) {
-            $contatosGemini[] = ['role' => $m['role'] === 'assistant' ? 'model' : 'user', 'parts' => [['text' => polaris_extract_user_text($m['content'] ?? '')]]];
-        }
-        $chGem = curl_init(polaris_llm_endpoint('https://generativelanguage.googleapis.com/v1beta/models/' . GEMINI_CHAT_MODEL . ':generateContent', 'google'));
-        curl_setopt_array($chGem, [
-            CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => json_encode(['contents' => $contatosGemini, 'systemInstruction' => ['parts' => [['text' => $systemPrompt]]]]),
-            CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'x-goog-api-key: ' . GEMINI_API_KEY], 'google'),
-            CURLOPT_TIMEOUT => 60,
-        ]);
-        $respGem = curl_exec($chGem);
-        curl_close($chGem);
-        $dadosGem = json_decode($respGem, true);
-        $respostaAlternativa = $dadosGem['candidates'][0]['content']['parts'][0]['text'] ?? null;
-        if (!$respostaAlternativa) $erroAlternativo = $dadosGem['error']['message'] ?? 'Falha ao chamar o Gemini.';
+    // Chama as MESMAS funções que a reserva automática usa. Este bloco
+    // tinha as duas chamadas escritas à mão por dentro; duas cópias
+    // divergiriam no dia em que uma das duas ganhasse um ajuste.
+    $r = $modeloIaEscolhido === 'gpt'
+        ? polaris_chamar_gpt($systemPrompt, $messages)
+        : polaris_chamar_gemini($systemPrompt, $messages);
+    $respostaAlternativa = $r['texto'];
+    $erroAlternativo = $r['erro'];
+    // Se o cérebro escolhido caiu por cobrança ou chave, o dono precisa
+    // saber — é insumo dele que acabou, não escolha errada da pessoa.
+    if (!$respostaAlternativa && isset($r['classe']) && polaris_falha_ia_exige_dono($r['classe'])) {
+        polaris_avisar_master_insumo($modeloIaEscolhido === 'gpt' ? 'OpenAI' : 'Google', $r['classe']);
     }
 
     if ($respostaAlternativa) {
@@ -9069,6 +9240,45 @@ if ($curlError) {
 
 if ($httpCode !== 200) {
     polaris_log_error('Erro API Anthropic (HTTP ' . $httpCode . '): ' . substr($response, 0, 500));
+
+    // O INSUMO ACABOU, OU A CHAVE FOI RECUSADA — e o dono tem que saber
+    // disso antes do cliente. Até 16/09/2026 este caminho fazia uma coisa
+    // só: escrever no error.log. O primeiro a descobrir que a conta da
+    // Anthropic zerou foi um usuário, lendo inglês numa caixa vermelha.
+    $classeFalha = polaris_classificar_falha_ia($httpCode, $response);
+    if (polaris_falha_ia_exige_dono($classeFalha)) {
+        polaris_avisar_master_insumo('Anthropic', $classeFalha);
+    }
+
+    // A RESERVA. Só quando o pedido estava certo e o que faltou foi
+    // dinheiro ou capacidade — nunca com chave recusada, porque cair
+    // esconderia uma chave errada pra sempre, e nunca com 400 comum,
+    // porque um pedido malformado falha igual em todo fornecedor.
+    if (polaris_falha_ia_permite_reserva($classeFalha)) {
+        $reserva = polaris_reserva_de_ia($systemPrompt, $messages);
+        if (!empty($reserva['texto'])) {
+            $textoReserva = trim(str_replace(['*', '#', '`'], '', $reserva['texto']));
+            $histReserva = polaris_read_memory();
+            $histReserva[] = ['role' => 'user', 'content' => $lastUserText, 'ts' => time()];
+            $histReserva[] = ['role' => 'assistant', 'content' => $textoReserva, 'ts' => time()];
+            polaris_write_memory(array_slice($histReserva, -60));
+            $custoReserva = polaris_registrar_custo($currentUserSlug, 0.01, $reserva['modelo'] === 'gpt' ? 'openai' : 'google');
+            polaris_log_error('Reserva respondeu (' . $reserva['modelo'] . '). Tentativas: ' . implode(' | ', $reserva['tentativas']));
+            // Ela SE ANUNCIA. Responder disfarçada de Claude esconderia
+            // que o produto está mancando — e a reserva não pesquisa na
+            // web nem enxerga imagem, então a resposta pode ser pior sem
+            // que ninguém entenda por quê.
+            echo json_encode([
+                'reply' => $textoReserva,
+                'cost_today_usd' => $custoReserva,
+                'modelo_usado' => $reserva['modelo'],
+                'via_reserva' => true,
+                'aviso_reserva' => 'Respondi pelo cérebro reserva — o principal está fora do ar. Sem busca na web nem leitura de imagem até ele voltar.',
+            ]);
+            exit;
+        }
+        polaris_log_error('Reserva também falhou. Tentativas: ' . implode(' | ', $reserva['tentativas']));
+    }
     // Sempre 502 pro frontend, NUNCA o código bruto da Anthropic — se
     // ANTHROPIC_API_KEY estivesse inválida, a Anthropic devolve 401, e
     // repassar esse 401 como o status da nossa própria resposta faria o
@@ -9078,7 +9288,19 @@ if ($httpCode !== 200) {
     // continua disponível dentro do JSON (anthropic_status), só não é
     // mais o HTTP status da resposta em si.
     http_response_code(502);
-    echo json_encode(['error' => 'Erro da API da Anthropic', 'anthropic_status' => $httpCode, 'details' => json_decode($response)]);
+    // O texto cru do fornecedor vinha em inglês direto pra tela do
+    // cliente ("Your credit balance is too low to access the Anthropic
+    // API"). Quem lê aquilo não conclui "a conta do dono zerou" — conclui
+    // "esse produto não funciona". O detalhe continua no JSON pra quem
+    // depura; o que a pessoa lê passa a ser em português e sem culpa dela.
+    echo json_encode([
+        'error' => $classeFalha['tipo'] === 'cobranca'
+            ? 'A IA está temporariamente fora do ar. Já avisei o administrador — não é nada com a sua conta.'
+            : 'Não consegui falar com a IA agora. Tenta de novo em alguns minutos.',
+        'anthropic_status' => $httpCode,
+        'classe_falha' => $classeFalha['tipo'],
+        'details' => json_decode($response),
+    ]);
     exit;
 }
 
