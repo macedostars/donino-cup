@@ -347,3 +347,37 @@ define('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO', 500.00);
 // - FUNDO_INFRA_PERCENTUAL (polaris.php e conectores.php, guardado com
 //   defined() pra não colidir): fração de todo pagamento aprovado
 //   reservada automaticamente pro Fundo de Infra — hoje 30% (0.30).
+
+// ============================================================
+// FALTAVAM NESTE EXEMPLO — conferido em 16/09/2026 contra o código
+// ============================================================
+// Estas cinco eram lidas pelo código e não apareciam aqui. Quem montasse
+// o config por este arquivo montava incompleto e só descobriria na hora
+// em que o recurso não respondesse.
+//
+// A conferência que achou: extrair do código TODA constante lida por
+// defined() e por polaris_conector_configurado('NOME'), e comparar com
+// o que este exemplo cobre. As três da Woo e a da OpenWA são checadas
+// por NOME em string, então nenhuma busca por 'defined(' as encontrava.
+
+// --- WooCommerce: a loja que vende. Sem estas três o painel de vendas
+// por plataforma fica vazio e não diz por quê.
+// define('WOO_URL', 'https://sualoja.com.br');
+// define('WOO_CONSUMER_KEY', 'ck_...');
+// define('WOO_CONSUMER_SECRET', 'cs_...');
+
+// --- OpenWA: o canal que faz o telefone TOCAR numa chamada. Sem ele a
+// chamada ainda funciona pra quem está com a página aberta — só não
+// avisa quem está com ela fechada.
+// define('OPENWA_API_URL', 'http://127.0.0.1:2785');
+
+// --- Cotação do dólar, usada para converter pagamento em real no
+// crédito de saldo extra (que é gasto em dólar, porque é em dólar que a
+// Anthropic e a OpenAI cobram).
+//
+// TEM PADRÃO de 5.10 no estado.php, então NÃO é obrigatória aqui. Só
+// defina se quiser mudar sem mexer em código. Se mudar, mude TAMBÉM o
+// espelho no topo do index-integrado.html — há teste conferindo que as
+// duas batem.
+// define('COTACAO_USD_BRL', 5.10);
+

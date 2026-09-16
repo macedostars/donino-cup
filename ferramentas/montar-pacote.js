@@ -61,6 +61,12 @@ const CONTEUDO = [
   // navegador alcanca. Ele proprio se recusa a rodar por HTTP, mas
   // defesa em profundidade e nao confiar so na propria trava.
   ['migrar-saldo-para-usd.php',        'migrar-saldo-para-usd.php',        'polaris-secrets/ (FORA do site) — rode e apague'],
+  // O MODELO do config, nunca o config de verdade. Ele não tem nenhuma
+  // chave dentro: é a lista comentada do que o código espera, pra quem
+  // sobe conferir o que já tem e o que falta. Vai junto porque config
+  // montado de memória sai incompleto, e a falta só aparece na hora em
+  // que o recurso não responde.
+  ['deploy-live-location/public_html/api/config.php.example', 'config.php.example', 'polaris-secrets/ — só de referência, NÃO substitui o seu config.php'],
   // Dependência de TEMPO DE EXECUÇÃO, não de require: o polaris.php roda
   // este arquivo com proc_open, num sandbox (open_basedir, disable_functions,
   // allow_url_fopen=0, ulimit). Faltando ele, polaris_sandbox_conector()
