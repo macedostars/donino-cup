@@ -149,4 +149,30 @@ CONFEOF
   rm -rf "$DOC" "$CONF"
 fi
 
+echo ""
+echo "=== O urso pesa pouco e desce uma vez ==="
+# ISTO ERA UM ITEM DA LISTA DE PENDÊNCIAS ATÉ 16/09, E O ITEM NÃO EXISTIA.
+#
+# Uma nota de 09/09 dizia "urso-mascote.png continua descendo duas vezes
+# (430 KB cada)". As duas metades estavam erradas:
+#
+#   - o peso. O arquivo foi comprimido de 440 KB para 39 KB naquela mesma
+#     semana, e a nota ficou com o número velho.
+#   - o mecanismo. Ele veio do conserto do fundo de galáxia, onde DOIS
+#     elementos <video> com o mesmo endereço abriam DUAS requisições — isso
+#     é verdade para <video>, e não é para <img>. Medido no Chromium com os
+#     oito <img> do app apontando pro mesmo arquivo: 1 requisição, 39.562
+#     bytes. O navegador reaproveita.
+#
+# Fica aqui o que é do produto e pode regredir de verdade: o tamanho. Se
+# alguém trocar o urso por um PNG de 400 KB outra vez, esta linha acusa —
+# e nenhum teste precisa afirmar como o navegador faz cache.
+BYTES_URSO="$(stat -c%s "$ROOT_DIR/urso-mascote.png" 2>/dev/null || echo 0)"
+check "o urso cabe em 60 KB" "sim" \
+  "$([ "$BYTES_URSO" -gt 0 ] && [ "$BYTES_URSO" -le 61440 ] && echo sim || echo "nao ($BYTES_URSO bytes)")"
+# Oito usos hoje, todos <img>. Se um dia ele virar <video>, aí sim cada
+# elemento abre a própria requisição — e a conta muda.
+check "e é sempre <img>, nunca <video>" "0" \
+  "$(grep -c '<video[^>]*urso-mascote' "$ROOT_DIR/index-integrado.html")"
+
 resumo "Cache do .htaccess"

@@ -1,9 +1,22 @@
 #!/usr/bin/env bash
-# Toda constante que o código exige está descrita no config de referência.
+# Toda constante que o código exige está descrita nos DOIS configs.
 #
 # O config.php de verdade vive fora do repositório (tem as chaves). O que
-# diz ao dono do sistema o que colocar lá é o config-referencia-completo.php
-# — e essa lista era mantida na mão. Lista escrita na mão apodrece: na
+# diz ao dono do sistema o que colocar lá são dois arquivos, e por muito
+# tempo esta suíte só olhava para um deles:
+#
+#   config-referencia-completo.php  — o checklist longo, fica no repositório
+#   deploy-.../api/config.php.example — o que VAI NO PACOTE, o que ele abre
+#
+# Em 16/09 a conferência achou o buraco: esta suíte passava verde enquanto
+# DOZE constantes lidas pelo código faltavam no exemplo que vai no pacote,
+# porque nenhum teste olhava para ele. Guardar o arquivo errado é pior do
+# que não guardar nenhum: dá a sensação de cobertura sem a cobertura.
+#
+# Agora a mesma régua vale para os dois, e o montar-pacote.js recusa fechar
+# o zip se o exemplo ficar para trás.
+#
+# Esta lista era mantida na mão. Lista escrita na mão apodrece: na
 # conferência de hoje, sete constantes que o código já consome não
 # estavam descritas em lugar nenhum, entre elas a
 # POLARIS_CHAMADAS_HMAC_SECRET, que precisa do MESMO valor no PHP e no
@@ -23,33 +36,22 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-FALTANDO="$(php -r '
-$raiz = $argv[1];
-$fontes = array_merge(glob("$raiz/*.php"), glob("$raiz/api/core/*.php"));
-$todo = ""; $usadas = [];
-foreach ($fontes as $f) {
-    if (basename($f) === "config-referencia-completo.php") continue;
-    $txt = file_get_contents($f);
-    $todo .= "\n" . $txt;
-    preg_match_all("/(?:defined\(.|constant\(.|polaris_conector_configurado\(.)([A-Z][A-Z0-9_]+)/", $txt, $m);
-    foreach ($m[1] as $c) $usadas[$c] = true;
-}
-$ref = file_get_contents("$raiz/config-referencia-completo.php");
-$faltam = [];
-foreach (array_keys($usadas) as $c) {
-    // interna: o proprio codigo define com padrao que NAO e placeholder
-    if (preg_match("/if \(!defined\(.".$c.".\)\)\s*\{?\s*define\(.".$c.".,\s*(.+?)\);/", $todo, $mm)) {
-        $v = $mm[1];
-        if (strpos($v,"COLE_")===false && strpos($v,"SEU-")===false && strpos($v,"SEU_")===false) continue;
-    }
-    if (strpos($ref, $c) === false) $faltam[] = $c;
-}
-sort($faltam);
-echo implode(" ", $faltam);
-' "$RAIZ")"
+# A regra de "o que precisa estar descrito" mora num lugar só:
+# ferramentas/constantes-que-faltam.php. O montar-pacote.js chama o MESMO
+# arquivo. Duas cópias da mesma regra divergem no dia em que uma das duas
+# esquecer um filtro — e foi exatamente isso que aconteceu quando a
+# conferência do montador foi reescrita em JavaScript: sem o filtro de
+# constante interna, ela recusou a montagem por 65 falsos positivos.
+faltantes_de() { php "$RAIZ/ferramentas/constantes-que-faltam.php" "$RAIZ" "$1"; }
+
+REF="$RAIZ/config-referencia-completo.php"
+EXEMPLO="$RAIZ/deploy-live-location/public_html/api/config.php.example"
 
 echo "=== Nenhuma constante exigida fica sem descrição ==="
-check "todas descritas no config de referência" "" "$FALTANDO"
+check "todas no config de referência" "" "$(faltantes_de "$REF")"
+# Este é o que vai no pacote. Se só um dos dois pudesse ser cobrado, seria
+# este — é o arquivo que a pessoa abre do outro lado.
+check "todas no exemplo do pacote"    "" "$(faltantes_de "$EXEMPLO")"
 
 echo ""
 echo "=== As que o deploy de hoje precisa ==="
@@ -57,7 +59,8 @@ echo "=== As que o deploy de hoje precisa ==="
 # inteiro em silêncio — e é este deploy que vai ao ar.
 for c in POLARIS_CHAMADAS_URL POLARIS_CHAMADAS_HMAC_SECRET OPENWA_API_URL OPENWA_API_KEY \
          STARS_POLARIS_API_URL STARS_POLARIS_SERVICE_EMAIL STARS_POLARIS_SERVICE_SENHA; do
-  check "$c descrita" "sim" "$(grep -q "$c" "$RAIZ/config-referencia-completo.php" && echo sim || echo nao)"
+  check "$c na referência" "sim" "$(grep -q "$c" "$REF" && echo sim || echo nao)"
+  check "$c no exemplo"    "sim" "$(grep -q "$c" "$EXEMPLO" && echo sim || echo nao)"
 done
 
 echo ""
@@ -73,7 +76,10 @@ check "e o config avisa disso" "1" "$(grep -c 'MESMO VALOR NOS DOIS LADOS' "$RAI
 echo ""
 echo "=== Nenhum valor real vazou pro config de referência ==="
 # Ele VAI pro repositório: é espelho documentado, não cofre.
-check "nenhuma chave de verdade"  "0" \
-  "$(grep -cE 'owa_k1_[A-Za-z0-9]{16}|APP_USR-[A-Za-z0-9_-]{16}|sk-[A-Za-z0-9]{20}' "$RAIZ/config-referencia-completo.php")"
+# O exemplo é o que mais importa aqui: ele vai DENTRO do zip que sai desta
+# máquina. Uma chave real nele viaja junto.
+SEGREDO='owa_k1_[A-Za-z0-9]{16}|APP_USR-[A-Za-z0-9_-]{16}|sk-[A-Za-z0-9]{20}'
+check "nenhuma chave na referência" "0" "$(grep -cE "$SEGREDO" "$REF")"
+check "nenhuma chave no exemplo"    "0" "$(grep -cE "$SEGREDO" "$EXEMPLO")"
 
 resumo "Config documentado"

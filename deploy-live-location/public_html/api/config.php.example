@@ -12,8 +12,12 @@
 // memória) — tokenizer do PHP sobre polaris.php, conectores.php,
 // cadastro.php e fases.php, procurando toda define()/const real (sem
 // contar comentário/docblock) e todo uso de identificador tipo-
-// constante. Resultado: nenhuma constante usada no código ficou de
-// fora deste arquivo — a lista abaixo é completa. Os 5 achados de
+// constante. AQUELA VARREDURA DIZIA "a lista é completa", e não era:
+// em 15/09 faltavam cinco, em 16/09 outras doze. Lista escrita à mão
+// apodrece — quem garante a completude agora é o
+// tests/config_documentado_test.sh, que cobra este arquivo e o
+// config-referencia-completo.php com a mesma régua, e o montar-pacote.js,
+// que recusa fechar o zip se este aqui ficar para trás. Os 5 achados de
 // constantes documentadas mas SEM nenhum uso real hoje estão
 // marcados [NÃO USADA HOJE] no lugar de cada uma, com o motivo.
 //
@@ -381,3 +385,55 @@ define('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO', 500.00);
 // duas batem.
 // define('COTACAO_USD_BRL', 5.10);
 
+
+// ============================================================
+// AS DOZE QUE FALTAVAM — conferência de 16/09/2026
+// ============================================================
+// O que achou: existia uma suíte garantindo que toda constante lida pelo
+// código estivesse descrita — e ela conferia o config-referencia-completo.php,
+// que NÃO é o arquivo que vai no pacote. Este aqui, que é o que você abre
+// no servidor, nunca teve teste nenhum olhando pra ele.
+//
+// Doze constantes que o código lê não estavam aqui. A partir de agora o
+// config_documentado_test.sh cobra os DOIS arquivos com a mesma régua, e o
+// montar-pacote.js recusa fechar o zip se este exemplo ficar para trás.
+
+// --- Mapa: sem ela a tela de Localização cai na LISTA (quem, quando, onde,
+// com link comum pro Google Maps). Não quebra nada; só deixa de ter mapa.
+// Se for ativar, gere uma chave NOVA já restrita por referenciador HTTP.
+// define('GOOGLE_MAPS_API_KEY', 'COLE_QUANDO_TIVER');
+
+// --- Mercado Pago, chave PÚBLICA: sem ela a aba Cartão diz que falta
+// configurar e não monta formulário nenhum.
+// CUIDADO: ela fica ao lado do ACCESS_TOKEN no painel da MercadoPago, as
+// duas se parecem e fazem coisas OPOSTAS. A pública pode ir ao navegador;
+// a de cobrança, NUNCA.
+// define('MERCADOPAGO_PUBLIC_KEY', 'APP_USR-...');
+
+// --- Chamadas de vídeo: o endereço do serviço Node e o segredo que
+// assina os links de convite.
+// O MESMO VALOR NOS DOIS LADOS: o PHP assina com ele, o serviço Node
+// valida com ele. Diferentes, todo link de chamada é recusado — e o
+// sintoma é a chamada ficar "chamando..." pra sempre, sem erro na tela.
+// define('POLARIS_CHAMADAS_URL', 'https://SEU-SERVICO-DE-CHAMADAS.up.railway.app/');
+// define('POLARIS_CHAMADAS_HMAC_SECRET', 'COLE_UM_SEGREDO_LONGO_E_ALEATORIO');
+
+// --- OpenWA, a chave: o par do OPENWA_API_URL logo acima. É o que faz o
+// telefone TOCAR quando a pessoa está com a página fechada.
+// define('OPENWA_API_KEY', 'owa_k1_...');
+
+// --- Ponte do Live Location: as três juntas, ou nenhuma. É a conta de
+// serviço que o Polaris usa pra falar com o outro sistema.
+// define('STARS_POLARIS_API_URL', 'https://SEU-ENDERECO/api');
+// define('STARS_POLARIS_SERVICE_EMAIL', 'servico@seudominio.com');
+// define('STARS_POLARIS_SERVICE_SENHA', 'COLE_A_SENHA_DA_CONTA_DE_SERVICO');
+
+// --- Backend de IA do Core, se você usar o api/core/ separado.
+// define('POLARIS_CORE_BACKEND_AI_URL', 'https://SEU-ENDERECO/api/polaris.php');
+
+// --- As três abaixo são AJUSTE FINO: o código já tem um padrão embutido
+// e funciona sem elas. Só defina se quiser mudar o padrão sem tocar em
+// código. O valor mostrado é o padrão de hoje.
+// define('NOTIFICACOES_LIMITE', 400);      // quantos avisos o arquivo guarda
+// define('WOO_TIMEOUT_SEGUNDOS', 20);      // espera máxima pela loja
+// define('POLARIS_HOST_PUBLICO', 'starspolaris.com');  // domínio nos links

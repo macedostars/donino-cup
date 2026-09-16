@@ -25,6 +25,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 // A raiz pode vir por variável de ambiente pra que uma CÓPIA deste
 // montador (o teste faz uma, sem uma dependência, pra provar que a
@@ -34,6 +35,12 @@ const RAIZ = process.env.POLARIS_RAIZ ? path.resolve(process.env.POLARIS_RAIZ) :
 const versao = process.argv[2];
 const saida = process.argv[3];
 if (!versao || !saida) { console.error('uso: node ferramentas/montar-pacote.js <versao> <pasta-saida>'); process.exit(1); }
+
+// Declarada AQUI, antes da lista de conteudo, e nao junto da conferencia la
+// embaixo: const nao e icada, entao usar o nome antes da linha que o cria e
+// ReferenceError na hora de carregar o modulo. Foi o que aconteceu — mesmo
+// erro do $nomeUsuarioAtual no PHP, linguagem diferente, causa idêntica.
+const EXEMPLO_CONFIG = 'deploy-live-location/public_html/api/config.php.example';
 
 // --- O que vai no pacote: origem no repositório -> destino no servidor ---
 const CONTEUDO = [
@@ -66,7 +73,7 @@ const CONTEUDO = [
   // sobe conferir o que já tem e o que falta. Vai junto porque config
   // montado de memória sai incompleto, e a falta só aparece na hora em
   // que o recurso não responde.
-  ['deploy-live-location/public_html/api/config.php.example', 'config.php.example', 'polaris-secrets/ — só de referência, NÃO substitui o seu config.php'],
+  [EXEMPLO_CONFIG, 'config.php.example', 'polaris-secrets/ — só de referência, NÃO substitui o seu config.php'],
   // Dependência de TEMPO DE EXECUÇÃO, não de require: o polaris.php roda
   // este arquivo com proc_open, num sandbox (open_basedir, disable_functions,
   // allow_url_fopen=0, ulimit). Faltando ele, polaris_sandbox_conector()
@@ -453,6 +460,35 @@ for (const [origem, dentroDoPacote] of CONTEUDO) {
     );
   }
 }
+
+// ------------------------------------- o config de exemplo tem que estar inteiro
+// O exemplo e o que a pessoa abre do outro lado pra montar o config.php de
+// verdade. Se ele sair daqui faltando constante, o recurso correspondente
+// simplesmente nao responde no servidor, sem erro e sem pista.
+//
+// A suite config_documentado_test.sh ja cobra isso, mas ela roda quando
+// alguem lembra de rodar. O zip sai daqui sempre. Entao a mesma pergunta e
+// feita no unico momento que nao da pra pular: o de fechar o pacote.
+(function conferirConfigDeExemplo() {
+  const caminhoExemplo = path.join(RAIZ, EXEMPLO_CONFIG);
+  if (!fs.existsSync(caminhoExemplo)) {
+    erros.push(`${EXEMPLO_CONFIG} nao existe — e ele vai no pacote`);
+    return;
+  }
+  // A MESMA regra que a suite usa, no mesmo arquivo. Reescrever aqui em
+  // JavaScript ja foi tentado: a copia esqueceu o filtro de constante
+  // interna e recusou a montagem por 65 falsos positivos.
+  const r = execFileSync('php', [
+    path.join(RAIZ, 'ferramentas', 'constantes-que-faltam.php'), RAIZ, caminhoExemplo,
+  ], { encoding: 'utf8' }).trim();
+  if (r) {
+    const faltam = r.split(/\s+/);
+    erros.push(
+      `${EXEMPLO_CONFIG} nao descreve ${faltam.length} constante(s) que o codigo le: ${faltam.join(', ')}. `
+      + `Quem montar o config por ele monta incompleto, e a falta so aparece quando o recurso nao responde.`
+    );
+  }
+})();
 
 if (erros.length) {
   console.error('MONTAGEM RECUSADA:\n  ' + erros.join('\n  '));
