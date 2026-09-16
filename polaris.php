@@ -6551,6 +6551,123 @@ if (($body['acao'] ?? '') === 'chamada_verificar_acesso') {
     exit;
 }
 
+// --- Token do Agora.io, vindo da Polaris API -------------------------
+//
+// MODO SATÉLITE (decisão de 16/09): quem decide se a pessoa pode chamar
+// é ESTE arquivo, não a API. A API é um emissor de token — o banco dela
+// nem tem os usuários daqui.
+//
+// Por que passar por aqui em vez de o navegador falar com a API direto:
+// a chave da API fala por QUALQUER usuário. No navegador ela estaria no
+// código que qualquer pessoa lê, e com ela se pediria token pra
+// qualquer canal — inclusive o de uma conversa alheia.
+//
+// O que o navegador recebe é um token de UM canal, com papel e prazo.
+if (($body['acao'] ?? '') === 'chamada_token_agora') {
+    // O MESMO portão de chamada_verificar_acesso. Duas portas pra mesma
+    // área com regras diferentes é como uma delas fica aberta.
+    if (!polaris_usuario_tem_area($currentUser, POLARIS_AREA_CHAMADAS)) {
+        polaris_registrar_auditoria($currentUserSlug, 'chamada_acesso_negado', 'token_agora');
+        echo json_encode(['ok' => false, 'erro' => 'Você não tem permissão para usar Chamadas.']);
+        exit;
+    }
+
+    if (!defined('POLARIS_API_URL') || trim(POLARIS_API_URL) === '' || strpos(POLARIS_API_URL, 'COLE_') === 0
+        || !defined('POLARIS_API_KEY') || trim(POLARIS_API_KEY) === '' || strpos(POLARIS_API_KEY, 'COLE_') === 0) {
+        echo json_encode(['ok' => false, 'erro' => 'A Polaris API não está configurada neste servidor.']);
+        exit;
+    }
+
+    // O canal NÃO vem do navegador escolhido livremente. Se viesse, uma
+    // pessoa pediria token do canal de outra e entraria na conversa
+    // dela. O canal é derivado dos dois slugs, em ordem fixa, então os
+    // dois lados chegam ao mesmo nome sem combinar nada.
+    $comQuem = preg_replace('/[^a-z0-9_-]/i', '', (string) ($body['com'] ?? ''));
+    if ($comQuem === '' || $comQuem === $currentUserSlug) {
+        echo json_encode(['ok' => false, 'erro' => 'Diga com quem é a chamada.']);
+        exit;
+    }
+    // A outra pessoa também precisa ter a área — senão dá pra gerar
+    // canal com quem nem usa chamadas, e ela nunca entraria.
+    // polaris_todos_usuarios() é a MESMA fonte que chamada_listar_pessoas
+    // usa pra montar o diretório. Ler de outro lugar aqui deixaria as
+    // duas telas discordarem sobre quem existe.
+    $infoOutro = null;
+    foreach (polaris_todos_usuarios() as $umUsuario) {
+        if (($umUsuario['slug'] ?? '') === $comQuem) { $infoOutro = $umUsuario; break; }
+    }
+    // Admin aparece pra todo mundo no diretório de chamadas, então ele
+    // também pode ser chamado mesmo sem a área marcada — a regra aqui é
+    // a mesma de chamada_listar_pessoas, e tem que continuar sendo.
+    $outroPode = $infoOutro && (!empty($infoOutro['admin']) || polaris_usuario_tem_area($infoOutro, POLARIS_AREA_CHAMADAS));
+    if (!$outroPode) {
+        echo json_encode(['ok' => false, 'erro' => 'Essa pessoa não usa Chamadas.']);
+        exit;
+    }
+    $dupla = [$currentUserSlug, $comQuem];
+    sort($dupla); // ordem fixa: quem liga e quem atende geram o mesmo canal
+    $canal = 'p-' . substr(hash('sha256', implode('|', $dupla)), 0, 24);
+
+    // O uid amarra o token a UMA pessoa. Com uid 0 o Agora entende
+    // "qualquer uid", e o token dos dois lados sai idêntico — medido:
+    // com uid 0, sergio e daniela recebiam a MESMA string. Aí um token
+    // vazado entra no canal como qualquer um.
+    //
+    // crc32 do slug cabe em uint32, que é o que o Agora aceita. O 0 é
+    // reservado pro "qualquer um", então nunca é emitido.
+    $uid = crc32($currentUserSlug) % 4294967295;
+    if ($uid === 0) $uid = 1;
+
+    $ch = curl_init(rtrim(POLARIS_API_URL, '/') . '/api/v1/agora/token');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode(['canal' => $canal, 'uid' => $uid, 'papel' => 'publicar']),
+        CURLOPT_HTTPHEADER => [
+            'Content-Type: application/json',
+            'x-polaris-key: ' . trim(POLARIS_API_KEY),
+            'x-polaris-user: ' . $currentUserSlug,
+        ],
+        CURLOPT_TIMEOUT => 15,
+    ]);
+    $resp = curl_exec($ch);
+    $codigo = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $erroCurl = curl_error($ch);
+    curl_close($ch);
+
+    if ($codigo !== 200) {
+        // O corpo cru da API traz mensagem interna dela. Vai pro log, não
+        // pra tela — e o classificador de insumo trata cobrança e chave
+        // recusada como já trata os fornecedores de IA.
+        polaris_log_error("Polaris API recusou o token do Agora (HTTP {$codigo}): " . substr((string) $resp, 0, 300) . ($erroCurl ? " [curl: {$erroCurl}]" : ''));
+        $classe = polaris_classificar_falha_ia($codigo, (string) $resp, $erroCurl);
+        if (polaris_falha_ia_exige_dono($classe)) polaris_avisar_master_insumo('Polaris API', $classe);
+        echo json_encode(['ok' => false, 'erro' => 'Não consegui preparar a chamada agora.']);
+        exit;
+    }
+
+    $dados = json_decode($resp, true);
+    if (empty($dados['token']) || empty($dados['appId'])) {
+        polaris_log_error('Polaris API devolveu 200 sem token: ' . substr((string) $resp, 0, 200));
+        echo json_encode(['ok' => false, 'erro' => 'Não consegui preparar a chamada agora.']);
+        exit;
+    }
+
+    polaris_registrar_auditoria($currentUserSlug, 'chamada_token_agora', $comQuem);
+    // Só o que o navegador precisa. O certificado do Agora nunca esteve
+    // aqui e nunca estará: quem o tiver emite token sozinho, pra
+    // qualquer canal.
+    echo json_encode([
+        'ok' => true,
+        'appId' => $dados['appId'],
+        'canal' => $canal,
+        'token' => $dados['token'],
+        'uid' => $dados['uid'] ?? $uid,
+        'expiraEm' => $dados['expiraEm'] ?? null,
+    ]);
+    exit;
+}
+
 // --- Diretório de chamada: lista quem essa pessoa pode chamar —
 // chamado PELO NAVEGADOR (já autenticado por token), não pelo Node.
 // Regra: admin(s) sempre aparecem pra qualquer pessoa com a área

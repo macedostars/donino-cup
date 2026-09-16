@@ -100,10 +100,14 @@ check "três chamadas à Anthropic" "3" "$(grep -c 'api.anthropic.com/v1/message
 check "o do documento confere"  "1" "$(grep -c 'httpDoc = curl_getinfo($chDoc, CURLINFO_HTTP_CODE)' "$RAIZ/polaris.php")"
 check "o da extração confere"   "1" "$(grep -c 'httpExtr = curl_getinfo($chExtr, CURLINFO_HTTP_CODE)' "$RAIZ/polaris.php")"
 check "o do chat já conferia"   "1" "$(grep -c '^\$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);' "$RAIZ/polaris.php")"
-# Cinco usos: os três sítios da Anthropic mais um dentro de cada cérebro
-# reserva — porque a reserva também pode cair por cobrança, e aí o dono
-# tem que saber dela também.
-check "cinco usos do classificador" "5" \
+# SEIS desde 16/09: os três sítios da Anthropic, um dentro de cada
+# cérebro reserva, e o sexto na ação que pede token do Agora à Polaris
+# API — porque a API no Railway também pode ficar sem crédito ou com a
+# chave recusada, e o dono precisa saber disso pelo mesmo caminho.
+#
+# Era 5. Subiu com motivo escrito, que é a regra da casa pra linha de
+# base: número que sobe sem explicação é número que ninguém revisou.
+check "seis usos do classificador" "6" \
   "$(grep -c 'polaris_classificar_falha_ia(' "$RAIZ/polaris.php" | awk '{print $1-1}')"
 
 echo ""

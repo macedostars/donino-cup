@@ -32,6 +32,17 @@ chamada_verificar_acesso
 chamada_listar_pessoas
 chamada_tocar
 
+#     chamada_token_agora entrou em 16/09/2026, e por um motivo
+#     diferente das três acima: ela É chamada pela tela, só que a tela
+#     ainda não existe. As Chamadas de hoje usam o WebRTC próprio do
+#     nest-chamadas, e trocar isso pelo Agora é decisão de produto, não
+#     consequência de ter o token.
+#
+#     Ela está aqui de propósito e com prazo: no dia em que a tela de
+#     Chamadas passar a pedir o token, esta linha sai — e o teste acusa
+#     se alguém esquecer de tirar.
+chamada_token_agora
+
 #  2. FERRAMENTAS SEM TELA — o backend existe e funciona, mas só dá pra
 #     chamar por fora (curl, outro cliente). Nenhuma tem botão.
 enviar_discord

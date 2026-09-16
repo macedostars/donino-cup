@@ -449,3 +449,16 @@ define('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO', 500.00);
 // quando responde, de propósito. E ela nunca entra quando a chave foi
 // recusada: nesse caso cair esconderia a chave errada pra sempre.
 // define('POLARIS_IA_RESERVA', 'gpt,gemini');
+
+// --- A Polaris API, no Railway ---------------------------------------
+// O serviço novo que emite token do Agora.io pras chamadas de vídeo.
+//
+// Em modo SATÉLITE (o de hoje) quem decide se a pessoa pode chamar é o
+// polaris.php; a API só emite o token. Sem estas duas, a ação
+// chamada_token_agora responde "não configurada" e nada mais quebra.
+//
+// A chave fala por QUALQUER usuário, então ela vive só aqui, no
+// servidor. Se ela for parar numa página ou dentro de um APK, qualquer
+// pessoa pede token de qualquer canal — inclusive o de conversa alheia.
+// define('POLARIS_API_URL', 'https://SEU-SERVICO.up.railway.app');
+// define('POLARIS_API_KEY', 'COLE_O_MESMO_VALOR_DO_RAILWAY');

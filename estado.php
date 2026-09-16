@@ -250,3 +250,13 @@ function polaris_pacote_saldo_por_valor($valorReais) {
     return [null, null];
 }
 
+// --- A Polaris API (Railway) -----------------------------------------
+// Em modo SATÉLITE ela é um emissor de token do Agora, e quem decide se
+// a pessoa pode chamar é ESTE sistema. A chave fala por qualquer
+// usuário, então ela nunca sai do servidor — o navegador recebe só o
+// token de um canal.
+//
+// Vazias = o recurso não existe, e chamada_token_agora diz isso em vez
+// de estourar.
+if (!defined('POLARIS_API_URL')) { define('POLARIS_API_URL', ''); }
+if (!defined('POLARIS_API_KEY')) { define('POLARIS_API_KEY', ''); }
