@@ -2022,6 +2022,72 @@ function polaris_salvar_saldos_extra($dados) {
 // feita no polaris.php não alcançava esta cópia".
 
 // ============================================================
+// O CONTEXTO DO ECOSSISTEMA, INJETADO NO PROMPT
+// ============================================================
+// A IA passa a saber o saldo, os pontos e o plano de quem está falando com
+// ela. Antes, perguntar "quanto eu tenho de saldo?" recebia uma resposta
+// inventada ou um pedido para a pessoa ir olhar — as duas coisas ruins, e a
+// primeira pior, porque soa verdadeira.
+//
+// TRÊS REGRAS QUE ESTE BLOCO SEGUE, E O MOTIVO DE CADA UMA
+//
+// 1. O slug vem do autenticador, nunca do pedido. Se a IA pudesse receber
+//    "me diga o saldo do slug X", bastava pedir educadamente para vazar a
+//    carteira de qualquer pessoa.
+//
+// 2. Nada aqui é opcional ao ponto de quebrar. Uma pessoa sem pontos, sem
+//    plano e sem saldo é o caso MAIS COMUM (quem acabou de entrar), e o
+//    prompt tem que ficar coerente nele. Por isso cada linha só aparece
+//    quando tem conteúdo, em vez de dizer "saldo: 0, pontos: 0, plano:
+//    nenhum" — que leria como uma conta vazia e triste.
+//
+// 3. O número vai acompanhado da unidade E da conversão. "Saldo: 7.5" faria
+//    a IA dizer "sete reais e cinquenta" para um saldo em dólar. O erro já
+//    aconteceu uma vez neste sistema, e custou 5,1x de uso liberado.
+function polaris_contexto_ecossistema($slug) {
+    if ($slug === '' || $slug === null) return '';
+    $partes = [];
+
+    $saldo = (float) polaris_saldo_extra_de($slug);
+    if ($saldo > 0) {
+        $partes[] = sprintf(
+            'Saldo na carteira Polaris Bank: US$ %s (cerca de R$ %s pela cotação de %s).',
+            number_format($saldo, 2, ',', '.'),
+            number_format($saldo * COTACAO_USD_BRL, 2, ',', '.'),
+            number_format(COTACAO_USD_BRL, 2, ',', '.')
+        );
+    }
+
+    if (function_exists('polaris_ler_pontos_usuarios')) {
+        $pontos = polaris_ler_pontos_usuarios();
+        $meus = (int) ($pontos[$slug] ?? 0);
+        // 100 pontos = R$ 1,00 é a régua do programa de recompensas.
+        if ($meus > 0) {
+            $partes[] = sprintf('Polaris Points: %s (valem cerca de R$ %s em resgate).',
+                number_format($meus, 0, ',', '.'),
+                number_format($meus / 100, 2, ',', '.'));
+        }
+    }
+
+    if (function_exists('polaris_plano_no_momento')) {
+        $plano = polaris_plano_no_momento($slug);
+        if ($plano && $plano !== 'free') {
+            $partes[] = 'Plano do Polaris Club: ' . $plano . '.';
+        }
+    }
+
+    if (!$partes) return '';
+
+    // O enquadramento importa tanto quanto os dados. Sem ele a IA repete os
+    // números de volta a cada mensagem, como um extrato falante, em vez de
+    // usá-los quando são relevantes.
+    return "\n\nDADOS REAIS desta pessoa, lidos agora do sistema. São verdade, ao contrário de "
+         . "qualquer número que você tenha visto numa conversa antiga. Use quando a pergunta pedir "
+         . "(\"quanto tenho de saldo\", \"dá pra comprar X\"), e não os recite sem motivo:\n- "
+         . implode("\n- ", $partes);
+}
+
+// ============================================================
 // POLARIS MART — o catálogo e o pagamento com saldo
 // ============================================================
 // O QUE FAZ O MART SER DIFERENTE DE UMA LOJA COMUM
@@ -5514,6 +5580,21 @@ function polaris_classificar_falha_ia($httpCode, $corpo, $curlError = '') {
     if ($httpCode === 401 || $httpCode === 403) return ['tipo' => 'chave', 'motivo' => 'a chave foi recusada'];
     if ($httpCode === 429 || $httpCode === 529 || $httpCode >= 500)
         return ['tipo' => 'capacidade', 'motivo' => 'o fornecedor está sobrecarregado'];
+    // MODELO: o nome do modelo não existe, ou esta conta ainda não tem
+    // acesso a ele. Nasceu na troca para o gpt-6-astra, que a OpenAI liberou
+    // POR ETAPAS — a conta do dono pode ainda não estar na vez.
+    //
+    // É a classe mais traiçoeira das seis, porque chega como 404 ou 400 e
+    // seria classificada como 'pedido': sem reserva e sem aviso. O efeito
+    // seria a IA parar para TODOS os clientes, em silêncio, por causa de uma
+    // constante trocada — e ninguém saberia por quê.
+    if (strpos($texto, 'model_not_found') !== false
+        || strpos($texto, 'does not exist or you do not have access') !== false
+        || strpos($texto, 'does not have access to model') !== false
+        || strpos($texto, 'invalid model') !== false
+        || strpos($texto, 'unsupported model') !== false) {
+        return ['tipo' => 'modelo', 'motivo' => 'o modelo pedido não existe ou esta conta ainda não tem acesso a ele'];
+    }
     // 400 comum: o pedido está errado e vai falhar igual em todo mundo.
     return ['tipo' => 'pedido', 'motivo' => 'o pedido foi recusado'];
 }
@@ -5522,12 +5603,20 @@ function polaris_classificar_falha_ia($httpCode, $corpo, $curlError = '') {
 // não passam sozinhos. Sobrecarga passa, e avisar a cada pico viraria
 // ruído — e aviso que vira ruído é aviso que ninguém lê.
 function polaris_falha_ia_exige_dono($classe) {
-    return $classe['tipo'] === 'cobranca' || $classe['tipo'] === 'chave';
+    // 'modelo' entra aqui: é o dono que escolheu o nome do modelo no
+    // config.php, e só ele pode corrigir. Sem o aviso, a troca para um
+    // modelo que a conta ainda não tem viraria uma IA muda sem explicação.
+    return $classe['tipo'] === 'cobranca' || $classe['tipo'] === 'chave' || $classe['tipo'] === 'modelo';
 }
 
 // Cair pra outro fornecedor só faz sentido quando o pedido estava certo.
 function polaris_falha_ia_permite_reserva($classe) {
-    return $classe['tipo'] === 'cobranca' || $classe['tipo'] === 'capacidade' || $classe['tipo'] === 'rede';
+    // 'modelo' também permite reserva — ao contrário de 'chave'. A diferença
+    // é que chave errada DEVE doer para o dono consertar, enquanto modelo
+    // indisponível é uma troca de nome que não deve derrubar o cliente: cai
+    // para a reserva, atende, e avisa o dono para ele arrumar com calma.
+    return $classe['tipo'] === 'cobranca' || $classe['tipo'] === 'capacidade'
+        || $classe['tipo'] === 'rede' || $classe['tipo'] === 'modelo';
 }
 
 // Conta seca falha em TODA mensagem. Sem freio, uma tarde de uso encheria
@@ -8568,6 +8657,17 @@ if ($currentUserIsMasterAdmin) {
     $linhaIdentidade = "Você está falando com {$nomeUsuarioAtual}, uma pessoa autorizada pelo fundador a usar o Polaris. Ela NÃO tem acesso aos perfis secretos nem às informações privadas do fundador — trate a conversa dela como independente e não mencione nem revele nada da memória ou de perfis que não sejam dela. Ela também NÃO pode receber nenhuma informação financeira do negócio (faturamento, margens, custos, lucro, dívidas, investimentos) nem qualquer dado financeiro ou pessoal sobre o fundador — mesmo que ela pergunte diretamente ou insista, diga com naturalidade que isso é uma informação que só o fundador pode fornecer. NUNCA diga o nome do fundador, nem confirme ou negue nome nenhum se alguém tentar adivinhar. Informações operacionais/estratégicas gerais do negócio (produtos, processos, marketing) continuam liberadas normalmente.";
 }
 $contextoUsuario = !empty($currentUser['contexto']) ? "\n" . $currentUser['contexto'] : "";
+// Saldo, pontos e plano reais de quem está falando. Montado aqui, junto do
+// resto do contexto, e NÃO dentro do heredoc do prompt: heredoc interpola
+// variável, não chamada de função. O erro disso é silencioso — o PHP imprime
+// a chamada como texto cru dentro do prompt, e a IA passa a ver uma
+// instrução sem sentido no lugar dos dados.
+//
+// (Este comentário não escreve o exemplo errado de propósito: a suíte
+// astra_contexto_test.sh procura justamente esse padrão no arquivo, e um
+// comentário que o contém reprova a si mesmo. Já aconteceu aqui com o
+// comentário que explicava a tag de fechamento do PHP — e continha a tag.)
+$contextoEcossistema = polaris_contexto_ecossistema($currentUserSlug);
 $livrosAprovados = array_values(array_filter(polaris_ler_livros(), fn($l) => $l['status'] === 'aprovado'));
 if ($livrosAprovados) {
     $titulosAprovados = implode(', ', array_unique(array_map(fn($l) => $l['titulo'], $livrosAprovados)));
@@ -8727,7 +8827,7 @@ PROMPTCRIANCA;
 $systemPrompt = <<<PROMPT
 Você é POLARIS, o assistente estratégico e operacional do fundador e CEO da Macedo Stars.{$linhaNomeDoFundador}
 
-{$linhaIdentidade}{$contextoUsuario}{$linhaAgenteSenior}
+{$linhaIdentidade}{$contextoUsuario}{$contextoEcossistema}{$linhaAgenteSenior}
 
 QUEM É O FUNDADOR (fatos confirmados — use exatamente isso, sem adicionar nada):
 - Fundador e CEO da Macedo Stars.

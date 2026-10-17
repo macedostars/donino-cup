@@ -72,6 +72,8 @@ rodar "Extrato do Polaris Bank" tests/extrato_bank_test.sh
 rodar "Polaris Mart com saldo" tests/mart_saldo_test.sh
 rodar "Migração JSON para Postgres" tests/migracao_postgres_test.sh
 rodar "Conciliação MercadoPago" tests/conciliacao_mp_test.sh
+rodar "Astra e contexto real" tests/astra_contexto_test.sh
+rodar "Benefícios do Polaris Club" tests/club_beneficios_test.sh
 rodar "Cache do .htaccess"               tests/htaccess_cache_test.sh
 rodar "Pacote de implantação"          tests/pacote_test.sh
 rodar "Portas visíveis"                 tests/portas_visiveis_test.sh

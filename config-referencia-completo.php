@@ -259,7 +259,7 @@ define('VIDEO_GEN_COST_LITE_USD', 0.40);  // Veo 3.1 Lite
 // Só usadas se a pessoa (Premium ou admin) escolher GPT ou Gemini em
 // vez do Claude padrão numa conversa. Confirme se o nome do modelo
 // ainda é o atual antes de confiar de memória.
-define('OPENAI_CHAT_MODEL', 'gpt-4o');           // confirme se ainda é o atual
+define('OPENAI_CHAT_MODEL', 'gpt-6-astra');      // lançado 03/09/2026. Liberacao por ETAPAS: confirme o acesso da sua conta antes de subir
 define('GEMINI_CHAT_MODEL', 'gemini-2.0-flash'); // confirme se ainda é o atual
 
 // --- Portkey — [OPCIONAL: observabilidade + resolve o bug da voz se
