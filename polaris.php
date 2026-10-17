@@ -2121,6 +2121,12 @@ function polaris_mart_catalogo($incluirInativos = false) {
     // "não grave nada"). O que interessa é a segunda posição, o retorno.
     [, $dados] = polaris_json_transacao(PRODUTOS_FILE, function ($p) { return [null, $p]; }, []);
     $lista = is_array($dados) ? $dados : [];
+    // Produto cadastrado antes dos afiliados não tem 'tipo'. Ele é interno —
+    // dizer isso aqui, uma vez, evita que cada leitor tenha de adivinhar (e
+    // que um deles adivinhe diferente dos outros).
+    foreach ($lista as $id => $p) {
+        if (empty($p['tipo'])) $lista[$id]['tipo'] = 'interno';
+    }
     if ($incluirInativos) return $lista;
     return array_filter($lista, function ($p) { return !empty($p['ativo']); });
 }
@@ -2156,6 +2162,33 @@ function polaris_mart_devolver_estoque($produtoId, $qtd) {
 
 function polaris_mart_comprar_com_saldo($slug, $produtoId, $qtd = 1) {
     $qtd = max(1, (int) $qtd);
+
+    // 0) O TIPO, ANTES DE TUDO.
+    //
+    // Produto de afiliado não se paga aqui: a venda acontece na loja do
+    // parceiro, com o link de afiliação. Recusar por tipo tem de vir antes
+    // do estoque e antes do dinheiro, por dois motivos concretos:
+    //
+    //   - sem isso, um afiliado SEM estoque é recusado com "Estoque
+    //     insuficiente" — mensagem que manda o dono do catálogo cadastrar
+    //     estoque de um produto que não é dele;
+    //   - e um afiliado COM estoque (porque alguém cadastrou para
+    //     "destravar") passa direto: a carteira é debitada por algo que o
+    //     parceiro vai cobrar de novo. O cliente paga duas vezes.
+    //
+    // Medido antes desta trava existir: saldo 500 -> 450 e estoque 99 -> 98
+    // numa compra que nunca deveria ter acontecido.
+    $catalogo = polaris_mart_catalogo(true);
+    $fichaProduto = $catalogo[$produtoId] ?? null;
+    if ($fichaProduto !== null && ($fichaProduto['tipo'] ?? 'interno') === 'afiliado') {
+        return [
+            'ok' => false,
+            'motivo' => 'afiliado',
+            'erro' => 'Este item é vendido pelo parceiro. Abra o link para concluir a compra na loja dele.',
+            'url_afiliado' => (string) ($fichaProduto['url_afiliado'] ?? ''),
+            'produto' => $fichaProduto['nome'] ?? $produtoId,
+        ];
+    }
 
     // 1) Estoque primeiro (ver o bloco de comentário acima).
     $reserva = polaris_mart_reservar_estoque($produtoId, $qtd);
@@ -6340,9 +6373,36 @@ if ($currentUserIsAdmin && ($body['acao'] ?? '') === 'mart_salvar_produto') {
         exit;
     }
     $estoque = max(0, (int) ($body['estoque'] ?? 0));
-    [, $okProd] = polaris_json_transacao(PRODUTOS_FILE, function ($cat) use ($id, $nome, $preco, $estoque, $body) {
+
+    // O TIPO decide o caminho da compra, então é validado aqui — na porta de
+    // entrada do catálogo — e não lá na hora de comprar. Catálogo sujo é
+    // defeito que só aparece no caixa, com o cliente esperando.
+    $tipo = trim((string) ($body['tipo'] ?? 'interno'));
+    if ($tipo !== 'interno' && $tipo !== 'afiliado') {
+        echo json_encode(['ok' => false, 'erro' => "Tipo tem que ser 'interno' ou 'afiliado'."]);
+        exit;
+    }
+    $urlAfiliado = trim((string) ($body['url_afiliado'] ?? ''));
+    if ($tipo === 'afiliado') {
+        // https obrigatório: o link vai no navegador de quem compra, e link de
+        // afiliação em texto claro é link que o caminho da rede pode trocar —
+        // trocando, junto, de quem recebe a comissão.
+        if ($urlAfiliado === '' || stripos($urlAfiliado, 'https://') !== 0 || !filter_var($urlAfiliado, FILTER_VALIDATE_URL)) {
+            echo json_encode(['ok' => false, 'erro' => 'Produto de afiliado precisa de url_afiliado começando com https://']);
+            exit;
+        }
+        // Estoque de afiliado é sempre zero: quem controla disponibilidade é a
+        // loja do parceiro. Guardar um número aqui convida alguém a confiar nele.
+        $estoque = 0;
+    } else {
+        $urlAfiliado = '';
+    }
+
+    [, $okProd] = polaris_json_transacao(PRODUTOS_FILE, function ($cat) use ($id, $nome, $preco, $estoque, $tipo, $urlAfiliado, $body) {
         $cat[$id] = [
             'nome' => $nome, 'preco_dolar' => $preco, 'estoque' => $estoque,
+            'tipo' => $tipo,
+            'url_afiliado' => $urlAfiliado,
             'descricao' => trim((string) ($body['descricao'] ?? '')),
             'ativo' => !isset($body['ativo']) || !empty($body['ativo']),
             'atualizado_em' => gmdate('c'),
@@ -6350,7 +6410,8 @@ if ($currentUserIsAdmin && ($body['acao'] ?? '') === 'mart_salvar_produto') {
         return [$cat, true];
     }, false);
     polaris_registrar_auditoria($currentUserSlug, 'mart_salvar_produto',
-        "Produto '{$id}' ({$nome}): US$ " . number_format($preco, 2, ',', '.') . ", estoque {$estoque}.", 'token');
+        "Produto '{$id}' ({$nome}), tipo {$tipo}: US$ " . number_format($preco, 2, ',', '.')
+        . ($tipo === 'afiliado' ? ', link do parceiro' : ", estoque {$estoque}") . '.', 'token');
     echo json_encode(['ok' => (bool) $okProd, 'produto_id' => $id]);
     exit;
 }

@@ -70,6 +70,7 @@ rodar "Busca de comando e Guia"        tests/busca_guia_test.sh
 rodar "Concorrência no caminho de dinheiro" tests/concorrencia_dinheiro_test.sh
 rodar "Extrato do Polaris Bank" tests/extrato_bank_test.sh
 rodar "Polaris Mart com saldo" tests/mart_saldo_test.sh
+rodar "Polaris Mart com afiliados"        tests/mart_afiliado_test.sh
 rodar "Migração JSON para Postgres" tests/migracao_postgres_test.sh
 rodar "Conciliação MercadoPago" tests/conciliacao_mp_test.sh
 rodar "Astra e contexto real" tests/astra_contexto_test.sh
