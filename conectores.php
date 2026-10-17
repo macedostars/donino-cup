@@ -162,6 +162,11 @@ if (!function_exists('polaris_ler_planos_usuarios')) {
     // significava que dois pagamentos aprovados quase juntos podiam
     // creditar um só — e a correção feita no polaris.php não alcançava
     // esta cópia.
+    // Cópia morta: estado.php (incluído na linha 40) define a canônica, que
+    // já grava a linha do extrato. Fica atrás da guarda como marca de onde
+    // ela morava — uma cópia ligada ao extrato e outra solta seria pior que
+    // nenhuma: o extrato mostraria consumo sem a recarga que o financiou.
+    if (!function_exists('polaris_adicionar_saldo_extra')) {
     function polaris_adicionar_saldo_extra($slug, $valor) {
         [, $novoSaldo] = polaris_json_transacao(POLARIS_SECRETS_DIR . '/saldos-extra.json',
             function ($saldos) use ($slug, $valor) {
@@ -169,6 +174,7 @@ if (!function_exists('polaris_ler_planos_usuarios')) {
                 return [$saldos, $saldos[$slug]];
             });
         return $novoSaldo;
+    }
     }
     // Mesma trilha de ver_auditoria (polaris.php) — duplicada aqui pelo
     // mesmo motivo das 3 funções acima. 'quemSlug' aqui nunca é uma
@@ -244,6 +250,8 @@ function polaris_conector_ultimo_sucesso($plataforma) {
 // processado, não credita de novo) ou 'erro' (não deu pra confirmar com
 // segurança — trata como falha segura, NÃO credita).
 // ------------------------------------------------------------
+// Cópia morta: estado.php define a canônica.
+if (!function_exists('polaris_mp_ja_processado_ou_marca')) {
 function polaris_mp_ja_processado_ou_marca($paymentId) {
     $arq = POLARIS_SECRETS_DIR . '/mp-pagamentos-processados.json';
     $fp = @fopen($arq, 'c+');
@@ -271,6 +279,7 @@ function polaris_mp_ja_processado_ou_marca($paymentId) {
     flock($fp, LOCK_UN);
     fclose($fp);
     return 'novo';
+}
 }
 
 // Avisa o admin no mural de notificações (mesmo arquivo/formato que
@@ -1357,22 +1366,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
         // revisão manual, do mesmo jeito que um valor fora do limite de
         // sanidade. Pagamento estranho parado é problema de uma pessoa;
         // pagamento estranho creditado é problema do caixa.
-        $ehRecarga = strpos((string) $planoPagamento, 'saldo:') === 0;
+        // A regra de quanto creditar mora em estado.php, numa função só, e a
+        // conciliação (ferramentas/conciliar-mercadopago.php) chama a MESMA.
+        // Quando o preço de um pacote mudar, muda num lugar.
+        $decisao = polaris_mp_credito_usd($planoPagamento, $valorPago);
+        $ehRecarga = $decisao['tipo'] === 'recarga';
+        $idPacotePago = $decisao['pacote'];
         if ($ehRecarga) {
-            [$idPacotePago, $pacotePago] = polaris_pacote_saldo_por_valor($valorPago);
-            if ($pacotePago === null) {
+            if (!$decisao['ok']) {
                 polaris_registrar_auditoria('webhook-mercadopago', 'mp_recarga_sem_pacote',
                     "Pagamento {$paymentIdReal} marcado como recarga ('{$planoPagamento}') veio com R\$ " . number_format($valorPago, 2, ',', '.') . ", que nao bate com nenhum pacote da tabela — NAO creditado, aguardando conferencia manual.", 'webhook');
                 polaris_mp_notificar_admin_revisao($slugPagamento, $valorPago, $paymentIdReal);
                 echo json_encode(['ok' => true]);
                 exit;
             }
-            $creditoUsd = (float) $pacotePago['usd'];
-        } else {
-            // Pagamento de plano, link manual, checkout: segue como era.
-            $creditoUsd = polaris_brl_para_usd($valorPago);
         }
-        polaris_adicionar_saldo_extra($slugPagamento, $creditoUsd);
+        $creditoUsd = (float) $decisao['usd'];
+        // O ID do pagamento vai junto como external_reference. É a chave que
+        // torna a conciliação possível E idempotente: antes de creditar um
+        // pagamento aprovado, ela pergunta ao extrato se aquele ID já entrou.
+        // Sem isso, um webhook reentregue pela MercadoPago e uma conciliação
+        // rodando no mesmo minuto creditariam duas vezes.
+        polaris_adicionar_saldo_extra(
+            $slugPagamento, $creditoUsd,
+            $ehRecarga ? 'Recarga Pix via MP' : 'Pagamento MercadoPago',
+            (string) $paymentIdReal,
+            'webhook-mercadopago'
+        );
         if ($planoPagamento) {
             polaris_atualizar_plano_usuario($slugPagamento, $planoPagamento);
         }

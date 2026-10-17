@@ -1835,6 +1835,11 @@ function polaris_db() {
 // Pensado pra plugar num pagamento (Pix/cartão) futuramente: quando o
 // pagamento for confirmado, é só chamar polaris_adicionar_saldo_extra().
 if (!defined('SALDOS_EXTRA_FILE')) define('SALDOS_EXTRA_FILE', POLARIS_SECRETS_DIR . '/saldos-extra.json');
+// Constante interna, com padrão útil: ninguém precisa configurar onde o
+// extrato mora. polaris_extrato_caminho() (estado.php) continua resolvendo
+// o caminho sozinho para o conectores.php, que inclui o estado.php ANTES de
+// definir POLARIS_SECRETS_DIR e portanto não pode contar com esta linha.
+if (!defined('EXTRATO_FILE')) define('EXTRATO_FILE', POLARIS_SECRETS_DIR . '/extrato.jsonl');
 // A cotação e polaris_brl_para_usd() moram no estado.php — o webhook da
 // MercadoPago entra por conectores.php e precisa das duas.
 
@@ -1989,16 +1994,11 @@ function polaris_ip_esta_bloqueado() {
     return count($recentes) >= $limiteFalhas;
 }
 
-function polaris_ler_saldos_extra() {
-    return polaris_json_ler(SALDOS_EXTRA_FILE);
-}
+// polaris_ler_saldos_extra() foi para estado.php — uma definição só.
 function polaris_salvar_saldos_extra($dados) {
     return polaris_json_escrever(SALDOS_EXTRA_FILE, $dados);
 }
-function polaris_saldo_extra_de($slug) {
-    $saldos = polaris_ler_saldos_extra();
-    return $saldos[$slug] ?? 0;
-}
+// polaris_saldo_extra_de() foi para estado.php — uma definição só.
 
 // ============================================================
 // PORTA ÚNICA DE ESTADO EM ARQUIVO
@@ -2015,21 +2015,140 @@ function polaris_saldo_extra_de($slug) {
 // true/false (deu pra cobrir ou não). Conferência e desconto acontecem
 // dentro da mesma trava: duas chamadas simultâneas nunca gastam o mesmo
 // saldo duas vezes.
-function polaris_usar_saldo_extra($slug, $valor) {
-    [, $ok] = polaris_json_transacao(SALDOS_EXTRA_FILE, function ($saldos) use ($slug, $valor) {
-        $atual = $saldos[$slug] ?? 0;
-        if ($atual < $valor) return [null, false];
-        $saldos[$slug] = round($atual - $valor, 4);
-        return [$saldos, true];
-    }, false); // não conseguiu travar => não gasta e não libera
-    return $ok === true;
+// polaris_usar_saldo_extra() e polaris_adicionar_saldo_extra() foram
+// para estado.php. Elas moravam aqui e em conectores.php ao mesmo
+// tempo, em cópias que se esqueciam de ser corrigidas juntas — o
+// comentário da cópia do webhook já dizia o preço: "a correção
+// feita no polaris.php não alcançava esta cópia".
+
+// ============================================================
+// POLARIS MART — o catálogo e o pagamento com saldo
+// ============================================================
+// O QUE FAZ O MART SER DIFERENTE DE UMA LOJA COMUM
+// Pagar com saldo Polaris Bank não chama a MercadoPago. Não há
+// redirecionamento, não há webhook, não há espera de confirmação: o dinheiro
+// já está na carteira desta casa. A compra acontece inteira do lado de cá.
+//
+// A ORDEM DAS DUAS TRAVAS — E POR QUE ELA NÃO É ARBITRÁRIA
+// Estoque e saldo moram em arquivos diferentes, e polaris_json_transacao
+// tranca um arquivo por vez. Então são duas travas, em sequência, e a ordem
+// decide quem paga pelo acidente:
+//
+//   estoque primeiro, dinheiro depois  -> se o débito falhar, sobra uma
+//       unidade reservada e o dinheiro intacto. O cliente não leva o produto
+//       e não perde nada. Custo do acidente: uma unidade de estoque presa,
+//       que a devolução logo abaixo solta. Barato.
+//
+//   dinheiro primeiro, estoque depois  -> se o estoque acabar entre uma coisa
+//       e outra, o cliente pagou por algo que não existe, e o conserto
+//       depende de um estorno que também pode falhar. Custo do acidente: o
+//       cliente foi roubado.
+//
+// Por isso: estoque primeiro. Sempre.
+
+if (!defined('PRODUTOS_FILE')) define('PRODUTOS_FILE', POLARIS_SECRETS_DIR . '/produtos.json');
+if (!defined('PEDIDOS_FILE'))  define('PEDIDOS_FILE',  POLARIS_SECRETS_DIR . '/pedidos.json');
+
+function polaris_mart_catalogo($incluirInativos = false) {
+    // [, $dados] e não [$dados, ]: a primeira posição é o que foi GRAVADO, e
+    // numa leitura pura o mutador devolve null ali de propósito (null =
+    // "não grave nada"). O que interessa é a segunda posição, o retorno.
+    [, $dados] = polaris_json_transacao(PRODUTOS_FILE, function ($p) { return [null, $p]; }, []);
+    $lista = is_array($dados) ? $dados : [];
+    if ($incluirInativos) return $lista;
+    return array_filter($lista, function ($p) { return !empty($p['ativo']); });
 }
-function polaris_adicionar_saldo_extra($slug, $valor) {
-    [, $novoSaldo] = polaris_json_transacao(SALDOS_EXTRA_FILE, function ($saldos) use ($slug, $valor) {
-        $saldos[$slug] = round(($saldos[$slug] ?? 0) + $valor, 4);
-        return [$saldos, $saldos[$slug]];
-    }, null); // null sinaliza falha; o erro já foi pro log
-    return $novoSaldo;
+
+// Reserva a unidade. A conferência de estoque e a baixa acontecem dentro da
+// MESMA trava: duas pessoas comprando a última unidade ao mesmo tempo — só
+// uma leva.
+function polaris_mart_reservar_estoque($produtoId, $qtd) {
+    [, $r] = polaris_json_transacao(PRODUTOS_FILE, function ($cat) use ($produtoId, $qtd) {
+        if (!isset($cat[$produtoId])) return [null, ['ok' => false, 'erro' => 'Produto não existe.']];
+        $p = $cat[$produtoId];
+        if (empty($p['ativo'])) return [null, ['ok' => false, 'erro' => 'Produto fora de catálogo.']];
+        if ((int) $p['estoque'] < $qtd) {
+            return [null, ['ok' => false, 'erro' => 'Estoque insuficiente.', 'produto' => $p]];
+        }
+        $cat[$produtoId]['estoque'] = (int) $p['estoque'] - $qtd;
+        return [$cat, ['ok' => true, 'produto' => $cat[$produtoId]]];
+    }, ['ok' => false, 'erro' => 'Não consegui travar o catálogo.']);
+    return $r;
+}
+
+// A devolução. Existe porque a reserva vem antes do débito: quando o débito
+// não passa, a unidade precisa voltar para a prateleira no mesmo instante.
+// Sem ela, um cliente sem um centavo esvaziaria a loja de graça, uma
+// tentativa frustrada de cada vez.
+function polaris_mart_devolver_estoque($produtoId, $qtd) {
+    polaris_json_transacao(PRODUTOS_FILE, function ($cat) use ($produtoId, $qtd) {
+        if (!isset($cat[$produtoId])) return [null, false];
+        $cat[$produtoId]['estoque'] = (int) $cat[$produtoId]['estoque'] + $qtd;
+        return [$cat, true];
+    }, false);
+}
+
+function polaris_mart_comprar_com_saldo($slug, $produtoId, $qtd = 1) {
+    $qtd = max(1, (int) $qtd);
+
+    // 1) Estoque primeiro (ver o bloco de comentário acima).
+    $reserva = polaris_mart_reservar_estoque($produtoId, $qtd);
+    if (empty($reserva['ok'])) {
+        return ['ok' => false, 'erro' => $reserva['erro'] ?? 'Não deu para reservar.'];
+    }
+    $produto = $reserva['produto'];
+    $total = round(((float) $produto['preco_dolar']) * $qtd, 4);
+
+    // O número do pedido nasce ANTES do débito e vai como external_reference
+    // da linha do extrato. É o que liga, depois, a linha de dinheiro ao
+    // pedido — sem ele o extrato diria "saiu US$ 12" sem dizer de quê.
+    $pedidoId = 'mart-' . bin2hex(random_bytes(8));
+
+    // 2) Dinheiro. polaris_usar_saldo_extra confere e debita dentro da mesma
+    // trava do saldo, e grava a linha SAIDA do extrato junto — não há um
+    // instante em que o dinheiro saiu e o extrato não sabe.
+    $pagou = polaris_usar_saldo_extra(
+        $slug, $total,
+        'Compra Polaris Mart: ' . $produto['nome'] . ($qtd > 1 ? " x{$qtd}" : ''),
+        $pedidoId,
+        'polaris-mart'
+    );
+
+    if (!$pagou) {
+        // 3) Não passou: a unidade volta para a prateleira agora. A linha
+        // RECUSADO do extrato já foi gravada lá dentro por
+        // polaris_usar_saldo_extra — a recusa não é silenciosa.
+        polaris_mart_devolver_estoque($produtoId, $qtd);
+        return [
+            'ok' => false,
+            'erro' => 'Saldo insuficiente.',
+            'faltam_usd' => round($total - (float) polaris_saldo_extra_de($slug), 4),
+            'preco_usd' => $total,
+        ];
+    }
+
+    // 4) O pedido. Depois do dinheiro, de propósito: um pedido gravado antes
+    // do débito seria um pedido que pode nunca ter sido pago.
+    polaris_json_transacao(PEDIDOS_FILE, function ($ped) use ($pedidoId, $slug, $produtoId, $produto, $qtd, $total) {
+        $ped[$pedidoId] = [
+            'id' => $pedidoId, 'usuario' => $slug, 'produto_id' => $produtoId,
+            'produto_nome' => $produto['nome'], 'quantidade' => $qtd,
+            'preco_unitario_usd' => (float) $produto['preco_dolar'],
+            'total_usd' => $total, 'pago_com' => 'saldo-polaris-bank',
+            'status' => 'PAGO', 'criado_em' => gmdate('c'), 'ts' => time(),
+        ];
+        // Mesma régua do cost.json: o arquivo não pode crescer sem fim.
+        if (count($ped) > 5000) $ped = array_slice($ped, -5000, null, true);
+        return [$ped, true];
+    }, null);
+
+    return [
+        'ok' => true, 'pedido_id' => $pedidoId, 'produto' => $produto['nome'],
+        'quantidade' => $qtd, 'total_usd' => $total,
+        'total_brl' => round($total * COTACAO_USD_BRL, 2),
+        'saldo_usd' => round((float) polaris_saldo_extra_de($slug), 4),
+        'estoque_restante' => (int) $produto['estoque'],
+    ];
 }
 
 // ============================================================
@@ -6062,6 +6181,144 @@ if (($body['acao'] ?? '') === 'meu_saldo_extra') {
     exit;
 }
 
+// --- POLARIS MART: o catálogo. Aberto a qualquer pessoa autenticada.
+if (($body['acao'] ?? '') === 'mart_catalogo') {
+    $cat = polaris_mart_catalogo();
+    $itens = [];
+    foreach ($cat as $id => $p) {
+        $itens[] = [
+            'id' => $id, 'nome' => $p['nome'],
+            'preco_usd' => round((float) $p['preco_dolar'], 4),
+            // O preço em real vai calculado no servidor. Deixar a conversão
+            // para a tela significaria a cotação morando em dois lugares, e
+            // duas cópias de uma regra de dinheiro divergem.
+            'preco_brl' => round(((float) $p['preco_dolar']) * COTACAO_USD_BRL, 2),
+            'estoque' => (int) $p['estoque'],
+            'descricao' => $p['descricao'] ?? '',
+        ];
+    }
+    $saldoMart = (float) polaris_saldo_extra_de($currentUserSlug);
+    echo json_encode([
+        'ok' => true, 'itens' => $itens,
+        'saldo_usd' => round($saldoMart, 4),
+        'saldo_brl' => round($saldoMart * COTACAO_USD_BRL, 2),
+    ]);
+    exit;
+}
+
+// --- POLARIS MART: pagar com saldo Polaris Bank.
+//
+// POR QUE ESTA AÇÃO MOVE DINHEIRO E MESMO ASSIM É SEGURA
+// Ela debita de verdade, então entra na categoria 'money' da classificação
+// de risco — nunca pode ser disparada sem confirmação explícita, e isso é do
+// lado da tela. Aqui o que garante o limite é outra coisa: o teto é o
+// próprio saldo. Uma ordem mal interpretada não consegue gastar mais do que
+// a pessoa tem, e não consegue tocar na conta de mais ninguém — o slug vem
+// do autenticador, não do pedido.
+if (($body['acao'] ?? '') === 'mart_comprar') {
+    $produtoId = trim((string) ($body['produto_id'] ?? ''));
+    if ($produtoId === '') {
+        echo json_encode(['ok' => false, 'erro' => 'Falta dizer qual produto.']);
+        exit;
+    }
+    $qtd = max(1, min(50, (int) ($body['quantidade'] ?? 1)));
+    $r = polaris_mart_comprar_com_saldo($currentUserSlug, $produtoId, $qtd);
+    if (!empty($r['ok'])) {
+        polaris_registrar_auditoria(
+            $currentUserSlug, 'mart_compra',
+            "Pedido {$r['pedido_id']}: {$r['produto']} x{$r['quantidade']} por US$ " .
+            number_format($r['total_usd'], 2, ',', '.') . '. Pago com saldo Polaris Bank.',
+            'sessao'
+        );
+    }
+    echo json_encode($r);
+    exit;
+}
+
+// --- POLARIS MART: cadastrar ou mexer num produto. Só admin.
+if ($currentUserIsAdmin && ($body['acao'] ?? '') === 'mart_salvar_produto') {
+    $id = trim((string) ($body['produto_id'] ?? ''));
+    $nome = trim((string) ($body['nome'] ?? ''));
+    if ($id === '' || $nome === '') {
+        echo json_encode(['ok' => false, 'erro' => 'Produto precisa de id e nome.']);
+        exit;
+    }
+    $preco = round((float) ($body['preco_dolar'] ?? 0), 4);
+    if ($preco <= 0) {
+        // Produto de graça no catálogo é convite a engano. Se um dia houver
+        // brinde, ele merece um caminho próprio que diga que é brinde.
+        echo json_encode(['ok' => false, 'erro' => 'O preço tem que ser maior que zero.']);
+        exit;
+    }
+    $estoque = max(0, (int) ($body['estoque'] ?? 0));
+    [, $okProd] = polaris_json_transacao(PRODUTOS_FILE, function ($cat) use ($id, $nome, $preco, $estoque, $body) {
+        $cat[$id] = [
+            'nome' => $nome, 'preco_dolar' => $preco, 'estoque' => $estoque,
+            'descricao' => trim((string) ($body['descricao'] ?? '')),
+            'ativo' => !isset($body['ativo']) || !empty($body['ativo']),
+            'atualizado_em' => gmdate('c'),
+        ];
+        return [$cat, true];
+    }, false);
+    polaris_registrar_auditoria($currentUserSlug, 'mart_salvar_produto',
+        "Produto '{$id}' ({$nome}): US$ " . number_format($preco, 2, ',', '.') . ", estoque {$estoque}.", 'token');
+    echo json_encode(['ok' => (bool) $okProd, 'produto_id' => $id]);
+    exit;
+}
+
+// --- O extrato da pessoa. A resposta para "onde foi meu dinheiro".
+//
+// POR QUE ESTA AÇÃO NÃO ACEITA UM slug DE OUTRA PESSOA
+// O parâmetro de quem é o extrato não vem do corpo do pedido: vem de
+// $currentUserSlug, que o autenticador já resolveu. Aceitar 'usuario_id' do
+// cliente transformaria a ação num vazamento — qualquer pessoa logada leria
+// o extrato de qualquer outra trocando uma palavra no JSON. O admin vê o de
+// todos, e só ele, pela porta explícita abaixo.
+if (($body['acao'] ?? '') === 'meu_extrato') {
+    $dono = $currentUserIsAdmin;
+    $deQuem = $currentUserSlug;
+    if ($dono && !empty($body['usuario_id'])) $deQuem = (string) $body['usuario_id'];
+
+    $limite = max(1, min(500, (int) ($body['limite'] ?? 50)));
+    $filtros = ['usuario_id' => $deQuem, 'limite' => $limite];
+    // 'apenas' deixa a tela pedir só o que ela mostra: movimento de carteira
+    // numa aba, custo de API noutra.
+    if (!empty($body['apenas']) && in_array($body['apenas'], ['ENTRADA', 'SAIDA', 'CUSTO'], true)) {
+        $filtros['tipo'] = $body['apenas'];
+    }
+    $linhas = polaris_extrato_ler($filtros);
+
+    $resp = [];
+    foreach ($linhas as $l) {
+        $resp[] = [
+            'id' => $l['id'],
+            'tipo' => $l['tipo'],
+            'status' => $l['status'],
+            'valor_usd' => $l['valor'],
+            'valor_brl' => round(((float) $l['valor']) * COTACAO_USD_BRL, 2),
+            'descricao' => $l['descricao'],
+            'referencia' => $l['external_reference'],
+            'saldo_depois_usd' => $l['saldo_depois'],
+            'afeta_saldo' => (bool) $l['afeta_saldo'],
+            'criado_em' => $l['criado_em'],
+            'ts' => $l['ts'] ?? null,
+            // O selo vai junto. Quem quiser conferir por fora consegue: é
+            // sha256 do selo anterior mais o corpo da linha.
+            'selo' => substr((string) ($l['selo'] ?? ''), 0, 16),
+        ];
+    }
+
+    $saida = ['ok' => true, 'usuario_id' => $deQuem, 'linhas' => $resp,
+              'saldo_usd' => round((float) polaris_saldo_extra_de($deQuem), 4)];
+
+    // A conferência de integridade é cara (lê o livro inteiro), então só
+    // roda a pedido. A tela do admin pede; a do cliente, não.
+    if ($dono && !empty($body['conferir'])) $saida['conferencia'] = polaris_extrato_conferir($deQuem);
+
+    echo json_encode($saida);
+    exit;
+}
+
 // --- Comprar uma recarga. Gera o Pix e devolve o QR; NÃO credita nada.
 //
 // A SEGURANÇA AQUI NÃO É UMA TRAVA, É O DESENHO.
@@ -7952,6 +8209,27 @@ function polaris_registrar_custo($userSlug, $valor, $provedor) {
             $costs = array_slice($costs, -90, null, true);
         }
         return [$costs, round($costs[$today]['por_usuario'][$userSlug], 4)];
+    }, null, 0, false,
+    // CUSTO entra no extrato com afeta_saldo = false, e isso não é detalhe.
+    //
+    // Esta função NÃO tira dinheiro da carteira de ninguém — ela anota o que
+    // a API cobrou do DONO do sistema. Quem tira da carteira do cliente é
+    // polaris_usar_saldo_extra(). Se as duas coisas entrassem no extrato
+    // como movimento de saldo, cada geração de imagem apareceria debitada
+    // duas vezes e o extrato nunca fecharia com a carteira.
+    //
+    // A linha existe assim mesmo porque a pergunta "para onde foi o dinheiro
+    // da API em setembro" precisa de resposta por lançamento, não só do
+    // total do dia que o cost.json guarda.
+    function ($antes, $depois, $retorno, $gravou) use ($userSlug, $valor, $provedor) {
+        if (!$gravou) return null;
+        return [
+            'usuario_id' => $userSlug, 'tipo' => 'CUSTO', 'valor' => $valor,
+            'status' => 'APROVADO',
+            'descricao' => 'Custo de API (' . $provedor . ')',
+            'external_reference' => null, 'afeta_saldo' => false,
+            'origem' => 'polaris_registrar_custo',
+        ];
     });
     return $totalDaPessoa;
 }
