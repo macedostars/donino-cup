@@ -175,4 +175,54 @@ check "o urso cabe em 60 KB" "sim" \
 check "e é sempre <img>, nunca <video>" "0" \
   "$(grep -c '<video[^>]*urso-mascote' "$ROOT_DIR/index-integrado.html")"
 
+echo ""
+echo "=== O que não pode ser baixado ==="
+# O BLOCO DE BLOQUEIO NUNCA TEVE TESTE, E FOI POR AÍ QUE O BURACO ENTROU.
+#
+# O próprio .htaccess conta, no comentário dele, por que esse bloco nasceu:
+# um LEIA-OPENWA.md foi dentro do pacote com a chave do WhatsApp em texto
+# simples, e bastava abrir SEU-SITE/LEIA-OPENWA.md pra ler. A reação foi
+# listar treze extensões.
+#
+# Treze extensões e nenhuma conferência. O .env não casa com nenhuma delas
+# — "env" não é uma das treze — e o inicializador cria justamente esse
+# arquivo na raiz da pasta que sobe pro cPanel, com `copy .env.example .env`.
+# O bootstrap.php ainda o lê em produção (linhas 78 e 81), então não é
+# sobra inofensiva: é configuração viva, servida.
+#
+# A lição é a mesma do resto desta suíte: regra sem teste é intenção, não
+# garantia. Aqui ficam as duas metades — o que PRECISA estar bloqueado, e o
+# que NÃO pode ser bloqueado por engano (bloquear .php ou .html derruba o
+# site inteiro, e é um erro que ninguém vê em desenvolvimento).
+bloqueado() {
+  php -r '
+    $ht = file($argv[1], FILE_IGNORE_NEW_LINES);
+    $nome = $argv[2];
+    $regex = null; $nega = false;
+    foreach ($ht as $l) {
+      if (preg_match("#<FilesMatch\s+\"(.+)\"\s*>#", $l, $m)) { $regex = $m[1]; $nega = false; continue; }
+      if (preg_match("#</FilesMatch>#", $l)) { $regex = null; continue; }
+      if ($regex !== null && preg_match("#Require all denied|Deny from all#i", $l)) {
+        if (@preg_match("#" . $regex . "#", $nome)) { $nega = true; break; }
+      }
+    }
+    echo $nega ? "bloqueado" : "servido";
+  ' "$HT" "$1"
+}
+
+# --- o que precisa estar fora do alcance ---
+check "o .env não pode ser baixado"             "bloqueado" "$(bloqueado ".env")"
+check "o .env.example também não"               "bloqueado" "$(bloqueado ".env.example")"
+check "o LEIA que causou tudo isso continua barrado" "bloqueado" "$(bloqueado "LEIA-OPENWA.md")"
+check "anotação de implantação (.txt)"          "bloqueado" "$(bloqueado "DEPENDENCIAS.txt")"
+check "dump de banco esquecido (.sql)"          "bloqueado" "$(bloqueado "backup.sql")"
+check "fonte TypeScript dos serviços (.ts)"     "bloqueado" "$(bloqueado "calls.gateway.ts")"
+check "log que escape pro public_html"          "bloqueado" "$(bloqueado "error.log")"
+
+# --- e o que NÃO pode ser bloqueado, ou o site cai ---
+check "o app continua sendo servido"            "servido"   "$(bloqueado "index.html")"
+check "o PHP continua sendo servido"            "servido"   "$(bloqueado "api/polaris.php")"
+check "a imagem do urso continua sendo servida" "servido"   "$(bloqueado "urso-mascote.png")"
+check "o manifesto continua sendo servido"      "servido"   "$(bloqueado "site.webmanifest")"
+
 resumo "Cache do .htaccess"

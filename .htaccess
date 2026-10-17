@@ -158,6 +158,27 @@ FileETag MTime Size
   </IfModule>
 </FilesMatch>
 
+# O .env fica FORA da lista acima porque a lista é por extensão, e ".env"
+# não tem extensão: depois do ponto vem "env", que não é nenhuma das treze.
+# Por isso ele precisa da própria regra, por PREFIXO.
+#
+# Não é hipótese. O inicializador do ambiente começa com
+# `copy .env.example .env` na raiz da mesma pasta que sobe pro cPanel, e o
+# api/bootstrap.php carrega esse arquivo TAMBÉM em produção (ele completa o
+# que o config.php não definiu). Ou seja, quando existe, é configuração
+# viva — e sem esta regra, baixável por qualquer um.
+#
+# O padrão pega .env, .env.example, .env.local e qualquer outro sufixo.
+<FilesMatch "^\.env">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
 # A pasta do serviço de Chamadas (fonte TypeScript do Node) nunca é
 # servida pelo Apache — ela vai no pacote só pra você copiar pro
 # servidor Node, não pra ficar de pé no site.
