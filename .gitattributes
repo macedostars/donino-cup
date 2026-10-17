@@ -1,0 +1,5 @@
+# Arquivo .bat roda no Windows e precisa de CRLF. Com LF, o interpretador
+# de lote pode errar em rotulo (:conferir) e em bloco de parenteses — uma
+# falha que so aparece na maquina de quem usa, nunca em quem commita.
+*.bat text eol=crlf
+*.cmd text eol=crlf
