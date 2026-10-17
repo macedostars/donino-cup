@@ -24,7 +24,9 @@ if ($argc < 3) {
 }
 
 $saida = $argv[1];
-$queridas = array_slice($argv, 2);
+$queridas = array_values(array_filter(array_slice($argv, 2), function ($a) {
+    return strpos($a, '--') !== 0;
+}));
 // Procura em todos os arquivos que definem função de verdade. Era só o
 // polaris.php, e passou a ser mais quando as portas de estado saíram dele
 // para estado.php e os pontos de entrada deixaram de ter cópias próprias.
@@ -47,6 +49,62 @@ foreach ($fontes as $origem) {
     $achadas += extrair_de($bruto, $queridas);
 }
 
+// DEPENDÊNCIAS, PUXADAS SOZINHAS.
+//
+// O DIA EM QUE ISTO PASSOU A SER NECESSÁRIO
+// polaris_json_transacao ganhou duas chamadas novas: polaris_estado_congelado
+// (o congelamento pós-migração) e polaris_extrato_lancar (a linha do extrato).
+// Quinze suítes recortavam a transação sozinha, e todas as quinze morreram de
+// uma vez com "Call to undefined function" — não porque o código estivesse
+// errado, mas porque o andaime não sabia que a função tinha crescido.
+//
+// A correção errada seria abrir as quinze suítes e acrescentar os nomes na
+// mão. Aí a próxima função que ganhasse uma chamada quebraria de novo, e a
+// lista de cada suíte apodreceria em silêncio — a mesma doença dos 33 guias
+// e da lista de constantes escrita a dedo.
+//
+// A correção certa é esta: depois de recortar o que foi pedido, olhar dentro
+// do que foi recortado, achar as chamadas a outras polaris_* que existam nas
+// fontes, e puxá-las também. Repete até não achar nada novo.
+//
+// --sem-dependencias desliga o puxão, e existe para porta_unica_test.sh: ela
+// prova que nenhuma função de DOMÍNIO chama fopen() direto. Com o puxão
+// ligado, o recorte trazia junto a própria porta, polaris_json_transacao, que
+// obviamente chama fopen(): é o trabalho dela. A suíte então acusava a porta
+// de violar a regra que a porta existe para impor. O andaime não pode mudar o
+// que a medição significa.
+$semDependencias = in_array('--sem-dependencias', $argv, true);
+$rodada = 0;
+do {
+    if ($semDependencias) break;
+    $novas = [];
+    foreach ($achadas as $corpo) {
+        if (preg_match_all('/\b(polaris_[a-z0-9_]+)\s*\(/i', $corpo, $m)) {
+            foreach ($m[1] as $chamada) {
+                if (isset($achadas[$chamada]) || in_array($chamada, $novas, true)) continue;
+                $novas[] = $chamada;
+            }
+        }
+    }
+    if (!$novas) break;
+    $antes = count($achadas);
+    foreach ($fontes as $origem) {
+        if (!is_file($origem)) continue;
+        $bruto = file_get_contents($origem);
+        if ($bruto === false) continue;
+        // += e não array_merge: preserva a PRIMEIRA definição encontrada,
+        // que é a canônica (estado.php vem antes das cópias mortas).
+        $achadas += extrair_de($bruto, $novas);
+    }
+    // Sem esta parada, uma chamada a função que não existe em fonte nenhuma
+    // (uma nativa que case com o padrão, um stub do próprio teste) faria
+    // este laço rodar para sempre procurando o que nunca vai achar.
+    if (count($achadas) === $antes) break;
+} while (++$rodada < 12);
+
+// Só o que a suíte PEDIU é obrigatório. Dependência que não apareceu em
+// fonte nenhuma costuma ser um stub definido pelo próprio teste
+// (polaris_estado_log, polaris_log_error) — e exigir essas quebraria tudo.
 $faltando = array_diff($queridas, array_keys($achadas));
 if ($faltando) {
     fwrite(STDERR, "não encontrei nas fontes: " . implode(', ', $faltando) . "\n");
@@ -88,8 +146,23 @@ return $achadas;
 
 $conteudo  = "<?php\n// GERADO por tests/extrair_funcoes.php — não edite à mão.\n";
 $conteudo .= "// Recortado das fontes do repositório em " . date('Y-m-d H:i:s') . ".\n\n";
-foreach ($queridas as $nome) {
-    $conteudo .= $achadas[$nome] . "\n\n";
+// Percorre $achadas, e não $queridas: as dependências puxadas acima também
+// precisam sair no arquivo. A ordem não importa — declaração de função no
+// topo do arquivo é içada pelo PHP antes de qualquer linha executar.
+foreach ($achadas as $nome => $corpo) {
+    if (in_array($nome, $queridas, true)) {
+        // O que a suíte PEDIU sai cru. É esse código que ela quer exercitar.
+        $conteudo .= $corpo . "\n\n";
+        continue;
+    }
+    // Dependência puxada sozinha sai atrás de function_exists.
+    //
+    // POR QUÊ: várias suítes definem DUBLÊS de propósito no base.php delas —
+    // polaris_todos_usuarios devolvendo três pessoas de mentira, por exemplo.
+    // Sem o guarda, a versão de verdade puxada por transitividade chegava
+    // depois e o PHP morria com "Cannot redeclare". Com ele, o dublê da
+    // suíte vence, que é exatamente o que a suíte queria.
+    $conteudo .= "if (!function_exists('{$nome}')) {\n" . $corpo . "\n}\n\n";
 }
 
 if (file_put_contents($saida, $conteudo) === false) {

@@ -91,7 +91,7 @@ DOMINIOS=(
   polaris_core_ler_precadastros    polaris_conector_registrar_sucesso
   polaris_conector_ultimo_sucesso  polaris_woo_get
 )
-php "$ROOT_DIR/tests/extrair_funcoes.php" "$AREA/dominios.php" "${DOMINIOS[@]}" > /dev/null || exit 1
+php "$ROOT_DIR/tests/extrair_funcoes.php" "$AREA/dominios.php" --sem-dependencias "${DOMINIOS[@]}" > /dev/null || exit 1
 for chamada in file_get_contents file_put_contents fopen; do
   ACHADOS="$(grep -c "\b${chamada}(" "$AREA/dominios.php" || true)"
   check "nenhuma chama ${chamada}()" "0" "$ACHADOS"

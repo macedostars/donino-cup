@@ -46,6 +46,7 @@ cat > "$AREA/base.php" <<'PHP'
 <?php
 define('PONTOS_USUARIOS_FILE', __DIR__ . '/pontos.json');
 define('SALDOS_EXTRA_FILE',    __DIR__ . '/saldos.json');
+define('EXTRATO_FILE',         __DIR__ . '/extrato.jsonl');
 function polaris_log_error($m) {}   // silencioso no teste
 function polaris_estado_log($m) {}  // idem, usado pelas portas em estado.php
 require __DIR__ . '/funcoes.php';
