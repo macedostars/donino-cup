@@ -48,10 +48,41 @@ mariadb --socket="$SOCK" -e "CREATE DATABASE $BANCO CHARACTER SET utf8mb4;
   CREATE USER IF NOT EXISTS 'ge_app'@'127.0.0.1' IDENTIFIED BY 'senha_de_teste_local';
   GRANT ALL PRIVILEGES ON \`$BANCO\`.* TO 'ge_app'@'localhost';
   GRANT ALL PRIVILEGES ON \`$BANCO\`.* TO 'ge_app'@'127.0.0.1'; FLUSH PRIVILEGES;"
-limpar_ge() { mariadb --socket="$SOCK" -e "DROP DATABASE IF EXISTS $BANCO;" 2>/dev/null; }
-trap limpar_ge EXIT
-
 export GE_DB_HOST=127.0.0.1 GE_DB_NAME="$BANCO" GE_DB_USER=ge_app GE_DB_PASSWORD=senha_de_teste_local
+
+# O kernel conecta por php/config.php (DB::conn() faz require dele). Esse
+# arquivo é segredo e fica FORA do git (.gitignore), então na bancada e no
+# CI ele não existe — e sem ele todo o resto da suíte caía com credencial
+# vazia, nada a ver com a migration. Aqui a suíte cria um config.php
+# descartável, apontando para o banco de teste pelas mesmas env vars que já
+# exporta. Se já houver um config.php (produção), ele é preservado e
+# restaurado no fim — a suíte nunca sobrescreve segredo real.
+GE_CONFIG="$GE/php/config.php"
+GE_CONFIG_BACKUP=""
+if [ -f "$GE_CONFIG" ]; then
+  GE_CONFIG_BACKUP="$GE_CONFIG.bak-teste-$$"
+  mv "$GE_CONFIG" "$GE_CONFIG_BACKUP"
+fi
+cat > "$GE_CONFIG" <<'PHPCFG'
+<?php
+// Config DESCARTÁVEL criado por tests/governed_executor_test.sh. Lê as env
+// vars GE_DB_* que a suíte exporta. Removido no fim do teste.
+return ['db' => [
+    'host'     => getenv('GE_DB_HOST') ?: '127.0.0.1',
+    'port'     => getenv('GE_DB_PORT') ?: '3306',
+    'name'     => getenv('GE_DB_NAME') ?: '',
+    'user'     => getenv('GE_DB_USER') ?: '',
+    'password' => getenv('GE_DB_PASSWORD') ?: '',
+    'charset'  => 'utf8mb4',
+]];
+PHPCFG
+
+limpar_ge() {
+  mariadb --socket="$SOCK" -e "DROP DATABASE IF EXISTS $BANCO;" 2>/dev/null
+  rm -f "$GE_CONFIG"
+  [ -n "$GE_CONFIG_BACKUP" ] && mv "$GE_CONFIG_BACKUP" "$GE_CONFIG"
+}
+trap limpar_ge EXIT
 
 echo "=== As 8 migrations rodam, na ordem, num banco limpo ==="
 FALHOU_SQL=""
