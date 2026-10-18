@@ -69,6 +69,15 @@ echo "=== O laço do núcleo emenda sem salto ==="
 # repente, e a volta pro zero travava porque os 10s inteiros tinham UM
 # único quadro-chave — o decodificador reprocessava tudo na emenda.
 RAIZ_NV="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# A comparação da emenda usa Pillow (PIL). Nem todo python3 do PATH tem —
+# nesta máquina o `python3` padrão não tem e o /usr/bin/python3 tem. Antes,
+# sem PIL o one-liner falhava calado e o ${RAZAO:-99} virava um FALSO 'nao'.
+# Escolhe aqui um python COM PIL; se nenhum tiver, pula a emenda (como se
+# pula sem ffprobe), em vez de reprovar vídeo que está bom.
+PY_PIL=""
+for cand in python3 /usr/bin/python3 /usr/local/bin/python3; do
+  command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import PIL' >/dev/null 2>&1 && { PY_PIL="$cand"; break; }
+done
 if ! command -v ffprobe > /dev/null 2>&1; then
   echo "  PULADO — sem ffprobe nesta máquina; as conferências de arquivo precisam dele."
 else
@@ -77,6 +86,10 @@ else
     # Um quadro-chave por segundo: voltar pro zero passa a ser barato.
     CHAVES=$(ffprobe -v error -select_streams v -show_entries frame=key_frame -of csv=p=0 "$V" 2>/dev/null | grep -c "^1")
     check "$g: mais de um quadro-chave" "sim" "$([ "${CHAVES:-0}" -ge 3 ] && echo sim || echo nao)"
+    if [ -z "$PY_PIL" ]; then
+      echo "  ($g: emenda PULADA — sem Pillow em nenhum python3 desta máquina)"
+      continue
+    fi
     # A emenda tem que caber dentro do movimento normal do vídeo. Comparar
     # com zero não diria nada: um orbe girando muda de um quadro pro outro
     # o tempo todo. O que não pode é a emenda destoar disso.
@@ -84,7 +97,7 @@ else
     ffmpeg -loglevel error -ss 2.042 -i "$V" -frames:v 1 -y /tmp/nv_m2.png 2>/dev/null
     ffmpeg -loglevel error -i "$V" -vf "select=eq(n\,0)" -frames:v 1 -y /tmp/nv_p.png 2>/dev/null
     ffmpeg -loglevel error -sseof -0.05 -i "$V" -frames:v 1 -y /tmp/nv_u.png 2>/dev/null
-    RAZAO=$(python3 -c "
+    RAZAO=$("$PY_PIL" -c "
 from PIL import Image, ImageChops
 def d(x,y):
     a=Image.open(x).convert('RGB'); b=Image.open(y).convert('RGB').resize(a.size)
@@ -94,7 +107,7 @@ print(round(d('/tmp/nv_u.png','/tmp/nv_p.png')/viz, 1))
 " 2>/dev/null)
     echo "  (${g}: a emenda é ${RAZAO}x o movimento normal entre quadros)"
     check "$g: emenda dentro do movimento normal" "sim" \
-      "$(python3 -c "print('sim' if float('${RAZAO:-99}') <= 2.0 else 'nao')" 2>/dev/null)"
+      "$("$PY_PIL" -c "print('sim' if float('${RAZAO:-99}') <= 2.0 else 'nao')" 2>/dev/null)"
     rm -f /tmp/nv_m1.png /tmp/nv_m2.png /tmp/nv_p.png /tmp/nv_u.png
   done
 fi

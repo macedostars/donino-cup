@@ -61,7 +61,12 @@ $arqs = ['notificacoes'=>NOTIFICACOES_FILE,'midias'=>MIDIAS_FILE,
 $arq = $arqs[$alvo];
 @unlink($arq);
 $m = [];
-for ($i = 1; $i <= 3000; $i++) { $ap($i); if ($i === 600 || $i === 3000) $m[$i] = @filesize($arq) ?: 0; }
+// clearstatcache antes de cada filesize: o PHP guarda o resultado de stat
+// por caminho, e sem limpar, filesize() devolve o PRIMEIRO tamanho para
+// sempre — fazia o ranking de 50 pessoas (que cresce de 22 KB para 113 KB)
+// ser lido como PLATOOU. É medição, não o produto: a poda por pessoa está
+// correta.
+for ($i = 1; $i <= 3000; $i++) { $ap($i); if ($i === 600 || $i === 3000) { clearstatcache(true, $arq); $m[$i] = @filesize($arq) ?: 0; } }
 array_map('unlink', glob("$dir/*")); @rmdir($dir);
 // "platôa" = cinco vezes mais appends não fizeram o arquivo passar de
 // 5% maior. Folga de 5% porque o conteúdo de cada registro varia.
