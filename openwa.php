@@ -28,6 +28,15 @@ if (!defined('OPENWA_HEADER_API_KEY')) define('OPENWA_HEADER_API_KEY', 'X-API-Ke
 if (!defined('OPENWA_API_URL')) define('OPENWA_API_URL', 'COLE_QUANDO_TIVER'); // ex.: http://localhost:2785/api
 if (!defined('OPENWA_API_KEY')) define('OPENWA_API_KEY', 'COLE_QUANDO_TIVER');
 
+// polaris_openwa_configurado() abaixo usa polaris_conector_configurado(),
+// que mora em conectores.php. Carrega esse arquivo em MODO SÓ-FUNÇÕES (a
+// flag ANTES do require) pra não disparar o dispatch de webhook do topo
+// dele — mesmo idioma que o polaris.php usa em todo include de conectores.
+// Sem isto, os dois caminhos que chamam o OpenWA (o teste admin e o toque
+// do chamada_tocar) caíam em "função indefinida" num envio real.
+if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+require_once __DIR__ . '/conectores.php';
+
 function polaris_openwa_configurado() {
     return polaris_conector_configurado('OPENWA_API_URL');
     // OPENWA_API_KEY é conferida à parte em polaris_openwa_enviar_mensagem

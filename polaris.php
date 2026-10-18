@@ -1605,8 +1605,8 @@ if ($currentUserIsAdmin && $acaoSolicitada === 'monitoramento_mapa_ler') {
 }
 
 if ($currentUserIsAdmin && $acaoSolicitada === 'monitoramento_mapa_salvar') {
-    $camada = ($body['camada'] ?? '') === 'final' ? 'final' : 'previsto';
-    $desenho = $body['desenho'] ?? [];
+    $camada = ($corpoBrutoKillSwitch['camada'] ?? '') === 'final' ? 'final' : 'previsto';
+    $desenho = $corpoBrutoKillSwitch['desenho'] ?? [];
     // Saneia em vez de confiar: o que vem da tela é desenho, não comando.
     // Cada campo entra com tipo e faixa próprios — altura negativa ou
     // abertura de 400 graus não é erro de digitação, é dado que quebra o
@@ -1720,10 +1720,10 @@ if ($currentUserIsAdmin && $acaoSolicitada === 'monitoramento_sincronizar') {
 // testar o fio ponta a ponta, restrita a admin (não é um conector por
 // usuário, é canal da plataforma).
 // ============================================================
-if ($currentUserIsAdmin && ($body['acao'] ?? '') === 'admin_openwa_testar_envio') {
+if ($currentUserIsAdmin && $acaoSolicitada === 'admin_openwa_testar_envio') {
     require_once __DIR__ . '/openwa.php';
-    $numeroTeste = trim((string)($body['numero'] ?? ''));
-    $mensagemTeste = trim((string)($body['mensagem'] ?? ''));
+    $numeroTeste = trim((string)($corpoBrutoKillSwitch['numero'] ?? ''));
+    $mensagemTeste = trim((string)($corpoBrutoKillSwitch['mensagem'] ?? ''));
     if ($numeroTeste === '' || $mensagemTeste === '') {
         echo json_encode(['ok' => false, 'erro' => 'Informe "numero" e "mensagem" para o teste.']);
         exit;
