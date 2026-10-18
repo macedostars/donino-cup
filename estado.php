@@ -74,7 +74,26 @@ if (!function_exists('polaris_json_ler')) {
 
 function polaris_json_ler($caminho, $cripto = false) {
     if (!file_exists($caminho)) return [];
-    $conteudo = @file_get_contents($caminho);
+    // A LEITURA ESPERA A ESCRITA.
+    //
+    // O file_put_contents(LOCK_EX) de polaris_json_escrever() e o ftruncate
+    // de polaris_json_transacao() deixam o arquivo vazio por um instante,
+    // antes do conteúdo novo entrar. Quem lia sem trava pegava esse
+    // instante e recebia [] — e nos 42 lugares que leem, mudam e regravam,
+    // gravava de volta só a própria mudança, apagando todo o resto. Foi o
+    // "Nunca entrou" em todas as contas: na bancada, 8 acessos simultâneos
+    // apagaram 20 de 20 pessoas do ultima-atividade.json (18/10/2026).
+    //
+    // A espera é limitada a 2 s, e depois lê assim mesmo: uma leitura nunca
+    // pode travar o pedido para sempre. Trava pedida com LOCK_NB em laço, e
+    // não bloqueante, por isso.
+    $fp = @fopen($caminho, 'r');
+    if (!$fp) return [];
+    $travou = false;
+    for ($i = 0; $i < 200 && !($travou = flock($fp, LOCK_SH | LOCK_NB)); $i++) usleep(10000);
+    $conteudo = stream_get_contents($fp);
+    if ($travou) flock($fp, LOCK_UN);
+    fclose($fp);
     if ($conteudo === false || $conteudo === '') return [];
     if ($cripto) {
         $texto = polaris_decrypt($conteudo);

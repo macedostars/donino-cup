@@ -1754,9 +1754,18 @@ if (@filesize($acessoLog) > 60000) {
 // --- Última atividade por pessoa — estruturado, pra responder rápido
 // "quem está online agora" sem precisar vasculhar o log de texto. ---
 if (!defined('ULTIMA_ATIVIDADE_FILE')) define('ULTIMA_ATIVIDADE_FILE', POLARIS_SECRETS_DIR . '/ultima-atividade.json');
-$todasAtividades = polaris_json_ler(ULTIMA_ATIVIDADE_FILE);
-$todasAtividades[$currentUserSlug] = time();
-polaris_json_escrever(ULTIMA_ATIVIDADE_FILE, $todasAtividades);
+// Pela transação, e não pelo par ler/escrever: este arquivo é regravado
+// em TODA chamada autenticada, de todo mundo — é o arquivo mais disputado
+// do sistema. Com o par solto, duas chamadas juntas faziam uma apagar a
+// outra, e quem não estava usando o app virava "Nunca entrou" no painel.
+// Ver tests/presenca_concorrencia_test.sh.
+function polaris_marcar_atividade($slug) {
+    polaris_json_transacao(ULTIMA_ATIVIDADE_FILE, function ($todas) use ($slug) {
+        $todas[$slug] = time();
+        return [$todas, null];
+    });
+}
+polaris_marcar_atividade($currentUserSlug);
 
 // --- Limite simples de requisições por pessoa (proteção básica) ---
 // ANTES: usava $_SESSION, que no PHP por padrão segura um lock de ARQUIVO

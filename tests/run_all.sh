@@ -68,6 +68,7 @@ rodar "Gestão de Perfis Secretos"       tests/perfis_secretos_test.sh
 rodar "Contrato tela <-> backend"      tests/tela_backend_test.sh
 rodar "Busca de comando e Guia"        tests/busca_guia_test.sh
 rodar "Concorrência no caminho de dinheiro" tests/concorrencia_dinheiro_test.sh
+rodar "Presença sob concorrência"       tests/presenca_concorrencia_test.sh
 rodar "Extrato do Polaris Bank" tests/extrato_bank_test.sh
 rodar "Polaris Mart com saldo" tests/mart_saldo_test.sh
 rodar "Polaris Mart com afiliados"        tests/mart_afiliado_test.sh
