@@ -7212,7 +7212,10 @@ if (($body['acao'] ?? '') === 'chamada_tocar') {
         require_once __DIR__ . '/openwa.php';
         $nomeOrigemToque = $currentUser['nome'] ?? $currentUserSlug;
         $mensagemToque = "📞 {$nomeOrigemToque} está te chamando agora no Stars Polaris! Abra o app pra atender.";
-        $resultadoToque = polaris_openwa_enviar_mensagem($telefoneDestinoToque, $mensagemToque);
+        // 5 s, não os 10 do teste do admin: a tela de chamada espera esta
+        // resposta pra começar a tocar. Com o OpenWA travado, a chamada
+        // inteira ficava 10 s parada por causa de um aviso que é só extra.
+        $resultadoToque = polaris_openwa_enviar_mensagem($telefoneDestinoToque, $mensagemToque, 5);
         $toqueEnviado = $resultadoToque['ok'] ?? false;
     }
 
@@ -9665,7 +9668,10 @@ PROMPTCONN;
             if (!$contatoAchado || empty($contatoAchado['telefone'])) {
                 $respostaAcaoConector = "Não achei \"{$nomeContatoWpp}\" nos seus Contatos com telefone salvo. Adiciona em Perfil → Meus contatos primeiro.";
             } else {
-                $telefoneLimpo = preg_replace('/\D/', '', $contatoAchado['telefone']);
+                // Mesma regra de DDI do OpenWA (polaris_telefone_internacional):
+                // "(51) 98765-4321" sem o 55 abria conversa com um número do Peru.
+                require_once __DIR__ . '/openwa.php';
+                $telefoneLimpo = polaris_telefone_internacional($contatoAchado['telefone']);
                 $linkWpp = 'https://wa.me/' . $telefoneLimpo . ($mensagemWpp ? '?text=' . urlencode($mensagemWpp) : '');
                 $respostaAcaoConector = "Toca aqui pra mandar pro(a) {$contatoAchado['nome']}: {$linkWpp}";
             }

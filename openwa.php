@@ -45,19 +45,47 @@ function polaris_openwa_configurado() {
     // é "não configurado".
 }
 
+// DDI de quem não escreveu "+". A agenda do celular guarda "(51) 98765-4321",
+// sem o 55 — e só tirar o que não é dígito dava 51987654321, que o WhatsApp
+// lê como +51: o PERU, não Porto Alegre. O aviso ia pra um número de outro
+// país (ou pra lugar nenhum). Constante e não "55" fixo: o produto vai
+// expandir, e quem mudar de país muda uma linha no config.php.
+if (!defined('OPENWA_DDI_PADRAO')) define('OPENWA_DDI_PADRAO', '55');
+
+// Telefone em formato internacional, só dígitos (E.164 sem o "+").
+//   "+1 415 555-1234"    -> 14155551234   ("+" = já é internacional)
+//   "0055 51 98765-4321" -> 5551987654321 (00 = discagem internacional)
+//   "(51) 98765-4321"    -> 5551987654321 (DDD + número: país padrão)
+//   "051 98765-4321"     -> 5551987654321 (0 do interurbano sai)
+//   "5551987654321"      -> 5551987654321 (já tem DDI: fica como está)
+// Usada pelo OpenWA E pelo link wa.me do assistente — as duas pontas
+// tinham o mesmo defeito, e duas cópias da regra divergiriam.
+function polaris_telefone_internacional($numero) {
+    $numero = trim((string)$numero);
+    $digitos = preg_replace('/\D/', '', $numero);
+    if ($digitos === '') return '';
+    if (strpos($numero, '+') === 0) return $digitos;
+    if (strpos($digitos, '00') === 0) return substr($digitos, 2);
+    $digitos = ltrim($digitos, '0');
+    if (strlen($digitos) === 10 || strlen($digitos) === 11) return OPENWA_DDI_PADRAO . $digitos;
+    return $digitos;
+}
+
 // Normaliza número de telefone pro formato que o OpenWA espera
-// (dígitos apenas + sufixo @c.us) — mesma lógica que o pacote de
-// Chamadas já usa antes de falar com o WhatsApp.
+// (dígitos com DDI + sufixo @c.us).
 function polaris_openwa_normalizar_numero($numero) {
     $numero = trim((string)$numero);
     if (substr($numero, -5) === '@c.us') return $numero;
-    return preg_replace('/\D/', '', $numero) . '@c.us';
+    return polaris_telefone_internacional($numero) . '@c.us';
 }
 
 // Envia uma mensagem de texto pelo canal OpenWA do Stars Polaris.
 // Retorna sempre ['ok' => bool, ...] — nunca lança exceção pra fora,
 // mesmo padrão de polaris_conector_whatsapp_enviar() em conectores.php.
-function polaris_openwa_enviar_mensagem($paraNumero, $mensagem) {
+// $timeoutSegundos: o teste do admin pode esperar os 10 s de sempre; o
+// toque da chamada não — a tela de chamada espera esta resposta pra
+// começar a tocar (ver chamada_tocar no polaris.php).
+function polaris_openwa_enviar_mensagem($paraNumero, $mensagem, $timeoutSegundos = 10) {
     if (!polaris_openwa_configurado()) {
         return ['ok' => false, 'erro' => 'OpenWA ainda não configurado — adicione OPENWA_API_URL no config.php.'];
     }
@@ -83,7 +111,8 @@ function polaris_openwa_enviar_mensagem($paraNumero, $mensagem) {
         CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode($corpo),
         CURLOPT_HTTPHEADER => $cabecalhos,
-        CURLOPT_TIMEOUT => 10,
+        CURLOPT_CONNECTTIMEOUT => min(3, $timeoutSegundos),
+        CURLOPT_TIMEOUT => $timeoutSegundos,
     ]);
     $resposta = curl_exec($ch);
     $erroCurl = curl_error($ch);

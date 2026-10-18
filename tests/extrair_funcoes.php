@@ -33,7 +33,7 @@ $queridas = array_values(array_filter(array_slice($argv, 2), function ($a) {
 $fontes = array_merge(
     [__DIR__ . '/../polaris.php', __DIR__ . '/../estado.php',
      __DIR__ . '/../conectores.php', __DIR__ . '/../cadastro.php',
-     __DIR__ . '/../checkout_self_service.php'],
+     __DIR__ . '/../checkout_self_service.php', __DIR__ . '/../openwa.php'],
     glob(__DIR__ . '/../api/core/*.php') ?: []
 );
 
