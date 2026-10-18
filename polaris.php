@@ -8576,17 +8576,39 @@ $lastUserText = polaris_extract_user_text($lastMsgForTrigger['content'] ?? '');
 // Diferente do resto do Polaris (que só modera na geração de imagem),
 // aqui TODA mensagem passa pela moderação da OpenAI, e olhando mais
 // categorias (não só sexual) — sexo, ódio, violência, autolesão, assédio.
+//
+// Falha FECHADA. O "?? []" de antes lia uma resposta que não veio como
+// "nada encontrado": com a chave recusada, sem crédito ou a OpenAI fora do
+// ar, a mensagem da criança passava SEM filtro nenhum. E sem a constante
+// no config.php era o contrário: erro fatal, HTTP 500, e criança nenhuma
+// conversava. Agora, sem resposta válida da moderação, a conversa da conta
+// infantil pausa com uma frase gentil — e o dono é avisado quando a causa
+// é dele (chave recusada, crédito, modelo), pela mesma porta das outras IAs.
 if ($currentUserIsCrianca && trim($lastUserText) !== '') {
-    $chModCrianca = curl_init(polaris_llm_endpoint('https://api.openai.com/v1/moderations', 'openai'));
-    curl_setopt_array($chModCrianca, [
-        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => json_encode(['input' => $lastUserText]),
-        CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY], 'openai'),
-        CURLOPT_TIMEOUT => 15,
-    ]);
-    $respostaModCrianca = curl_exec($chModCrianca);
-    curl_close($chModCrianca);
-    $categoriasCrianca = json_decode($respostaModCrianca, true)['results'][0]['categories'] ?? [];
+    $categoriasCrianca = null;
+    $chaveModeracaoOk = defined('OPENAI_API_KEY') && trim(OPENAI_API_KEY) !== '' && strpos(OPENAI_API_KEY, 'COLE_') !== 0;
+    if ($chaveModeracaoOk) {
+        $chModCrianca = curl_init(polaris_llm_endpoint('https://api.openai.com/v1/moderations', 'openai'));
+        curl_setopt_array($chModCrianca, [
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode(['input' => $lastUserText]),
+            CURLOPT_HTTPHEADER => polaris_llm_headers(['Content-Type: application/json', 'Authorization: Bearer ' . trim(OPENAI_API_KEY)], 'openai'),
+            CURLOPT_TIMEOUT => 15,
+        ]);
+        $respostaModCrianca = curl_exec($chModCrianca);
+        $erroCurlModCrianca = curl_error($chModCrianca);
+        $codigoModCrianca = (int) curl_getinfo($chModCrianca, CURLINFO_HTTP_CODE);
+        curl_close($chModCrianca);
+        $categoriasCrianca = json_decode((string) $respostaModCrianca, true)['results'][0]['categories'] ?? null;
+        if (!is_array($categoriasCrianca)) {
+            $classeModCrianca = polaris_classificar_falha_ia($codigoModCrianca, (string) $respostaModCrianca, (string) $erroCurlModCrianca);
+            if (polaris_falha_ia_exige_dono($classeModCrianca)) polaris_avisar_master_insumo('OpenAI (moderação infantil)', $classeModCrianca);
+        }
+    }
+    if (!is_array($categoriasCrianca)) {
+        echo json_encode(['reply' => 'Agora eu não consigo conversar. Tenta de novo daqui a pouco, ou chama um adulto responsável.', 'cost_today_usd' => null]);
+        exit;
+    }
     $categoriasPreocupantes = ['sexual', 'sexual/minors', 'violence', 'violence/graphic', 'hate', 'harassment', 'self-harm', 'self-harm/intent', 'self-harm/instructions'];
     foreach ($categoriasPreocupantes as $cat) {
         if (!empty($categoriasCrianca[$cat])) {
@@ -8607,7 +8629,10 @@ if ($currentUserIsCrianca && trim($lastUserText) !== '') {
 // Quando alguém que NÃO é o admin menciona "Sérgio" (ou variações) na
 // conversa, fica registrado aqui pro admin conferir depois no painel.
 // (Notificação em tempo real ainda não existe — isso é um log pra consultar.)
-if (!$currentUserIsAdmin && preg_match('/\bs[eé]rgio\b|(?<!luiz )\bhenrique\b/i', $lastUserText)) {
+// O "u" no fim não é enfeite: sem ele o [eé] compara BYTES, o "é" (dois
+// bytes em UTF-8) nunca casa, e "Sérgio" — a grafia de quase todo mundo —
+// não era registrado. Só "Sergio", sem acento, entrava.
+if (!$currentUserIsAdmin && preg_match('/\bs[eé]rgio\b|(?<!luiz )\bhenrique\b/iu', $lastUserText)) {
     $todasMencoes = [];
     if (file_exists(MENCOES_FILE)) {
         $todasMencoes = polaris_json_ler(MENCOES_FILE);
