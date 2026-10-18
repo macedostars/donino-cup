@@ -5676,9 +5676,22 @@ function polaris_avisar_master_insumo($provedor, $classe) {
         if (($n['classe'] ?? '') !== $classe['tipo']) continue;
         if ($agora - (int) ($n['ts'] ?? 0) < AVISO_INSUMO_INTERVALO) return false; // já avisado há pouco
     }
-    $comoResolver = $classe['tipo'] === 'cobranca'
-        ? 'Põe crédito na conta do fornecedor. Enquanto não puser, ninguém recebe resposta — não é o saldo de um cliente, é o insumo do produto inteiro.'
-        : 'Confere a chave no config.php do servidor. O fornecedor recusou ela.';
+    // Três motivos reais, três instruções diferentes — 'modelo' não é
+    // 'chave': achado revisando esta mesma classe (a mais nova das seis,
+    // nascida com a troca pro gpt-6-astra). Antes deste ajuste, "modelo"
+    // caía no 'else' e mandava o dono conferir a CHAVE — confirmado com
+    // o próprio cenário real do Astra (404 "does not exist or you do not
+    // have access to it", classe=modelo): o aviso dizia "a chave foi
+    // recusada", quando a chave nunca entrou em jogo. Checar a chave não
+    // resolve um nome de modelo errado, e manda o dono procurar o
+    // problema no lugar errado durante um incidente de verdade.
+    if ($classe['tipo'] === 'cobranca') {
+        $comoResolver = 'Põe crédito na conta do fornecedor. Enquanto não puser, ninguém recebe resposta — não é o saldo de um cliente, é o insumo do produto inteiro.';
+    } elseif ($classe['tipo'] === 'modelo') {
+        $comoResolver = 'Confere o nome do modelo no config.php do servidor — provavelmente foi trocado pra um que esta conta ainda não tem acesso, ou o nome está errado.';
+    } else {
+        $comoResolver = 'Confere a chave no config.php do servidor. O fornecedor recusou ela.';
+    }
     $todas[] = [
         'id' => uniqid(),
         'titulo' => 'A IA parou: ' . $provedor,

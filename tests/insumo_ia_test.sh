@@ -133,9 +133,12 @@ echo "=== O aviso ao Master tem freio ==="
 # com o mesmo aviso e empurraria pra fora tudo o mais — a poda é em 400.
 check "intervalo definido"       "1" "$(grep -c "define('AVISO_INSUMO_INTERVALO', 900)" "$RAIZ/polaris.php")"
 check "confere o mural antes"    "1" "$(grep -c "if (\$agora - (int) (\$n\['ts'\] ?? 0) < AVISO_INSUMO_INTERVALO) return false" "$RAIZ/polaris.php")"
-# A função tem 26 linhas, não 14 — a primeira versão olhou uma janela
-# curta demais e não achou a linha que existia.
+# Já quebrou duas vezes por olhar uma janela de N linhas fixas depois da
+# assinatura (14, depois 26) e a função crescer além dela — a mais recente
+# foi o 'modelo' ganhar instrução própria em vez de cair no 'else' de
+# 'chave'. Corta no '}' que fecha a função, não num número de linhas, pra
+# não quebrar pela terceira vez na próxima mudança dentro dela.
 check "e o aviso é só do Master" "1" \
-  "$(grep -A26 'function polaris_avisar_master_insumo' "$RAIZ/polaris.php" | grep -c "'somente_master' => true")"
+  "$(awk '/^function polaris_avisar_master_insumo/,/^}/' "$RAIZ/polaris.php" | grep -c "'somente_master' => true")"
 
 resumo "Insumo da IA"
