@@ -11,7 +11,9 @@
  * argumentos e a pasta de onde veio. No Wine, ESTADO e LOG chegam por
  * caminhos.h, que o teste gera antes de compilar; no Windows de verdade
  * (tests/arranque-windows), pelas variaveis SIMULADO_ESTADO e SIMULADO_LOG,
- * para o mesmo .exe servir em qualquer pasta. */
+ * para o mesmo .exe servir em qualquer pasta. Com SIMULADO_LINHA, cada
+ * chamada tambem anota a linha de comando crua que recebeu: e assim que a
+ * bancada do Windows mostra o que o "start" do cmd entrega ao programa. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,20 +57,62 @@ static void conteudo(const char *nome, char *buf, int n) {
   int k = (int)fread(buf, 1, n - 1, f); buf[k] = 0; fclose(f);
   while (k > 0 && (buf[k-1] == '\n' || buf[k-1] == '\r')) buf[--k] = 0;
 }
+/* Acrescenta a linha inteira num WriteFile so. Aberto com FILE_APPEND_DATA,
+ * o Windows poe cada escrita no fim do arquivo na hora de escrever. O fopen
+ * "a" da biblioteca do C busca o fim e so depois escreve: quando o Docker
+ * Desktop ou uma janela do "start" escreve junto com a janela principal,
+ * uma linha pode cair em cima da outra e a chamada sumir do LOG. */
+static void anexa(const char *arquivo, const char *texto) {
+  if (!arquivo[0]) return;
+  for (int tentativa = 0; tentativa < 50; tentativa++) {
+    HANDLE h = CreateFileA(arquivo, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h != INVALID_HANDLE_VALUE) {
+      DWORD escrito; WriteFile(h, texto, (DWORD)strlen(texto), &escrito, NULL); CloseHandle(h); return;
+    }
+    if (GetLastError() != ERROR_SHARING_VIOLATION) return;
+    Sleep(10);
+  }
+}
 static void registra(void) {
-  char cwd[MAX_PATH]; GetCurrentDirectoryA(sizeof cwd, cwd);
-  FILE *f = fopen(arq_log, "a");
-  if (f) { fprintf(f, "%s %s | pasta=%s\n", papel, args, cwd); fclose(f); }
+  char cwd[MAX_PATH], linha[sizeof args + 2 * MAX_PATH];
+  GetCurrentDirectoryA(sizeof cwd, cwd);
+  snprintf(linha, sizeof linha, "%s %s | pasta=%s\r\n", papel, args, cwd);
+  anexa(arq_log, linha);
+  const char *l = getenv("SIMULADO_LINHA");
+  if (l && *l) { snprintf(linha, sizeof linha, "%s: %s\r\n", papel, GetCommandLineA()); anexa(l, linha); }
+}
+
+/* O nome do programa, em minusculas e sem o .exe: "Docker Desktop". */
+static void nome_sem_exe(const char *caminho, char *saida, size_t n) {
+  const char *b = caminho;
+  for (const char *c = caminho; *c; c++) if (*c == '\\' || *c == '/') b = c + 1;
+  snprintf(saida, n, "%s", b);
+  for (char *c = saida; *c; c++) *c = (char)tolower((unsigned char)*c);
+  size_t k = strlen(saida);
+  if (k > 4 && !strcmp(saida + k - 4, ".exe")) saida[k - 4] = 0;
 }
 
 int main(int argc, char **argv) {
   caminhos();
-  const char *b = strrchr(argv[0], '\\'); b = b ? b + 1 : argv[0];
-  snprintf(papel, sizeof papel, "%s", b);
-  for (char *c = papel; *c; c++) *c = (char)tolower((unsigned char)*c);
-  char *ponto = strstr(papel, ".exe"); if (ponto) *ponto = 0;
+  /* O papel sai do nome do proprio .exe, e nao do argv[0]: o argv[0] e so o
+   * comeco da linha de comando, e um caminho com espaco que chegue sem aspas
+   * vira dois argv, "...\Docker" e "Desktop.exe". Os pedacos do caminho
+   * tambem nao entram como argumento. */
+  char modulo[MAX_PATH], pedaco[sizeof args];
+  DWORD m = GetModuleFileNameA(NULL, modulo, sizeof modulo);
+  if (!m || m >= sizeof modulo) snprintf(modulo, sizeof modulo, "%s", argv[0]);
+  nome_sem_exe(modulo, papel, sizeof papel);
+  int primeiro = 1;
   args[0] = 0;
-  for (int i = 1; i < argc; i++) { if (i > 1) strcat(args, " "); strncat(args, argv[i], sizeof args - strlen(args) - 2); }
+  for (int i = 0; i < argc; i++) {
+    if (i) strncat(args, " ", sizeof args - strlen(args) - 1);
+    strncat(args, argv[i], sizeof args - strlen(args) - 1);
+    nome_sem_exe(args, pedaco, sizeof pedaco);
+    if (!strcmp(pedaco, papel)) { primeiro = i + 1; break; }
+  }
+  args[0] = 0;
+  for (int i = primeiro; i < argc; i++) { if (i > primeiro) strcat(args, " "); strncat(args, argv[i], sizeof args - strlen(args) - 2); }
   registra();
 
   if (!strcmp(papel, "docker")) {

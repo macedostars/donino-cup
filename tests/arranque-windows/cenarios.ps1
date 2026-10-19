@@ -8,8 +8,9 @@
 # nao tem findstr /R, intercepta o choice e devolve a hora como "2:16 PM".
 # Aqui os mesmos cenarios rodam no cmd.exe da Microsoft, com o mesmo
 # simulado (tests/arranque-wine/simulado.c, compilado como .exe) no lugar de
-# docker, curl, npm, ngrok e Docker Desktop. Uma conferencia so existe aqui:
-# o relogio do Windows tem que sair em numeros.
+# docker, curl, npm, ngrok e Docker Desktop. Duas conferencias so existem
+# aqui: o relogio do Windows tem que sair em numeros, e a linha APP_DOCKER
+# tem que apontar para o Program Files de verdade (cenario C2).
 #
 # Cada cenario e cronometrado de fora, e a tabela do fim diz quanto o .bat
 # inteiro levou com os servicos respondendo na hora — o custo do proprio
@@ -28,14 +29,14 @@ $Area = Join-Path $Temp 'bancada-bat'
 Remove-Item -Recurse -Force $Area -ErrorAction SilentlyContinue
 
 $E = Join-Path $Area 'estado'
-$Log = Join-Path $Area 'chamadas.log'
 $Perfil = Join-Path $Area 'perfil'
 $DockerDir = Join-Path $Perfil 'Downloads\polaris-2026-09-16-completo-v3'
 $NgrokDir = Join-Path $Perfil 'Downloads\ngrok-v3-stable-windows-amd64'
 $Bin = Join-Path $Area 'bin'
 $BinChoice = Join-Path $Area 'bin-choice'
 $Pf = Join-Path $Area 'pf'
-foreach ($d in $Bin, $BinChoice, $E, $DockerDir, (Join-Path $Perfil 'openWA'), $NgrokDir, (Join-Path $Pf 'Docker\Docker')) {
+$Sonda = Join-Path $Area 'sonda'
+foreach ($d in $Bin, $BinChoice, $E, $DockerDir, (Join-Path $Perfil 'openWA'), $NgrokDir, (Join-Path $Pf 'Docker\Docker'), $Sonda) {
     New-Item -ItemType Directory -Force -Path $d | Out-Null
 }
 foreach ($n in 'docker', 'curl', 'npm', 'where', 'timeout') { Copy-Item $Simulado (Join-Path $Bin "$n.exe") }
@@ -43,24 +44,35 @@ Copy-Item $Simulado (Join-Path $BinChoice 'choice.exe')
 Copy-Item $Simulado (Join-Path $NgrokDir 'ngrok.exe')
 Copy-Item $Simulado (Join-Path $Pf 'Docker\Docker\Docker Desktop.exe')
 
-# O mundo do .bat: o perfil e o Program Files apontam para a bancada, e os
-# simulados vem antes de tudo no PATH (o runner tem docker, curl e npm de
-# verdade, que nao podem ser chamados aqui).
+# O mundo do .bat: o perfil aponta para a bancada, e os simulados vem antes
+# de tudo no PATH (o runner tem docker, curl e npm de verdade, que nao podem
+# ser chamados aqui). O Program Files da bancada entra pelo proprio cmd, com
+# "set" antes do "call", como na bancada do Wine; o C2 roda sem ele.
 $env:SIMULADO_ESTADO = "$E\"
-$env:SIMULADO_LOG = $Log
 $env:USERPROFILE = $Perfil
-$env:ProgramFiles = $Pf
 $env:PATH = "$Bin;$env:PATH"
 
 $script:Checks = 0
 $script:Falhas = 0
+$script:Rodada = 0
 $script:Tempos = New-Object System.Collections.Generic.List[object]
+$script:Resumo = New-Object System.Collections.Generic.List[string]
 
 function Check([string]$Rotulo, $Esperado, $Obtido) {
     $script:Checks++
     if ("$Esperado" -ne "$Obtido") {
         $script:Falhas++
         Write-Host "FALHA: $Rotulo (esperado='$Esperado' obtido='$Obtido')"
+        # Na primeira falha de cada rodada, a tela e as chamadas inteiras: sem
+        # elas, o log do GitHub so diz QUE falhou, e nao por que.
+        if (-not $script:Mostrou) {
+            $script:Mostrou = $true
+            Write-Host "::group::Tela e chamadas da rodada '$script:Cenario'"
+            Write-Host $script:Tela
+            Write-Host '--- chamadas ---'
+            Write-Host $script:Chamadas
+            Write-Host '::endgroup::'
+        }
     } else {
         Write-Host "  ok  - $Rotulo"
     }
@@ -97,29 +109,45 @@ function Variante([string[]]$Trocas) {
         if (([regex]::Matches($s, $re)).Count -ne 1) { throw "linha set $k nao encontrada" }
         $s = [regex]::Replace($s, $re, ('set "' + $k + '=' + $v + '"' + "`r"))
     }
-    $destino = Join-Path $Area 'variante.bat'
+    $destino = Join-Path $Area "variante-$($script:Rodada + 1).bat"
     Escrever $destino $s
     return $destino
 }
 
-function Rodar([string]$Nome, [string]$Bat = $BatReal) {
-    Remove-Item -Force $Log -ErrorAction SilentlyContinue
-    New-Item -ItemType File -Force -Path $Log | Out-Null
-    $vazio = Join-Path $Area 'vazio.txt'; Escrever $vazio ''
-    $tela = Join-Path $Area 'tela.txt'; $erro = Join-Path $Area 'erro.txt'
+# As janelas que o .bat abre com "start" herdam a entrada e a saida da rodada,
+# e as de "cmd /k" ficam esperando teclado. Fecha essas e qualquer simulado
+# que ainda esteja de pe, e espera cada um sair de verdade.
+function Fechar {
+    $alvos = @(Get-CimInstance Win32_Process | Where-Object {
+        ($_.Name -eq 'cmd.exe' -and $_.CommandLine -match '/k\s+(npm|ngrok)') -or
+        ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($Area, [StringComparison]::OrdinalIgnoreCase))
+    })
+    foreach ($a in $alvos) { Stop-Process -Id $a.ProcessId -Force -ErrorAction SilentlyContinue }
+    foreach ($a in $alvos) { Wait-Process -Id $a.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }
+}
+
+function Rodar([string]$Nome, [string]$Bat = $BatReal, [switch]$ProgramFilesDeVerdade) {
+    $script:Rodada++
+    $n = $script:Rodada
+    $script:Cenario = $Nome
+    $script:Mostrou = $false
+    # Arquivos novos a cada rodada: uma janela da rodada anterior pode segurar
+    # os dela por um instante depois de fechada.
+    $Log = Join-Path $Area "chamadas-$n.log"
+    $env:SIMULADO_LOG = $Log
+    $entrada = Join-Path $Area "entrada-$n.txt"; Escrever $entrada ''
+    $tela = Join-Path $Area "tela-$n.txt"; $erro = Join-Path $Area "erro-$n.txt"
+    $pf = if ($ProgramFilesDeVerdade) { '' } else { "set `"ProgramFiles=$Pf`"& " }
     $cron = [Diagnostics.Stopwatch]::StartNew()
-    $p = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList "/d /c call `"$Bat`"" `
-        -RedirectStandardInput $vazio -RedirectStandardOutput $tela -RedirectStandardError $erro -NoNewWindow -PassThru
+    $p = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList "/d /s /c `"${pf}call `"$Bat`"`"" `
+        -RedirectStandardInput $entrada -RedirectStandardOutput $tela -RedirectStandardError $erro -NoNewWindow -PassThru
     if (-not $p.WaitForExit(240000)) {
         Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
         Write-Host "FALHA: o cenario '$Nome' passou de 4 minutos"
         $script:Falhas++
     }
     $cron.Stop()
-    # As janelas que o .bat abre com "cmd /k" ficam esperando teclado; fecha so essas.
-    Get-CimInstance Win32_Process -Filter "Name = 'cmd.exe'" |
-        Where-Object { $_.CommandLine -match '/k (npm|ngrok)' } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Fechar
     $script:Tela = ([string](Get-Content -Raw $tela -ErrorAction SilentlyContinue)) + ([string](Get-Content -Raw $erro -ErrorAction SilentlyContinue))
     $script:Chamadas = [string](Get-Content -Raw $Log -ErrorAction SilentlyContinue)
     $disse = [regex]::Match($script:Tela, 'Tempo ate a conferencia: (\d+) s')
@@ -133,6 +161,37 @@ function Rodar([string]$Nome, [string]$Bat = $BatReal) {
 function NaTela([string]$Texto) { ([regex]::Matches($script:Tela, [regex]::Escape($Texto))).Count }
 function NasChamadas([string]$Re) { ([regex]::Matches($script:Chamadas, '(?m)' + $Re)).Count }
 function NoEnv([string]$Re) { ([regex]::Matches([IO.File]::ReadAllText((Join-Path $DockerDir '.env')), '(?m)' + $Re)).Count }
+
+# --- Duas sondas do cmd.exe, antes dos cenarios ----------------------------
+# Nao sao conferencias: dizem como este Windows trata duas coisas de que a
+# bancada depende. Explicam a primeira rodada daqui, em 19/10, em que o
+# cenario A nao viu o Docker Desktop simulado ligar o motor.
+Write-Host ""
+Write-Host "=== Sondas do cmd.exe ==="
+# 1) Um ProgramFiles trocado no PowerShell chega ao cmd filho?
+$antes = $env:ProgramFiles
+$env:ProgramFiles = 'X:\sonda-do-program-files'
+$saida = Join-Path $Sonda 'program-files.txt'
+Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList '/d /c echo %ProgramFiles%' `
+    -RedirectStandardOutput $saida -NoNewWindow -Wait
+$env:ProgramFiles = $antes
+$visto = ([string](Get-Content -Raw $saida -ErrorAction SilentlyContinue)).Trim()
+$s1 = "sonda 1: ProgramFiles trocado no PowerShell para X:\sonda-do-program-files; o cmd filho viu: $visto"
+Write-Host $s1; $script:Resumo.Add($s1)
+# 2) Que linha de comando o 'start "" "...\Docker Desktop.exe"' do .bat
+#    entrega ao programa? O simulado anota a linha crua em SIMULADO_LINHA.
+$linha = Join-Path $Sonda 'linha.txt'
+$desktopSonda = Join-Path $Sonda 'Docker Desktop.exe'
+Copy-Item $Simulado $desktopSonda
+$env:SIMULADO_LINHA = $linha
+$env:SIMULADO_LOG = Join-Path $Sonda 'chamadas.log'
+Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList "/d /s /c `"start `"`" `"$desktopSonda`"`"" -NoNewWindow -Wait
+for ($i = 0; $i -lt 100 -and -not (Test-Path $linha); $i++) { Start-Sleep -Milliseconds 100 }
+Remove-Item Env:SIMULADO_LINHA
+$recebida = if (Test-Path $linha) { ([string](Get-Content -Raw $linha)).Trim() } else { '(nada: o programa nao rodou em 10 s)' }
+$s2 = "sonda 2: start `"`" `"$desktopSonda`" entregou ao programa a linha -> $recebida"
+Write-Host $s2; $script:Resumo.Add($s2)
+Fechar
 
 Write-Host ""
 Write-Host "=== A: o dia da foto - motor do Docker desligado, nada de pe ==="
@@ -167,10 +226,29 @@ Check 'nao duplica variavel no .env' 1 (NoEnv '^POLARIS_PHP_URL=')
 Write-Host ""
 Write-Host "=== C: o motor do Docker nunca liga ==="
 Mundo; Marca 'motor_nao_liga'; Rodar 'C: o motor nunca liga'
+Check 'abre o Docker Desktop' 1 (NasChamadas '^docker desktop')
 Check 'avisa que o motor nao respondeu' 1 (NaTela 'o motor do Docker nao respondeu em 3 minutos')
 Check 'nao chama o compose sem motor' 0 (NasChamadas '^docker compose up')
 Check 'o resto sobe assim mesmo' 1 (NasChamadas '^npm start')
 Check 'a conferencia diz que o Docker ficou fora' 1 (NaTela '[FORA] Docker - o motor nao respondeu')
+
+Write-Host ""
+Write-Host "=== C2: o Docker Desktop nao esta onde o .bat procura ==="
+# O .bat sem a bancada no Program Files: a linha APP_DOCKER tem que apontar
+# para onde o instalador poe o Docker Desktop, e o aviso tem que mostrar
+# esse caminho inteiro.
+$DesktopDeVerdade = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Docker\Docker\Docker Desktop.exe'
+if (Test-Path $DesktopDeVerdade) {
+    Write-Host "  --  pulado: este runner tem um Docker Desktop de verdade em $DesktopDeVerdade, e a bancada nao abre programa de verdade"
+} else {
+    Mundo; Rodar 'C2: Docker Desktop fora do lugar' -ProgramFilesDeVerdade
+    Check 'diz que nao achou o Docker Desktop' 1 (NaTela 'nao achei o Docker Desktop em:')
+    Check 'e mostra o caminho inteiro, no Program Files de verdade' 1 `
+        ([regex]::Matches($script:Tela, '(?m)^\s+' + [regex]::Escape($DesktopDeVerdade) + '\r?$')).Count
+    Check 'pede para abrir pelo menu Iniciar' 1 (NaTela 'Abra o Docker Desktop pelo menu Iniciar - eu espero.')
+    Check 'nao abre nada no lugar' 0 (NasChamadas '^docker desktop')
+    Check 'e segue sem o motor' 1 (NaTela 'o motor do Docker nao respondeu em 3 minutos')
+}
 
 Write-Host ""
 Write-Host "=== D: o que a rota de chamadas responde ==="
@@ -218,7 +296,9 @@ Write-Host ""
 Write-Host "=== Quanto o .bat inteiro levou, no cmd.exe do Windows, com os servicos simulados ==="
 $script:Tempos | Format-Table -AutoSize | Out-String | Write-Host
 if ($env:GITHUB_STEP_SUMMARY) {
-    $linhas = @('## O .bat no cmd.exe do Windows', '', '| Cenario | Tempo do .bat inteiro | O que o .bat escreveu |', '|---|---:|---:|')
+    $linhas = @('## O .bat no cmd.exe do Windows', '')
+    foreach ($r in $script:Resumo) { $linhas += "- $r" }
+    $linhas += @('', '| Cenario | Tempo do .bat inteiro | O que o .bat escreveu |', '|---|---:|---:|')
     foreach ($t in $script:Tempos) { $linhas += "| $($t.Cenario) | $($t.Segundos) s | $($t.BatDisse) |" }
     $linhas += ''
     $linhas += "Servicos simulados respondendo na hora: o tempo e o custo do proprio script. $script:Checks conferencias, $script:Falhas falha(s)."
