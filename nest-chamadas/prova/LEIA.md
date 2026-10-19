@@ -119,3 +119,55 @@ transporte. É assim que o próprio Chromium é testado.
   diz que a chamada segue quando o toque falha, não que o toque funciona.
 - **Áudio.** A medição olha `kind === 'video'`. O áudio negocia junto, mas
   não foi contado.
+
+## A prova de segurança (19/10/2026)
+
+A prova de 15/09 mediu a mídia: dois navegadores, vídeo indo e voltando.
+Ela não mediu quem **não** deveria entrar nem quem **não** deveria
+interferir. `seguranca.js` mede isso com clientes Socket.IO de verdade
+contra o gateway real, e um `polaris.php` de mentira (`stub-seguranca.php`)
+com quatro pessoas e dois tokens que demoram 1,2 s para responder, como a
+HostGator demora quando está longe.
+
+São 38 conferências em seis grupos: autenticação, o ciclo completo,
+quem é de fora, a janela antes da autenticação, o toque por WhatsApp e a
+desistência antes de atenderem. Contra o gateway anterior, **11 falham**.
+Os cinco defeitos que elas pegaram, todos corrigidos no
+`calls.gateway.ts`:
+
+1. **A janela antes da autenticação.** O `handleConnection` é assíncrono
+   (pergunta ao PHP) e o Nest liga os eventos do socket antes de ele
+   terminar. Com um token qualquer, durante a espera do PHP, dava para
+   tocar no telefone de quem estivesse online. Agora nenhum evento passa
+   antes da autenticação terminar.
+2. **Ligar para quem está em conversa atropelava a conversa.** O convite
+   novo sobrescrevia o estado de quem estava falando: a tela dele trocava
+   para "recebendo chamada" e o "desligar" seguinte não chegava mais no
+   outro lado. Agora quem liga recebe `destino_ocupado`.
+3. **Sala alheia.** Oferta, resposta, ICE e desligar passavam de quem não
+   estava na sala, bastando saber o nome dela, que viaja no link do
+   WhatsApp. Agora só passam de quem está dentro.
+4. **O toque por WhatsApp nunca completava a chamada.** Com o destino
+   fora do app, o convite não era guardado, e quem entrava pelo link
+   ficava sozinho em "Conectando…". A tela de quem ligou, além disso,
+   cobria na hora o aviso "Avisei pelo WhatsApp" com uma tela de erro.
+5. **Desistir antes de atenderem não cancelava.** O outro telefone seguia
+   tocando e, se atendessem depois, a câmera de quem já tinha desistido
+   ligava sozinha.
+
+Com o conserto, as 38 passam, e a prova de mídia de 15/09 continua
+`connected`, com o vídeo crescendo nos dois sentidos.
+
+```bash
+# Mesmo projeto Nest de prova do passo 1 acima, com os fontes de verdade.
+mkdir stub-seg && cp ../../nest-chamadas/prova/stub-seguranca.php stub-seg/polaris.php
+(cd stub-seg && PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8777 &)
+POLARIS_PHP_URL=http://127.0.0.1:8777/polaris.php \
+POLARIS_CHAMADAS_HMAC_SECRET=segredo-de-bancada-nao-e-de-ninguem \
+  node dist/main.js &
+POLARIS_CHAMADAS_HMAC_SECRET=segredo-de-bancada-nao-e-de-ninguem \
+  node ../../nest-chamadas/prova/seguranca.js
+```
+
+`PHP_CLI_SERVER_WORKERS` importa: o `php -S` atende um pedido por vez, e o
+token lento seguraria os outros.

@@ -129,7 +129,11 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
         if (pendente && pendente.destinoSlug === validado.destino && pendente.sala === validado.sala) {
           origemClient?.join(validado.sala as string);
           origemClient?.emit('chamada-aceita', { sala: validado.sala });
+        } else {
+          this.linkSemConvite(client, validado.origem as string, validado.sala as string);
         }
+      } else {
+        this.linkSemConvite(client, validado.origem as string, validado.sala as string);
       }
     } else {
       client.emit('erro', { mensagem: 'Nenhuma credencial de acesso enviada.' });
@@ -146,21 +150,68 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (slug) this.callsService.removerSePresente(slug, client.id);
   }
 
+  // Só quem TERMINOU a autenticação fala com o gateway. O handleConnection
+  // é assíncrono (pergunta ao polaris.php, que está na HostGator) e o Nest
+  // liga os eventos do socket antes de ele terminar. Sem esta trava, um
+  // token qualquer tinha toda a demora do PHP para tocar no telefone de
+  // quem estivesse online: medido, 1,2 s de espera bastaram para tocar em
+  // duas pessoas antes da recusa chegar.
+  private autenticado(client: SocketAutenticado): boolean {
+    return !!client.data?.slug;
+  }
+
+  // Entrou pelo link, mas quem ligou já desistiu ou saiu: a pessoa volta
+  // para a lista em vez de ficar sozinha em "Conectando…" (e presa como
+  // ocupada para quem tentasse ligar para ela).
+  private linkSemConvite(client: SocketAutenticado, origem: string, sala: string) {
+    client.data.chamada = undefined;
+    client.leave(sala);
+    client.emit('chamada-encerrada', { deSlug: origem });
+  }
+
+  // Desligar encerra a conversa para TODOS da sala, não só para quem
+  // desligou. Sem isto o outro lado ficava com o estado da chamada preso
+  // e, com a regra de "ocupado" do 'chamar', ninguém mais conseguiria
+  // ligar para ele.
+  private encerrarSala(sala: string) {
+    const ids = this.server.adapter.rooms.get(sala);
+    if (!ids) return;
+    for (const id of [...ids]) {
+      const s = this.server.sockets.get(id) as SocketAutenticado | undefined;
+      if (!s) continue;
+      if (s.data.chamada?.sala === sala) s.data.chamada = undefined;
+      s.leave(sala);
+    }
+  }
+
   // --- Convite: quem liga avisa o destino que tem uma chamada chegando.
-  // Se o destino não estiver conectado agora, devolve 'destino_ausente'
-  // pro chamador decidir se tenta o toque por WhatsApp (endpoint REST
-  // /api/chamadas/iniciar, que já existe) como alternativa. ---
+  // Se o destino não estiver conectado agora, devolve 'destino_ausente'. O
+  // toque por WhatsApp já saiu antes, pelo polaris.php ('chamada_tocar'), e
+  // o convite fica guardado aqui para quando a pessoa entrar pelo link. ---
   @SubscribeMessage('chamar')
   aoChamar(
     @ConnectedSocket() client: SocketAutenticado,
     @MessageBody() body: { destinoSlug: string; sala: string; video: boolean },
   ) {
+    if (!this.autenticado(client)) return;
     if (!body.destinoSlug || !body.sala || body.sala.length > 120) return;
     const socketDestino = this.callsService.socketDe(body.destinoSlug);
-    if (!socketDestino) {
-      client.emit('destino_ausente', { destinoSlug: body.destinoSlug });
+    const destinoClient = socketDestino
+      ? (this.server.sockets.get(socketDestino) as SocketAutenticado | undefined)
+      : undefined;
+    // Ocupado: o destino já está DENTRO de uma conversa. Antes, o convite
+    // novo sobrescrevia o estado dele no meio da conversa: a tela trocava
+    // para "recebendo chamada" e o "desligar" seguinte não chegava mais em
+    // quem estava do outro lado. Medido com três clientes de verdade.
+    const pendente = destinoClient?.data.chamada;
+    if (pendente && destinoClient.rooms.has(pendente.sala)) {
+      client.emit('destino_ocupado', { destinoSlug: body.destinoSlug });
       return;
     }
+    // O convite é guardado ANTES de saber se o destino está online. Antes
+    // ele só era guardado com o destino conectado, e o link do WhatsApp (o
+    // ramo do tokenChamada no handleConnection) procurava um convite que
+    // nunca existia: o toque por WhatsApp jamais completava uma chamada.
     client.data.chamada = {
       origemSlug: client.data.slug as string,
       origemNome: client.data.nome as string,
@@ -168,16 +219,17 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       sala: body.sala,
       video: !!body.video,
     };
-    const destinoClient = this.server.sockets.get(socketDestino) as SocketAutenticado | undefined;
-    if (destinoClient) {
-      destinoClient.data.chamada = client.data.chamada;
-      destinoClient.emit('chamada-recebida', {
-        deSlug: client.data.slug,
-        deNome: client.data.nome,
-        sala: body.sala,
-        video: !!body.video,
-      });
+    if (!destinoClient) {
+      client.emit('destino_ausente', { destinoSlug: body.destinoSlug });
+      return;
     }
+    destinoClient.data.chamada = client.data.chamada;
+    destinoClient.emit('chamada-recebida', {
+      deSlug: client.data.slug,
+      deNome: client.data.nome,
+      sala: body.sala,
+      video: !!body.video,
+    });
   }
 
   @SubscribeMessage('aceitar')
@@ -185,6 +237,7 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: SocketAutenticado,
     @MessageBody() body: { sala: string; paraSlug: string },
   ) {
+    if (!this.autenticado(client)) return;
     const chamada = client.data.chamada;
     if (!chamada || chamada.sala !== body.sala || chamada.origemSlug !== body.paraSlug || chamada.destinoSlug !== client.data.slug) {
       client.emit('erro', { mensagem: 'Convite de chamada inválido ou expirado.' });
@@ -201,6 +254,7 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   @SubscribeMessage('recusar')
   aoRecusar(@ConnectedSocket() client: SocketAutenticado, @MessageBody() body: { paraSlug: string; sala: string }) {
+    if (!this.autenticado(client)) return;
     const chamada = client.data.chamada;
     if (!chamada || chamada.sala !== body.sala || chamada.origemSlug !== body.paraSlug || chamada.destinoSlug !== client.data.slug) return;
     const socketOrigem = this.callsService.socketDe(body.paraSlug);
@@ -208,28 +262,55 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     client.data.chamada = undefined;
   }
 
+  // Oferta, resposta, ICE e desligar só passam de quem está DENTRO da sala.
+  // Conferir só o próprio estado não bastava: ele nasce no 'chamar', com a
+  // sala que o cliente quiser. Medido: quem soubesse o nome da sala de uma
+  // dupla ligava para um terceiro usando esse nome e, daí, injetava oferta
+  // e derrubava a conversa dos dois. O nome é sorteado no PHP, mas viaja no
+  // link do WhatsApp, que pode ser encaminhado.
+  private naSala(client: SocketAutenticado, sala: string): boolean {
+    return this.autenticado(client) && client.data.chamada?.sala === sala && client.rooms.has(sala);
+  }
+
   @SubscribeMessage('oferta')
   aoReceberOferta(@ConnectedSocket() client: SocketAutenticado, @MessageBody() body: { sala: string; sdp: any }) {
-    if (!client.data.chamada || client.data.chamada.sala !== body.sala) return;
+    if (!this.naSala(client, body.sala)) return;
     client.to(body.sala).emit('oferta', { sdp: body.sdp, deSlug: client.data.slug });
   }
 
   @SubscribeMessage('resposta')
   aoReceberResposta(@ConnectedSocket() client: SocketAutenticado, @MessageBody() body: { sala: string; sdp: any }) {
-    if (!client.data.chamada || client.data.chamada.sala !== body.sala) return;
+    if (!this.naSala(client, body.sala)) return;
     client.to(body.sala).emit('resposta', { sdp: body.sdp, deSlug: client.data.slug });
   }
 
   @SubscribeMessage('ice-candidate')
   aoReceberIce(@ConnectedSocket() client: SocketAutenticado, @MessageBody() body: { sala: string; candidate: any }) {
-    if (!client.data.chamada || client.data.chamada.sala !== body.sala) return;
+    if (!this.naSala(client, body.sala)) return;
     client.to(body.sala).emit('ice-candidate', { candidate: body.candidate, deSlug: client.data.slug });
   }
 
   @SubscribeMessage('desligar')
   aoDesligar(@ConnectedSocket() client: SocketAutenticado, @MessageBody() body: { sala: string }) {
-    if (!client.data.chamada || client.data.chamada.sala !== body.sala) return;
-    client.to(body.sala).emit('chamada-encerrada', { deSlug: client.data.slug });
-    client.leave(body.sala);
+    if (!this.autenticado(client)) return;
+    if (this.naSala(client, body.sala)) {
+      client.to(body.sala).emit('chamada-encerrada', { deSlug: client.data.slug });
+      this.encerrarSala(body.sala);
+      return;
+    }
+    // Desistiu ANTES de atenderem (ainda fora da sala): cancela o convite
+    // dos dois lados. Antes este 'desligar' era descartado: o outro telefone
+    // seguia tocando e, se atendessem depois, a câmera de quem já tinha
+    // desistido ligava sozinha.
+    const chamada = client.data.chamada;
+    if (!chamada || chamada.sala !== body.sala) return;
+    client.data.chamada = undefined;
+    const outroSlug = chamada.origemSlug === client.data.slug ? chamada.destinoSlug : chamada.origemSlug;
+    const socketOutro = this.callsService.socketDe(outroSlug);
+    const outro = socketOutro ? (this.server.sockets.get(socketOutro) as SocketAutenticado | undefined) : undefined;
+    if (outro?.data.chamada?.sala === body.sala) {
+      outro.data.chamada = undefined;
+      outro.emit('chamada-encerrada', { deSlug: client.data.slug });
+    }
   }
 }

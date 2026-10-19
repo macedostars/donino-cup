@@ -222,11 +222,21 @@
       // O toque por WhatsApp já saiu antes deste evento (chamarPessoa
       // chama 'chamada_tocar' ANTES de emitir 'chamar'), então aqui só
       // resta contar pra quem ligou o que aconteceu de verdade.
-      avisoChamando(tocouWhatsApp
-        ? "Essa pessoa não está com o app aberto. Avisei pelo WhatsApp — ela pode entrar pelo link."
-        : "Essa pessoa não está com o app aberto, e não tem telefone salvo nos seus Contatos pra avisar.");
-    
-      erroFatal("Essa pessoa não está com o app de Chamadas aberto agora.");
+      if (tocouWhatsApp) {
+        // A chamada segue de pé e conecta quando a pessoa entrar pelo link
+        // (o gateway guarda o convite). Antes este aviso era coberto na
+        // hora pela tela de erro abaixo, e quem ligou nunca o via.
+        avisoChamando("Essa pessoa não está com o app aberto. Avisei pelo WhatsApp — ela pode entrar pelo link.");
+        return;
+      }
+      erroFatal("Essa pessoa não está com o app de Chamadas aberto agora, e não tem telefone salvo nos seus Contatos pra avisar.");
+    });
+
+    socket.on("destino_ocupado", function () {
+      // O gateway recusa convite para quem já está em outra conversa (antes
+      // ele atropelava a conversa em andamento). Aqui só resta contar isso
+      // a quem ligou, em vez de deixar "chamando…" parado.
+      erroFatal("Essa pessoa está em outra chamada agora. Tente de novo daqui a pouco.");
     });
 
     socket.on("oferta", async function (dados) {
@@ -247,7 +257,14 @@
       }
     });
 
-    socket.on("chamada-encerrada", function () { encerrarChamadaLocal(); mostrarTela("tela-diretorio"); carregarDiretorio(); });
+    socket.on("chamada-encerrada", function () {
+      encerrarChamadaLocal();
+      // Quem entrou pelo link do WhatsApp não tem token de sessão: a lista
+      // de pessoas pediria um e cairia em "Não consegui carregar a lista".
+      if (!tokenPolaris) { erroFatal("A chamada terminou."); return; }
+      mostrarTela("tela-diretorio");
+      carregarDiretorio();
+    });
 
     // Se veio de um link direto (toque por WhatsApp), já entra
     // aceitando a sala assim que conectar.
