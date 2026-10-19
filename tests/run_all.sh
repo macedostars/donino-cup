@@ -78,6 +78,7 @@ rodar "Astra e contexto real" tests/astra_contexto_test.sh
 rodar "Benefícios do Polaris Club" tests/club_beneficios_test.sh
 rodar "Cache do .htaccess"               tests/htaccess_cache_test.sh
 rodar "Arranque do ecossistema"           tests/arranque_ecossistema_test.sh
+rodar "Arranque executado no Wine"       tests/arranque_wine_test.sh
 rodar "Pacote de implantação"          tests/pacote_test.sh
 rodar "Portas visíveis"                 tests/portas_visiveis_test.sh
 rodar "Tour do ecossistema"           tests/tour_test.sh

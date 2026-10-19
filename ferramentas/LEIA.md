@@ -44,10 +44,10 @@ se a tela de login aparecer e o console não acusar erro, o arquivo presta.
 
 # ferramentas/subir-ecossistema.bat
 
-Sobe o ecossistema inteiro numa máquina Windows: o Docker (PHP+Apache,
-MySQL, Redis e o serviço de chamadas), o servidor de jogos, o OpenWA e o
-túnel do Ngrok. Depois pergunta a cada porta se ela respondeu, e só então
-diz o que subiu.
+Sobe o ecossistema numa máquina Windows: o Docker (o site em PHP+Apache, o
+MySQL e o que mais estiver no `docker-compose.yml`), o servidor de jogos,
+o OpenWA — que nessa máquina carrega as chamadas dentro dele — e o túnel do
+Ngrok. No fim, mede cada serviço e diz `[ok]` ou `[FORA]` linha por linha.
 
 Por que existe: este script passou meses fora do repositório, numa máquina
 só. Era a única descrição executável de como o ecossistema sobe — a ordem
@@ -58,9 +58,23 @@ que não estava salva.
     ferramentas\subir-ecossistema.bat
 
 Trocar de máquina é editar o bloco CAMINHOS no topo, e mais nada. Os
-quatro caminhos saem de `%USERPROFILE%` ou de outra variável; nenhum
-começa com letra de disco, e o script confere que as pastas existem antes
-de começar a subir qualquer coisa.
+quatro caminhos de pasta saem de `%USERPROFILE%` e o do Docker Desktop sai
+de `%ProgramFiles%`; nenhum começa com letra de disco. Antes de subir
+qualquer coisa, o script confere as pastas e as três ferramentas de que
+depende: `docker`, `curl.exe` e `ngrok.exe`.
+
+Três chaves no topo, todas com o valor do dia a dia:
+
+| Chave      | Padrão | O que muda                                                       |
+|------------|--------|------------------------------------------------------------------|
+| `RECRIAR`  | `0`    | `1` derruba os contêineres antes de subir, e pede confirmação    |
+| `SERVICOS` | vazio  | vazio sobe todo o compose; com nomes, só aqueles serviços        |
+| `TUNEL`    | `1`    | `0` deixa o OpenWA e as chamadas só na máquina, sem Ngrok        |
+
+Rodar de novo não abre nada em dobro. Se o OpenWA já atende na 2785, se os
+jogos já atendem na 3000 ou se o Ngrok já tem túnel aberto, o script diz
+isso e não abre outra janela — dois OpenWA na mesma sessão do WhatsApp
+brigam por ela.
 
 ## O que ele NÃO sobe
 
@@ -68,12 +82,78 @@ O live-location, na porta 4000. Jogos, chamadas e OpenWA sobem; esse não.
 Vale saber, porque explica sozinho por que a chamada entre redes
 diferentes nunca foi exercitada: ela não está no arranque do dia a dia.
 
-## Os quatro defeitos que a versão anterior tinha
+## O que as fotos da máquina real mudaram (19/10)
+
+Cinco fotos do PC em funcionamento, de 17 e 18/10, mostraram seis coisas
+que a versão de 17/10 deste script não sabia.
+
+**O motor do Docker estava desligado, e nada avisava.** A janela azul do
+PowerShell mostra o arranque antigo ("LIGANDO MOTORES CORE DOCKER...") e,
+logo abaixo, os três comandos do compose caindo com
+`failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine`:
+o Docker Desktop estava fechado. Como o compose rodava numa janela à
+parte, o resto do arranque seguia como se nada fosse. Agora o script
+pergunta ao motor (`docker info`), abre o Docker Desktop se precisar,
+espera até 3 minutos e roda o compose na própria janela, onde o erro
+aparece e o script fica sabendo dele. Se a construção das imagens falhar,
+ele tenta de novo com as imagens que já existem.
+
+**O `down` rodava a cada arranque.** O arquivo que aquela máquina usa
+ainda é o antigo, com `docker compose down` antes de todo `up`. A versão
+anterior deste guia dizia que o `down` "apaga volume anônimo"; não é bem
+isso, e a diferença importa. O `down` não apaga o volume: o `up` seguinte
+é que cria outro e não monta o antigo. O banco aparece vazio, e os dados
+ficam num volume solto que o app não enxerga mais. Agora o padrão é
+`RECRIAR=0`, só `up`, que sobe o que estiver parado e não mexe no que está
+de pé. Com `RECRIAR=1`, o script olha se o compose declara volume nomeado
+e pede confirmação antes de derrubar.
+
+**Porta não publicada dá `[FORA]` em falso.** No Docker Desktop, só o
+`polaris-app` (80:80) e o OpenWA do Docker (2786:2785) mostram porta
+publicada; banco, Redis e `polaris-calls` não publicam nada para o
+Windows. Uma porta que o compose não publica não responde fora do
+contêiner, mesmo com o contêiner rodando — e a versão de 17/10 perguntava
+justamente a 3306, a 6379 e a 2705 por fora. Agora o estado de cada
+contêiner vem do próprio Docker (`docker compose ps`), e contêiner parado
+só conta como problema se devia estar de pé.
+
+**O Redis não tem cliente.** Nenhuma linha de código dos dois repositórios
+nem do pacote 3.0 conecta nele; no código, a palavra só aparece em dois
+comentários sobre um futuro com mais de um processo
+(`nest-chamadas/src/calls.service.ts:22` e, no Polaris-live-location,
+`jogos/server/rooms.js:3`). O compose que o sobe existe só na pasta de
+setembro daquela máquina. O script deixou de medi-lo como peça do sistema,
+e `SERVICOS` permite deixá-lo de fora sem editar o compose.
+
+**As chamadas rodam dentro do OpenWA.** O log do OpenWA da máquina imprime
+`[CallsGateway] CONECTOU slug=...`, e o painel do Ngrok mostra
+`/assets/chamadas/app.js`, `/api/chamadas/pessoas` e `/socket.io/`
+passando pela 2785. Subir o OpenWA é subir as chamadas. O script mede isso
+pelo que a rota faz: sem token, `/api/chamadas/pessoas` tem que recusar
+com 401, que é o que `nest-chamadas/src/calls.controller.ts:14` faz. 404
+quer dizer que o OpenWA da pasta não tem a rota; 200 quer dizer que a
+lista de pessoas saiu sem login.
+
+**`PORT` saiu do `.env`.** O servidor de jogos já usa 3000 quando ela
+falta (`jogos/server/index.js`), e `PORT` num `.env` que outros serviços
+também leem pode mudar a porta de um deles. Ficaram duas:
+`POLARIS_PHP_URL` — sem ela, os jogos conferem o login no site de
+produção (`jogos/server/polaris-auth.js:21-23`), e não no PHP da máquina —
+e `ALLOWED_ORIGINS`. Antes da primeira variável nova vai uma quebra de
+linha: um `.env` que termina sem ela colaria a variável na última linha e
+estragaria as duas.
+
+E um defeito que era meu, da versão de 17/10: quatro avisos começavam com
+`[!]`. Com a expansão atrasada ligada na linha 2 do script, o cmd come o
+`!`, e o aviso sairia na tela como `[] ATENCAO: ...`. Agora os avisos são
+`[aviso]`, e o teste proíbe `!` fora de `!VARIAVEL!`.
+
+## Os quatro defeitos da versão que vivia solta (17/10)
 
 **Os dois `.env` se atropelavam.** Os passos 1 e 2 testavam
 `if not exist .env` na mesma pasta. O passo 1 criava o arquivo a partir do
-`.env.example`; o passo 2 via que já existia e pulava. As três variáveis
-do servidor de jogos nunca eram escritas — nunca, nenhuma vez. Medido na
+`.env.example`; o passo 2 via que já existia e pulava. As variáveis do
+servidor de jogos nunca eram escritas — nunca, nenhuma vez. Medido na
 máquina real: a janela dos jogos imprime `injected env (50) from .env`, e
 o bloco do passo 2 escreveria três. Agora o teste é por variável, com
 `findstr`, e não por existência de arquivo.
@@ -89,38 +169,94 @@ que é o nome que o serviço de chamadas já usava para dizer a mesma coisa.
 
 **Declarava vitória sem medir.** Imprimia "SISTEMA INTEGRADO OPERACIONAL"
 mesmo que o Docker tivesse falhado, o `npm install` quebrado ou o OpenWA
-nem existisse. Agora cada uma das seis portas é perguntada ao sistema, e a
-saída diz `[ok]` ou `[FORA]` por serviço.
+nem existisse. Agora cada serviço é medido no fim, e a saída diz `[ok]`,
+`[FORA]` ou `[ERRO]` por linha, com o código HTTP que respondeu.
 
 **A espera estava no lugar errado.** Esperava cinco segundos "pela
 estabilização dos túneis seguros" antes de o Ngrok existir. Quem precisa
-de tempo é o Docker; agora o script espera o Apache responder na porta 80,
+de tempo é o Docker; agora o script espera o site responder na porta 80,
 e o OpenWA na 2785, antes de abrir o túnel.
 
-## Dois riscos que o script agora escreve na tela
-
-**`docker compose down` apaga volume anônimo.** Se o MySQL do compose não
-estiver num volume nomeado, cada arranque leva o banco junto. O script
-pergunta ao próprio compose se existe volume nomeado e avisa alto quando
-não existe. `RECRIAR=0` no topo desliga o `down`.
+## O risco que o script escreve no passo 4
 
 **O túnel é cifrado, não é controlado.** A URL do Ngrok é pública e esses
 endereços são varridos por robôs; quem chegar nela fala direto com o
-OpenWA, sem passar pelo PHP e sem login. O que protege é a chave do OpenWA
-(`data/.api-key`). O comentário no passo 4 mostra como pôr uma tranca a
-mais com `--basic-auth`.
+OpenWA, sem passar pelo PHP. O que protege a API do WhatsApp é a chave do
+OpenWA (`data/.api-key`); a página de chamadas é aberta de propósito, e
+quem barra é o login dela, o token do Polaris. `TUNEL=0` deixa tudo só na
+máquina, e o comentário no passo 4 mostra como pôr uma tranca a mais com
+`--basic-auth` — ao custo de quem recebe o link de chamada também precisar
+da senha.
 
-## O teste
+## O que só o dono do compose pode fazer
 
-`tests/arranque_ecossistema_test.sh`, 18 conferências. Ele não tenta subir
-o Docker — isso só a máquina Windows responde. Ele guarda o que pode
-regredir no texto do script: caminho absoluto voltando para o corpo, o
-nome ambíguo da variável voltando, o teste por arquivo voltando no lugar
-do teste por variável, e frase de sucesso incondicional voltando.
+O `docker-compose.yml` vive na pasta de setembro daquela máquina, fora de
+qualquer repositório. Três mudanças nele deixam o arranque limpo de
+verdade, e nenhuma é urgente:
 
-Uma observação sobre o próprio teste: a primeira versão dele falhava
-sozinha, porque procurava a palavra "OPERACIONAL" no arquivo inteiro e
-casava com o comentário que explica que a versão antiga imprimia essa
-palavra. É a terceira vez que essa armadilha aparece neste projeto. A
-saída é sempre a mesma: medir o código, não o texto que fala sobre o
-código — por isso o teste filtra as linhas `REM` antes de procurar.
+- **Apagar a linha `version:` do topo.** É ela que faz o Docker avisar
+  "the attribute `version` is obsolete" a cada comando. Não muda mais
+  nada.
+- **Tirar o Redis e o OpenWA do Docker**, ou listar em `SERVICOS` só o que
+  é usado. Antes de tirar o Redis, dá para medir que ninguém fala com ele:
+  `docker exec polaris-redis redis-cli INFO clients` deve mostrar
+  `connected_clients:1` (o próprio comando), e `INFO stats` um
+  `total_connections_received` baixo para um contêiner de pé há dias.
+- **Conferir o que é o `polaris-calls`.** As chamadas que são usadas
+  rodam no OpenWA, na 2785. `docker port polaris-calls` diz se ele publica
+  alguma porta, e `docker inspect polaris-calls --format "{{.Config.Cmd}}"`
+  diz o que ele roda; nenhum dos dois imprime segredo.
+
+## Os dois testes
+
+**`tests/arranque_ecossistema_test.sh`** lê o texto do script: 41
+conferências, cada uma um defeito que existiu de verdade. Não tenta subir
+o Docker — isso só a máquina Windows responde; guarda o que pode regredir
+no texto. Com um argumento, confere outro arquivo:
+
+    bash tests/arranque_ecossistema_test.sh caminho/para/outro.bat
+
+É assim que se prova que as conferências pegam o que dizem pegar, e não só
+aprovam a versão nova. Rodado em 19/10: a versão atual passa nas 41; a de
+17/10 cai em 22; a que vivia solta, em 31.
+
+**`tests/arranque_wine_test.sh`** EXECUTA o script, linha por linha, no
+`cmd` do Wine, com `docker`, `curl`, `npm`, `ngrok` e o Docker Desktop
+trocados por um simulado (`tests/arranque-wine/simulado.c`) que guarda o
+estado do "mundo" em arquivos e registra cada chamada com a pasta de onde
+veio. São 39 conferências em nove cenários: o dia da foto (motor
+desligado, nada de pé), rodar de novo com tudo de pé, motor que nunca
+liga, a rota de chamadas respondendo 200 e 404, `SERVICOS` preenchido,
+`RECRIAR=1` com as quatro respostas possíveis, construção que falha,
+ferramenta faltando e `TUNEL=0`. Precisa de `wine64` e do
+`x86_64-w64-mingw32-gcc`; sem eles, sai PULADO — o runner do GitHub não
+tem nenhum dos dois.
+
+Ela achou um defeito que o teste de texto não tinha como achar: com
+`RECRIAR=1`, a primeira versão desta rodada tratava "não é 2" como "sim" e
+derrubava o banco quando a pergunta era interrompida com Ctrl+C (o
+`choice` devolve 0) ou dava erro (255). Agora só o S, que é 1, derruba. A
+suíte, rodada contra a lógica antiga, cai exatamente nessa conferência.
+
+O `cmd` do Wine é uma reimplementação, e a do Ubuntu 24.04 (Wine 9.0) tem
+defeitos que o Windows não tem — os três que importam estão no cabeçalho
+da suíte. Por causa de um deles, o script não usa `&&` nem `||`: usa
+`if errorlevel`, que é o jeito clássico e vale igual nos dois. Passar no
+Wine prova que a lógica faz o que diz num `cmd` real; o Windows de verdade
+continua sendo a máquina do dono, e a conferência no fim do script é a
+prova de lá.
+
+Três observações sobre o teste de texto, porque cada uma já custou caro:
+
+- A primeira versão falhava sozinha: procurava "OPERACIONAL" no arquivo
+  inteiro e casava com o comentário que explica que a versão antiga
+  imprimia essa palavra. Por isso ele filtra as linhas `REM` e mede o
+  código, não o texto que fala sobre o código.
+- Duas conferências de caminho nasceram cegas: procuravam duas barras
+  invertidas seguidas, coisa que `.bat` nenhum escreve, e davam 0 até para
+  o arquivo antigo, cheio de `c:\Users\User`. Agora é uma barra só, e o
+  fim do teste prova as duas regras contra um caminho de verdade.
+- `algo | grep -q` não serve com `pipefail`: o `grep -q` sai na primeira
+  linha que casa, quem escrevia no cano morre de SIGPIPE, e a conferência
+  dá "nao" com o texto lá dentro — ora passa, ora não, conforme onde o
+  texto cai no arquivo. O teste lê o arquivo uma vez e busca com `<<<`.
