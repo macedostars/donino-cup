@@ -1,0 +1,20 @@
+# Pilha parecida com a do PC de 17 e 18/10, pelas fotos do Docker Desktop:
+# PHP+Apache construido, MySQL 8, Redis e um Node. Serve para medir quanto
+# custa o "docker compose down" que o .bat antigo fazia a cada arranque.
+# O banco fica sem volume nomeado, como o .bat antigo supunha que estava;
+# docker-compose.volume.yml acrescenta o volume nomeado, para comparar.
+services:
+  app:
+    build: ./app
+    ports: ["8080:80"]
+    depends_on: [db]
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: bancada-nao-e-segredo
+      MYSQL_DATABASE: polaris
+  redis:
+    image: redis:7-alpine
+  calls:
+    image: node:20-alpine
+    command: ["node", "-e", "require('http').createServer((q, r) => r.end('ok')).listen(2705)"]

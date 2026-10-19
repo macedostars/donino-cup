@@ -1,0 +1,6 @@
+# O mesmo banco, agora num volume nomeado: o down deixa de levar os dados.
+services:
+  db:
+    volumes: ["dados:/var/lib/mysql"]
+volumes:
+  dados:

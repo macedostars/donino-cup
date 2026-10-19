@@ -1,0 +1,5 @@
+# A mesma imagem, mas com a base num registro que nao existe: a construcao
+# falha como falha sem internet, ou com o Docker Hub recusando (429).
+FROM registro-que-nao-existe.invalid/php:8.2-apache
+RUN docker-php-ext-install mysqli
+COPY index.php /var/www/html/index.php

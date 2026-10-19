@@ -1,0 +1,79 @@
+# O ferramentas/subir-ecossistema.bat rodando num Windows de verdade.
+#
+# Separado do "Testes e saúde" de propósito: só roda quando o .bat ou a
+# bancada dele mudam, porque o runner de Windows é lento para subir e a
+# pergunta que ele responde só muda junto com esses arquivos.
+#
+# 1) simulado  — compila tests/arranque-wine/simulado.c como .exe de Windows.
+# 2) windows   — executa o .bat no cmd.exe da Microsoft, nos mesmos cenários
+#                da bancada do Wine, e cronometra cada um.
+# 3) custo-do-down — mede com Docker de verdade quanto o "down" do .bat
+#                antigo custava a cada arranque, se o banco sobrevivia, e o
+#                que cada versão faz quando a construção não alcança a
+#                internet.
+
+name: Arranque no Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, "claude/**"]
+    paths:
+      - "ferramentas/subir-ecossistema.bat"
+      - "tests/arranque-wine/**"
+      - "tests/arranque-windows/**"
+      - ".github/workflows/arranque-windows.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  simulado:
+    name: Compilar o simulado
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar o compilador de Windows
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends gcc-mingw-w64-x86-64
+      - name: Compilar
+        run: x86_64-w64-mingw32-gcc -O1 -Wall -o simulado.exe tests/arranque-wine/simulado.c
+      - uses: actions/upload-artifact@v4
+        with:
+          name: simulado
+          path: simulado.exe
+          retention-days: 3
+
+  windows:
+    name: O .bat no cmd.exe do Windows
+    needs: simulado
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: simulado
+          path: simulado
+      - name: Rodar os cenários
+        shell: pwsh
+        run: ./tests/arranque-windows/cenarios.ps1 -Simulado simulado/simulado.exe
+
+  custo-do-down:
+    name: Quanto custava o down (Docker de verdade)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Medir
+        run: bash tests/arranque-windows/custo-do-down/medir.sh

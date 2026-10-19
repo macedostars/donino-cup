@@ -76,6 +76,15 @@ jogos já atendem na 3000 ou se o Ngrok já tem túnel aberto, o script diz
 isso e não abre outra janela — dois OpenWA na mesma sessão do WhatsApp
 brigam por ela.
 
+No fim da conferência, o script diz quanto levou, por etapa:
+
+    Tempo ate a conferencia: 64 s - Docker 42 s, jogos 1 s, OpenWA 18 s, tunel 3 s
+
+É o número que responde "subiu mais rápido?" na máquina de verdade. A hora
+vem do relógio do Windows, cujo formato muda com o idioma (`9:05:23,45` em
+pt-BR, `09:05:23.45` em outros); hora que não dá para ler vira o aviso
+"cronometre a mão", nunca um número inventado.
+
 ## O que ele NÃO sobe
 
 O live-location, na porta 4000. Jogos, chamadas e OpenWA sobem; esse não.
@@ -187,6 +196,48 @@ quem barra é o login dela, o token do Polaris. `TUNEL=0` deixa tudo só na
 máquina, e o comentário no passo 4 mostra como pôr uma tranca a mais com
 `--basic-auth` — ao custo de quem recebe o link de chamada também precisar
 da senha.
+
+## Mais rápido que antes? O que foi medido (19/10)
+
+O único lugar que dá o número final é o PC do dono, e é para isso que a
+linha de tempo existe. O que dá para medir fora dele foi medido:
+
+**O `down` a cada arranque era a parte cara.** Medido com Docker de verdade
+(`tests/arranque-windows/custo-do-down/`, Docker 29 no Linux), numa pilha
+com as mesmas quatro imagens das fotos — PHP+Apache construído, MySQL 8,
+Redis e Node —, cronometrando até o site responder com o banco aceitando
+conexão, 3 voltas, mediana:
+
+| Banco               | Jeito antigo: down + up | Jeito novo: só up |
+|---------------------|------------------------:|------------------:|
+| sem volume nomeado  | 20,9 s, e o banco volta vazio | 0,3 s, banco intacto |
+| com volume nomeado  | 12,3 s                  | 0,2 s             |
+
+Boa parte do antigo é espera: o contêiner Node não atende o pedido de
+parada, e o Docker espera os 10 s de cortesia antes de matá-lo (medido:
+10,3 s só para parar o Node; 1,4 s o Apache, 1,8 s o MySQL). Cada `down`
+também deixou volumes soltos — 6 em 3 voltas, com os bancos velhos dentro.
+No Docker Desktop do Windows, por cima do WSL2, os dois lados tendem a ser
+mais lentos, e o antigo paga a diferença toda vez.
+
+**Sem internet, o antigo derrubava tudo.** Cada `up --build` pergunta ao
+Docker Hub pela imagem base — e na bancada o Docker Hub chegou a recusar,
+com 429. Simulando a construção sem alcançar o registro: o jeito antigo
+fez o `down`, não conseguiu construir e deixou o site fora (HTTP 000); o
+novo nunca derruba, e quando a construção falha sobe com as imagens que já
+existem — o site seguiu de pé.
+
+**Com o Docker Desktop fechado** (o dia da foto), o antigo falhava na hora e
+seguia; o novo abre o Docker Desktop e espera ele ligar. Esse é o único
+caso em que o novo demora mais para terminar — porque o antigo terminava
+sem nada de pé.
+
+**O próprio script, no Windows de verdade.** O workflow
+`.github/workflows/arranque-windows.yml` roda o `.bat` no `cmd.exe` de um
+runner `windows-latest`, nos mesmos cenários da bancada do Wine
+(`tests/arranque-windows/cenarios.ps1`), e cronometra cada um — com os
+serviços simulados respondendo na hora, o tempo medido é o custo do script.
+Ele só roda quando o `.bat` ou a bancada mudam.
 
 ## O que só o dono do compose pode fazer
 

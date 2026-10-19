@@ -182,6 +182,20 @@ check "as chamadas são medidas pela recusa sem token" "sim" \
   "$([ "$(tem_codigo '/api/chamadas/pessoas')$(tem_codigo -F '"%COD%"=="401"')" = simsim ] && echo sim || echo nao)"
 
 echo ""
+echo "=== O próprio script diz quanto levou ==="
+# "Subiu mais rápido?" só se responde medindo na máquina de verdade. O
+# relógio é marcado na entrada de cada etapa, inclusive quando o script
+# pula para ela, e a conferência escreve o tempo de cada uma.
+check "o relógio é marcado no início e nas quatro etapas" "5" \
+  "$(conta_codigo '^call :agora$')"
+check "a conferência escreve o tempo" "sim" "$(tem_codigo 'Tempo ate a conferencia: ')"
+# A hora do Windows muda de formato com o idioma; hora ilegível não pode
+# virar número inventado.
+check "lê 9:05 e 09:05 (espaço vira zero, sem octal)" "sim" \
+  "$([ "$(tem_codigo -F '%TIME: =0%')$(tem_codigo -F '(1%%a-100)')" = simsim ] && echo sim || echo nao)"
+check "hora ilegível vira aviso, não número" "sim" "$(tem_codigo 'cronometre a mao')"
+
+echo ""
 echo "=== Rodar de novo não abre nada em dobro ==="
 # Dois OpenWA na mesma sessão do WhatsApp brigam por ela; dois servidores
 # de jogos brigam pela porta. Rodar o arquivo de novo não pode piorar nada.

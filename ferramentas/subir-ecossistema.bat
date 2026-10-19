@@ -87,6 +87,10 @@ if defined FALTOU (
     exit /b 1
 )
 
+REM  O relogio comeca aqui; a conferencia diz quanto cada etapa levou.
+call :agora
+set /a "T0=AGORA"
+
 REM ===========================================================================
 echo.
 echo [1/4] Docker: o motor e os conteineres
@@ -151,6 +155,8 @@ for /l %%t in (1,1,40) do (
 if defined SITE_OK ( echo      o site respondeu. ) else ( echo      [aviso] o site nao respondeu em 2 minutos - leia as mensagens do compose acima. )
 
 :jogos
+call :agora
+set /a "T1=AGORA"
 REM ===========================================================================
 echo.
 echo [2/4] Servidor de jogos - porta %PORTA_JOGOS%
@@ -184,6 +190,8 @@ if "%COD%"=="000" (
     if defined ENV_MUDOU echo      [aviso] o .env mudou agora: feche a janela dos jogos e rode este arquivo de novo para valer.
 )
 
+call :agora
+set /a "T2=AGORA"
 REM ===========================================================================
 echo.
 echo [3/4] OpenWA, com as chamadas dentro dele - porta 2785
@@ -212,6 +220,8 @@ for /l %%t in (1,1,30) do (
 if defined OPENWA_OK ( echo      o OpenWA respondeu. ) else ( echo      [aviso] o OpenWA nao respondeu em 90 segundos - veja a janela POLARIS OPENWA. )
 
 :tunel
+call :agora
+set /a "T3=AGORA"
 REM ===========================================================================
 echo.
 echo [4/4] Tunel publico do Ngrok para o OpenWA
@@ -252,6 +262,8 @@ for /l %%t in (1,1,10) do (
 )
 
 :conferencia
+call :agora
+set /a "T4=AGORA"
 REM ===========================================================================
 echo.
 echo =======================================================================
@@ -269,6 +281,23 @@ call :medir_tunel
 call :medir_conteineres
 echo.
 if !FORAS! equ 0 ( echo   Nenhuma linha [FORA] ou [ERRO] nesta medicao. ) else ( echo   Linhas com problema: !FORAS! - comece por elas. )
+REM  Quanto levou ate tudo estar de pe e medido. E o numero que responde
+REM  "subiu mais rapido?" na maquina de verdade: rode duas vezes e compare.
+call :intervalo %T0% %T1%
+set "D_DOCKER=!DUR!"
+call :intervalo %T1% %T2%
+set "D_JOGOS=!DUR!"
+call :intervalo %T2% %T3%
+set "D_OPENWA=!DUR!"
+call :intervalo %T3% %T4%
+set "D_TUNEL=!DUR!"
+call :intervalo %T0% %T4%
+set "D_TOTAL=!DUR!"
+if defined SEM_RELOGIO (
+    echo   Tempo: o relogio deste Windows veio num formato que o script nao le - cronometre a mao.
+) else (
+    echo   Tempo ate a conferencia: !D_TOTAL! s - Docker !D_DOCKER! s, jogos !D_JOGOS! s, OpenWA !D_OPENWA! s, tunel !D_TUNEL! s
+)
 echo.
 if defined TUNEL_OK echo   A URL publica do tunel esta na janela NGROK TUNNEL. Feche aquela janela quando ninguem de fora for usar.
 echo   O live-location, porta 4000, nao sobe por aqui.
@@ -285,6 +314,24 @@ REM ===========================================================================
 REM  Pergunta a URL e guarda o codigo HTTP em COD. 000 = ninguem atendeu.
 set "COD=000"
 for /f "delims=" %%c in ('curl.exe -s -o nul --noproxy "*" --connect-timeout 2 -m 4 -w "%%{http_code}" "%~1" 2^>nul') do set "COD=%%c"
+exit /b 0
+
+:agora
+REM  Segundos desde a meia-noite, pelo relogio do Windows. O formato da hora
+REM  muda com o idioma, 9:05:23,45 ou 09:05:23.45: espaco vira zero, e o
+REM  1xx-100 tira o zero da frente, que o set /a leria como octal. Hora que
+REM  nao da para ler nao vira numero inventado: marca SEM_RELOGIO.
+set "AGORA="
+for /f "tokens=1-3 delims=:.," %%a in ("%TIME: =0%") do set /a "AGORA=(1%%a-100)*3600+(1%%b-100)*60+(1%%c-100)" 2>nul
+if not defined AGORA set "SEM_RELOGIO=1"
+if not defined AGORA set "AGORA=0"
+exit /b 0
+
+:intervalo
+REM  Segundos entre dois instantes de :agora; virar a meia-noite no meio
+REM  nao da numero negativo.
+set /a "DUR=%~2-%~1"
+if !DUR! lss 0 set /a "DUR+=86400"
 exit /b 0
 
 :ligar_motor

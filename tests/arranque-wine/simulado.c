@@ -8,39 +8,61 @@
  *
  * O estado do "mundo" (motor ligado, site de pe, tunel aberto...) vive em
  * arquivos na pasta ESTADO; cada chamada fica registrada em LOG, com os
- * argumentos e a pasta de onde veio. ESTADO e LOG chegam por caminhos.h,
- * que o teste gera antes de compilar. */
+ * argumentos e a pasta de onde veio. No Wine, ESTADO e LOG chegam por
+ * caminhos.h, que o teste gera antes de compilar; no Windows de verdade
+ * (tests/arranque-windows), pelas variaveis SIMULADO_ESTADO e SIMULADO_LOG,
+ * para o mesmo .exe servir em qualquer pasta. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
 #include <windows.h>
-#include "caminhos.h"
+#if defined(__has_include)
+#  if __has_include("caminhos.h")
+#    include "caminhos.h"
+#  endif
+#endif
+#ifndef ESTADO
+#  define ESTADO ""
+#endif
+#ifndef LOG
+#  define LOG ""
+#endif
 
 static char papel[MAX_PATH];
 static char args[8192];
+static char dir_estado[MAX_PATH], arq_log[MAX_PATH];
+
+static void caminhos(void) {
+  const char *e = getenv("SIMULADO_ESTADO"), *l = getenv("SIMULADO_LOG");
+  snprintf(dir_estado, sizeof dir_estado, "%s", (e && *e) ? e : ESTADO);
+  size_t n = strlen(dir_estado);
+  if (n && dir_estado[n - 1] != '\\' && n + 1 < sizeof dir_estado) { dir_estado[n] = '\\'; dir_estado[n + 1] = 0; }
+  snprintf(arq_log, sizeof arq_log, "%s", (l && *l) ? l : LOG);
+}
 
 static int existe(const char *nome) {
-  char p[MAX_PATH]; snprintf(p, sizeof p, "%s%s", ESTADO, nome);
+  char p[MAX_PATH]; snprintf(p, sizeof p, "%s%s", dir_estado, nome);
   return GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES;
 }
 static void marca(const char *nome) {
-  char p[MAX_PATH]; snprintf(p, sizeof p, "%s%s", ESTADO, nome);
+  char p[MAX_PATH]; snprintf(p, sizeof p, "%s%s", dir_estado, nome);
   FILE *f = fopen(p, "w"); if (f) fclose(f);
 }
 static void conteudo(const char *nome, char *buf, int n) {
-  char p[MAX_PATH]; snprintf(p, sizeof p, "%s%s", ESTADO, nome);
+  char p[MAX_PATH]; snprintf(p, sizeof p, "%s%s", dir_estado, nome);
   buf[0] = 0; FILE *f = fopen(p, "rb"); if (!f) return;
   int k = (int)fread(buf, 1, n - 1, f); buf[k] = 0; fclose(f);
   while (k > 0 && (buf[k-1] == '\n' || buf[k-1] == '\r')) buf[--k] = 0;
 }
 static void registra(void) {
   char cwd[MAX_PATH]; GetCurrentDirectoryA(sizeof cwd, cwd);
-  FILE *f = fopen(LOG, "a");
+  FILE *f = fopen(arq_log, "a");
   if (f) { fprintf(f, "%s %s | pasta=%s\n", papel, args, cwd); fclose(f); }
 }
 
 int main(int argc, char **argv) {
+  caminhos();
   const char *b = strrchr(argv[0], '\\'); b = b ? b + 1 : argv[0];
   snprintf(papel, sizeof papel, "%s", b);
   for (char *c = papel; *c; c++) *c = (char)tolower((unsigned char)*c);

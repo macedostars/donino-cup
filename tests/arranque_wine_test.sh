@@ -119,7 +119,11 @@ PY
 rodar() {
   local bat="${1:-$BAT_REAL}"
   : > "$LOG"
-  (cd "$AREA" && timeout 240 "$WINE" cmd /c "set USERPROFILE=$(win "$PERFIL")& set ProgramFiles=$(win "$AREA/pf")& set PATH=$(win "$AREA/bin");%PATH%& call $(win "$bat")" < /dev/null 2>&1 | tr -d '\r' > "$AREA/tela.txt")
+  # HORA_FIXA põe uma hora legível no lugar do relógio do Wine, que vem
+  # como "2:16 PM" (sem segundos, em 12 horas) — o do Windows vem como
+  # "14:16:05,12". Com hora fixa, todo intervalo dá 0 s.
+  local hora=""; [ -n "${HORA_FIXA:-}" ] && hora="set TIME=$HORA_FIXA& "
+  (cd "$AREA" && timeout 240 "$WINE" cmd /c "${hora}set USERPROFILE=$(win "$PERFIL")& set ProgramFiles=$(win "$AREA/pf")& set PATH=$(win "$AREA/bin");%PATH%& call $(win "$bat")" < /dev/null 2>&1 | tr -d '\r' > "$AREA/tela.txt")
   "$WINESERVER" -k >/dev/null 2>&1
   sleep 1
   TELA="$(cat "$AREA/tela.txt")"
@@ -147,6 +151,15 @@ check "as chamadas são conferidas pela recusa sem login" "1" "$(na_tela '[ok]  
 check "o Redis parado aparece como FORA" "1" "$(na_tela '[FORA] conteiner redis - exited')"
 check "a conta de problemas bate" "1" "$(na_tela 'Linhas com problema: 2')"
 check "nenhuma mensagem saiu mutilada" "0" "$(grep -c '\[\]' <<< "$TELA")"
+# O relógio do Wine vem num formato que o script não lê: aviso, não número.
+check "relógio ilegível vira aviso" "1" "$(na_tela 'Tempo: o relogio deste Windows veio num formato que o script nao le')"
+check "e nenhum erro de número na tela" "0" "$(grep -c -i 'Badly formed\|Invalid number' <<< "$TELA")"
+
+echo ""
+echo "=== A2: com uma hora legível, o tempo sai em números ==="
+mundo; HORA_FIXA="10:00:00,00" rodar
+check "a conferência escreve o tempo de cada etapa" "1" \
+  "$(grep -c -E '^  Tempo ate a conferencia: [0-9]+ s - Docker [0-9]+ s, jogos [0-9]+ s, OpenWA [0-9]+ s, tunel [0-9]+ s$' <<< "$TELA")"
 
 echo ""
 echo "=== B: rodar de novo, com tudo de pé ==="

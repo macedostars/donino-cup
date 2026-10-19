@@ -1,0 +1,7 @@
+# Liga a construcao que nao alcanca o registro, para ver o que cada .bat faz
+# quando o "up --build" falha.
+services:
+  app:
+    build:
+      context: ./app
+      dockerfile: Dockerfile.sem-internet
