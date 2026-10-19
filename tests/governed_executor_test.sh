@@ -21,8 +21,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GE="$RAIZ/governed-executor"
 
-if ! command -v mariadbd >/dev/null 2>&1 && ! command -v mysqld >/dev/null 2>&1; then
-  echo "PULADO — sem servidor MySQL/MariaDB nesta máquina."
+# Confere o que a suíte usa de verdade: o cliente 'mariadb' e o servidor
+# 'mariadbd'. Antes bastava existir um 'mysqld' qualquer — e o runner do
+# GitHub tem o do MySQL, sem nenhum dos dois: a suíte entrava, gastava 30 s
+# chamando um 'mariadb' que não existe e saía "MariaDB não subiu",
+# vermelha por falta de ferramenta, o contrário do que promete acima.
+if ! command -v mariadb >/dev/null 2>&1 || ! command -v mariadbd >/dev/null 2>&1; then
+  echo "PULADO — sem MariaDB nesta máquina (a suíte usa o mariadb e o mariadbd)."
   echo "         O kernel foi validado contra um banco real em 13/09/2026;"
   echo "         veja LEIA-GOVERNED-EXECUTOR.md pra reproduzir."
   echo ""

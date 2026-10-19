@@ -81,11 +81,19 @@ cp "$GER" "$AREA/ferramentas/"
 cp "$CUR" "$AREA/ferramentas/"
 printf '[{"slug":"ja-existia","titulo":"catalogo bom","video":"https://archive.org/download/x/y.mp4","fonte":"https://archive.org/details/x"}]\n' > "$AREA/acervo-publico.json"
 ANTES="$(cat "$AREA/acervo-publico.json")"
-# 203.0.113.0/24 é a faixa reservada pra documentação (RFC 5737): não
-# roteia pra lugar nenhum, então a conexão morre sem depender de a
-# máquina de teste ter ou não saída pra internet.
-(cd "$AREA" && HTTPS_PROXY="http://203.0.113.1:9" HTTP_PROXY="http://203.0.113.1:9" \
-   node ferramentas/gerar-acervo.js >/dev/null 2>&1)
+# A rede cai DENTRO do processo do gerador: antes de ele rodar, o fetch
+# passa a falhar como falha sem rede ("fetch failed", causa ENOTFOUND).
+# Antes isto apontava HTTPS_PROXY pra 203.0.113.1 — mas o fetch do Node
+# ignora HTTPS_PROXY. Numa máquina sem internet a suíte passava; no CI,
+# que tem internet, o gerador falava com o archive.org e reescrevia o
+# catálogo. Agora o resultado não depende de a máquina ter saída.
+cat > "$AREA/rede-caida.js" <<'JS'
+globalThis.fetch = async () => {
+  const causa = Object.assign(new Error('getaddrinfo ENOTFOUND archive.org'), { code: 'ENOTFOUND' });
+  throw new TypeError('fetch failed', { cause: causa });
+};
+JS
+(cd "$AREA" && node --require ./rede-caida.js ferramentas/gerar-acervo.js >/dev/null 2>&1)
 SAIDA_GER=$?
 check "o gerador recusou (saída 2)"                  "2" "$SAIDA_GER"
 check "e o catálogo que existia ficou intacto"       "sim" \

@@ -30,6 +30,14 @@ concurrency:
 permissions:
   contents: read
 
+# Sem isto, cada passo roda em "bash -e", sem pipefail: em
+# "bash tests/run_all.sh | tee ..." quem decide o resultado é o tee, que
+# sempre sai 0. Foi assim que o job ficou verde com 2 suítes falhando por
+# dentro. "shell: bash" vira "bash --noprofile --norc -eo pipefail".
+defaults:
+  run:
+    shell: bash
+
 jobs:
   testes:
     name: Testes e cobertura
