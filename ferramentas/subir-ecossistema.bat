@@ -182,9 +182,11 @@ set "ENV_MUDOU="
 call :env_jogos POLARIS_PHP_URL "%URL_PHP%"
 call :env_jogos ALLOWED_ORIGINS "%ORIGENS%"
 
+set "JOGOS_ABERTO="
 call :http "http://localhost:%PORTA_JOGOS%/"
 if "%COD%"=="000" (
     start "POLARIS JOGOS" /D "%DIR_JOGOS%" cmd /k npm run dev
+    set "JOGOS_ABERTO=1"
 ) else (
     echo      os jogos ja estavam de pe - nao abri outra janela.
     if defined ENV_MUDOU echo      [aviso] o .env mudou agora: feche a janela dos jogos e rode este arquivo de novo para valer.
@@ -264,6 +266,14 @@ for /l %%t in (1,1,10) do (
 :conferencia
 call :agora
 set /a "T4=AGORA"
+REM  Os jogos abertos no passo 2 levam uns segundos para atender. Quase
+REM  sempre os passos 3 e 4 cobrem esse tempo; quando os dois pulam, porque
+REM  o OpenWA e o tunel ja estavam de pe, a conferencia chegava antes do
+REM  Node e dava [FORA] num servidor que ainda estava subindo. Por isso ela
+REM  espera ate 30 segundos, e so quando os jogos abriram nesta rodada.
+if defined JOGOS_ABERTO call :esperar_jogos
+call :agora
+set /a "T5=AGORA"
 REM ===========================================================================
 echo.
 echo =======================================================================
@@ -283,15 +293,19 @@ echo.
 if !FORAS! equ 0 ( echo   Nenhuma linha [FORA] ou [ERRO] nesta medicao. ) else ( echo   Linhas com problema: !FORAS! - comece por elas. )
 REM  Quanto levou ate tudo estar de pe e medido. E o numero que responde
 REM  "subiu mais rapido?" na maquina de verdade: rode duas vezes e compare.
+REM  A espera pelos jogos antes da conferencia conta nos jogos, e as quatro
+REM  etapas somam o total.
 call :intervalo %T0% %T1%
 set "D_DOCKER=!DUR!"
 call :intervalo %T1% %T2%
 set "D_JOGOS=!DUR!"
+call :intervalo %T4% %T5%
+set /a "D_JOGOS+=DUR"
 call :intervalo %T2% %T3%
 set "D_OPENWA=!DUR!"
 call :intervalo %T3% %T4%
 set "D_TUNEL=!DUR!"
-call :intervalo %T0% %T4%
+call :intervalo %T0% %T5%
 set "D_TOTAL=!DUR!"
 if defined SEM_RELOGIO (
     echo   Tempo: o relogio deste Windows veio num formato que o script nao le - cronometre a mao.
@@ -351,6 +365,24 @@ for /l %%t in (1,1,60) do (
     )
 )
 if defined DOCKER_OK echo      o motor do Docker respondeu.
+exit /b 0
+
+:esperar_jogos
+REM  Pergunta uma vez antes de escrever qualquer coisa: na subida normal os
+REM  jogos ja atendem aqui, e a tela fica como estava.
+set "JOGOS_OK="
+call :http "http://localhost:%PORTA_JOGOS%/"
+if not "%COD%"=="000" exit /b 0
+echo.
+echo      Os jogos abriram no passo 2 e ainda nao atendem na porta %PORTA_JOGOS% - espero ate 30 segundos...
+for /l %%t in (1,1,15) do (
+    if not defined JOGOS_OK (
+        timeout /t 2 /nobreak >nul
+        call :http "http://localhost:%PORTA_JOGOS%/"
+        if not "!COD!"=="000" set "JOGOS_OK=1"
+    )
+)
+if defined JOGOS_OK ( echo      os jogos responderam. ) else ( echo      [aviso] os jogos nao responderam em 30 segundos - veja a janela POLARIS JOGOS. )
 exit /b 0
 
 :derrubar

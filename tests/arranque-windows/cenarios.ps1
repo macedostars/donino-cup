@@ -63,14 +63,18 @@ function Check([string]$Rotulo, $Esperado, $Obtido) {
     if ("$Esperado" -ne "$Obtido") {
         $script:Falhas++
         Write-Host "FALHA: $Rotulo (esperado='$Esperado' obtido='$Obtido')"
-        # Na primeira falha de cada rodada, a tela e as chamadas inteiras: sem
-        # elas, o log do GitHub so diz QUE falhou, e nao por que.
+        # Na primeira falha de cada rodada, tudo o que a rodada deixou: sem
+        # isso, o log do GitHub so diz QUE falhou, e nao por que.
         if (-not $script:Mostrou) {
             $script:Mostrou = $true
-            Write-Host "::group::Tela e chamadas da rodada '$script:Cenario'"
+            Write-Host "::group::Tela, chamadas e linha do tempo da rodada '$script:Cenario'"
             Write-Host $script:Tela
             Write-Host '--- chamadas ---'
             Write-Host $script:Chamadas
+            Write-Host '--- linha do tempo: hora de cada chamada e a linha de comando crua ---'
+            Write-Host $script:Linhas
+            Write-Host '--- o que ainda estava aberto no fim da rodada, e foi fechado ---'
+            Write-Host $script:Fechadas
             Write-Host '::endgroup::'
         }
     } else {
@@ -116,7 +120,7 @@ function Variante([string[]]$Trocas) {
 
 # As janelas que o .bat abre com "start" herdam a entrada e a saida da rodada,
 # e as de "cmd /k" ficam esperando teclado. Fecha essas e qualquer simulado
-# que ainda esteja de pe, e espera cada um sair de verdade.
+# que ainda esteja de pe, espera cada um sair de verdade e devolve a lista.
 function Fechar {
     $alvos = @(Get-CimInstance Win32_Process | Where-Object {
         ($_.Name -eq 'cmd.exe' -and $_.CommandLine -match '/k\s+(npm|ngrok)') -or
@@ -124,6 +128,7 @@ function Fechar {
     })
     foreach ($a in $alvos) { Stop-Process -Id $a.ProcessId -Force -ErrorAction SilentlyContinue }
     foreach ($a in $alvos) { Wait-Process -Id $a.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }
+    ($alvos | ForEach-Object { "$($_.ProcessId) $($_.Name): $($_.CommandLine)" }) -join "`n"
 }
 
 function Rodar([string]$Nome, [string]$Bat = $BatReal, [switch]$ProgramFilesDeVerdade) {
@@ -135,6 +140,8 @@ function Rodar([string]$Nome, [string]$Bat = $BatReal, [switch]$ProgramFilesDeVe
     # os dela por um instante depois de fechada.
     $Log = Join-Path $Area "chamadas-$n.log"
     $env:SIMULADO_LOG = $Log
+    $Tempo = Join-Path $Area "linhas-$n.txt"
+    $env:SIMULADO_LINHA = $Tempo
     $entrada = Join-Path $Area "entrada-$n.txt"; Escrever $entrada ''
     $tela = Join-Path $Area "tela-$n.txt"; $erro = Join-Path $Area "erro-$n.txt"
     $pf = if ($ProgramFilesDeVerdade) { '' } else { "set `"ProgramFiles=$Pf`"& " }
@@ -147,7 +154,9 @@ function Rodar([string]$Nome, [string]$Bat = $BatReal, [switch]$ProgramFilesDeVe
         $script:Falhas++
     }
     $cron.Stop()
-    Fechar
+    $script:Fechadas = Fechar
+    Remove-Item Env:SIMULADO_LINHA
+    $script:Linhas = [string](Get-Content -Raw $Tempo -ErrorAction SilentlyContinue)
     $script:Tela = ([string](Get-Content -Raw $tela -ErrorAction SilentlyContinue)) + ([string](Get-Content -Raw $erro -ErrorAction SilentlyContinue))
     $script:Chamadas = [string](Get-Content -Raw $Log -ErrorAction SilentlyContinue)
     $disse = [regex]::Match($script:Tela, 'Tempo ate a conferencia: (\d+) s')
@@ -191,7 +200,7 @@ Remove-Item Env:SIMULADO_LINHA
 $recebida = if (Test-Path $linha) { ([string](Get-Content -Raw $linha)).Trim() } else { '(nada: o programa nao rodou em 10 s)' }
 $s2 = "sonda 2: start `"`" `"$desktopSonda`" entregou ao programa a linha -> $recebida"
 Write-Host $s2; $script:Resumo.Add($s2)
-Fechar
+$null = Fechar
 
 Write-Host ""
 Write-Host "=== A: o dia da foto - motor do Docker desligado, nada de pe ==="
@@ -222,6 +231,7 @@ Check 'nao abre outro servidor de jogos' 0 (NasChamadas '^npm run dev')
 Check 'nao abre outro OpenWA' 0 (NasChamadas '^npm start')
 Check 'nao abre outro tunel' 0 (NasChamadas '^ngrok')
 Check 'nao duplica variavel no .env' 1 (NoEnv '^POLARIS_PHP_URL=')
+Check 'nao espera por jogos que ja estavam de pe' 0 (NaTela 'ainda nao atendem na porta')
 
 Write-Host ""
 Write-Host "=== C: o motor do Docker nunca liga ==="
@@ -291,6 +301,18 @@ Mundo; Marca 'motor'; Rodar 'I: TUNEL=0' (Variante @('TUNEL=0'))
 Check 'nao abre o Ngrok' 0 (NasChamadas '^ngrok')
 Check 'a conferencia diz que esta fechado de proposito' 1 (NaTela '[--]   Tunel Ngrok - fechado, TUNEL=0 no topo')
 Check 'e nao manda olhar uma janela que nao existe' 0 (NaTela 'A URL publica do tunel esta na janela')
+
+Write-Host ""
+Write-Host "=== J: so os jogos estavam fora - a conferencia espera por eles ==="
+# Com o OpenWA e o tunel ja de pe, os passos 3 e 4 pulam, e a conferencia
+# perguntava a 3000 logo depois de abrir a janela dos jogos: [FORA] num Node
+# que ainda estava subindo. Foi o que o cenario E mostrou aqui em 19/10.
+# O simulado so atende a 3000 a partir do 4o pedido.
+Mundo; Marca 'motor', 'openwa', 'tunel', 'jogos_lentos'; Rodar 'J: so os jogos fora'
+Check 'espera os jogos antes da conferencia' 1 (NaTela 'ainda nao atendem na porta 3000')
+Check 'e diz quando eles respondem' 1 (NaTela 'os jogos responderam.')
+Check 'a conferencia mede os jogos de pe' 1 (NaTela '[ok]   Jogos na 3000 - respondeu HTTP 200')
+Check 'so os dois conteineres parados contam' 1 (NaTela 'Linhas com problema: 2')
 
 Write-Host ""
 Write-Host "=== Quanto o .bat inteiro levou, no cmd.exe do Windows, com os servicos simulados ==="

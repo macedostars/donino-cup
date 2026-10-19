@@ -37,17 +37,24 @@ pronto() {
 }
 jeito_antigo() { dc down && dc up -d && pronto; }
 jeito_novo()   { dc up -d && pronto; }
-medir() { local ini; ini=$(date +%s%N); "$1" || { echo erro; return 1; }; echo $(( ($(date +%s%N) - ini) / 100000000 )); }
+medir() { local ini; ini=$(date +%s%N); "$1" || { echo erro; return 1; }; echo $(( ($(date +%s%N) - ini) / 1000000 )); }
 marca()  { curl -s --max-time 3 "$URL"; }
 gravar() { curl -s --max-time 3 "${URL}?gravar=1" >/dev/null; }
 mediana() { printf '%s\n' "$@" | grep -E '^[0-9]+$' | sort -n | awk '{v[NR]=$1} END{if (NR) print v[int((NR+1)/2)]; else print "erro"}'; }
-seg() { case "$1" in erro) echo erro ;; *) awk -v d="$1" 'BEGIN{printf "%.1f s", d/10}' ;; esac; }
+# Milissegundos na conta; na tabela, decimos. Abaixo de 0,1 s a tabela diz
+# "< 0.1 s" e o numero exato, em vez de arredondar para um "0.0 s" que
+# parece medicao quebrada.
+seg() { case "$1" in erro) echo erro ;; *) awk -v d="$1" 'BEGIN{ if (d < 100) printf "< 0.1 s (%d ms)", d; else printf "%.1f s", d/1000 }' ;; esac; }
 soltos() { docker volume ls -qf dangling=true | wc -l; }
 
 # A imagem do app e construida uma vez, com internet. Se ja existe e a
 # construcao falhar (Docker Hub recusando), segue com a que existe.
 ARQS=(-f docker-compose.yml)
 dc build || docker image inspect "${PROJ}-app" >/dev/null 2>&1 || { echo "sem imagem do app e sem como construir"; exit 1; }
+# As imagens prontas (MySQL, Redis, Node) baixam antes do cronometro: a
+# "primeira subida" e o tempo de criar a pilha e iniciar o banco, e nao o
+# de baixar imagem. Sem como baixar, segue com as que ja existem.
+dc pull --ignore-buildable || dc pull --ignore-pull-failures || true
 
 variante() {
   local nome="$1"; shift; ARQS=("$@")

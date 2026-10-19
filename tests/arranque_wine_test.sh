@@ -168,6 +168,7 @@ check "não abre outro servidor de jogos" "0" "$(nas_chamadas '^npm run dev')"
 check "não abre outro OpenWA" "0" "$(nas_chamadas '^npm start')"
 check "não abre outro túnel" "0" "$(nas_chamadas '^ngrok')"
 check "não duplica variável no .env" "1" "$(grep -c '^POLARIS_PHP_URL=' "$DOCKER_DIR/.env")"
+check "não espera por jogos que já estavam de pé" "0" "$(na_tela 'ainda nao atendem na porta')"
 
 echo ""
 echo "=== C: o motor do Docker nunca liga ==="
@@ -220,5 +221,17 @@ mundo; touch "$E/motor"; rodar "$(variante 'TUNEL=0')"
 check "não abre o Ngrok" "0" "$(nas_chamadas '^ngrok')"
 check "a conferência diz que está fechado de propósito" "1" "$(na_tela '[--]   Tunel Ngrok - fechado, TUNEL=0 no topo')"
 check "e não manda olhar uma janela que não existe" "0" "$(na_tela 'A URL publica do tunel esta na janela')"
+
+echo ""
+echo "=== J: só os jogos estavam fora — a conferência espera por eles ==="
+# Com o OpenWA e o túnel já de pé, os passos 3 e 4 pulam, e a conferência
+# perguntava à 3000 logo depois de abrir a janela dos jogos: [FORA] num
+# Node que ainda estava subindo. A bancada do Windows pegou isso em 19/10.
+# Aqui o simulado só atende a 3000 a partir do 4º pedido.
+mundo; touch "$E/motor" "$E/openwa" "$E/tunel" "$E/jogos_lentos"; rodar
+check "espera os jogos antes da conferência" "1" "$(na_tela 'ainda nao atendem na porta 3000')"
+check "e diz quando eles respondem" "1" "$(na_tela 'os jogos responderam.')"
+check "a conferência mede os jogos de pé" "1" "$(na_tela '[ok]   Jogos na 3000 - respondeu HTTP 200')"
+check "só os dois contêineres parados contam" "1" "$(na_tela 'Linhas com problema: 2')"
 
 resumo "Arranque executado no Wine"

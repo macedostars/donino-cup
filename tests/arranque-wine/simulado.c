@@ -12,8 +12,13 @@
  * caminhos.h, que o teste gera antes de compilar; no Windows de verdade
  * (tests/arranque-windows), pelas variaveis SIMULADO_ESTADO e SIMULADO_LOG,
  * para o mesmo .exe servir em qualquer pasta. Com SIMULADO_LINHA, cada
- * chamada tambem anota a linha de comando crua que recebeu: e assim que a
- * bancada do Windows mostra o que o "start" do cmd entrega ao programa. */
+ * chamada tambem anota a hora e a linha de comando crua que recebeu: e a
+ * linha do tempo que a bancada do Windows mostra quando algo falha, e o
+ * que mostra o que o "start" do cmd entrega ao programa.
+ *
+ * "timeout /t N" dorme N decimos de segundo: a bancada anda dez vezes mais
+ * rapido que o PC, e uma janela que demore a abrir ainda cabe nas esperas
+ * do .bat. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,6 +56,16 @@ static void marca(const char *nome) {
   char p[MAX_PATH]; snprintf(p, sizeof p, "%s%s", dir_estado, nome);
   FILE *f = fopen(p, "w"); if (f) fclose(f);
 }
+static void conteudo(const char *nome, char *buf, int n);
+/* Soma 1 no contador NOME e devolve o total. */
+static int conta(const char *nome) {
+  char buf[32], p[MAX_PATH];
+  conteudo(nome, buf, sizeof buf);
+  int n = atoi(buf) + 1;
+  snprintf(p, sizeof p, "%s%s", dir_estado, nome);
+  FILE *f = fopen(p, "w"); if (f) { fprintf(f, "%d", n); fclose(f); }
+  return n;
+}
 static void conteudo(const char *nome, char *buf, int n) {
   char p[MAX_PATH]; snprintf(p, sizeof p, "%s%s", dir_estado, nome);
   buf[0] = 0; FILE *f = fopen(p, "rb"); if (!f) return;
@@ -80,7 +95,12 @@ static void registra(void) {
   snprintf(linha, sizeof linha, "%s %s | pasta=%s\r\n", papel, args, cwd);
   anexa(arq_log, linha);
   const char *l = getenv("SIMULADO_LINHA");
-  if (l && *l) { snprintf(linha, sizeof linha, "%s: %s\r\n", papel, GetCommandLineA()); anexa(l, linha); }
+  if (l && *l) {
+    SYSTEMTIME t; GetLocalTime(&t);
+    snprintf(linha, sizeof linha, "%02d:%02d:%02d.%03d %s: %s\r\n",
+             t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, papel, GetCommandLineA());
+    anexa(l, linha);
+  }
 }
 
 /* O nome do programa, em minusculas e sem o .exe: "Docker Desktop". */
@@ -144,7 +164,14 @@ int main(int argc, char **argv) {
       return 0;
     }
     if (!strcmp(url, "http://localhost/") && existe("site")) strcpy(cod, existe("site_500") ? "500" : "200");
-    if (!strcmp(url, "http://localhost:3000/") && existe("jogos")) strcpy(cod, "200");
+    if (!strcmp(url, "http://localhost:3000/")) {
+      /* jogos_lentos: o servidor de jogos so atende a partir do 4o pedido,
+       * como um Node que leva uns segundos para subir depois que a janela
+       * abre. Conta pedidos, e nao tempo, para o cenario nao depender da
+       * pressa da maquina. */
+      if (existe("jogos_lentos")) { if (conta("pedidos_3000") >= 4) strcpy(cod, "200"); }
+      else if (existe("jogos")) strcpy(cod, "200");
+    }
     if (!strcmp(url, "http://localhost:2785/") && existe("openwa")) strcpy(cod, "200");
     if (!strcmp(url, "http://localhost:2785/api/chamadas/pessoas") && existe("openwa")) {
       conteudo("codigo_chamadas", cod, sizeof cod); if (!cod[0]) strcpy(cod, "401");
@@ -161,7 +188,12 @@ int main(int argc, char **argv) {
   if (!strcmp(papel, "ngrok")) { marca("tunel"); return 0; }
   if (!strcmp(papel, "docker desktop")) { if (!existe("motor_nao_liga")) marca("motor"); return 0; }
   if (!strcmp(papel, "where")) { char n[64]; snprintf(n, sizeof n, "sem_%s", argc > 1 ? argv[1] : ""); return existe(n) ? 1 : 0; }
-  if (!strcmp(papel, "timeout")) { Sleep(20); return 0; }
+  if (!strcmp(papel, "timeout")) {
+    int s = 0;
+    for (int i = 1; i < argc - 1; i++) if (!_stricmp(argv[i], "/t")) s = atoi(argv[i + 1]);
+    Sleep(s > 0 ? (DWORD)s * 100 : 20);
+    return 0;
+  }
   if (!strcmp(papel, "choice")) {
     for (int i = 1; i < argc - 1; i++) if (!_stricmp(argv[i], "/M")) fputs(argv[i + 1], stdout);
     char r[8]; conteudo("resposta_choice", r, sizeof r); printf("%s\n", r[0] ? r : "S");

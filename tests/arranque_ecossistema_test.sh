@@ -186,7 +186,7 @@ echo "=== O próprio script diz quanto levou ==="
 # "Subiu mais rápido?" só se responde medindo na máquina de verdade. O
 # relógio é marcado na entrada de cada etapa, inclusive quando o script
 # pula para ela, e a conferência escreve o tempo de cada uma.
-check "o relógio é marcado no início e nas quatro etapas" "5" \
+check "o relógio é marcado no início, nas quatro etapas e depois da espera dos jogos" "6" \
   "$(conta_codigo '^call :agora$')"
 check "a conferência escreve o tempo" "sim" "$(tem_codigo 'Tempo ate a conferencia: ')"
 # A hora do Windows muda de formato com o idioma; hora ilegível não pode
@@ -194,6 +194,19 @@ check "a conferência escreve o tempo" "sim" "$(tem_codigo 'Tempo ate a conferen
 check "lê 9:05 e 09:05 (espaço vira zero, sem octal)" "sim" \
   "$([ "$(tem_codigo -F '%TIME: =0%')$(tem_codigo -F '(1%%a-100)')" = simsim ] && echo sim || echo nao)"
 check "hora ilegível vira aviso, não número" "sim" "$(tem_codigo 'cronometre a mao')"
+
+echo ""
+echo "=== A conferência não chega antes dos jogos ==="
+# Achado no cmd.exe do Windows em 19/10: com o OpenWA e o túnel já de pé,
+# os passos 3 e 4 pulam, e a conferência perguntava à 3000 logo depois de
+# abrir a janela dos jogos — [FORA] num Node que ainda estava subindo.
+check "marca quando abriu os jogos nesta rodada" "1" \
+  "$(grep -A1 'start "POLARIS JOGOS"' <<< "$CODIGO" | grep -c 'set "JOGOS_ABERTO=1"')"
+check "a conferência espera por eles, e só nesse caso" "sim" \
+  "$(tem_codigo -F 'if defined JOGOS_ABERTO call :esperar_jogos')"
+check "a espera tem fim: 15 voltas de 2 s" "1" \
+  "$(trecho '^:esperar_jogos' '^exit \/b 0' | grep -cF 'for /l %%t in (1,1,15)')"
+check "e o tempo dela entra na conta dos jogos" "sim" "$(tem_codigo -F 'set /a "D_JOGOS+=DUR"')"
 
 echo ""
 echo "=== Rodar de novo não abre nada em dobro ==="
