@@ -76,7 +76,17 @@ jogos já atendem na 3000 ou se o Ngrok já tem túnel aberto, o script diz
 isso e não abre outra janela — dois OpenWA na mesma sessão do WhatsApp
 brigam por ela.
 
-No fim da conferência, o script diz quanto levou, por etapa:
+Os jogos não seguram o arranque: a janela deles abre e o script segue.
+Antes da conferência, se os jogos abriram nesta rodada e ainda não atendem
+na 3000, o script espera até 30 segundos e diz quando responderam. Sem
+isso, com o OpenWA e o túnel já de pé, a conferência chegava antes do Node
+e dava `[FORA]` num servidor que ainda estava subindo — foi o que o
+`cmd.exe` do Windows mostrou na bancada, em 19/10. Na subida normal os
+jogos já atendem nessa hora, e a tela fica como estava.
+
+No fim da conferência, o script diz quanto levou, por etapa (a espera
+pelos jogos antes da conferência conta nos jogos, e as quatro somam o
+total):
 
     Tempo ate a conferencia: 64 s - Docker 42 s, jogos 1 s, OpenWA 18 s, tunel 3 s
 
@@ -200,44 +210,77 @@ da senha.
 ## Mais rápido que antes? O que foi medido (19/10)
 
 O único lugar que dá o número final é o PC do dono, e é para isso que a
-linha de tempo existe. O que dá para medir fora dele foi medido:
+linha de tempo existe. No `cmd.exe` do Windows ela bateu com o cronômetro
+de fora: 4 s contra 3,8 s, 20 s contra 19,8 s, 23 s contra 22,5 s.
+
+A comparação que vale é até tudo estar de pé, e não até o script parar. O
+arquivo antigo parava em uns 5 s em qualquer caso, porque não esperava
+nada: o compose seguia sozinho numa janela à parte, e os jogos e o OpenWA
+subiam por conta própria. O novo só para depois de medir. O que dá para
+medir fora do PC foi medido:
 
 **O `down` a cada arranque era a parte cara.** Medido com Docker de verdade
-(`tests/arranque-windows/custo-do-down/`, Docker 29 no Linux), numa pilha
-com as mesmas quatro imagens das fotos — PHP+Apache construído, MySQL 8,
-Redis e Node —, cronometrando até o site responder com o banco aceitando
-conexão, 3 voltas, mediana:
+(`tests/arranque-windows/custo-do-down/`), numa pilha com as mesmas quatro
+imagens das fotos — PHP+Apache construído, MySQL 8, Redis e Node —,
+cronometrando até o site responder com o banco aceitando conexão, 3 voltas,
+mediana. Primeiro número: runner do GitHub, Docker 28. Segundo: a bancada
+daqui, Docker 29.
 
-| Banco               | Jeito antigo: down + up | Jeito novo: só up |
-|---------------------|------------------------:|------------------:|
-| sem volume nomeado  | 20,9 s, e o banco volta vazio | 0,3 s, banco intacto |
-| com volume nomeado  | 12,3 s                  | 0,2 s             |
+| Banco               | Jeito antigo: down + up | Jeito novo: só up | O banco, depois do antigo |
+|---------------------|------------------------:|------------------:|---------------------------|
+| sem volume nomeado  | 19,3 s · 20,9 s         | 0,1 s · 0,3 s     | volta vazio               |
+| com volume nomeado  | 11,7 s · 12,3 s         | 0,1 s · 0,2 s     | intacto                   |
 
 Boa parte do antigo é espera: o contêiner Node não atende o pedido de
 parada, e o Docker espera os 10 s de cortesia antes de matá-lo (medido:
 10,3 s só para parar o Node; 1,4 s o Apache, 1,8 s o MySQL). Cada `down`
-também deixou volumes soltos — 6 em 3 voltas, com os bancos velhos dentro.
-No Docker Desktop do Windows, por cima do WSL2, os dois lados tendem a ser
-mais lentos, e o antigo paga a diferença toda vez.
+também deixou volumes soltos — 6 em 3 voltas sem volume nomeado, 3 com —,
+com os bancos velhos dentro. No Docker Desktop do Windows, por cima do
+WSL2, os dois lados tendem a ser mais lentos, e o antigo paga a diferença
+toda vez.
 
 **Sem internet, o antigo derrubava tudo.** Cada `up --build` pergunta ao
 Docker Hub pela imagem base — e na bancada o Docker Hub chegou a recusar,
 com 429. Simulando a construção sem alcançar o registro: o jeito antigo
 fez o `down`, não conseguiu construir e deixou o site fora (HTTP 000); o
 novo nunca derruba, e quando a construção falha sobe com as imagens que já
-existem — o site seguiu de pé.
+existem — o site seguiu de pé. Deu o mesmo nas duas máquinas.
 
 **Com o Docker Desktop fechado** (o dia da foto), o antigo falhava na hora e
-seguia; o novo abre o Docker Desktop e espera ele ligar. Esse é o único
-caso em que o novo demora mais para terminar — porque o antigo terminava
-sem nada de pé.
+seguia sem site e sem banco; o novo abre o Docker Desktop e espera ele
+ligar. O antigo terminava antes, mas sem nada do Docker de pé.
+
+**Rodar de novo, com tudo de pé:** o antigo recriava os contêineres e abria
+outro OpenWA, outro servidor de jogos e outro túnel por cima; o novo não
+mexe em nada. No `cmd.exe` do Windows, com os serviços simulados, o `.bat`
+inteiro levou 0,3 s nesse caso.
+
+**Onde o novo ainda não é o mais rápido possível: a ordem.** O arquivo
+antigo disparava tudo de uma vez — o compose numa janela à parte, os jogos
+e o OpenWA — e esperava 5 s fixos antes do Ngrok. O novo vai em ordem:
+Docker de pé, jogos, OpenWA, túnel. Com o Docker já ligado, ele ganha os
+11 a 21 s do `down`, mas só abre o OpenWA depois do passo do Docker; quem
+chega antes depende de quanto o OpenWA leva para carregar o WhatsApp. Se
+leva menos do que o `down` custava, chega o novo; se leva mais, o antigo
+chegava alguns segundos antes — com os contêineres recriados e, sem volume
+nomeado, o banco vazio. Abrir o OpenWA antes de esperar o Docker faria o
+novo ganhar sempre: no lugar de "Docker + OpenWA", o arranque passaria a
+custar o maior dos dois. Não está aplicado, porque muda a ordem de
+partida. As fotos dizem que dá: o banco e o Redis do Docker não publicam
+porta para o Windows, então o OpenWA da máquina não tem como depender
+deles para subir. Falta conferir no log dele se reclama na partida quando
+o site ainda não responde. A linha de tempo do PC dá os dois números, e
+com eles a economia — o menor dos dois tempos.
 
 **O próprio script, no Windows de verdade.** O workflow
 `.github/workflows/arranque-windows.yml` roda o `.bat` no `cmd.exe` de um
-runner `windows-latest`, nos mesmos cenários da bancada do Wine
-(`tests/arranque-windows/cenarios.ps1`), e cronometra cada um — com os
-serviços simulados respondendo na hora, o tempo medido é o custo do script.
-Ele só roda quando o `.bat` ou a bancada mudam.
+runner `windows-latest`, nos cenários da bancada do Wine
+(`tests/arranque-windows/cenarios.ps1`), e cronometra cada um. Com os
+serviços simulados respondendo na hora, o tempo medido é o custo do
+script: 0,3 s rodando de novo com tudo de pé, 1 a 4 s subindo tudo. Ele só
+roda quando o `.bat` ou as bancadas mudam. Em 19/10, na terceira rodada,
+passou nas 52 conferências; as duas primeiras ensinaram as duas coisas que
+estão na seção dos testes.
 
 ## O que só o dono do compose pode fazer
 
@@ -258,9 +301,9 @@ verdade, e nenhuma é urgente:
   alguma porta, e `docker inspect polaris-calls --format "{{.Config.Cmd}}"`
   diz o que ele roda; nenhum dos dois imprime segredo.
 
-## Os dois testes
+## Os três testes
 
-**`tests/arranque_ecossistema_test.sh`** lê o texto do script: 41
+**`tests/arranque_ecossistema_test.sh`** lê o texto do script: 49
 conferências, cada uma um defeito que existiu de verdade. Não tenta subir
 o Docker — isso só a máquina Windows responde; guarda o que pode regredir
 no texto. Com um argumento, confere outro arquivo:
@@ -268,18 +311,20 @@ no texto. Com um argumento, confere outro arquivo:
     bash tests/arranque_ecossistema_test.sh caminho/para/outro.bat
 
 É assim que se prova que as conferências pegam o que dizem pegar, e não só
-aprovam a versão nova. Rodado em 19/10: a versão atual passa nas 41; a de
-17/10 cai em 22; a que vivia solta, em 31.
+aprovam a versão nova. Rodado em 19/10: a versão atual passa nas 49; a
+anterior a esta, que já dizia o tempo, cai nas 5 da espera dos jogos; a de
+17/10 cai em 30; a que vivia solta, em 39.
 
 **`tests/arranque_wine_test.sh`** EXECUTA o script, linha por linha, no
 `cmd` do Wine, com `docker`, `curl`, `npm`, `ngrok` e o Docker Desktop
 trocados por um simulado (`tests/arranque-wine/simulado.c`) que guarda o
 estado do "mundo" em arquivos e registra cada chamada com a pasta de onde
-veio. São 39 conferências em nove cenários: o dia da foto (motor
-desligado, nada de pé), rodar de novo com tudo de pé, motor que nunca
-liga, a rota de chamadas respondendo 200 e 404, `SERVICOS` preenchido,
-`RECRIAR=1` com as quatro respostas possíveis, construção que falha,
-ferramenta faltando e `TUNEL=0`. Precisa de `wine64` e do
+veio. São 47 conferências em onze cenários: o dia da foto (motor
+desligado, nada de pé), a mesma coisa com uma hora legível, rodar de novo
+com tudo de pé, motor que nunca liga, a rota de chamadas respondendo 200 e
+404, `SERVICOS` preenchido, `RECRIAR=1` com as quatro respostas possíveis,
+construção que falha, ferramenta faltando, `TUNEL=0` e só os jogos fora,
+com um Node que demora a atender. Precisa de `wine64` e do
 `x86_64-w64-mingw32-gcc`; sem eles, sai PULADO — o runner do GitHub não
 tem nenhum dos dois.
 
@@ -296,6 +341,25 @@ da suíte. Por causa de um deles, o script não usa `&&` nem `||`: usa
 Wine prova que a lógica faz o que diz num `cmd` real; o Windows de verdade
 continua sendo a máquina do dono, e a conferência no fim do script é a
 prova de lá.
+
+**`tests/arranque-windows/cenarios.ps1`** roda os mesmos cenários no
+`cmd.exe` da Microsoft, num runner `windows-latest` do GitHub, com o mesmo
+simulado compilado como `.exe` — e mais um que só existe lá: o `.bat` sem
+a bancada no Program Files, contra o Program Files de verdade do runner. A
+linha `APP_DOCKER` tem que apontar para onde o instalador põe o Docker
+Desktop, e o aviso tem que mostrar esse caminho inteiro. São 52
+conferências em 15 rodadas. As duas primeiras execuções, em 19/10,
+caíram, e cada queda ensinou uma coisa:
+
+- Um `ProgramFiles` trocado no PowerShell não chega ao `cmd` filho: o
+  Windows entrega o de verdade. A bancada passou a pôr o dela pelo próprio
+  `cmd`, com `set` antes do `call`, como no Wine. Esse era da bancada.
+- A conferência chegava antes dos jogos, o `[FORA]` falso descrito no
+  começo deste guia. Esse era do `.bat`, e foi consertado.
+
+Quando uma conferência cai lá, o log do GitHub traz a tela inteira da
+rodada, as chamadas, a hora de cada uma e o que ainda estava aberto no
+fim.
 
 Três observações sobre o teste de texto, porque cada uma já custou caro:
 
