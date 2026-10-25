@@ -5717,12 +5717,13 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
     setVista("precadastros");
     carregarPrecadastros();
   };
-  const responderPrecadastro = async (tokenPc, acaoPc) => {
+  // Pelo slug (R1): a senha de cada cadastro não chega mais à tela.
+  const responderPrecadastro = async (slugPc, acaoPc) => {
     try {
       await fetch(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ acao: acaoPc, token: tokenPc }),
+        body: JSON.stringify({ acao: acaoPc, slug: slugPc }),
       });
       abrirPrecadastros();
     } catch (e) {}
@@ -6921,35 +6922,37 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
               </div>
             )}
             {precadastros && precadastros.map((pc) => (
-              <div key={pc.token} style={{ padding: "12px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
+              <div key={pc.slug} style={{ padding: "12px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
                 <div style={{ fontSize: T.tam.md, color: T.text, fontWeight: 600 }}>{pc.nome}</div>
                 <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs }}>{pc.email}</div>
                 <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, marginTop: T.esp.xs }}>
                   {new Date(pc.ts * 1000).toLocaleString("pt-BR")} · status: {pc.status}
                 </div>
-                <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.accentTexto, marginTop: T.esp.xs, background: T.panelAlt, padding: "5px 8px", borderRadius: T.raio.sm, display: "inline-block" }}>
-                  senha: {pc.token}
-                </div>
+                {pc.senha !== undefined && (
+                  <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.accentTexto, marginTop: T.esp.xs, background: T.panelAlt, padding: "5px 8px", borderRadius: T.raio.sm, display: "inline-block" }}>
+                    senha: {pc.senha}
+                  </div>
+                )}
                 {pc.status === "pendente" && (
                   <div style={{ display: "flex", gap: T.esp.sm, marginTop: T.esp.sm }}>
-                    <button onClick={() => responderPrecadastro(pc.token, "aprovar_precadastro")} className="polaris-mono" style={{ background: "rgba(184,147,90,0.15)", border: `1px solid ${T.accent}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.warn, fontSize: T.tam.xs, cursor: "pointer" }}>
+                    <button onClick={() => responderPrecadastro(pc.slug, "aprovar_precadastro")} className="polaris-mono" style={{ background: "rgba(184,147,90,0.15)", border: `1px solid ${T.accent}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.warn, fontSize: T.tam.xs, cursor: "pointer" }}>
                       Aprovar
                     </button>
-                    <button onClick={() => responderPrecadastro(pc.token, "rejeitar_precadastro")} className="polaris-mono" style={{ background: "rgba(193,68,60,0.1)", border: `1px solid ${T.error}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.errorSoft, fontSize: T.tam.xs, cursor: "pointer" }}>
+                    <button onClick={() => responderPrecadastro(pc.slug, "rejeitar_precadastro")} className="polaris-mono" style={{ background: "rgba(193,68,60,0.1)", border: `1px solid ${T.error}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.errorSoft, fontSize: T.tam.xs, cursor: "pointer" }}>
                       Rejeitar
                     </button>
                   </div>
                 )}
                 {pc.status === "aprovado" && (
                   <div style={{ display: "flex", gap: T.esp.sm, marginTop: T.esp.sm }}>
-                    <button onClick={() => responderPrecadastro(pc.token, "revogar_precadastro")} className="polaris-mono" style={{ background: "rgba(193,68,60,0.1)", border: `1px solid ${T.error}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.errorSoft, fontSize: T.tam.xs, cursor: "pointer" }}>
+                    <button onClick={() => responderPrecadastro(pc.slug, "revogar_precadastro")} className="polaris-mono" style={{ background: "rgba(193,68,60,0.1)", border: `1px solid ${T.error}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.errorSoft, fontSize: T.tam.xs, cursor: "pointer" }}>
                       Excluir acesso
                     </button>
                   </div>
                 )}
                 {pc.status === "revogado" && (
                   <div style={{ display: "flex", gap: T.esp.sm, marginTop: T.esp.sm }}>
-                    <button onClick={() => responderPrecadastro(pc.token, "restaurar_precadastro")} className="polaris-mono" style={{ background: "rgba(184,147,90,0.15)", border: `1px solid ${T.accent}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.warn, fontSize: T.tam.xs, cursor: "pointer" }}>
+                    <button onClick={() => responderPrecadastro(pc.slug, "restaurar_precadastro")} className="polaris-mono" style={{ background: "rgba(184,147,90,0.15)", border: `1px solid ${T.accent}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.warn, fontSize: T.tam.xs, cursor: "pointer" }}>
                       Restaurar acesso
                     </button>
                   </div>

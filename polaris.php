@@ -2579,7 +2579,24 @@ if (($body['acao'] ?? '') === 'ver_precadastros') {
         echo json_encode(['precadastros' => []]);
         exit;
     }
-    $todos = polaris_ler_precadastros();
+    // Senha só para o master (R1). O 'token' do cadastro É a senha que a
+    // pessoa escolheu, e a tela mostrava a de cada um a qualquer admin;
+    // quem tem a senha entra como a pessoa. Um admin comum aprova,
+    // rejeita, revoga e restaura sem nunca ver a senha de ninguém — só o
+    // master vê, porque é quem cria os acessos e é quem a Justiça cobra
+    // numa eventual investigação. Fora a senha, só sai o que a tela usa,
+    // pela lista de campos: um campo novo no cadastro não vaza sozinho.
+    $camposPc = array_flip(['slug', 'nome', 'email', 'status', 'plano', 'ts', 'termo_aceito_em', 'termo_versao', 'areas']);
+    $todos = array_map(function ($pc) use ($camposPc, $currentUserIsMasterAdmin) {
+        $linha = array_intersect_key($pc, $camposPc);
+        if ($currentUserIsMasterAdmin) { $linha['senha'] = $pc['token'] ?? ''; }
+        return $linha;
+    }, polaris_ler_precadastros());
+    if ($currentUserIsMasterAdmin) {
+        // Quem viu a senha de alguém fica registrado — é o rastro que a
+        // Justiça pediria numa investigação.
+        polaris_registrar_auditoria($currentUserSlug, 'ver_precadastros_com_senha', 'Abriu a lista de pré-cadastros com as senhas visíveis.');
+    }
     echo json_encode(['precadastros' => array_reverse($todos)]);
     exit;
 }
@@ -2844,26 +2861,35 @@ if (($body['acao'] ?? '') === 'admin_criar_acesso_direto') {
     exit;
 }
 
-// --- Modo "aprovar_precadastro": libera o token de verdade E manda o
-// token por e-mail nesse exato momento (é quando o acesso passa a
-// funcionar de verdade, faz mais sentido do que mandar no cadastro). ---
+// --- As quatro ações sobre um pré-cadastro acham a pessoa pelo slug (R1).
+// Antes achavam pela senha, e por isso a tela mostrava a senha de cada um
+// a qualquer admin. O slug é único por construção (o cadastro e o acesso
+// direto numeram); se mesmo assim houver dois iguais, ninguém é escolhido
+// no escuro. ---
+function polaris_indice_precadastro_por_slug(array $todos, $slug) {
+    $slug = (string) $slug;
+    if ($slug === '') return null;
+    $achados = array_keys(array_filter($todos, fn($pc) => ($pc['slug'] ?? '') === $slug));
+    return count($achados) === 1 ? $achados[0] : null;
+}
+
+// --- Modo "aprovar_precadastro": libera o acesso e avisa a pessoa por
+// e-mail nesse exato momento (é quando o acesso passa a funcionar de
+// verdade). O e-mail não leva a senha: quem está pendente escolheu a
+// própria senha no cadastro e entra com o e-mail e ela. ---
 if (($body['acao'] ?? '') === 'aprovar_precadastro') {
     if (!$currentUserIsAdmin) {
         echo json_encode(['ok' => false, 'erro' => 'Só o admin pode aprovar.']);
         exit;
     }
     $todos = polaris_ler_precadastros();
-    $achou = false;
+    $iAprov = polaris_indice_precadastro_por_slug($todos, $body['slug'] ?? '');
+    $achou = $iAprov !== null;
     $pcAprovado = null;
-    foreach ($todos as &$pc) {
-        if ($pc['token'] === ($body['token'] ?? '')) {
-            $pc['status'] = 'aprovado';
-            $achou = true;
-            $pcAprovado = $pc;
-            break;
-        }
+    if ($achou) {
+        $todos[$iAprov]['status'] = 'aprovado';
+        $pcAprovado = $todos[$iAprov];
     }
-    unset($pc);
     if ($achou) {
         polaris_salvar_precadastros($todos);
         polaris_registrar_auditoria($currentUserSlug, 'aprovar_precadastro', "Aprovou acesso de {$pcAprovado['nome']} ({$pcAprovado['email']})");
@@ -2872,7 +2898,7 @@ if (($body['acao'] ?? '') === 'aprovar_precadastro') {
     $emailEnviadoAprov = false;
     if ($achou && $pcAprovado) {
         $assuntoAprov = 'Seu acesso ao Polaris foi liberado';
-        $corpoAprov = "Oi, {$pcAprovado['nome']}!\n\nSeu acesso ao Polaris já está liberado. Usa esse token pra entrar:\n\n{$pcAprovado['token']}\n\nQualquer dúvida, é só chamar.";
+        $corpoAprov = "Oi, {$pcAprovado['nome']}!\n\nSeu acesso ao Polaris já está liberado. Entre com o seu e-mail e a senha que você escolheu no cadastro.\n\nQualquer dúvida, é só chamar.";
         $resultadoEnvioAprov = polaris_gmail_enviar($currentUserSlug, $pcAprovado['email'], $assuntoAprov, $corpoAprov);
         $emailEnviadoAprov = !empty($resultadoEnvioAprov['ok']);
     }
@@ -2887,9 +2913,12 @@ if (($body['acao'] ?? '') === 'rejeitar_precadastro') {
         exit;
     }
     $todos = polaris_ler_precadastros();
-    $todos = array_values(array_filter($todos, fn($pc) => $pc['token'] !== ($body['token'] ?? '')));
-    polaris_salvar_precadastros($todos);
-    echo json_encode(['ok' => true]);
+    $iRej = polaris_indice_precadastro_por_slug($todos, $body['slug'] ?? '');
+    if ($iRej !== null) {
+        array_splice($todos, $iRej, 1);
+        polaris_salvar_precadastros($todos);
+    }
+    echo json_encode(['ok' => $iRej !== null]);
     exit;
 }
 
@@ -2902,17 +2931,13 @@ if (($body['acao'] ?? '') === 'revogar_precadastro') {
         exit;
     }
     $todos = polaris_ler_precadastros();
-    $achouRev = false;
+    $iRev = polaris_indice_precadastro_por_slug($todos, $body['slug'] ?? '');
+    $achouRev = $iRev !== null;
     $pcRevogado = null;
-    foreach ($todos as &$pc) {
-        if ($pc['token'] === ($body['token'] ?? '')) {
-            $pc['status'] = 'revogado';
-            $achouRev = true;
-            $pcRevogado = $pc;
-            break;
-        }
+    if ($achouRev) {
+        $todos[$iRev]['status'] = 'revogado';
+        $pcRevogado = $todos[$iRev];
     }
-    unset($pc);
     if ($achouRev) {
         polaris_salvar_precadastros($todos);
         polaris_registrar_auditoria($currentUserSlug, 'revogar_precadastro', "Revogou acesso de {$pcRevogado['nome']} ({$pcRevogado['email']})");
@@ -2929,16 +2954,12 @@ if (($body['acao'] ?? '') === 'restaurar_precadastro') {
         exit;
     }
     $todos = polaris_ler_precadastros();
-    $achouRest = false;
-    foreach ($todos as &$pc) {
-        if ($pc['token'] === ($body['token'] ?? '')) {
-            $pc['status'] = 'aprovado';
-            $achouRest = true;
-            break;
-        }
+    $iRest = polaris_indice_precadastro_por_slug($todos, $body['slug'] ?? '');
+    $achouRest = $iRest !== null;
+    if ($achouRest) {
+        $todos[$iRest]['status'] = 'aprovado';
+        polaris_salvar_precadastros($todos);
     }
-    unset($pc);
-    if ($achouRest) polaris_salvar_precadastros($todos);
     echo json_encode(['ok' => $achouRest]);
     exit;
 }
