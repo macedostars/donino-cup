@@ -322,7 +322,11 @@ function polaris_conector_whatsapp_enviar($paraNumero, $mensagem) {
     ]);
     $resposta = curl_exec($ch);
     curl_close($ch);
-    return ['ok' => true, 'resposta' => json_decode($resposta, true)];
+    $dadosResposta = json_decode($resposta, true);
+    if (empty($dadosResposta['messages'][0]['id'])) {
+        return ['ok' => false, 'erro' => 'WhatsApp Business recusou o envio', 'detalhe' => $dadosResposta];
+    }
+    return ['ok' => true, 'resposta' => $dadosResposta];
 }
 
 // ------------------------------------------------------------
@@ -482,7 +486,11 @@ function polaris_conector_facebook_postar($mensagem) {
     ]);
     $resposta = curl_exec($ch);
     curl_close($ch);
-    return ['ok' => true, 'resposta' => json_decode($resposta, true)];
+    $dadosResposta = json_decode($resposta, true);
+    if (empty($dadosResposta['id'])) {
+        return ['ok' => false, 'erro' => 'Facebook recusou a publicação', 'detalhe' => $dadosResposta];
+    }
+    return ['ok' => true, 'resposta' => $dadosResposta];
 }
 
 // ------------------------------------------------------------
