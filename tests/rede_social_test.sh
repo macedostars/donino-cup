@@ -15,7 +15,10 @@
 #
 # Variáveis de ambiente (todas têm padrão pra rodar local, igual ao
 # resto da bancada):
-#   SOCIAL_DB_HOST (padrão 127.0.0.1), SOCIAL_DB_PORT (padrão 3306),
+#   SOCIAL_DB_HOST (padrão 127.0.0.1), SOCIAL_DB_PORT (padrão 3307 —
+#   DE PROPÓSITO, não 3306: a suíte do Governed Executor já sobe o
+#   PRÓPRIO MariaDB na 3306, pra ela mesma; na mesma porta, as duas
+#   colidem quando a suíte inteira roda tudo junto),
 #   SOCIAL_DB_NAME (padrão polaris_teste), SOCIAL_DB_USER/SOCIAL_DB_PASS
 #   (padrão polaris_teste / senha-de-teste)
 #
@@ -26,7 +29,7 @@ RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORTA=8877
 
 DB_HOST="${SOCIAL_DB_HOST:-127.0.0.1}"
-DB_PORT="${SOCIAL_DB_PORT:-3306}"
+DB_PORT="${SOCIAL_DB_PORT:-3307}"
 DB_NAME="${SOCIAL_DB_NAME:-polaris_teste}"
 DB_USER="${SOCIAL_DB_USER:-polaris_teste}"
 DB_PASS="${SOCIAL_DB_PASS:-senha-de-teste}"
@@ -60,6 +63,7 @@ define('CLAUDE_MODEL_SONNET', 'claude-sonnet-5');
 define('POLARIS_ENCRYPTION_KEY', '01234567890123456789012345678901');
 define('LIMITE_DIARIO_NAO_ADMIN', 1.0);
 define('DB_HOST', '${DB_HOST}');
+define('DB_PORT', '${DB_PORT}');
 define('DB_NAME', '${DB_NAME}');
 define('DB_USER', '${DB_USER}');
 define('DB_PASS', '${DB_PASS}');

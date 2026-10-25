@@ -71,3 +71,22 @@ meu_extrato
 mart_catalogo
 mart_comprar
 mart_salvar_produto
+
+#  4. REDE SOCIAL — Feed/Stories, Amigos e Chat privado. Pedido do dono
+#     em 25/10/2026 (detalhe completo no WORK_LOG.md), backend puro
+#     nesta rodada: as 11 ações (8 de escrita + 3 de leitura) existem,
+#     testadas de verdade (tests/rede_social_test.sh), mas nenhuma tela
+#     chama ainda — não há componente de Feed/Amigos/Chat no
+#     index-integrado.html até aqui. Saem desta lista quando a tela
+#     nascer.
+post_criar
+story_criar
+curtida_alternar
+comentario_criar
+feed_listar
+amigo_solicitar
+amigo_aceitar
+amigo_recusar
+amigos_listar
+chat_privado_mandar_mensagem
+chat_privado_historico

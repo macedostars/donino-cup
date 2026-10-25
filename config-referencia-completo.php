@@ -237,6 +237,15 @@ define('DB_HOST', 'localhost');
 define('DB_NAME', 'serg6465_Polaris');
 define('DB_USER', 'COLE_SEU_USUARIO_MYSQL_AQUI');
 define('DB_PASS', 'COLE_SUA_SENHA_MYSQL_AQUI');
+// DB_PORT é OPCIONAL — não defina esta linha na hospedagem de verdade.
+// Sem ela, usa a porta padrão do MySQL (3306), que é o caso de sempre
+// num cPanel/HostGator comum. Só existe pra bancada de teste: a suíte
+// da rede social sobe o próprio MariaDB descartável numa porta
+// diferente, porque a suíte do Governed Executor já usa a 3306 pra ela
+// mesma — sem isso as duas colidiam quando a bateria inteira roda
+// junto. Descomente só se souber que o seu MySQL está numa porta
+// não-padrão.
+// define('DB_PORT', 3306);
 
 // --- Geração de imagem (OpenAI) — [ESPECÍFICA: gerar imagem + moderação] ---
 // OPENAI_API_KEY tem DOIS usos: gera a imagem em si (plano Pro+), E

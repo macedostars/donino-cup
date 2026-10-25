@@ -1829,8 +1829,15 @@ if (!defined('COST_FILE')) define('COST_FILE', POLARIS_SECRETS_DIR . '/cost.json
 function polaris_db() {
     static $pdo = null;
     if ($pdo === null) {
+        // DB_PORT é opcional (produção nunca define — a porta padrão do
+        // MySQL já resolve). Só existe pra bancada de teste: a suíte da
+        // rede social sobe o próprio MariaDB descartável numa porta
+        // diferente da 3306, porque a suíte do Governed Executor já usa
+        // a 3306 pra ela mesma — sem isso as duas colidiam quando a
+        // suíte inteira roda tudo junto.
+        $dsn = 'mysql:host=' . DB_HOST . (defined('DB_PORT') ? ';port=' . DB_PORT : '') . ';dbname=' . DB_NAME . ';charset=utf8mb4';
         $pdo = new PDO(
-            'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4',
+            $dsn,
             DB_USER,
             DB_PASS,
             [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
