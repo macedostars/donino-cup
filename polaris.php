@@ -1202,6 +1202,7 @@ $ACOES_NIVEL_MINIMO = [
     'master_excluir_conta' => 'master',
     'master_manutencao_limpar_arquivados' => 'master',
     'master_listar_certidoes' => 'master',
+    'ver_alertas_seguranca' => 'master',
 ];
 // Guarda o padrão do código separado, ANTES de aplicar as reclassificações
 // da tela — a tela mostra "padrão" e "atual" lado a lado, e a validação de
@@ -1919,6 +1920,19 @@ function polaris_salvar_notificacoes($dados) {
     // fim guarda os MAIS NOVOS. Cortar pelo começo guardaria os mais
     // velhos, que é o contrário do que um mural serve.
     return polaris_json_escrever(NOTIFICACOES_FILE, array_slice($dados, -$limite));
+}
+
+// --- Alerta de segurança fora do sino. Pedido do dono em 20/10/2026: o
+// "Possível ataque de força bruta" sai do sino de TODAS as contas, a do
+// Master inclusive. No sino ele mostra fragilidade do produto para quem
+// assina, e o texto carrega o IP de quem tentou (dado pessoal de
+// terceiro). O cartão continua sendo gravado do mesmo jeito; quem lê é
+// ver_alertas_seguranca, só do Master, para a Central. O título cobre os
+// cartões antigos, gravados antes de existir a marca 'origem' (65fd92f):
+// eram eles que ainda chegavam a todo mundo. ---
+function polaris_eh_alerta_seguranca($n) {
+    return strpos((string) ($n['origem'] ?? ''), 'bruteforce:') === 0
+        || ($n['titulo'] ?? '') === 'Possível ataque de força bruta';
 }
 
 // --- Detecção de força bruta no login: registra toda tentativa de token
@@ -4430,6 +4444,9 @@ if (($body['acao'] ?? '') === 'ver_notificacoes') {
     if (!$currentUserIsMasterAdmin) {
         $todasNotif = array_values(array_filter($todasNotif, fn($n) => empty($n['somente_master'])));
     }
+    // Alerta de segurança não vai para o sino de ninguém, o Master
+    // inclusive: ele lê pela Central (ver_alertas_seguranca, logo abaixo).
+    $todasNotif = array_values(array_filter($todasNotif, fn($n) => !polaris_eh_alerta_seguranca($n)));
     $comLeitura = array_map(function ($n) use ($currentUserSlug) {
         $n['lida'] = in_array($currentUserSlug, $n['lida_por'] ?? []);
         unset($n['lida_por']); // não expõe quem mais leu, só se EU li
@@ -4437,6 +4454,21 @@ if (($body['acao'] ?? '') === 'ver_notificacoes') {
     }, $todasNotif);
     $naoLidas = count(array_filter($comLeitura, fn($n) => !$n['lida']));
     echo json_encode(['notificacoes' => $comLeitura, 'nao_lidas' => $naoLidas]);
+    exit;
+}
+
+// --- Alertas de segurança: o que saiu do sino. Só leitura, só o Master
+// (o registro $ACOES_NIVEL_MINIMO já recusa os outros; a checagem aqui
+// repete de propósito, como nas outras ações do Master). ---
+if ($currentUserIsMasterAdmin && ($body['acao'] ?? '') === 'ver_alertas_seguranca') {
+    $alertasSeg = array_values(array_filter(array_reverse(polaris_ler_notificacoes()), 'polaris_eh_alerta_seguranca'));
+    echo json_encode(['ok' => true, 'alertas' => array_map(fn($n) => [
+        'id' => $n['id'] ?? '',
+        'titulo' => $n['titulo'] ?? '',
+        'mensagem' => $n['mensagem'] ?? '',
+        'origem' => $n['origem'] ?? null,
+        'ts' => $n['ts'] ?? 0,
+    ], $alertasSeg)]);
     exit;
 }
 
