@@ -1137,6 +1137,9 @@ $ACOES_NIVEL_MINIMO = [
     'postar_rede_social' => 'admin',
     'ver_vendas_plataforma' => 'admin',
     'salvar_dashboard_dados' => 'admin',
+    // A leitura também: eram os custos e o roadmap internos do projeto
+    // saindo para qualquer conta logada, com a tela sendo só de admin (R8).
+    'ver_dashboard_dados' => 'admin',
     'dashboard_executivo' => 'admin',
     'ver_leads' => 'admin',
     'ver_quem_esta_online' => 'admin',

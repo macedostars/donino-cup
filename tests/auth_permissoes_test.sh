@@ -42,6 +42,17 @@ for acao in ver_auditoria ver_localizacoes ver_leads enviar_mensagem_todos \
 done
 
 echo ""
+echo "=== Os números internos do Financeiro (R8) ==="
+# ver_dashboard_dados entregava os custos e o roadmap internos do projeto
+# a qualquer conta logada; só a escrita era de admin. Visto na bancada em
+# 20/10/2026 com uma conta comum de teste.
+check "comum não lê os números do Financeiro" "Só o admin pode fazer isso." \
+  "$(polaris_post 'TOKEN_COMUM' '{"acao":"ver_dashboard_dados"}' | campo erro)"
+check "admin lê os números do Financeiro" "1" \
+  "$(polaris_post 'TOKEN_ADMIN' '{"acao":"ver_dashboard_dados"}' \
+      | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo (isset($d["custos"]) && isset($d["roadmap"])) ? 1 : 0;')"
+
+echo ""
 echo "=== Nível 'master': mais restrito que admin ==="
 
 for acao in saldos_apis historico_gastos diagnostico_configuracao \
