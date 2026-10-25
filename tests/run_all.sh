@@ -99,6 +99,7 @@ rodar "Link de pagamento MercadoPago" tests/mercadopago_link_test.sh
 rodar "Privacidade do histórico"    tests/historico_privacidade_test.sh
 rodar "Alerta de segurança"          tests/alerta_seguranca_test.sh
 rodar "Chamadas e OpenWA"            tests/chamadas_openwa_test.sh
+rodar "Diretório de chamadas"        tests/chamadas_diretorio_test.sh
 rodar "Ciclo real da ponte OpenWA"   tests/openwa_ciclo_test.sh
 rodar "Moderação das contas infantis" tests/moderacao_infantil_test.sh
 rodar "Modo contínuo"                tests/modo_continuo_test.sh

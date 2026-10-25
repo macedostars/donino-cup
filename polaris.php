@@ -540,6 +540,11 @@ function polaris_todos_usuarios() {
                 'nome' => $pc['nome'],
                 'admin' => false,
                 'plano' => $pc['plano'] ?? 'free', // quem entra pelo cadastro público começa no Free
+                // As áreas liberadas também, como no login da própria
+                // pessoa. Sem elas, quem entrou por cadastro e tem a área
+                // de chamadas via todo mundo no diretório de chamadas, e
+                // ninguém via a pessoa (B1).
+                'areas' => $pc['areas'] ?? [],
             ];
             // Só fixa 'limite' se a pessoa tiver um valor MANUAL específico
             // no registro — sem isso, deixa em aberto pra
