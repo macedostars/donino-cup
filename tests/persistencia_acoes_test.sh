@@ -68,9 +68,32 @@ grava_e_le "criar_notificacao" \
 grava_e_le "salvar_meu_perfil" \
   "{\"acao\":\"salvar_meu_perfil\",\"bio\":\"selo-bio-$SUF\"}" \
   "selo-bio-$SUF" ver_perfis
+# Uma linha de custo, como a tela grava. Até 20/10/2026 este teste mandava
+# os custos como objeto, e o servidor aceitava: foi assim que o Financeiro
+# da bancada passou a apagar o app inteiro (B2). Agora objeto é recusado.
 grava_e_le "salvar_dashboard_dados" \
-  "{\"acao\":\"salvar_dashboard_dados\",\"custos\":{\"linha\":\"selo-dash-$SUF\"}}" \
+  "{\"acao\":\"salvar_dashboard_dados\",\"custos\":[{\"item\":\"selo-dash-$SUF\"}]}" \
   "selo-dash-$SUF" ver_dashboard_dados
+
+echo ""
+echo "=== Custos e roadmap só como lista de linhas (B2) ==="
+check "custos como objeto é recusado, com o motivo" "'custos' tem de ser uma lista de linhas." \
+  "$(polaris_post TOKEN_MASTER '{"acao":"salvar_dashboard_dados","custos":{"linha":"objeto-b2"}}' | campo erro)"
+check "linha de roadmap que não é objeto é recusada" "Cada linha de 'roadmap' tem de ser um objeto com os campos dela." \
+  "$(polaris_post TOKEN_MASTER '{"acao":"salvar_dashboard_dados","roadmap":["texto solto"]}' | campo erro)"
+check "e o que foi recusado não chegou ao arquivo" "0" \
+  "$(grep -rl 'objeto-b2\|texto solto' "$SEGREDOS" 2>/dev/null | wc -l | tr -d ' ')"
+check "o que está gravado continua sendo lista" "lista" \
+  "$(polaris_post TOKEN_MASTER '{"acao":"ver_dashboard_dados"}' \
+      | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo (array_is_list($d["custos"] ?? []) && array_is_list($d["roadmap"] ?? [])) ? "lista" : "outra coisa";')"
+
+FONTE_TELA="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/index-integrado.html"
+check "a tela do Financeiro só soma lista" "2" \
+  "$(grep -cE 'Array\.isArray\(data\.(custos|roadmap)\) \? data\.(custos|roadmap) : \[\]' "$FONTE_TELA")"
+check "existe um limite de erro de tela" "1" \
+  "$(grep -c '^class LimiteDeTela extends React.Component {' "$FONTE_TELA")"
+check "e ele abraça as telas da folha, zerando a cada tela" "1" \
+  "$(grep -c '<LimiteDeTela key={vista} T={T} tela={tituloDaTela}>' "$FONTE_TELA")"
 
 echo ""
 echo "=== Arquivos cifrados (.enc) — o grep de texto mentiria, a leitura real não ==="

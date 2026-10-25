@@ -3555,9 +3555,28 @@ if (($body['acao'] ?? '') === 'salvar_dashboard_dados') {
         echo json_encode(['ok' => false, 'erro' => 'Só o admin edita esses dados.']);
         exit;
     }
+    // Só lista de linhas entra (B2). O is_array do PHP aceita objeto
+    // também: custos gravados como {"linha": ...} faziam a tela do
+    // Financeiro chamar .reduce num objeto, e o React apagava o app
+    // inteiro. Recusar aqui, com o motivo, é melhor que guardar e quebrar
+    // a tela de todo admin que abrir depois.
+    foreach (['custos', 'roadmap'] as $campoDash) {
+        if (!array_key_exists($campoDash, $body)) continue;
+        $listaDash = $body[$campoDash];
+        if (!is_array($listaDash) || !array_is_list($listaDash)) {
+            echo json_encode(['ok' => false, 'erro' => "'{$campoDash}' tem de ser uma lista de linhas."]);
+            exit;
+        }
+        foreach ($listaDash as $linhaDash) {
+            if (!is_array($linhaDash) || ($linhaDash !== [] && array_is_list($linhaDash))) {
+                echo json_encode(['ok' => false, 'erro' => "Cada linha de '{$campoDash}' tem de ser um objeto com os campos dela."]);
+                exit;
+            }
+        }
+    }
     $dadosAtuais = polaris_ler_dashboard_dados();
-    if (isset($body['custos']) && is_array($body['custos'])) $dadosAtuais['custos'] = $body['custos'];
-    if (isset($body['roadmap']) && is_array($body['roadmap'])) $dadosAtuais['roadmap'] = $body['roadmap'];
+    if (array_key_exists('custos', $body)) $dadosAtuais['custos'] = $body['custos'];
+    if (array_key_exists('roadmap', $body)) $dadosAtuais['roadmap'] = $body['roadmap'];
     polaris_salvar_dashboard_dados($dadosAtuais);
     echo json_encode(['ok' => true]);
     exit;
