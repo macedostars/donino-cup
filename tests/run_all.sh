@@ -7,8 +7,11 @@
 # a de concorrência dispara dezenas de processos e competiria por CPU com
 # as outras, deixando o resultado instável.
 #
-# Não precisa de banco: nenhuma das ações cobertas usa polaris_db(), que
-# só conecta sob demanda.
+# Quase nada precisa de banco: a maioria das ações cobertas não usa
+# polaris_db(), que só conecta sob demanda. A exceção é
+# rede_social_test.sh (feed/stories/amigos/chat), que fala com um MySQL
+# de teste de verdade — suba um antes (ver o cabeçalho daquele arquivo),
+# ou essa suíte sozinha falha e o resto roda normal.
 #
 # Uso: bash tests/run_all.sh
 
@@ -122,6 +125,7 @@ rodar "Menu + e nome do modelo"          tests/menu_mais_e_modelo_test.sh
 rodar "Conteúdo dos guias"               tests/guias_conteudo_test.sh
 rodar "Recompensas"                      tests/recompensas_test.sh
 rodar "Grupos do menu"                    tests/menu_grupos_test.sh
+rodar "Rede social: Feed/Stories, Amigos e Chat privado" tests/rede_social_test.sh
 
 echo ""
 echo "================= RESUMO ================="

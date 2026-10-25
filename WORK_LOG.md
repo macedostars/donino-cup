@@ -1698,3 +1698,113 @@ não entraram — fora do critério de teste pedido (seletor + 5 módulos).
 - [ ] Upload físico pro servidor — fora do alcance desta sessão (sem
   acesso SSH/cPanel); `LEIA-ANTES-DE-SUBIR.txt` cobre o passo a passo
   pra quem for fazer isso
+
+## 2026-10-25 — Rede social interna: Feed/Stories, Amigos e Chat privado
+
+Pedido do dono: área de postar fotos/status/stories com interação, pedido
+de amizade com aceite, e chat privado entre amigos. Ele também pediu uma
+área de namoro tipo Tinder — **separada de propósito e fora desta
+rodada**: o mesmo login já tem conta de criança
+(`$currentUserIsCrianca`), e misturar isso com namoro é risco que vira
+processo. Fica esperando parecer jurídico antes de qualquer linha de
+código.
+
+**Por que tabela nova e não `polaris-secrets/*.json`**: feed, curtida,
+comentário, amizade e mensagem crescem sem teto natural e pedem
+busca/paginação — o mesmo raciocínio que já pôs `conversas`/`mensagens`
+no MySQL em vez de arquivo. 5 tabelas aditivas em `schema.sql`
+(`publicacoes`, `curtidas`, `comentarios`, `amizades`,
+`mensagens_privadas`), sem FK pra `usuarios` (ela é um espelho que só
+ganha linha ao passar pelo Core router — uma FK contra ela quebraria
+pra quem nunca passou por lá).
+
+**8 ações de escrita + 3 de leitura** em `polaris.php` (dispatch por
+`$body['acao']`, mesmo padrão do resto do arquivo): `post_criar`,
+`story_criar`, `curtida_alternar`, `comentario_criar`, `feed_listar`,
+`amigo_solicitar`, `amigo_aceitar`, `amigo_recusar`, `amigos_listar`,
+`chat_privado_mandar_mensagem`, `chat_privado_historico`. Todas as 11
+recusam de cara se `$currentUserIsCrianca` — a conta de criança nem vê
+essas telas no app, leitura incluída, não só escrita.
+
+**Decisão de arquitetura — transporte do chat: polling, não tempo
+real.** O serviço de chamadas (`nest-chamadas`) já resolve presença e
+autenticação por token e seria o caminho natural pra mensagem
+instantânea, mas ligar WebSocket ali, fazer um histórico que é SQL (não
+JSON) falar com um serviço Node separado, e manter os dois consistentes
+é trabalho de outra frente — não deste backend sozinho, e não cabia
+decidir sozinho sem medir o custo real disso. `chat_privado_historico`
+é uma `SELECT` indexada por `chat_id`, barata de chamar a cada poucos
+segundos por polling, e funciona em qualquer hospedagem compartilhada
+sem porta persistente aberta. Migrar pra tempo real via `nest-chamadas`
+depois é aditivo: o schema não muda, só o transporte.
+
+**Regras de propósito, não falha:**
+- `*_slug` nunca vem do corpo da requisição — sempre de
+  `$currentUserSlug` (o token). Mesma falha que o relatório achou no
+  Mart da 3.0 com preço vindo da tela (R10); aqui deixaria
+  postar/curtir/comentar/mandar mensagem em nome de outra pessoa.
+  Testado mandando um `autor_slug` falso no corpo de um comentário — o
+  autor gravado continua sendo o dono do token.
+- Pedido de amizade **com aceite**, nunca "seguir" direto — ninguém vira
+  contato do outro sem o outro saber e concordar.
+- Pedido mútuo (as duas pessoas pedem uma pra outra, antes de qualquer
+  aceite) fecha a amizade na hora, sem clique extra — é a aplicação,
+  não o banco, que decide isso (duas linhas na tabela, uma por sentido).
+- Story = linha com `expira_em` preenchido (24h); post normal nunca
+  expira. Os dois tipos vivem na mesma tabela, o feed filtra por esse
+  campo; sem job de limpeza no MVP.
+- Curtir/descurtir é a mesma ação (`curtida_alternar`): insere ou apaga
+  a linha, sem campo "ativo".
+- Curtir e comentar exigem ser o autor ou amigo aceito do autor — a
+  mesma regra de visibilidade do feed, aplicada também à interação.
+
+**Testado** (MariaDB descartável desta sessão, aplicado o `schema.sql`
+real, removido ao final — `tests/rede_social_test.sh`, 47 checks, 0
+falhas; suíte inteira com ele incluído: 72 suítes, 0 falhas):
+bloqueio de conta de criança nas 11 ações; post e story criados;
+visibilidade do feed (dono vê, estranho não vê, amigo recém-aceito
+passa a ver); pedido de amizade com aceite, pedido duplicado recusado,
+pedido mútuo fecha na hora, recusar e tentar de novo depois; curtir e
+descurtir (contagem exata nos dois sentidos), estranho não pode curtir
+nem comentar; autoria do comentário sempre do token, nunca do corpo;
+story vencida some do feed, post comum continua; chat só entre amigos,
+mesmo `chat_id` nos dois sentidos, histórico na ordem certa, marca como
+lida só a mensagem do outro. Fiz também uma checagem de mutação: desliguei
+de propósito o bloqueio de criança e confirmei que os 11 checks
+correspondentes realmente acusam a falha, antes de devolver o código —
+prova de que o teste tem dente, não só decora.
+
+CI (`tests.yml`) ganhou um serviço MySQL (`mysql:8.0`, efêmero, só
+nesta Action) e um passo que aplica o `schema.sql` real nele antes de
+rodar as suítes — era a única suíte que precisava de banco; o
+comentário que dizia "a suíte não precisa de banco" foi corrigido pra
+não mentir.
+
+**Fora do escopo desta rodada, de propósito:**
+- Tela/frontend — nada disso tem componente no app ainda; é backend
+  puro, pensado pra ser consumido por uma tela futura.
+- Desfazer amizade (unfriend) depois de aceita — não foi pedido; hoje
+  só dá pra chegar em "não amigos" recusando um pedido ainda pendente.
+- Pedir amizade a uma conta de criança como destinatário não tem
+  tratamento especial: a ação grava a linha normalmente, mas a conta de
+  criança nunca vai ver o pedido (a tela de Amigos está bloqueada pra
+  ela também), então o pedido fica inerte — não é brecha de segurança,
+  é só um caminho sem efeito prático.
+- Paginação de feed/comentários — hoje é teto fixo (100 publicações,
+  2000 comentários por requisição), sem cursor. Pensado pro volume
+  inicial, não pro ecossistema maduro.
+- Área de namoro — fora de propósito, como já dito acima.
+
+**Critério de pronto:**
+- [x] 5 tabelas em `schema.sql`, aditivas, testadas com o arquivo real
+- [x] 11 ações em `polaris.php`, todas bloqueando conta de criança
+- [x] Decisão de transporte do chat tomada e documentada (polling agora,
+  `nest-chamadas` depois)
+- [x] Suíte nova com teste que falha de propósito (checagem de mutação)
+  e passa depois — 47 checks
+- [x] Suíte inteira (72) sem falha, com a nova incluída
+- [x] CI ajustado (serviço MySQL + schema aplicado) pra não quebrar o
+  pipeline
+- [ ] Tela/frontend — não entrou nesta rodada
+- [ ] Aplicar na hospedagem — depende do acesso ao cPanel, ainda não
+  liberado
