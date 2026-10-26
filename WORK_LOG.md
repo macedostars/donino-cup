@@ -1959,3 +1959,101 @@ suítes, 0 falhas. `varredura.sh`: sem falha.
 - [x] `rede_social_test.sh` cobrindo as 2 lacunas (75 checks)
 - [x] Suíte inteira (73) e varredura sem falha
 - [ ] Aplicar na hospedagem — ainda depende do acesso ao cPanel
+
+## 2026-10-26 — Rede social: bloquear, denunciar, apagar, desfazer amizade
+
+Pedido maior do dono, chegou por uma rotina agendada (outra sessão
+revisou o que já tinha sido entregue, rodou a suíte de verdade — 75/75
+— e levantou 4 itens críticos; o dono confirmou direto no chat:
+"Sim pode fazer as 4"). Duas tabelas novas (`bloqueios`, `denuncias`)
+e 8 ações novas em `polaris.php`.
+
+**1. Bloquear usuário** — `usuario_bloquear`/`usuario_desbloquear`/
+`usuario_bloqueados_listar`. Bloquear é mais forte que recusar ou
+desfazer amizade: impede pedido novo nos dois sentidos mesmo que as
+duas pessoas nunca tenham sido amigas (`polaris_rede_social_algum_
+bloqueio`, nova função, chamada em `amigo_solicitar`, `curtida_
+alternar` e `comentario_criar` com uma mensagem própria — "Não é
+possível interagir/adicionar essa pessoa" — em vez do "só amigos"
+genérico). `usuario_bloquear` também apaga qualquer amizade/pedido
+pendente entre os dois, nos dois sentidos. `amigos_pessoas_disponiveis`
+não lista mais quem bloqueou ou foi bloqueado. Desbloquear NÃO devolve
+a amizade — só tira a trava pra um pedido novo poder ser feito.
+
+**2. Denunciar conteúdo/perfil** — `denunciar_conteudo`, tipo_alvo em
+`publicacao|comentario|mensagem|pessoa`. Guarda a denúncia de forma
+confiável; **sem painel de moderação** nesta rodada, de propósito —
+fica pra quando a Central Master estiver pronta (pedido explícito do
+dono, não é esquecimento).
+
+**3. Apagar conteúdo próprio** — `post_apagar`/`comentario_apagar`/
+`mensagem_apagar`. Post e comentário são DELETE de verdade (curtidas e
+comentários têm FK ON DELETE CASCADE pra publicações). Mensagem é
+SOFT delete — esvazia o texto, não apaga a linha — porque chats_listar
+mostra "a última mensagem" e conta "não lidas" olhando linhas de
+`mensagens_privadas`; apagar a linha faria a conversa parecer ter tido
+menos trocas do que teve. Texto vazio nunca acontece por outro caminho
+(`chat_privado_mandar_mensagem` já recusa mensagem vazia), então é um
+sinal seguro de "apagada" sem precisar de coluna nova — `chat_privado_
+historico` e `chats_listar` convertem pra "Mensagem apagada" na
+resposta. A checagem de autoria em TODAS as três mora dentro do
+próprio `DELETE`/`UPDATE` (`autor_slug = :eu` no WHERE), não num SELECT
+antes — mesma regra de sempre (autor_slug nunca vem do corpo): ou a
+linha é sua e muda, ou não é e `rowCount()` volta 0, sem brecha entre
+"confirmei" e "apaguei".
+
+**4. Desfazer amizade** — `amigo_desfazer`, diferente de `amigo_
+cancelar` (que é só pra pedido ainda pendente). O histórico do chat
+NÃO é apagado — continua intacto no banco, mas `chat_privado_mandar_
+mensagem`, `chat_privado_historico`, `curtida_alternar` e `comentario_
+criar` já chamam `polaris_rede_social_sao_amigos()` a cada requisição
+(nunca um valor cacheado), então mandar mensagem nova e reabrir o
+histórico antigo ficam bloqueados pelo MESMO código que já trata
+"nunca foram amigos" — **nenhuma checagem nova precisou entrar nessas
+quatro ações**. Virarem amigos de novo depois destrava tudo de volta,
+histórico incluído.
+
+**Tela**: Feed ganhou "⋯" por publicação (Apagar/Denunciar) e por
+comentário (✕ pra apagar o próprio, "denunciar" pros outros). Amigos
+ganhou uma 5ª aba ("Bloqueados") e "⋯" nas abas Amigos/Adicionar
+(Bloquear, Desfazer amizade, Denunciar pessoa). Chat privado ganhou
+"⋯" por mensagem (Apagar na própria, Denunciar na do outro) e exibe
+"Mensagem apagada" em itálico. Componentes novos reusados nos três
+lugares: `MenuAcoes` (o "⋯") e `DenunciarForm` (textarea de motivo +
+enviar).
+
+**Achado no caminho, rodando a suíte pela primeira vez com tudo
+junto**: o limitador de 20 requisições/60s por pessoa (`polaris_
+checar_rate_limit`) — já conhecido da rodada do upload — voltou a
+aparecer, maior. Ana e Bruno já estavam perto do teto só com o resto
+da suíte; as seções novas (bloquear, apagar post/comentário/mensagem,
+desfazer amizade) somavam quase 30 chamadas por pessoa sozinhas. Em
+vez de afrouxar o limitador (trava de segurança compartilhada, fora do
+escopo pedido), a correção foi dar à suíte pessoas frescas pra essas
+seções — Gustavo, Helena e Isabel — e dividir em dois o loop "22 ações
+bloqueadas pra criança" entre duas contas de criança (Joãozinho e
+Mariazinha), que sozinho também furava o mesmo teto.
+
+**Testado** (mesma bancada MariaDB descartável, com checagem de
+mutação nas duas checagens novas mais sensíveis — confirmado que
+desligar o bloqueio em `amigo_solicitar`, ou trocar o `WHERE ... AND
+autor_slug = :eu` de `post_apagar` por algo que sempre é verdade, faz
+os checks correspondentes falharem de verdade, antes de devolver o
+código original): `rede_social_test.sh` 75 → 125 checks, 0 falhas.
+Suíte inteira: 73 suítes, 0 falhas. `varredura.sh`: sem falha.
+
+**Critério de pronto:**
+- [x] `bloqueios`/`denuncias` em `schema.sql`, aditivas
+- [x] 8 ações novas, todas no bloqueio de conta de criança (22 ações
+  agora, divididas em 2 contas de criança na suíte)
+- [x] Bloqueio fecha pedido novo nos dois sentidos + some do diretório
+- [x] Denúncia guardada de forma confiável, sem painel (fora de escopo
+  de propósito)
+- [x] Apagar com checagem de autoria dentro do próprio DELETE/UPDATE
+- [x] Desfazer amizade sem checagem nova em chat/curtida/comentário
+  (reusa `sao_amigos()` que já existia)
+- [x] Teste de mutação nas 2 checagens novas mais sensíveis
+- [x] Tela: "⋯" no Feed/Amigos/Chat, aba Bloqueados, formulário de
+  denúncia reusado nos 3 lugares
+- [x] Suíte inteira (73) e varredura sem falha
+- [ ] Aplicar na hospedagem — ainda depende do acesso ao cPanel

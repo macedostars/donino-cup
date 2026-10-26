@@ -282,3 +282,40 @@ CREATE TABLE IF NOT EXISTS mensagens_privadas (
     lida_em DATETIME DEFAULT NULL,
     INDEX idx_chat (chat_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Pedido do dono, 26/10/2026 (via rotina agendada, confirmado por ele
+-- direto no chat): bloquear, denunciar, apagar conteúdo próprio e
+-- desfazer amizade. As duas tabelas novas são estas duas abaixo —
+-- apagar e desfazer amizade não precisam de tabela nova, só de ação
+-- nova em polaris.php (ver os comentários de post_apagar/
+-- comentario_apagar/mensagem_apagar/amigo_desfazer lá).
+CREATE TABLE IF NOT EXISTS bloqueios (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    bloqueador_slug VARCHAR(64) NOT NULL,
+    bloqueado_slug VARCHAR(64) NOT NULL,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    -- Bloqueio é por SENTIDO (A bloqueou B não é o mesmo que B bloqueou
+    -- A), mas as checagens de interação (polaris_rede_social_algum_bloqueio
+    -- em polaris.php) olham os dois sentidos — bloqueio de QUALQUER lado
+    -- já impede a interação dos dois lados. É a aplicação que decide
+    -- isso, igual amizades.
+    UNIQUE KEY unico_bloqueio (bloqueador_slug, bloqueado_slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS denuncias (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    denunciante_slug VARCHAR(64) NOT NULL,
+    tipo_alvo ENUM('publicacao','comentario','mensagem','pessoa') NOT NULL,
+
+    -- alvo_id é o publicacao_id (string), o id numérico do comentário/
+    -- mensagem, ou o slug da pessoa — o formato muda com tipo_alvo, por
+    -- isso é VARCHAR e não INT: guardar a denúncia de forma confiável é
+    -- o pedido desta rodada, não construir o painel de moderação pra
+    -- olhar isso (fica pra quando a Central Master estiver pronta).
+    alvo_id VARCHAR(64) NOT NULL,
+    motivo TEXT NOT NULL,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    status ENUM('pendente','analisada') NOT NULL DEFAULT 'pendente',
+    INDEX idx_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

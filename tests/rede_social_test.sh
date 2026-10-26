@@ -17,6 +17,12 @@
 # extensão, salvo em arquivo, devolve URL — não mais um campo de link
 # pra colar).
 #
+# 26/10/2026, mesmo dia, pedido maior aprovado pelo dono (via rotina
+# agendada, confirmado por ele direto): bloquear, denunciar, apagar
+# conteúdo próprio, desfazer amizade. Ações novas: usuario_bloquear/
+# usuario_desbloquear/usuario_bloqueados_listar, denunciar_conteudo,
+# post_apagar/comentario_apagar/mensagem_apagar, amigo_desfazer.
+#
 # Diferente do resto dos testes, este fala com um MySQL de verdade (as
 # tabelas crescem e pedem busca/paginação — não cabem em arquivo JSON).
 # Sobe contra um servidor MariaDB DESCARTÁVEL, igual ao app PHP sobe
@@ -83,6 +89,19 @@ define('POLARIS_USERS', [
     'TOKEN_CARLA'     => ['slug' => 'carla',     'nome' => 'Carla',     'admin' => false],
     'TOKEN_ELIS'      => ['slug' => 'elis',      'nome' => 'Elis',      'admin' => false],
     'TOKEN_JOAOZINHO' => ['slug' => 'joaozinho', 'nome' => 'Joãozinho', 'admin' => false, 'crianca' => true, 'responsavel' => 'ana'],
+    // Dois a mais, só pra 26/10 (bloquear/apagar/desfazer): Ana e Bruno
+    // já chegam perto do teto de 20 req/60s (polaris_checar_rate_limit)
+    // com o resto da suíte sozinho — ver o comentário em
+    // mono_disciplina_test.sh sobre o mesmo tipo de achado. Gustavo e
+    // Helena entram frescos, sem carga nenhuma do resto do arquivo.
+    'TOKEN_GUSTAVO'   => ['slug' => 'gustavo',   'nome' => 'Gustavo',   'admin' => false],
+    'TOKEN_HELENA'    => ['slug' => 'helena',    'nome' => 'Helena',    'admin' => false],
+    'TOKEN_ISABEL'    => ['slug' => 'isabel',    'nome' => 'Isabel',    'admin' => false],
+    // Segunda conta de criança só pra dividir o loop de "22 ações
+    // bloqueadas" abaixo em dois — 22 chamadas seguidas no MESMO token
+    // bate no mesmo teto de 20/60s, e o Joãozinho sozinho não cabe mais
+    // nisso desde que a lista cresceu de 14 pra 22.
+    'TOKEN_MARIAZINHA'=> ['slug' => 'mariazinha', 'nome' => 'Mariazinha', 'admin' => false, 'crianca' => true, 'responsavel' => 'ana'],
 ]);
 PHPC
 php -S "127.0.0.1:${PORTA}" -t "$FIX/public_html" > "$FIX/servidor.log" 2>&1 &
@@ -110,11 +129,33 @@ campo_aninhado() {
   ' "$caminho"
 }
 
-echo "=== Conta de criança: nenhuma das 14 ações da rede social funciona ==="
+lista_tem_slug() {
+  # Confere se um slug aparece em algum item {slug:...} de um array no
+  # JSON, ex: lista_tem_slug aceitos carla — usado pra "sumiu da lista"
+  # depois de bloquear ou desfazer amizade.
+  local campo="$1" slug="$2"
+  php -r '
+    $d = json_decode(stream_get_contents(STDIN), true);
+    $lista = $d[$argv[1]] ?? [];
+    foreach ($lista as $item) { if (($item["slug"] ?? null) === $argv[2]) { echo "1"; exit; } }
+    echo "0";
+  ' "$campo" "$slug"
+}
+
+echo "=== Conta de criança: nenhuma das 22 ações da rede social funciona ==="
+# Duas contas de criança, não uma: 22 chamadas seguidas no MESMO token
+# bate no teto de 20/60s (polaris_checar_rate_limit) — a Mariazinha
+# pega a segunda metade da lista, sem dividir nada na metade de uma
+# chamada só.
 for ACAO in post_criar story_criar curtida_alternar comentario_criar feed_listar \
-            amigo_solicitar amigo_aceitar amigo_recusar amigo_cancelar amigos_listar amigos_pessoas_disponiveis \
-            chat_privado_mandar_mensagem chat_privado_historico chats_listar; do
+            amigo_solicitar amigo_aceitar amigo_recusar amigo_cancelar amigo_desfazer amigos_listar; do
   RESP="$(polaris_post TOKEN_JOAOZINHO "{\"acao\":\"${ACAO}\"}")"
+  check "criança bloqueada em '${ACAO}'" "Rede social não está disponível nessa conta." "$(echo "$RESP" | campo erro)"
+done
+for ACAO in amigos_pessoas_disponiveis chat_privado_mandar_mensagem chat_privado_historico chats_listar \
+            usuario_bloquear usuario_desbloquear usuario_bloqueados_listar denunciar_conteudo \
+            post_apagar comentario_apagar mensagem_apagar; do
+  RESP="$(polaris_post TOKEN_MARIAZINHA "{\"acao\":\"${ACAO}\"}")"
   check "criança bloqueada em '${ACAO}'" "Rede social não está disponível nessa conta." "$(echo "$RESP" | campo erro)"
 done
 
@@ -328,5 +369,154 @@ rm -f "$FIX/corpo-midia-grande.json"
 
 RESP_UPLOAD_STORY="$(polaris_post TOKEN_ELIS "{\"acao\":\"story_criar\",\"midia_base64\":\"data:image/png;base64,${PNG_1X1}\"}")"
 check "story_criar também aceita upload real (mesma função compartilhada)" "true" "$(echo "$RESP_UPLOAD_STORY" | campo ok)"
+
+echo ""
+echo "=== Bloquear usuário: impede pedido, curtida e comentário nos dois sentidos ==="
+# Carla e Elis já são amigas (seção "Pedido mútuo" lá em cima). A Carla
+# publica algo fresco só pra este bloco ter o que curtir/comentar.
+RESP_POST_CARLA="$(polaris_post TOKEN_CARLA '{"acao":"post_criar","texto":"Postagem nova da Carla"}')"
+ID_POST_CARLA="$(echo "$RESP_POST_CARLA" | campo publicacao_id)"
+
+RESP_BLOQ_1="$(polaris_post TOKEN_CARLA '{"acao":"usuario_bloquear","bloqueado_slug":"elis"}')"
+check "Carla bloqueou a Elis" "true" "$(echo "$RESP_BLOQ_1" | campo ok)"
+
+RESP_LISTAR_CARLA_POS_BLOQ="$(polaris_post TOKEN_CARLA '{"acao":"amigos_listar"}')"
+check "bloquear desfez a amizade — a Elis some dos aceitos da Carla" "0" "$(echo "$RESP_LISTAR_CARLA_POS_BLOQ" | lista_tem_slug aceitos elis)"
+RESP_LISTAR_ELIS_POS_BLOQ="$(polaris_post TOKEN_ELIS '{"acao":"amigos_listar"}')"
+check "e a Carla some dos aceitos da Elis (os dois lados)" "0" "$(echo "$RESP_LISTAR_ELIS_POS_BLOQ" | lista_tem_slug aceitos carla)"
+
+RESP_PEDE_BLOQUEADA_1="$(polaris_post TOKEN_ELIS '{"acao":"amigo_solicitar","destinatario_slug":"carla"}')"
+check "a Elis não consegue pedir amizade de volta pra Carla" "Não é possível adicionar essa pessoa." "$(echo "$RESP_PEDE_BLOQUEADA_1" | campo erro)"
+RESP_PEDE_BLOQUEADA_2="$(polaris_post TOKEN_CARLA '{"acao":"amigo_solicitar","destinatario_slug":"elis"}')"
+check "nem a própria Carla consegue pedir de novo" "Não é possível adicionar essa pessoa." "$(echo "$RESP_PEDE_BLOQUEADA_2" | campo erro)"
+
+RESP_CURTE_BLOQUEADA="$(polaris_post TOKEN_ELIS "{\"acao\":\"curtida_alternar\",\"publicacao_id\":\"${ID_POST_CARLA}\"}")"
+check "a Elis não consegue curtir o post da Carla depois do bloqueio" "Não é possível interagir com essa pessoa." "$(echo "$RESP_CURTE_BLOQUEADA" | campo erro)"
+RESP_COMENTA_BLOQUEADA="$(polaris_post TOKEN_ELIS "{\"acao\":\"comentario_criar\",\"publicacao_id\":\"${ID_POST_CARLA}\",\"texto\":\"oi\"}")"
+check "nem comentar" "Não é possível interagir com essa pessoa." "$(echo "$RESP_COMENTA_BLOQUEADA" | campo erro)"
+
+RESP_DISPONIVEIS_CARLA_BLOQ="$(polaris_post TOKEN_CARLA '{"acao":"amigos_pessoas_disponiveis"}')"
+check "a Elis some do diretório de 'quem dá pra adicionar' da Carla" "0" "$(echo "$RESP_DISPONIVEIS_CARLA_BLOQ" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["pessoas"]??[] as $p){ if($p["slug"]==="elis"){echo 1; exit;}} echo 0;')"
+RESP_DISPONIVEIS_ELIS_BLOQ="$(polaris_post TOKEN_ELIS '{"acao":"amigos_pessoas_disponiveis"}')"
+check "e a Carla some do diretório da Elis" "0" "$(echo "$RESP_DISPONIVEIS_ELIS_BLOQ" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["pessoas"]??[] as $p){ if($p["slug"]==="carla"){echo 1; exit;}} echo 0;')"
+
+RESP_LISTA_BLOQUEADOS="$(polaris_post TOKEN_CARLA '{"acao":"usuario_bloqueados_listar"}')"
+check "a Elis aparece na lista de bloqueados da Carla" "1" "$(echo "$RESP_LISTA_BLOQUEADOS" | lista_tem_slug bloqueados elis)"
+
+RESP_BLOQ_DUPLICADO="$(polaris_post TOKEN_CARLA '{"acao":"usuario_bloquear","bloqueado_slug":"elis"}')"
+check "bloquear quem já está bloqueado não dá erro (INSERT IGNORE)" "true" "$(echo "$RESP_BLOQ_DUPLICADO" | campo ok)"
+
+RESP_DESBLOQ="$(polaris_post TOKEN_CARLA '{"acao":"usuario_desbloquear","bloqueado_slug":"elis"}')"
+check "Carla desbloqueou a Elis" "true" "$(echo "$RESP_DESBLOQ" | campo ok)"
+RESP_DESBLOQ_DE_NOVO="$(polaris_post TOKEN_CARLA '{"acao":"usuario_desbloquear","bloqueado_slug":"elis"}')"
+check "desbloquear de novo (já não tinha bloqueio) é recusado" "Você não tinha bloqueado essa pessoa." "$(echo "$RESP_DESBLOQ_DE_NOVO" | campo erro)"
+
+RESP_DISPONIVEIS_CARLA_POS_DESBLOQ="$(polaris_post TOKEN_CARLA '{"acao":"amigos_pessoas_disponiveis"}')"
+check "desbloquear devolve a Elis ao diretório, mas NÃO devolve a amizade" "nenhuma" "$(echo "$RESP_DISPONIVEIS_CARLA_POS_DESBLOQ" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["pessoas"]??[] as $p){ if($p["slug"]==="elis"){echo $p["relacao"]; exit;}} echo "faltou";')"
+
+echo ""
+echo "=== Bloquear quem nunca foi amigo ==="
+# Gustavo e Isabel, não Bruno/Carla: o resto da suíte já deixa Bruno e
+# Carla perto do teto de 20 req/60s por pessoa.
+RESP_BLOQ_ESTRANHO="$(polaris_post TOKEN_GUSTAVO '{"acao":"usuario_bloquear","bloqueado_slug":"isabel"}')"
+check "Gustavo bloqueou a Isabel, sem nunca terem sido amigos" "true" "$(echo "$RESP_BLOQ_ESTRANHO" | campo ok)"
+RESP_PEDE_ESTRANHO_1="$(polaris_post TOKEN_ISABEL '{"acao":"amigo_solicitar","destinatario_slug":"gustavo"}')"
+check "a Isabel não consegue pedir amizade ao Gustavo" "Não é possível adicionar essa pessoa." "$(echo "$RESP_PEDE_ESTRANHO_1" | campo erro)"
+RESP_PEDE_ESTRANHO_2="$(polaris_post TOKEN_GUSTAVO '{"acao":"amigo_solicitar","destinatario_slug":"isabel"}')"
+check "nem o Gustavo pro lado dele" "Não é possível adicionar essa pessoa." "$(echo "$RESP_PEDE_ESTRANHO_2" | campo erro)"
+polaris_post TOKEN_GUSTAVO '{"acao":"usuario_desbloquear","bloqueado_slug":"isabel"}' > /dev/null
+
+echo ""
+echo "=== Denunciar conteúdo/perfil: guarda a denúncia, sem painel ainda ==="
+RESP_DENUNCIA_POST="$(polaris_post TOKEN_ANA "{\"acao\":\"denunciar_conteudo\",\"tipo_alvo\":\"publicacao\",\"alvo_id\":\"${ID_POST_CARLA}\",\"motivo\":\"conteúdo ofensivo\"}")"
+check "denúncia de publicação registrada" "true" "$(echo "$RESP_DENUNCIA_POST" | campo ok)"
+RESP_DENUNCIA_PESSOA="$(polaris_post TOKEN_BRUNO '{"acao":"denunciar_conteudo","tipo_alvo":"pessoa","alvo_id":"carla","motivo":"perfil suspeito"}')"
+check "denúncia de pessoa registrada" "true" "$(echo "$RESP_DENUNCIA_PESSOA" | campo ok)"
+RESP_DENUNCIA_TIPO_INVALIDO="$(polaris_post TOKEN_ANA '{"acao":"denunciar_conteudo","tipo_alvo":"empresa","alvo_id":"x","motivo":"x"}')"
+check "tipo_alvo fora do enum é recusado" "Informe o tipo, o alvo e o motivo da denúncia." "$(echo "$RESP_DENUNCIA_TIPO_INVALIDO" | campo erro)"
+RESP_DENUNCIA_SEM_MOTIVO="$(polaris_post TOKEN_ANA "{\"acao\":\"denunciar_conteudo\",\"tipo_alvo\":\"publicacao\",\"alvo_id\":\"${ID_POST_CARLA}\",\"motivo\":\"\"}")"
+check "motivo vazio é recusado" "Informe o tipo, o alvo e o motivo da denúncia." "$(echo "$RESP_DENUNCIA_SEM_MOTIVO" | campo erro)"
+
+echo ""
+echo "=== Apagar o próprio post: a checagem de autoria mora dentro do DELETE ==="
+# Gustavo e Helena, não Ana/Bruno — igual ao bloco de bloqueio: o resto
+# da suíte já deixa Ana e Bruno perto do teto de 20 req/60s, e esta
+# seção (mais apagar comentário/mensagem e desfazer amizade abaixo)
+# soma quase 30 chamadas por pessoa sozinha.
+polaris_post TOKEN_GUSTAVO '{"acao":"amigo_solicitar","destinatario_slug":"helena"}' > /dev/null
+polaris_post TOKEN_HELENA '{"acao":"amigo_aceitar","solicitante_slug":"gustavo"}' > /dev/null
+
+RESP_POST_PRA_APAGAR="$(polaris_post TOKEN_GUSTAVO '{"acao":"post_criar","texto":"Post pra apagar"}')"
+ID_POST_APAGAR="$(echo "$RESP_POST_PRA_APAGAR" | campo publicacao_id)"
+
+RESP_APAGA_ALHEIO="$(polaris_post TOKEN_HELENA "{\"acao\":\"post_apagar\",\"publicacao_id\":\"${ID_POST_APAGAR}\"}")"
+check "a Helena não consegue apagar o post do Gustavo" "Publicação não encontrada, ou não é sua." "$(echo "$RESP_APAGA_ALHEIO" | campo erro)"
+RESP_FEED_ANTES_APAGAR="$(polaris_post TOKEN_GUSTAVO '{"acao":"feed_listar"}')"
+check "o post ainda existe depois da tentativa alheia" "1" "$(echo "$RESP_FEED_ANTES_APAGAR" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["feed"]??[] as $p){ if($p["publicacao_id"]==="'"${ID_POST_APAGAR}"'"){echo 1; exit;}} echo 0;')"
+
+RESP_APAGA_PROPRIO="$(polaris_post TOKEN_GUSTAVO "{\"acao\":\"post_apagar\",\"publicacao_id\":\"${ID_POST_APAGAR}\"}")"
+check "o Gustavo apaga o próprio post" "true" "$(echo "$RESP_APAGA_PROPRIO" | campo ok)"
+RESP_APAGA_DE_NOVO="$(polaris_post TOKEN_GUSTAVO "{\"acao\":\"post_apagar\",\"publicacao_id\":\"${ID_POST_APAGAR}\"}")"
+check "apagar de novo (já não existe) é recusado" "Publicação não encontrada, ou não é sua." "$(echo "$RESP_APAGA_DE_NOVO" | campo erro)"
+RESP_FEED_DEPOIS_APAGAR="$(polaris_post TOKEN_GUSTAVO '{"acao":"feed_listar"}')"
+check "o post some do feed de verdade" "0" "$(echo "$RESP_FEED_DEPOIS_APAGAR" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["feed"]??[] as $p){ if($p["publicacao_id"]==="'"${ID_POST_APAGAR}"'"){echo 1; exit;}} echo 0;')"
+
+echo ""
+echo "=== Apagar comentário: só quem ESCREVEU o comentário, nem o autor do post ==="
+RESP_POST_COM_COMENTARIO="$(polaris_post TOKEN_GUSTAVO '{"acao":"post_criar","texto":"Post com comentário"}')"
+ID_POST_COM_COMENTARIO="$(echo "$RESP_POST_COM_COMENTARIO" | campo publicacao_id)"
+RESP_COMENTA_HELENA="$(polaris_post TOKEN_HELENA "{\"acao\":\"comentario_criar\",\"publicacao_id\":\"${ID_POST_COM_COMENTARIO}\",\"texto\":\"Comentário da Helena\"}")"
+ID_COMENTARIO_HELENA="$(echo "$RESP_COMENTA_HELENA" | campo comentario_id)"
+
+RESP_APAGA_COMENTARIO_DONO_DO_POST="$(polaris_post TOKEN_GUSTAVO "{\"acao\":\"comentario_apagar\",\"comentario_id\":${ID_COMENTARIO_HELENA}}")"
+check "o Gustavo (autor do POST, não do comentário) não consegue apagar o comentário da Helena" "Comentário não encontrado, ou não é seu." "$(echo "$RESP_APAGA_COMENTARIO_DONO_DO_POST" | campo erro)"
+
+RESP_APAGA_COMENTARIO_PROPRIO="$(polaris_post TOKEN_HELENA "{\"acao\":\"comentario_apagar\",\"comentario_id\":${ID_COMENTARIO_HELENA}}")"
+check "a Helena apaga o próprio comentário" "true" "$(echo "$RESP_APAGA_COMENTARIO_PROPRIO" | campo ok)"
+RESP_FEED_POS_APAGAR_COMENTARIO="$(polaris_post TOKEN_GUSTAVO '{"acao":"feed_listar"}')"
+check "o comentário some da publicação" "[]" "$(echo "$RESP_FEED_POS_APAGAR_COMENTARIO" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["feed"]??[] as $p){ if($p["publicacao_id"]==="'"${ID_POST_COM_COMENTARIO}"'"){echo json_encode($p["comentarios"]); exit;}} echo "faltou";')"
+
+echo ""
+echo "=== Apagar mensagem: soft delete, vira 'Mensagem apagada' pros dois lados ==="
+RESP_MSG_PRA_APAGAR="$(polaris_post TOKEN_GUSTAVO '{"acao":"chat_privado_mandar_mensagem","destinatario_slug":"helena","texto":"Mensagem pra apagar"}')"
+ID_MSG_APAGAR="$(echo "$RESP_MSG_PRA_APAGAR" | campo mensagem_id)"
+
+RESP_APAGA_MSG_ALHEIA="$(polaris_post TOKEN_HELENA "{\"acao\":\"mensagem_apagar\",\"mensagem_id\":${ID_MSG_APAGAR}}")"
+check "a Helena não consegue apagar a mensagem do Gustavo" "Mensagem não encontrada, ou não é sua." "$(echo "$RESP_APAGA_MSG_ALHEIA" | campo erro)"
+
+RESP_APAGA_MSG_PROPRIA="$(polaris_post TOKEN_GUSTAVO "{\"acao\":\"mensagem_apagar\",\"mensagem_id\":${ID_MSG_APAGAR}}")"
+check "o Gustavo apaga a própria mensagem" "true" "$(echo "$RESP_APAGA_MSG_PROPRIA" | campo ok)"
+
+RESP_HIST_POS_APAGAR="$(polaris_post TOKEN_HELENA '{"acao":"chat_privado_historico","com_slug":"gustavo"}')"
+check "no histórico da Helena, a mensagem apagada vira 'Mensagem apagada'" "1" "$(echo "$RESP_HIST_POS_APAGAR" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["mensagens"]??[] as $m){ if($m["id"]=='"${ID_MSG_APAGAR}"' && $m["texto"]==="Mensagem apagada" && $m["apagada"]===true){echo 1; exit;}} echo 0;')"
+
+RESP_CHATS_POS_APAGAR="$(polaris_post TOKEN_HELENA '{"acao":"chats_listar"}')"
+check "e a lista de conversas da Helena mostra a última mensagem como apagada" "true" "$(echo "$RESP_CHATS_POS_APAGAR" | campo_aninhado chats.0.ultima_apagada)"
+
+echo ""
+echo "=== Desfazer amizade: zero checagem nova em chat/curtida/comentário ==="
+RESP_DESFAZ="$(polaris_post TOKEN_GUSTAVO '{"acao":"amigo_desfazer","amigo_slug":"helena"}')"
+check "Gustavo desfez a amizade com a Helena" "true" "$(echo "$RESP_DESFAZ" | campo ok)"
+RESP_LISTAR_GUSTAVO_POS_DESFAZER="$(polaris_post TOKEN_GUSTAVO '{"acao":"amigos_listar"}')"
+check "a Helena some dos aceitos do Gustavo" "0" "$(echo "$RESP_LISTAR_GUSTAVO_POS_DESFAZER" | lista_tem_slug aceitos helena)"
+
+RESP_MSG_POS_DESFAZER="$(polaris_post TOKEN_HELENA '{"acao":"chat_privado_mandar_mensagem","destinatario_slug":"gustavo","texto":"oi de novo"}')"
+check "mandar mensagem nova pra quem não é mais amigo é recusado — nenhum código novo, é o check de sao_amigos que já existia" "O chat privado é só entre amigos." "$(echo "$RESP_MSG_POS_DESFAZER" | campo erro)"
+RESP_HIST_POS_DESFAZER="$(polaris_post TOKEN_HELENA '{"acao":"chat_privado_historico","com_slug":"gustavo"}')"
+check "e reabrir o histórico antigo também — fica inacessível, não perdido" "O chat privado é só entre amigos." "$(echo "$RESP_HIST_POS_DESFAZER" | campo erro)"
+RESP_CURTE_POS_DESFAZER="$(polaris_post TOKEN_HELENA "{\"acao\":\"curtida_alternar\",\"publicacao_id\":\"${ID_POST_COM_COMENTARIO}\"}")"
+check "e curtir o post antigo do Gustavo também fica recusado" "Só amigos podem interagir com essa publicação." "$(echo "$RESP_CURTE_POS_DESFAZER" | campo erro)"
+
+RESP_DESFAZ_DE_NOVO="$(polaris_post TOKEN_GUSTAVO '{"acao":"amigo_desfazer","amigo_slug":"helena"}')"
+check "desfazer de novo (já não eram amigos) é recusado" "Vocês não são amigos." "$(echo "$RESP_DESFAZ_DE_NOVO" | campo erro)"
+
+echo ""
+echo "=== E virar amigo de novo destrava tudo — histórico incluído ==="
+polaris_post TOKEN_GUSTAVO '{"acao":"amigo_solicitar","destinatario_slug":"helena"}' > /dev/null
+RESP_REACEITA="$(polaris_post TOKEN_HELENA '{"acao":"amigo_aceitar","solicitante_slug":"gustavo"}')"
+check "Helena aceitou o Gustavo de novo" "true" "$(echo "$RESP_REACEITA" | campo ok)"
+RESP_HIST_POS_REAMIZADE="$(polaris_post TOKEN_HELENA '{"acao":"chat_privado_historico","com_slug":"gustavo"}')"
+check "o histórico antigo reaparece inteiro — nada foi perdido, só ficou inacessível" "true" "$(echo "$RESP_HIST_POS_REAMIZADE" | campo ok)"
+check "e a mensagem de antes do desfazer continua lá" "1" "$(echo "$RESP_HIST_POS_REAMIZADE" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo count($d["mensagens"]??[]) >= 1 ? 1 : 0;')"
 
 resumo "Rede social: Feed/Stories, Amigos e Chat privado"
