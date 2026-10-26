@@ -112,9 +112,38 @@ define('POLARIS_USERS', [
     // com o bloco anterior (bloquear/apagar/desfazer).
     'TOKEN_LEONARDO'  => ['slug' => 'leonardo',  'nome' => 'Leonardo',  'admin' => false],
     'TOKEN_MARINA'    => ['slug' => 'marina',    'nome' => 'Marina',    'admin' => false],
+    // Mais frescos, 26/10/2026, pra paginação/rate-limit: ninguém do
+    // bloco anterior tem fôlego pra mais chamadas sem bater no teto
+    // global de 20/60s.
+    'TOKEN_PEDRO'     => ['slug' => 'pedro',     'nome' => 'Pedro',     'admin' => false],
+    'TOKEN_QUELE'     => ['slug' => 'quele',     'nome' => 'Quele',     'admin' => false],
+    'TOKEN_RUI'       => ['slug' => 'rui',       'nome' => 'Rui',       'admin' => false],
+    'TOKEN_SONIA'     => ['slug' => 'sonia',     'nome' => 'Sônia',     'admin' => false],
+    'TOKEN_TIAGO'     => ['slug' => 'tiago',     'nome' => 'Tiago',     'admin' => false],
+    // Master Admin só pra exercitar master_excluir_conta — 'vitima-lgpd'
+    // (a conta apagada no teste) é um pré-cadastro, não um POLARIS_USERS:
+    // a Trava 3 de master_excluir_conta recusa de propósito qualquer
+    // slug vindo deste array fixo ("vive no config.php, fora da pasta
+    // pública"), então a conta de teste tem que nascer por outro
+    // caminho pra ser excluível de verdade.
+    'TOKEN_MASTER_LGPD' => ['slug' => 'master-lgpd', 'nome' => 'Master LGPD', 'admin' => true, 'master_admin' => true],
 ]);
 PHPC
-php -S "127.0.0.1:${PORTA}" -t "$FIX/public_html" > "$FIX/servidor.log" 2>&1 &
+cat > "$FIX/polaris-secrets/pre-cadastros.json" <<'JSON'
+[{"nome":"Vitima LGPD","email":"vitima-lgpd@exemplo.com","slug":"vitima-lgpd","token":"TOKEN_VITIMA_LGPD",
+  "status":"aprovado","plano":"free","ts":1750000000}]
+JSON
+# -d opcache.enable=0: a suíte de rate-limit/compressão mais abaixo
+# muda polaris.php EM TEMPO DE EXECUÇÃO (mutação pra provar que o
+# teste tem dente) e checa o efeito na requisição SEGUINTE, as duas
+# dentro do mesmo segundo. php -S roda como SAPI "cli-server" (não
+# "cli"), então é opcache.enable — não opcache.enable_cli — que manda
+# aqui, e estava OLIGADO (herdado do php.ini do ambiente). O
+# revalidate_freq padrão (2s) deixa passar bytecode velho numa janela
+# mais rápida que isso — achado de verdade (26/10/2026): a mutação do
+# limite de taxa falhava silenciosamente ~1 vez em 1, sem nenhuma
+# mudança no código, só por rodar rápido demais pro opcache notar.
+php -S "127.0.0.1:${PORTA}" -d opcache.enable=0 -t "$FIX/public_html" > "$FIX/servidor.log" 2>&1 &
 SERVIDOR_PID=$!
 BASE="http://127.0.0.1:${PORTA}"
 SEGREDOS="$FIX/polaris-secrets"
@@ -690,5 +719,223 @@ RESP_HIST_VIDEO="$(polaris_post TOKEN_MARINA '{"acao":"chat_privado_historico","
 check "o tipo da mídia é 'video', não 'foto'" "video" "$(echo "$RESP_HIST_VIDEO" | campo_mensagem "$ID_MSG_VIDEO" midia_tipo)"
 RESP_CHATS_MARINA_VIDEO="$(polaris_post TOKEN_MARINA '{"acao":"chats_listar"}')"
 check "a prévia da lista mostra '🎥 Vídeo'" "🎥 Vídeo" "$(echo "$RESP_CHATS_MARINA_VIDEO" | campo_aninhado chats.0.ultima_mensagem)"
+
+echo ""
+echo "=== Paginação por cursor: feed_listar ==="
+# Semeado direto no banco, não via post_criar: o novo limite de taxa
+# (5 posts/60s, ver seção de rate limit mais abaixo) tornaria 25
+# chamadas reais impossíveis na mesma janela. A paginação em si é
+# lógica de LEITURA — testar com linhas semeadas é fiel ao que o
+# código de feed_listar realmente faz (SELECT ... WHERE id < cursor).
+for i in $(seq 1 25); do
+  mysql_teste -e "INSERT INTO publicacoes (publicacao_id, autor_slug, tipo, texto, criado_em) VALUES ('pag-feed-$i', 'pedro', 'post', 'Post $i', DATE_ADD('2026-01-01 00:00:00', INTERVAL $i SECOND));" 2>&1 >/dev/null
+done
+RESP_PAGINA_1="$(polaris_post TOKEN_PEDRO '{"acao":"feed_listar"}')"
+check "primeira página tem exatamente 20 itens" "20" "$(echo "$RESP_PAGINA_1" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo count($d["feed"]??[]);')"
+CURSOR_PAGINA_1="$(echo "$RESP_PAGINA_1" | campo proximo_cursor)"
+check "a primeira página diz que tem mais (cursor não é null)" "1" "$([ -n "$CURSOR_PAGINA_1" ] && [ "$CURSOR_PAGINA_1" != "null" ] && echo 1 || echo 0)"
+check "a primeira página vem da mais nova pra mais velha" "Post 25" "$(echo "$RESP_PAGINA_1" | campo_aninhado feed.0.texto)"
+RESP_PAGINA_2="$(polaris_post TOKEN_PEDRO "{\"acao\":\"feed_listar\",\"antes_de\":${CURSOR_PAGINA_1}}")"
+check "a segunda página tem as 5 que faltavam" "5" "$(echo "$RESP_PAGINA_2" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo count($d["feed"]??[]);')"
+check "a segunda página diz que não tem mais (cursor é null)" "null" "$(echo "$RESP_PAGINA_2" | campo proximo_cursor)"
+check "nenhum item se repete entre as duas páginas" "0" "$(php -r '
+  $a = json_decode($argv[1], true)["feed"] ?? [];
+  $b = json_decode($argv[2], true)["feed"] ?? [];
+  $idsA = array_column($a, "id"); $idsB = array_column($b, "id");
+  echo count(array_intersect($idsA, $idsB));
+' "$RESP_PAGINA_1" "$RESP_PAGINA_2")"
+check "as duas páginas juntas somam as 25 publicações semeadas" "25" "$(php -r '
+  $a = json_decode($argv[1], true)["feed"] ?? [];
+  $b = json_decode($argv[2], true)["feed"] ?? [];
+  echo count($a) + count($b);
+' "$RESP_PAGINA_1" "$RESP_PAGINA_2")"
+
+echo ""
+echo "=== Paginação por cursor: notificacoes_sociais_listar ==="
+for i in $(seq 1 25); do
+  mysql_teste -e "INSERT INTO notificacoes_sociais (destinatario_slug, tipo, ator_slug, alvo_id, criado_em) VALUES ('quele', 'curtida', 'rui', 'pag-notif-$i', DATE_ADD('2026-01-01 00:00:00', INTERVAL $i SECOND));" 2>&1 >/dev/null
+done
+RESP_NOTIF_PAGINA_1="$(polaris_post TOKEN_QUELE '{"acao":"notificacoes_sociais_listar"}')"
+check "primeira página de notificações tem 20" "20" "$(echo "$RESP_NOTIF_PAGINA_1" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo count($d["notificacoes"]??[]);')"
+check "'não lidas' conta as 25, não só as 20 da página" "25" "$(echo "$RESP_NOTIF_PAGINA_1" | campo nao_lidas)"
+CURSOR_NOTIF_1="$(echo "$RESP_NOTIF_PAGINA_1" | campo proximo_cursor)"
+RESP_NOTIF_PAGINA_2="$(polaris_post TOKEN_QUELE "{\"acao\":\"notificacoes_sociais_listar\",\"antes_de\":${CURSOR_NOTIF_1}}")"
+check "segunda página de notificações tem as 5 que faltavam" "5" "$(echo "$RESP_NOTIF_PAGINA_2" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo count($d["notificacoes"]??[]);')"
+check "'não lidas' continua 25 na segunda página também — não é cortada pelo cursor" "25" "$(echo "$RESP_NOTIF_PAGINA_2" | campo nao_lidas)"
+
+echo ""
+echo "=== Limite de taxa por categoria: postar/comentar/curtir/pedir amizade ==="
+# 5 postagens seguidas (dentro do limite de post_criar) — todas passam.
+for i in 1 2 3 4 5; do
+  RESP_POST_LIMITE="$(polaris_post TOKEN_SONIA "{\"acao\":\"post_criar\",\"texto\":\"Post $i da Sônia\"}")"
+  check "post $i/5 da Sônia passa (dentro do limite)" "true" "$(echo "$RESP_POST_LIMITE" | campo ok)"
+done
+RESP_POST_ESTOUROU="$(polaris_post TOKEN_SONIA '{"acao":"post_criar","texto":"Post 6 — devia ser recusado"}')"
+check "o 6º post na mesma janela é recusado (429)" "Muitas requisições. Aguarde um momento." "$(echo "$RESP_POST_ESTOUROU" | campo erro)"
+STATUS_POST_ESTOUROU="$(polaris_status TOKEN_SONIA '{"acao":"post_criar","texto":"Post 6 de novo"}')"
+check "o código HTTP do estouro é 429" "429" "$STATUS_POST_ESTOUROU"
+
+# Categoria independente: a Sônia estourou 'publicar', mas 'curtir' e
+# 'comentar' são contadores separados — não ficam presos pelo mesmo motivo.
+ID_POST_SONIA="$(echo "$RESP_POST_LIMITE" | campo publicacao_id)"
+RESP_CURTE_APESAR_DO_ESTOURO="$(polaris_post TOKEN_SONIA "{\"acao\":\"curtida_alternar\",\"publicacao_id\":\"${ID_POST_SONIA}\"}")"
+check "mesmo com 'publicar' estourado, a Sônia ainda consegue curtir (categoria diferente)" "true" "$(echo "$RESP_CURTE_APESAR_DO_ESTOURO" | campo ok)"
+
+# Pessoa diferente: o limite é por PESSOA, não global — o Tiago posta
+# livremente mesmo com a Sônia estourada.
+RESP_POST_TIAGO="$(polaris_post TOKEN_TIAGO '{"acao":"post_criar","texto":"Post do Tiago, categoria independente da Sônia"}')"
+check "o Tiago posta sem problema — o limite da Sônia é só dela" "true" "$(echo "$RESP_POST_TIAGO" | campo ok)"
+
+# Mutação: afrouxar o limite de 'post_criar' pra um número absurdo faz
+# o 6º post (que devia ser recusado) passar — prova que o teste acima
+# depende de verdade do limite, não de outra coisa.
+sed -i "s/'post_criar'       => \['categoria' => 'publicar',       'max' => 5\]/'post_criar'       => ['categoria' => 'publicar',       'max' => 999]/" "$RAIZ/polaris.php"
+cp "$RAIZ/polaris.php" "$FIX/public_html/api/polaris.php"
+RESP_MUTACAO_LIMITE="$(polaris_post TOKEN_SONIA '{"acao":"post_criar","texto":"Post 7 — só passa com o limite afrouxado"}')"
+check "MUTAÇÃO: com o limite afrouxado, o que antes era recusado agora passa" "true" "$(echo "$RESP_MUTACAO_LIMITE" | campo ok)"
+sed -i "s/'post_criar'       => \['categoria' => 'publicar',       'max' => 999\]/'post_criar'       => ['categoria' => 'publicar',       'max' => 5]/" "$RAIZ/polaris.php"
+cp "$RAIZ/polaris.php" "$FIX/public_html/api/polaris.php"
+RESP_POS_RESTAURO_LIMITE="$(polaris_status TOKEN_SONIA '{"acao":"post_criar","texto":"Post 8 — restaurado, devia recusar de novo"}')"
+check "restaurado o código original, volta a recusar (a suíte continua valendo)" "429" "$RESP_POS_RESTAURO_LIMITE"
+
+echo ""
+echo "=== Compressão de imagem no upload (GD disponível neste ambiente) ==="
+IMAGEM_GRANDE="$(mktemp --suffix=.jpg)"
+php -r '
+$im = imagecreatetruecolor(2400, 1600);
+imagefill($im, 0, 0, imagecolorallocate($im, 90, 140, 200));
+for ($i = 0; $i < 50; $i++) {
+  imagesetpixel($im, random_int(0, 2399), random_int(0, 1599), imagecolorallocate($im, random_int(0,255), random_int(0,255), random_int(0,255)));
+}
+imagejpeg($im, $argv[1], 95);
+imagedestroy($im);
+' "$IMAGEM_GRANDE"
+TAMANHO_ORIGINAL="$(stat -c%s "$IMAGEM_GRANDE" 2>/dev/null || stat -f%z "$IMAGEM_GRANDE")"
+IMAGEM_B64="$(base64 -w0 "$IMAGEM_GRANDE")"
+# Corpo grande demais pra ir como argumento de linha de comando do
+# curl (MAX_ARG_STRLEN do Linux é 128KB por argumento — o base64 desta
+# imagem sozinho já passa disso) — mesmo padrão de corpo-midia-grande.json
+# mais acima no arquivo: escreve em arquivo, manda com --data "@arquivo".
+printf '{"acao":"post_criar","texto":"Foto grande","midia_base64":"data:image/jpeg;base64,%s"}' "$IMAGEM_B64" > "$FIX/corpo-midia-compressao.json"
+RESP_UPLOAD_GRANDE="$(curl -s -X POST "$BASE/api/polaris.php" -H 'X-Forwarded-Proto: https' -H 'X-Polaris-Token: TOKEN_PEDRO' -H 'Content-Type: application/json' --data "@$FIX/corpo-midia-compressao.json")"
+check "upload de imagem grande (2400x1600, ${TAMANHO_ORIGINAL} bytes) é aceito" "true" "$(echo "$RESP_UPLOAD_GRANDE" | campo ok)"
+# post_criar só devolve publicacao_id, nunca midia_url — a URL é lida
+# direto do banco, mesmo padrão de espiar coluna usado no resto do
+# arquivo (ex.: CAMINHO_ARQUIVO_UNICO, mais acima).
+ID_POST_COMPRESSAO="$(echo "$RESP_UPLOAD_GRANDE" | campo publicacao_id)"
+URL_IMAGEM_GRANDE="$(mysql_teste -N -e "SELECT midia_url FROM publicacoes WHERE publicacao_id='${ID_POST_COMPRESSAO}';")"
+ARQUIVO_SALVO="$(mktemp --suffix=.jpg)"
+# A URL salva é https:// fixo (polaris_rede_social_salvar_midia monta
+# com 'https://' . HTTP_HOST, sempre, não é um bug novo), mas o servidor
+# de teste é http puro — mesmo truque de CAMINHO_ARQUIVO_UNICO mais
+# acima: tira esquema+host e busca pelo $BASE de verdade.
+curl -s -o "$ARQUIVO_SALVO" "$BASE/$(echo "$URL_IMAGEM_GRANDE" | sed -E 's#https?://[^/]+/##')"
+DIMENSOES_SALVAS="$(php -r '$i = getimagesize($argv[1]); echo $i ? "{$i[0]}x{$i[1]}" : "erro";' "$ARQUIVO_SALVO")"
+LARGURA_SALVA="$(echo "$DIMENSOES_SALVAS" | cut -dx -f1)"
+check "a imagem salva foi redimensionada pro teto de 1600 no lado maior" "1600" "$LARGURA_SALVA"
+TAMANHO_SALVO="$(stat -c%s "$ARQUIVO_SALVO" 2>/dev/null || stat -f%z "$ARQUIVO_SALVO")"
+check "o arquivo salvo pesa menos que o original (compressão de verdade, não só redimensionamento)" "1" "$([ "$TAMANHO_SALVO" -lt "$TAMANHO_ORIGINAL" ] && echo 1 || echo 0)"
+rm -f "$IMAGEM_GRANDE" "$ARQUIVO_SALVO"
+
+# Mutação: desligar a compressão (a função passa a devolver os bytes
+# originais sem tocar) faz a imagem salva voltar a sair 2400 de largura
+# — prova que o teste de dimensão acima depende de verdade da função.
+sed -i "s/if (\$extensao !== 'jpg' || !extension_loaded('gd')) return \$bytes;/if (true) return \$bytes; \/\/ MUTACAO TEMPORARIA/" "$RAIZ/polaris.php"
+cp "$RAIZ/polaris.php" "$FIX/public_html/api/polaris.php"
+IMAGEM_GRANDE_2="$(mktemp --suffix=.jpg)"
+php -r '$im = imagecreatetruecolor(2400, 1600); imagefill($im, 0, 0, imagecolorallocate($im, 90, 140, 200)); imagejpeg($im, $argv[1], 95); imagedestroy($im);' "$IMAGEM_GRANDE_2"
+IMAGEM_B64_2="$(base64 -w0 "$IMAGEM_GRANDE_2")"
+printf '{"acao":"post_criar","texto":"Foto grande 2","midia_base64":"data:image/jpeg;base64,%s"}' "$IMAGEM_B64_2" > "$FIX/corpo-midia-compressao-2.json"
+RESP_MUTACAO_COMPRESSAO="$(curl -s -X POST "$BASE/api/polaris.php" -H 'X-Forwarded-Proto: https' -H 'X-Polaris-Token: TOKEN_PEDRO' -H 'Content-Type: application/json' --data "@$FIX/corpo-midia-compressao-2.json")"
+ID_POST_MUTACAO_COMPRESSAO="$(echo "$RESP_MUTACAO_COMPRESSAO" | campo publicacao_id)"
+URL_MUTACAO_COMPRESSAO="$(mysql_teste -N -e "SELECT midia_url FROM publicacoes WHERE publicacao_id='${ID_POST_MUTACAO_COMPRESSAO}';")"
+ARQUIVO_MUTACAO="$(mktemp --suffix=.jpg)"
+curl -s -o "$ARQUIVO_MUTACAO" "$BASE/$(echo "$URL_MUTACAO_COMPRESSAO" | sed -E 's#https?://[^/]+/##')"
+LARGURA_MUTACAO="$(php -r '$i = getimagesize($argv[1]); echo $i ? $i[0] : "erro";' "$ARQUIVO_MUTACAO")"
+check "MUTAÇÃO: com a compressão desligada, a imagem salva fica no tamanho original (2400)" "2400" "$LARGURA_MUTACAO"
+sed -i "s/if (true) return \$bytes; \/\/ MUTACAO TEMPORARIA/if (\$extensao !== 'jpg' || !extension_loaded('gd')) return \$bytes;/" "$RAIZ/polaris.php"
+cp "$RAIZ/polaris.php" "$FIX/public_html/api/polaris.php"
+rm -f "$IMAGEM_GRANDE_2" "$ARQUIVO_MUTACAO"
+
+echo ""
+echo "=== LGPD: exclusão de conta limpa os rastros da rede social ==="
+# vitima-lgpd é um pré-cadastro (não um POLARIS_USERS), de propósito —
+# ver comentário na definição de TOKEN_MASTER_LGPD, mais acima.
+polaris_post TOKEN_VITIMA_LGPD '{"acao":"amigo_solicitar","destinatario_slug":"tiago"}' > /dev/null
+polaris_post TOKEN_TIAGO '{"acao":"amigo_aceitar","solicitante_slug":"vitima-lgpd"}' > /dev/null
+RESP_POST_TIAGO_LGPD="$(polaris_post TOKEN_TIAGO '{"acao":"post_criar","texto":"Post do Tiago pro teste de LGPD"}')"
+ID_POST_TIAGO_LGPD="$(echo "$RESP_POST_TIAGO_LGPD" | campo publicacao_id)"
+polaris_post TOKEN_VITIMA_LGPD "{\"acao\":\"curtida_alternar\",\"publicacao_id\":\"${ID_POST_TIAGO_LGPD}\"}" > /dev/null
+polaris_post TOKEN_VITIMA_LGPD "{\"acao\":\"comentario_criar\",\"publicacao_id\":\"${ID_POST_TIAGO_LGPD}\",\"texto\":\"Comentário da vítima\"}" > /dev/null
+RESP_POST_VITIMA_LGPD="$(polaris_post TOKEN_VITIMA_LGPD '{"acao":"post_criar","texto":"Post da própria vítima"}')"
+ID_POST_VITIMA_LGPD="$(echo "$RESP_POST_VITIMA_LGPD" | campo publicacao_id)"
+RESP_MSG_NORMAL_LGPD="$(polaris_post TOKEN_VITIMA_LGPD "{\"acao\":\"chat_privado_mandar_mensagem\",\"destinatario_slug\":\"tiago\",\"texto\":\"Mensagem normal\",\"midia_base64\":\"data:image/png;base64,${PNG_1X1}\"}")"
+ID_MSG_NORMAL_LGPD="$(echo "$RESP_MSG_NORMAL_LGPD" | campo mensagem_id)"
+RESP_MSG_UNICA_LGPD="$(polaris_post TOKEN_VITIMA_LGPD "{\"acao\":\"chat_privado_mandar_mensagem\",\"destinatario_slug\":\"tiago\",\"midia_base64\":\"data:image/png;base64,${PNG_1X1}\",\"visualizacao_unica\":true}")"
+ID_MSG_UNICA_LGPD="$(echo "$RESP_MSG_UNICA_LGPD" | campo mensagem_id)"
+# O Tiago NUNCA abre o histórico depois dessa — a mídia de visualização
+# única fica sem ser vista, exatamente o caso que o pedido apontou.
+polaris_post TOKEN_VITIMA_LGPD '{"acao":"usuario_bloquear","bloqueado_slug":"quele"}' > /dev/null
+RESP_DENUNCIA_FEITA="$(polaris_post TOKEN_VITIMA_LGPD "{\"acao\":\"denunciar_conteudo\",\"tipo_alvo\":\"publicacao\",\"alvo_id\":\"${ID_POST_TIAGO_LGPD}\",\"motivo\":\"motivo de teste\"}")"
+polaris_post TOKEN_TIAGO '{"acao":"denunciar_conteudo","tipo_alvo":"pessoa","alvo_id":"vitima-lgpd","motivo":"denúncia contra a vítima, tem que sobreviver"}' > /dev/null
+
+# Confere que o rastro existe de verdade ANTES de excluir — senão o
+# teste de "sumiu depois" seria vácuo (nunca tinha existido mesmo).
+CAMINHO_MIDIA_UNICA_LGPD="$(mysql_teste -N -e "SELECT midia_url FROM mensagens_privadas WHERE id = ${ID_MSG_UNICA_LGPD};" | sed -E 's#https?://[^/]+/##')"
+STATUS_MIDIA_ANTES_LGPD="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/${CAMINHO_MIDIA_UNICA_LGPD}")"
+check "antes de excluir: o arquivo da mídia única (nunca vista) existe de verdade" "200" "$STATUS_MIDIA_ANTES_LGPD"
+check "antes de excluir: a amizade existe" "1" "$(mysql_teste -N -e "SELECT COUNT(*) FROM amizades WHERE solicitante_slug='vitima-lgpd' OR destinatario_slug='vitima-lgpd';")"
+check "antes de excluir: a denúncia FEITA por ela tem o slug dela" "1" "$(mysql_teste -N -e "SELECT COUNT(*) FROM denuncias WHERE denunciante_slug='vitima-lgpd';")"
+
+RESP_EXCLUSAO_LGPD="$(polaris_post TOKEN_MASTER_LGPD '{"acao":"master_excluir_conta","slug":"vitima-lgpd","confirmacao":"vitima-lgpd"}')"
+check "a exclusão roda com sucesso" "true" "$(echo "$RESP_EXCLUSAO_LGPD" | campo ok)"
+
+check "depois: o post próprio da vítima foi apagado de vez" "0" "$(mysql_teste -N -e "SELECT COUNT(*) FROM publicacoes WHERE publicacao_id='${ID_POST_VITIMA_LGPD}';")"
+check "depois: a curtida dela no post do Tiago foi apagada" "0" "$(mysql_teste -N -e "SELECT COUNT(*) FROM curtidas WHERE autor_slug='vitima-lgpd';")"
+check "depois: o comentário dela no post do Tiago foi apagado" "0" "$(mysql_teste -N -e "SELECT COUNT(*) FROM comentarios WHERE autor_slug='vitima-lgpd';")"
+check "depois: a amizade com o Tiago foi desfeita" "0" "$(mysql_teste -N -e "SELECT COUNT(*) FROM amizades WHERE solicitante_slug='vitima-lgpd' OR destinatario_slug='vitima-lgpd';")"
+check "depois: o post do TIAGO continua existindo (não é dela)" "1" "$(mysql_teste -N -e "SELECT COUNT(*) FROM publicacoes WHERE publicacao_id='${ID_POST_TIAGO_LGPD}';")"
+check "depois: as duas mensagens dela foram ANONIMIZADAS, não a linha inteira apagada" "2" "$(mysql_teste -N -e "SELECT COUNT(*) FROM mensagens_privadas WHERE id IN (${ID_MSG_NORMAL_LGPD}, ${ID_MSG_UNICA_LGPD}) AND autor_slug='conta-apagada' AND apagada=1 AND texto='' AND midia_url IS NULL;")"
+STATUS_MIDIA_DEPOIS_LGPD="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/${CAMINHO_MIDIA_UNICA_LGPD}")"
+check "depois: o arquivo da mídia única (nunca vista) foi apagado do disco de verdade" "404" "$STATUS_MIDIA_DEPOIS_LGPD"
+check "depois: os bloqueios envolvendo ela foram removidos" "0" "$(mysql_teste -N -e "SELECT COUNT(*) FROM bloqueios WHERE bloqueador_slug='vitima-lgpd' OR bloqueado_slug='vitima-lgpd';")"
+check "depois: a denúncia que ela FEZ sobrevive, mas com o denunciante anonimizado" "1" "$(mysql_teste -N -e "SELECT COUNT(*) FROM denuncias WHERE denunciante_slug='conta-apagada' AND alvo_id='${ID_POST_TIAGO_LGPD}';")"
+check "depois: a denúncia CONTRA ela (feita pelo Tiago) sobrevive intacta, slug-alvo incluído" "1" "$(mysql_teste -N -e "SELECT COUNT(*) FROM denuncias WHERE denunciante_slug='tiago' AND tipo_alvo='pessoa' AND alvo_id='vitima-lgpd';")"
+# 2, não 1: ela curtiu E comentou no post do Tiago, cada ação gera a
+# própria notificação — duas linhas, as duas com o ator anonimizado.
+check "depois: as 2 notificações (curtida + comentário) dela pro Tiago sobrevivem, com o ator anonimizado" "2" "$(mysql_teste -N -e "SELECT COUNT(*) FROM notificacoes_sociais WHERE destinatario_slug='tiago' AND ator_slug='conta-apagada' AND tipo IN ('curtida','comentario');")"
+
+# Mutação: comentar a limpeza inteira da rede social (ela some pro bloco
+# virar um no-op silencioso) faz as checagens de "depois" acima falharem
+# de verdade — prova que o conjunto de testes acima depende do código,
+# não de coincidência do estado do banco.
+cp "$RAIZ/polaris.php" "/tmp/polaris-php-backup-lgpd.php"
+php -r '
+$src = file_get_contents($argv[1]);
+$inicio = "// Rede social (pedido do dono, 26/10/2026 — LGPD):";
+$fim = "} catch (Throwable \$eRedeSocial) { /* rede social nao instalada nesta base (schema.sql antigo) */ }";
+$posInicio = strpos($src, $inicio);
+$posFim = strpos($src, $fim, $posInicio) + strlen($fim);
+if ($posInicio === false || $posFim === false) { fwrite(STDERR, "marcador nao achado\n"); exit(1); }
+$novo = substr($src, 0, $posInicio) . "/* MUTACAO TEMPORARIA: bloco de limpeza da rede social removido */" . substr($src, $posFim);
+file_put_contents($argv[1], $novo);
+' "$RAIZ/polaris.php"
+cp "$RAIZ/polaris.php" "$FIX/public_html/api/polaris.php"
+# master_excluir_conta já removeu o pré-cadastro da vítima na rodada
+# normal acima (PASSO 1: "derruba o acesso") — sem semear de novo, o
+# token dela nem autenticaria mais pra esta segunda rodada (mutada).
+cat > "$FIX/polaris-secrets/pre-cadastros.json" <<'JSON'
+[{"nome":"Vitima LGPD","email":"vitima-lgpd@exemplo.com","slug":"vitima-lgpd","token":"TOKEN_VITIMA_LGPD",
+  "status":"aprovado","plano":"free","ts":1750000000}]
+JSON
+polaris_post TOKEN_VITIMA_LGPD '{"acao":"amigo_solicitar","destinatario_slug":"tiago"}' > /dev/null
+polaris_post TOKEN_TIAGO '{"acao":"amigo_aceitar","solicitante_slug":"vitima-lgpd"}' > /dev/null
+RESP_MSG_MUTACAO_LGPD="$(polaris_post TOKEN_VITIMA_LGPD '{"acao":"chat_privado_mandar_mensagem","destinatario_slug":"tiago","texto":"Mensagem que devia ser anonimizada"}')"
+ID_MSG_MUTACAO_LGPD="$(echo "$RESP_MSG_MUTACAO_LGPD" | campo mensagem_id)"
+polaris_post TOKEN_MASTER_LGPD '{"acao":"master_excluir_conta","slug":"vitima-lgpd","confirmacao":"vitima-lgpd"}' > /dev/null
+check "MUTAÇÃO: sem a limpeza, a mensagem continua com o autor_slug original" "1" "$(mysql_teste -N -e "SELECT COUNT(*) FROM mensagens_privadas WHERE id=${ID_MSG_MUTACAO_LGPD} AND autor_slug='vitima-lgpd';")"
+cp "/tmp/polaris-php-backup-lgpd.php" "$RAIZ/polaris.php"
+cp "$RAIZ/polaris.php" "$FIX/public_html/api/polaris.php"
+rm -f "/tmp/polaris-php-backup-lgpd.php"
 
 resumo "Rede social: Feed/Stories, Amigos e Chat privado"

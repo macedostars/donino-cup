@@ -2173,3 +2173,107 @@ inteira: 73 suítes, 0 falhas. `varredura.sh`: sem falha.
   notificações no menu Comunidade
 - [x] Suíte inteira (73) e varredura sem falha
 - [ ] Aplicar na hospedagem — ainda depende do acesso ao cPanel
+
+## 2026-10-26 — Fechar a rodada da rede social: paginação, LGPD, taxa, compressão
+
+Pedido do dono, relayed por rotina agendada depois do merge do PR #4
+("Chat: mídia + visualização única + notificações") — confirmado direto
+no chat ("Sim, pode fazer as 4") antes de qualquer código. Painel de
+moderação continua de propósito fora do escopo: ainda depende da
+Central Master ter backend real, não só desenho/protótipo.
+
+**1. Paginação por cursor** — `feed_listar` e `notificacoes_sociais_
+listar` paginam por `id` (AUTO_INCREMENT), nunca por OFFSET: OFFSET
+relê e descarta todas as linhas anteriores a cada página (fica mais
+lento conforme a tabela cresce) e fica instável se algo novo for
+publicado entre duas páginas (desloca o que já tinha sido visto). `id`
+cresce na mesma ordem de `criado_em` (toda linha nasce com `NOW()`,
+nunca retroativa), então "id < cursor" basta. Página de 20
+(`POLARIS_REDE_SOCIAL_PAGINA`), parâmetro `antes_de` na entrada,
+`proximo_cursor` na saída (null quando não há mais). A contagem de
+"não lidas" em `notificacoes_sociais_listar` NUNCA é cortada pelo
+cursor — conta todas, não só as da página, senão o número no sino
+mentiria. `chats_listar` NÃO ganhou paginação, de propósito: itera por
+AMIGO (uma linha por amigo com conversa), não por mensagem — o
+tamanho é limitado por quantos amigos a pessoa tem, não pelo volume de
+troca. Tela: Feed e a tela de Notificações ganharam "Carregar mais".
+
+**2. LGPD: exclusão de conta limpa a rede social** — estendido
+`master_excluir_conta` (PASSO 3, já existia pra conversas/tarefas/
+usuarios do Core). Regra de ouro: conteúdo que SÓ a pessoa excluída
+tem (post próprio, curtida/comentário em post de outro, amizade,
+bloqueio) é DELETE de verdade. Conteúdo que mora numa conversa ou
+notificação de OUTRA pessoa que continua existindo é ANONIMIZADO em
+vez de apagado — `autor_slug`/`ator_slug`/`denunciante_slug` vira o
+sentinel `'conta-apagada'`, mas a LINHA fica — mesmo raciocínio que já
+levou `mensagem_apagar` a ser soft delete: apagar a linha deixaria a
+conversa do OUTRO lado com um buraco no meio. Mensagens que ela
+mandou: reusa as MESMAS colunas de `mensagem_apagar` (`apagada`/
+`texto`/`midia_url`), com o arquivo físico de qualquer mídia
+(consumida ou não) apagado primeiro via `polaris_rede_social_apagar_
+arquivo_midia()` — cobre explicitamente o caso apontado no pedido:
+visualização única nunca vista também perde o arquivo. Denúncia é o
+único registro que sobrevive INTACTO quando a pessoa excluída é o
+ALVO (`tipo_alvo='pessoa'`) — é registro de moderação sobre conduta
+passada (interesse legítimo), não conteúdo dela; só o `denunciante_
+slug` é anonimizado, e só quando foi ELA quem denunciou.
+
+**3. Limite de taxa por categoria** — reusa `polaris_checar_rate_
+limit()`/`RATE_LIMIT_FILE` que já existia (aplicado globalmente, 20
+req/60s por pessoa, a TODA ação), em vez de inventar mecanismo novo —
+só muda a CHAVE: `"slug:categoria"` em vez de `"slug"`, pra um flood
+de curtidas não gastar a cota de quem só quer postar. post_criar e
+story_criar compartilham a categoria "publicar" (mesmo risco de
+flood); 5/min. comentar: 15/min. curtir: 30/min (uso humano normal de
+passar o dedo curtindo vários posts precisa de folga). pedir amizade:
+10/min. Números bem mais generosos que o teto global (que já filtra
+abuso pesado) — a ideia aqui é pegar flood automatizado numa ação
+específica sem incomodar uso normal.
+
+**4. Compressão de imagem no upload** — só JPEG, só se o GD estiver
+disponível (feature detection: sem GD, upload continua funcionando,
+só sem o corte de tamanho). PNG/WebP ficam de fora de propósito —
+recodificar como JPEG apagaria transparência sem avisar. GIF fica de
+fora — pode ser animado, e `imagecreatefromstring()` só lê o primeiro
+quadro, "congelando" a animação sem avisar. Redimensiona pro teto de
+1600px no lado maior, reencode em qualidade 82. Vídeo ficou de fora
+desta rodada (documentado, não esquecido): o projeto já usa ffmpeg no
+Play, mas recompressão de vídeo é pesada de CPU, risco real de timeout
+em hospedagem compartilhada — fica pra próxima rodada se o dono pedir.
+
+**Achado real rodando os testes, não hipotético**: a mutação do
+limite de taxa (afrouxar o número e confirmar que o que antes falhava
+passa a funcionar) falhava de forma INTERMITENTE, sem nenhuma mudança
+de código — rastreado até `opcache.enable` (não `opcache.enable_cli`,
+que estava corretamente desligado): o `php -S` da suíte roda como SAPI
+`cli-server`, não `cli`, então é o `opcache.enable` geral (herdado do
+php.ini do ambiente, ligado) que manda — e o `revalidate_freq` padrão
+(2s) deixava passar bytecode velho quando a sequência mutação→cópia→
+requisição acontecia mais rápido que isso, o que é exatamente o caso
+de um teste de mutação. Corrigido subindo o servidor da suíte com
+`-d opcache.enable=0` — elimina a classe inteira de flakiness pra
+qualquer mutação futura neste arquivo, não só a desta rodada.
+
+**Testado** (mesma bancada MariaDB descartável; mutação confirmada em
+3 pontos — limite de taxa afrouxado, compressão desligada, e bloco de
+limpeza LGPD comentado — os três restaurados depois, suíte verde de
+novo): `rede_social_test.sh` 159 → 201 checks, 0 falhas, determinístico
+em 2 execuções seguidas. Suíte inteira: 73 suítes, 0 falhas.
+`varredura.sh`: sem falha.
+
+**Critério de pronto:**
+- [x] `feed_listar`/`notificacoes_sociais_listar` paginados por cursor,
+  `chats_listar` documentadamente fora (bounded por amigos, não mensagens)
+- [x] Exclusão de conta limpa as 8 tabelas da rede social — DELETE
+  onde só ela tem a ver, ANONIMIZA onde preserva histórico de outro
+- [x] Mídia de visualização única nunca vista também perde o arquivo
+  físico na exclusão de conta
+- [x] Limite de taxa por categoria reusando o mecanismo existente,
+  não um novo
+- [x] Compressão de imagem com feature detection (GD), sem quebrar
+  ambiente sem a extensão
+- [x] Bug real de opcache achado e corrigido (não hipotético)
+- [x] Teste de mutação nos 3 pontos mais sensíveis desta rodada
+- [x] Tela: "Carregar mais" no Feed e nas Notificações
+- [x] Suíte inteira (73) e varredura sem falha
+- [ ] Aplicar na hospedagem — ainda depende do acesso ao cPanel
