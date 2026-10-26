@@ -8243,8 +8243,8 @@ if (($body['acao'] ?? '') === 'master_listar_certidoes') {
 // vazando do mesmo jeito.
 if ($currentUserIsCrianca && in_array($acaoSolicitada, [
     'post_criar', 'story_criar', 'curtida_alternar', 'comentario_criar', 'feed_listar',
-    'amigo_solicitar', 'amigo_aceitar', 'amigo_recusar', 'amigos_listar',
-    'chat_privado_mandar_mensagem', 'chat_privado_historico',
+    'amigo_solicitar', 'amigo_aceitar', 'amigo_recusar', 'amigos_listar', 'amigos_pessoas_disponiveis',
+    'chat_privado_mandar_mensagem', 'chat_privado_historico', 'chats_listar',
 ], true)) {
     echo json_encode(['ok' => false, 'erro' => 'Rede social não está disponível nessa conta.']);
     exit;
@@ -8570,6 +8570,56 @@ if ($acaoSolicitada === 'amigos_listar') {
     exit;
 }
 
+// Quem dá pra adicionar — todo mundo que não é você NEM é conta de
+// criança, com a relação atual (nenhuma/amigo/pendente nos dois
+// sentidos), pra tela de Amigos poder oferecer "Adicionar" sem a pessoa
+// precisar saber o slug de ninguém de cor. Não existe "buscar pessoa" à
+// parte: a lista inteira vem aqui, a busca em si é filtro na própria
+// tela — o ecossistema é fechado (sócios e pré-cadastro aprovado), não
+// uma rede aberta, então a lista não cresce sem controle.
+//
+// Conta de criança nunca aparece aqui, pra quem quer que esteja
+// chamando — ela já não consegue ABRIR a tela de Amigos (bloqueio no
+// topo do arquivo), mas sem este filtro continuaria aparecendo pra
+// QUALQUER ADULTO pedir amizade a ela. O pedido entraria pendente,
+// inerte, mas um diretório onde dá pra achar uma criança não é diretório
+// que essa conta deveria estar.
+if ($acaoSolicitada === 'amigos_pessoas_disponiveis') {
+    $pdoDisponiveis = polaris_db();
+
+    $stmtRelacoes = $pdoDisponiveis->prepare(
+        "SELECT solicitante_slug, destinatario_slug, status FROM amizades
+         WHERE status != 'recusada' AND (solicitante_slug = :eu OR destinatario_slug = :eu)"
+    );
+    $stmtRelacoes->execute(['eu' => $currentUserSlug]);
+    $relacoes = [];
+    foreach ($stmtRelacoes->fetchAll() as $r) {
+        $outro = $r['solicitante_slug'] === $currentUserSlug ? $r['destinatario_slug'] : $r['solicitante_slug'];
+        if ($r['status'] === 'aceita') {
+            $relacoes[$outro] = 'amigo';
+        } elseif ($r['solicitante_slug'] === $currentUserSlug) {
+            $relacoes[$outro] = 'pendente_enviado';
+        } else {
+            $relacoes[$outro] = 'pendente_recebido';
+        }
+    }
+
+    $pessoasDisponiveis = [];
+    foreach (polaris_todos_usuarios() as $pessoa) {
+        $slugPessoa = $pessoa['slug'] ?? '';
+        if ($slugPessoa === '' || $slugPessoa === $currentUserSlug || !empty($pessoa['crianca'])) continue;
+        $pessoasDisponiveis[] = ['slug' => $slugPessoa, 'nome' => $pessoa['nome'] ?? $slugPessoa, 'relacao' => $relacoes[$slugPessoa] ?? 'nenhuma'];
+    }
+    // polaris_todos_usuarios() pode repetir slug entre pré-cadastro e
+    // admin-extra em cenário de migração; de-duplicar pelo slug evita
+    // a mesma pessoa aparecer duas vezes na lista.
+    $pessoasDisponiveis = array_values(array_column($pessoasDisponiveis, null, 'slug'));
+    usort($pessoasDisponiveis, fn($a, $b) => strcasecmp($a['nome'], $b['nome']));
+
+    echo json_encode(['ok' => true, 'pessoas' => $pessoasDisponiveis]);
+    exit;
+}
+
 if ($acaoSolicitada === 'chat_privado_mandar_mensagem') {
     $destinatarioChat = trim((string) ($body['destinatario_slug'] ?? ''));
     $textoChat = trim((string) ($body['texto'] ?? ''));
@@ -8615,6 +8665,47 @@ if ($acaoSolicitada === 'chat_privado_historico') {
     );
     $stmtHistChat->execute(['chat' => $chatIdHist]);
     echo json_encode(['ok' => true, 'chat_id' => $chatIdHist, 'mensagens' => $stmtHistChat->fetchAll()]);
+    exit;
+}
+
+// A tela que abre primeiro: um chat por amigo que JÁ tem histórico (amigo
+// aceito sem mensagem nenhuma ainda não aparece aqui — aparece na lista
+// de amigos, de onde dá pra começar a conversa). Não existe tabela
+// "chats": cada chat_id é recalculado a partir da lista de amigos
+// aceitos, e só entra na resposta quem tem pelo menos uma mensagem.
+if ($acaoSolicitada === 'chats_listar') {
+    $pdoChats = polaris_db();
+    $amigosChats = polaris_rede_social_amigos_aceitos($pdoChats, $currentUserSlug);
+    $nomesChats = polaris_rede_social_nomes();
+
+    $stmtUltima = $pdoChats->prepare(
+        'SELECT autor_slug, texto, criado_em FROM mensagens_privadas WHERE chat_id = :chat ORDER BY criado_em DESC, id DESC LIMIT 1'
+    );
+    $stmtNaoLidas = $pdoChats->prepare(
+        "SELECT COUNT(*) FROM mensagens_privadas WHERE chat_id = :chat AND autor_slug = :amigo AND lida_em IS NULL"
+    );
+
+    $resultadoChats = [];
+    foreach ($amigosChats as $amigoChat) {
+        $chatIdListar = polaris_chat_privado_id($currentUserSlug, $amigoChat);
+        $stmtUltima->execute(['chat' => $chatIdListar]);
+        $ultimaMsg = $stmtUltima->fetch();
+        if (!$ultimaMsg) continue; // amigo sem conversa ainda não entra na lista
+
+        $stmtNaoLidas->execute(['chat' => $chatIdListar, 'amigo' => $amigoChat]);
+
+        $resultadoChats[] = [
+            'slug' => $amigoChat,
+            'nome' => $nomesChats[$amigoChat] ?? $amigoChat,
+            'ultima_mensagem' => $ultimaMsg['texto'],
+            'ultima_de_mim' => $ultimaMsg['autor_slug'] === $currentUserSlug,
+            'criado_em' => $ultimaMsg['criado_em'],
+            'nao_lidas' => (int) $stmtNaoLidas->fetchColumn(),
+        ];
+    }
+    usort($resultadoChats, fn($a, $b) => strcmp($b['criado_em'], $a['criado_em']));
+
+    echo json_encode(['ok' => true, 'chats' => $resultadoChats]);
     exit;
 }
 

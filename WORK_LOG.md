@@ -1808,3 +1808,81 @@ não mentir.
 - [ ] Tela/frontend — não entrou nesta rodada
 - [ ] Aplicar na hospedagem — depende do acesso ao cPanel, ainda não
   liberado
+
+## 2026-10-26 — Rede social: as 3 telas reais (fecha a pendência de 25/10)
+
+Pedido do dono: "Agora me traga ilustração e imagens válidas para cada tela
+nova, quero exemplos para escolher as versões certas me traga 3 opções pra
+ver quais entra." Montei um Artifact de design (3×3 — Feed, Amigos e Chat
+privado, 3 opções cada) com dado real da bancada de teste, não lorem. O
+dono respondeu "Faz todas as A": Feed em carrossel clássico (bolhas de
+story + cards de post), Amigos em abas (Amigos/Recebidos/Enviados/
+Adicionar), Chat como lista de conversas com fio por amigo.
+
+**Backend ganhou 2 ações pra sustentar a Opção A sem tela falsa** (regra
+do dono: "não aceito nenhuma tela falsa" — se a tela precisa de um dado
+que o backend não dá, o backend ganha uma ação nova, não um mock):
+
+- `amigos_pessoas_disponiveis` — lista todo mundo (exceto você mesmo) com
+  a `relacao` com cada um (`nenhuma | amigo | pendente_enviado |
+  pendente_recebido`), pra alimentar a aba "Adicionar". **Decisão própria,
+  não pedida**: contas de criança saem dessa lista pra todo mundo — ela já
+  não abre a tela de Amigos (bloqueio de conta de criança, 25/10), mas sem
+  este filtro continuaria aparecendo no diretório de QUALQUER adulto pedir
+  amizade a ela. Mesma lógica de proteção de menor já aplicada em outros
+  pontos do app.
+- `chats_listar` — uma linha por amigo com conversa (amigo sem histórico
+  não aparece — "lista de conversas", não "lista de amigos"), com a
+  última mensagem, quem mandou por último e a contagem de não lidas.
+  Calculada em cima das tabelas que já existiam (`amizades` +
+  `mensagens_privadas`); nenhuma tabela nova.
+
+As duas entraram no bloqueio de conta de criança (agora 13 ações, não
+11) e em `tests/rede_social_test.sh` (62 checks, 0 falhas — os 15 novos
+cobrem lista de conversas filtrada e a relação certa de cada pessoa,
+sem criança).
+
+**Frontend** — 3 componentes novos em `index-integrado.html`
+(`FeedView`, `AmigosView`, `ChatPrivadoView`, mais um `ChatPrivadoThread`
+interno pro fio de mensagens), ligados aos 13 endpoints reais. Grupo de
+menu novo ("Comunidade", não-admin — conta de criança abre normal, erro
+aparece na primeira chamada, mesmo padrão de "Conectores pessoais").
+Reusei o que já existia em vez de inventar: `AvatarPessoa` com inicial +
+cor estável por nome, `estiloBotaoPrincipal`/`estiloBalao` nos botões de
+destaque e nas bolhas de chat (o chat privado é o terceiro lugar a usar
+o mesmo balão, não um quarto estilo).
+
+**O que NÃO entrou, de propósito:**
+- Cancelar pedido enviado — não existe ação de backend pra isso; a aba
+  "Enviados" é só leitura ("aguardando resposta"). Inventar um botão sem
+  ação por trás seria a tela falsa que o dono proibiu.
+- Upload de mídia de verdade — post/story aceitam um campo de link
+  (`midia_url`), não escolha de arquivo do aparelho.
+- Paginação de feed/chat — mesmo teto fixo do backend (25/10), sem
+  cursor na tela.
+
+**Testado** (mesma bancada MariaDB descartável desta sessão):
+- `tests/tela_backend_test.sh` — 65 checks, 0 falhas. Confirma o
+  contrato nos dois sentidos: as 13 ações da rede social saíram de
+  `acoes-sem-tela.txt` (agora todas têm tela) e nenhuma ação nova ficou
+  órfã.
+- `tests/rede_social_test.sh` — 62 checks, 0 falhas.
+- Suíte inteira (`tests/run_all.sh`) — 73 suítes, 0 falhas. A primeira
+  rodada acusou 7 (mono acima do teto, 3 `fontSize` literais, ícone com
+  largura literal, um botão de destaque escrito à mão, `estiloBalao`
+  usado em 3 lugares contra o "2" fixo do teste, tela sem entrada no
+  mapa de título, grupo "Comunidade" sem passo no tour) — todas por
+  código novo não seguir uma régua já existente, corrigidas uma a uma
+  (nenhuma suíte foi afrouxada; `mono_disciplina_test.sh` subiu o teto de
+  477 pra 486 com o porquê documentado, igual às subidas anteriores, e
+  `balao_mensagem_test.sh` subiu de "2" pra "3" pelo mesmo motivo).
+- `ferramentas/varredura.sh` — OK, nenhuma falha.
+
+**Critério de pronto:**
+- [x] 3 telas reais (Feed, Amigos, Chat privado), ligadas às 13 ações
+- [x] 2 ações novas de backend, ambas no bloqueio de conta de criança
+- [x] Decisão de exclusão de criança do diretório de amigos, documentada
+- [x] `tests/rede_social_test.sh` crescido (47 → 62 checks) e
+  `tests/tela_backend_test.sh` confirmando o contrato nos dois sentidos
+- [x] Suíte inteira (73) e varredura sem falha
+- [ ] Aplicar na hospedagem — ainda depende do acesso ao cPanel

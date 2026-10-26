@@ -99,7 +99,18 @@ echo "  (usos hoje: ${USOS})"
 #
 # O texto explicativo do bloco ("Saldo extra não reseta...") e o aviso de
 # que o QR não confirma nada entraram como frase comum, não como mono.
-check "no máximo 477 usos" "sim" "$([ "$USOS" -le 477 ] && echo sim || echo nao)"
+#
+# 477 -> 486 em 25/10/2026, pelas 3 telas reais da rede social (Feed,
+# Amigos, Chat privado). Nove usos, todos dado ou moldura: 4 carimbos de
+# tempo (story, post, chat e lista de chats), a barra de abas
+# Amigos/Recebidos/Enviados/Adicionar (rótulo de moldura), 3 selos de
+# status ("aguardando resposta", "já são amigos", "pedido enviado") e o
+# campo de link de mídia (mesma família do link de pagamento que já era
+# mono). Os botões "+ Publicar algo" e "+ Nova conversa" e a busca de
+# "Adicionar" saíram do mono: nenhum botão "+ X" ou busca no app usa
+# mono hoje (ConversasView é a régua), e "Com quem você quer falar?" é
+# frase que a pessoa lê, não dado.
+check "no máximo 486 usos" "sim" "$([ "$USOS" -le 486 ] && echo sim || echo nao)"
 
 echo ""
 echo "=== E o que É dado continua em monoespaçada ==="

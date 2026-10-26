@@ -4,8 +4,11 @@
 # Pedido do dono, 25/10/2026. Cobre as 8 ações de escrita pedidas
 # (post_criar, story_criar, curtida_alternar, comentario_criar,
 # amigo_solicitar, amigo_aceitar, amigo_recusar,
-# chat_privado_mandar_mensagem) mais as 3 de leitura que elas precisam
-# pra ser úteis (feed_listar, amigos_listar, chat_privado_historico).
+# chat_privado_mandar_mensagem) mais as ações de leitura que a tela
+# (Opção A: Feed em carrossel, Amigos em abas, Chat em lista) precisa pra
+# funcionar de verdade: feed_listar, amigos_listar, amigos_pessoas_disponiveis
+# (quem dá pra adicionar), chat_privado_historico e chats_listar (a lista
+# de conversas que abre primeiro no Chat).
 #
 # Diferente do resto dos testes, este fala com um MySQL de verdade (as
 # tabelas crescem e pedem busca/paginação — não cabem em arquivo JSON).
@@ -100,10 +103,10 @@ campo_aninhado() {
   ' "$caminho"
 }
 
-echo "=== Conta de criança: nenhuma das 11 ações da rede social funciona ==="
+echo "=== Conta de criança: nenhuma das 13 ações da rede social funciona ==="
 for ACAO in post_criar story_criar curtida_alternar comentario_criar feed_listar \
-            amigo_solicitar amigo_aceitar amigo_recusar amigos_listar \
-            chat_privado_mandar_mensagem chat_privado_historico; do
+            amigo_solicitar amigo_aceitar amigo_recusar amigos_listar amigos_pessoas_disponiveis \
+            chat_privado_mandar_mensagem chat_privado_historico chats_listar; do
   RESP="$(polaris_post TOKEN_JOAOZINHO "{\"acao\":\"${ACAO}\"}")"
   check "criança bloqueada em '${ACAO}'" "Rede social não está disponível nessa conta." "$(echo "$RESP" | campo erro)"
 done
@@ -225,5 +228,35 @@ check "a mensagem da Ana chegou marcada como lida (o Bruno acabou de ler)" "1" "
 
 RESP_HIST_ANA="$(polaris_post TOKEN_ANA '{"acao":"chat_privado_historico","com_slug":"bruno"}')"
 check "o histórico da Ana é o mesmo fio, com a resposta do Bruno" "Oi Ana, tudo bem?" "$(echo "$RESP_HIST_ANA" | campo_aninhado mensagens.1.texto)"
+
+echo ""
+echo "=== Lista de conversas: só quem já tem histórico aparece ==="
+RESP_CHATS_ANA="$(polaris_post TOKEN_ANA '{"acao":"chats_listar"}')"
+check "a Ana tem 1 conversa (com o Bruno)" "1" "$(echo "$RESP_CHATS_ANA" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo count($d["chats"]??[]);')"
+check "a última mensagem é a resposta do Bruno"    "Oi Ana, tudo bem?" "$(echo "$RESP_CHATS_ANA" | campo_aninhado chats.0.ultima_mensagem)"
+check "não foi a Ana quem mandou por último"       "false"             "$(echo "$RESP_CHATS_ANA" | campo_aninhado chats.0.ultima_de_mim)"
+check "a Ana já leu, 0 não lidas"                  "0"                 "$(echo "$RESP_CHATS_ANA" | campo_aninhado chats.0.nao_lidas)"
+
+RESP_CHATS_CARLA_ANTES="$(polaris_post TOKEN_CARLA '{"acao":"chats_listar"}')"
+check "Carla é amiga da Elis mas não tem conversa ainda — lista vazia" "[]" "$(echo "$RESP_CHATS_CARLA_ANTES" | campo chats)"
+
+polaris_post TOKEN_CARLA '{"acao":"chat_privado_mandar_mensagem","destinatario_slug":"elis","texto":"Valeu pela dica!"}' > /dev/null
+RESP_CHATS_ELIS="$(polaris_post TOKEN_ELIS '{"acao":"chats_listar"}')"
+check "a Elis agora vê a conversa com a Carla"     "carla" "$(echo "$RESP_CHATS_ELIS" | campo_aninhado chats.0.slug)"
+check "1 mensagem não lida (a Elis ainda não abriu)" "1"   "$(echo "$RESP_CHATS_ELIS" | campo_aninhado chats.0.nao_lidas)"
+
+RESP_CHATS_CARLA_DEPOIS="$(polaris_post TOKEN_CARLA '{"acao":"chats_listar"}')"
+check "pro remetente (Carla), a própria mensagem não conta como não lida" "0" "$(echo "$RESP_CHATS_CARLA_DEPOIS" | campo_aninhado chats.0.nao_lidas)"
+
+echo ""
+echo "=== Quem dá pra adicionar: todo mundo, com a relação certa, sem criança ==="
+RESP_DISPONIVEIS_ANA="$(polaris_post TOKEN_ANA '{"acao":"amigos_pessoas_disponiveis"}')"
+check "a relação com o Bruno aparece como amigo" "amigo" "$(echo "$RESP_DISPONIVEIS_ANA" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["pessoas"]??[] as $p){ if($p["slug"]==="bruno"){echo $p["relacao"]; exit;}} echo "faltou";')"
+check "a relação com a Carla aparece como nenhuma" "nenhuma" "$(echo "$RESP_DISPONIVEIS_ANA" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["pessoas"]??[] as $p){ if($p["slug"]==="carla"){echo $p["relacao"]; exit;}} echo "faltou";')"
+check "a Ana mesma não aparece na própria lista" "0" "$(echo "$RESP_DISPONIVEIS_ANA" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["pessoas"]??[] as $p){ if($p["slug"]==="ana"){echo 1; exit;}} echo 0;')"
+check "o Joãozinho (conta de criança) não aparece pra ninguém adicionar" "0" "$(echo "$RESP_DISPONIVEIS_ANA" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["pessoas"]??[] as $p){ if($p["slug"]==="joaozinho"){echo 1; exit;}} echo 0;')"
+
+RESP_DISPONIVEIS_BRUNO="$(polaris_post TOKEN_BRUNO '{"acao":"amigos_pessoas_disponiveis"}')"
+check "pro Bruno, a relação com a Elis aparece como pedido recebido (ela pediu, ele não respondeu)" "pendente_recebido" "$(echo "$RESP_DISPONIVEIS_BRUNO" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["pessoas"]??[] as $p){ if($p["slug"]==="elis"){echo $p["relacao"]; exit;}} echo "faltou";')"
 
 resumo "Rede social: Feed/Stories, Amigos e Chat privado"
