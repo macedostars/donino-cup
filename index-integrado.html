@@ -313,6 +313,7 @@ const TELAS_DO_PAINEL = {
   feed:                  ["Comunidade", "Feed"],
   amigos:                ["Comunidade", "Amigos"],
   chatprivado:           ["Comunidade", "Chat privado"],
+  notificacoessociais:   ["Comunidade", "Notificações da comunidade"],
   play:                  ["Guias",    "Guias em vídeo"],
   acervo:                ["Guias",    "Acervo em domínio público"],
   minhatarefa:           ["Operação", "Minha tarefa"],
@@ -5060,6 +5061,9 @@ function ChatPrivadoThread({ T, token, comQuem, nomeContato, onVoltar }) {
   const [erro, setErro] = useState("");
   const [texto, setTexto] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const [midiaArquivo, setMidiaArquivo] = useState(null); // {previewUrl, ehVideo, nome} ou null
+  const [visualizacaoUnica, setVisualizacaoUnica] = useState(false);
+  const midiaInputRef = useRef(null);
 
   const carregar = () => {
     fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "chat_privado_historico", com_slug: comQuem }) })
@@ -5072,15 +5076,44 @@ function ChatPrivadoThread({ T, token, comQuem, nomeContato, onVoltar }) {
   };
   useEffect(() => { carregar(); }, [token, comQuem]);
 
+  // Mesmo padrão de escolherMidia no Feed: FileReader -> data URI, com o
+  // mesmo teto de 10MB que o servidor aplica (polaris_rede_social_salvar_
+  // midia) — falhar aqui na hora é melhor que mandar 10MB pela rede só
+  // pra descobrir.
+  const escolherMidia = (file) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
+      setErro("Só é possível anexar foto ou vídeo.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setErro("Arquivo muito grande (máximo 10MB).");
+      return;
+    }
+    setErro("");
+    const ehVideo = file.type.startsWith("video/");
+    const reader = new FileReader();
+    reader.onload = () => setMidiaArquivo({ previewUrl: reader.result, ehVideo, nome: file.name });
+    reader.readAsDataURL(file);
+  };
+
   const enviar = () => {
     const t = texto.trim();
-    if (!t) return;
+    if (!t && !midiaArquivo) return;
     setEnviando(true);
-    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "chat_privado_mandar_mensagem", destinatario_slug: comQuem, texto: t }) })
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({
+        acao: "chat_privado_mandar_mensagem", destinatario_slug: comQuem, texto: t,
+        midia_base64: midiaArquivo ? midiaArquivo.previewUrl : undefined,
+        visualizacao_unica: midiaArquivo ? visualizacaoUnica : undefined,
+      }),
+    })
       .then((r) => polarisJson(r))
       .then((data) => {
         if (!data.ok) { setErro(data.erro || "Não consegui mandar a mensagem."); return; }
-        setTexto("");
+        setTexto(""); setMidiaArquivo(null); setVisualizacaoUnica(false);
         carregar();
       })
       .catch((e) => setErro(e.message || "Falha ao falar com o servidor."))
@@ -5116,10 +5149,41 @@ function ChatPrivadoThread({ T, token, comQuem, nomeContato, onVoltar }) {
       <div style={{ display: "flex", flexDirection: "column", gap: T.esp.sm, marginBottom: T.esp.md }}>
         {(mensagens || []).map((m) => {
           const ehUsuario = m.autor_slug !== comQuem; // só tem 2 pessoas no fio: quem não é "comQuem" sou eu
+          // Mídia "aberta" agora: normal, ou visualização única na
+          // primeira leitura do destinatário (é a única vez que o
+          // backend devolve a URL dela — ver chat_privado_historico).
+          const midiaAbertaAgora = !m.apagada && m.midia_url;
+          // Visualização única sem URL: ou já foi vista (por quem quer
+          // que tenha sido), ou — pro remetente — ainda nem foi aberta.
+          // Nos dois casos o conteúdo nunca aparece de novo, estilo
+          // WhatsApp: o remetente só sabe "visualizada" ou "enviada",
+          // nunca reabre o que mandou.
+          const midiaUnicaFechada = !m.apagada && m.midia_visualizacao_unica && !m.midia_url;
+          const rotuloMidia = m.midia_tipo === "video" ? "Vídeo" : "Foto";
+          // Um balão só por mensagem (nunca dois empilhados): a legenda
+          // de uma mídia de visualização única fechada entra DENTRO do
+          // mesmo balão do rótulo "visualizada/enviada" — mesma regra de
+          // "um estiloBalao só" que o resto do app já segue (chat, chat
+          // privado, conversa salva).
+          const textoBalao = midiaUnicaFechada
+            ? `👁 ${rotuloMidia} ${m.midia_visualizada ? "visualizada" : "enviada — visualização única"}${m.texto ? " · " + m.texto : ""}`
+            : m.texto;
           return (
             <div key={m.id} style={{ display: "flex", flexDirection: "column", alignItems: ehUsuario ? "flex-end" : "flex-start", maxWidth: "100%" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 2, flexDirection: ehUsuario ? "row" : "row-reverse" }}>
-                <div style={{ ...estiloBalao(T, ehUsuario, { compacto: true }), whiteSpace: "pre-wrap", fontStyle: m.apagada ? "italic" : "normal", opacity: m.apagada ? 0.7 : 1 }}>{m.texto}</div>
+              <div style={{ display: "flex", alignItems: "flex-end", gap: 2, flexDirection: ehUsuario ? "row" : "row-reverse", maxWidth: "100%" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4, maxWidth: "100%" }}>
+                  {midiaAbertaAgora && (
+                    <div style={{ width: 220 }}>
+                      <MidiaPublicacao url={m.midia_url} T={T} altura={220} />
+                      {m.midia_visualizacao_unica && (
+                        <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: 2 }}>👁 Visualização única</div>
+                      )}
+                    </div>
+                  )}
+                  {textoBalao && (
+                    <div style={{ ...estiloBalao(T, ehUsuario, { compacto: true }), whiteSpace: "pre-wrap", fontStyle: (m.apagada || midiaUnicaFechada) ? "italic" : "normal", opacity: (m.apagada || midiaUnicaFechada) ? 0.7 : 1 }}>{textoBalao}</div>
+                  )}
+                </div>
                 {!m.apagada && (
                   <MenuAcoes T={T} itens={ehUsuario
                     ? [{ label: "Apagar mensagem", cor: T.errorSoft, onClick: () => apagarMensagem(m.id) }]
@@ -5138,14 +5202,37 @@ function ChatPrivadoThread({ T, token, comQuem, nomeContato, onVoltar }) {
         })}
       </div>
 
-      <div style={{ display: "flex", gap: T.esp.xs, position: "sticky", bottom: 0, background: T.panel, paddingTop: T.esp.xs }}>
-        <input value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") enviar(); }}
-          placeholder="Escreva uma mensagem…"
-          style={{ flex: 1, minWidth: 0, minHeight: ALVO, background: T.input, border: `1px solid ${T.border2}`, borderRadius: "999px", padding: "0 14px", color: T.text, fontSize: T.tam.sm, outline: "none" }} />
-        <button type="button" onClick={enviar} disabled={enviando || !texto.trim()} aria-label="Enviar"
-          style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), minHeight: ALVO, minWidth: ALVO, borderRadius: "999px", padding: 0, display: "grid", placeItems: "center" }}>
-          <IconEnviarMsg color={T.onAccent} />
-        </button>
+      <div style={{ position: "sticky", bottom: 0, background: T.panel, paddingTop: T.esp.xs }}>
+        <input ref={midiaInputRef} type="file" accept="image/*,video/*" style={{ display: "none" }}
+          onChange={(e) => { escolherMidia(e.target.files[0]); e.target.value = ""; }} />
+        {midiaArquivo && (
+          <div style={{ display: "flex", alignItems: "center", gap: T.esp.sm, marginBottom: T.esp.xs, background: T.panelAlt, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: T.esp.xs }}>
+            <div style={{ position: "relative", flex: "none" }}>
+              {midiaArquivo.ehVideo
+                ? <video src={midiaArquivo.previewUrl} style={{ width: 48, height: 48, objectFit: "cover", borderRadius: T.raio.sm, display: "block" }} muted />
+                : <img src={midiaArquivo.previewUrl} alt="" style={{ width: 48, height: 48, objectFit: "cover", borderRadius: T.raio.sm, display: "block" }} />}
+            </div>
+            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: T.tam.xs, color: T.muted3, cursor: "pointer" }}>
+              <input type="checkbox" checked={visualizacaoUnica} onChange={(e) => setVisualizacaoUnica(e.target.checked)} />
+              👁 Visualização única (some depois de aberta)
+            </label>
+            <button type="button" onClick={() => { setMidiaArquivo(null); setVisualizacaoUnica(false); }} aria-label="Remover anexo"
+              style={{ marginLeft: "auto", background: "none", border: "none", color: T.muted, cursor: "pointer" }}>✕</button>
+          </div>
+        )}
+        <div style={{ display: "flex", gap: T.esp.xs }}>
+          <button type="button" onClick={() => midiaInputRef.current && midiaInputRef.current.click()} aria-label="Anexar foto ou vídeo"
+            style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: "999px", minHeight: ALVO, minWidth: ALVO, padding: 0, color: T.muted3, cursor: "pointer", display: "grid", placeItems: "center" }}>
+            <IconAnexar color={T.muted3} />
+          </button>
+          <input value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") enviar(); }}
+            placeholder="Escreva uma mensagem…"
+            style={{ flex: 1, minWidth: 0, minHeight: ALVO, background: T.input, border: `1px solid ${T.border2}`, borderRadius: "999px", padding: "0 14px", color: T.text, fontSize: T.tam.sm, outline: "none" }} />
+          <button type="button" onClick={enviar} disabled={enviando || (!texto.trim() && !midiaArquivo)} aria-label="Enviar"
+            style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), minHeight: ALVO, minWidth: ALVO, borderRadius: "999px", padding: 0, display: "grid", placeItems: "center" }}>
+            <IconEnviarMsg color={T.onAccent} />
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -5237,6 +5324,94 @@ function ChatPrivadoView({ T, token }) {
             </div>
           </button>
         ))}
+      </div>
+    </div>
+  );
+}
+
+// Notificação de verdade da rede social (pedido do dono, 26/10/2026) —
+// separada da NotificacoesView de cima (que é o feed JSON do sistema,
+// fora da rede social). Cada linha mostra só tipo/ator/quando: o
+// CONTEÚDO (texto do post/comentário/mensagem) nunca vem aqui — é
+// mesma decisão de polaris_rede_social_notificar() no backend, pra uma
+// notificação de "mensagem nova" nunca vazar o conteúdo de uma mídia de
+// visualização única por um caminho que passa por fora da regra.
+const NOTIFICACAO_SOCIAL_TEXTO = {
+  pedido_amizade: (nome) => `${nome} te mandou um pedido de amizade`,
+  pedido_aceito: (nome) => `${nome} aceitou seu pedido de amizade`,
+  curtida: (nome) => `${nome} curtiu sua publicação`,
+  comentario: (nome) => `${nome} comentou na sua publicação`,
+  mensagem: (nome) => `${nome} te mandou uma mensagem`,
+};
+const NOTIFICACAO_SOCIAL_ICONE = { pedido_amizade: "🤝", pedido_aceito: "✅", curtida: "❤️", comentario: "💬", mensagem: "✉️" };
+
+function NotificacoesSociaisView({ T, token }) {
+  const [notificacoes, setNotificacoes] = useState(null);
+  const [naoLidas, setNaoLidas] = useState(0);
+  const [erro, setErro] = useState("");
+
+  const carregar = () => {
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "notificacoes_sociais_listar" }) })
+      .then((r) => polarisJson(r))
+      .then((data) => {
+        if (!data.ok) { setErro(data.erro || "Não consegui carregar as notificações."); return; }
+        setNotificacoes(data.notificacoes || []);
+        setNaoLidas(data.nao_lidas || 0);
+      })
+      .catch((e) => setErro(e.message || "Falha ao falar com o servidor."));
+  };
+  useEffect(() => { carregar(); }, [token]);
+
+  const marcarLida = (notificacaoId) => {
+    // Otimista: some o ponto de "não lida" na hora, sem esperar a
+    // resposta — mesma sensação do sino do resto do app.
+    setNotificacoes((atual) => (atual || []).map((n) => n.id === notificacaoId ? { ...n, lida: true } : n));
+    setNaoLidas((atual) => Math.max(0, atual - 1));
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "notificacoes_sociais_marcar_lida", notificacao_id: notificacaoId }) })
+      .catch(() => {});
+  };
+
+  const marcarTodasLidas = () => {
+    setNotificacoes((atual) => (atual || []).map((n) => ({ ...n, lida: true })));
+    setNaoLidas(0);
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "notificacoes_sociais_marcar_lida" }) })
+      .catch(() => {});
+  };
+
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", marginBottom: T.esp.md }}>
+        <div style={{ fontSize: T.tam.md, fontWeight: 700 }}>Notificações da comunidade{naoLidas > 0 ? ` (${naoLidas} não lidas)` : ""}</div>
+        {naoLidas > 0 && (
+          <button type="button" onClick={marcarTodasLidas}
+            style={{ marginLeft: "auto", background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.accentTexto, fontSize: T.tam.xs, cursor: "pointer" }}>
+            Marcar todas como lidas
+          </button>
+        )}
+      </div>
+
+      {erro && <div style={{ color: T.error, fontSize: T.tam.sm, marginBottom: T.esp.sm }}>{erro}</div>}
+      {notificacoes === null && <div style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "20px 0" }}>Carregando…</div>}
+      {notificacoes !== null && notificacoes.length === 0 && (
+        <div style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "20px 0" }}>Nenhuma notificação ainda.</div>
+      )}
+
+      <div style={{ display: "flex", flexDirection: "column", gap: T.esp.xs }}>
+        {(notificacoes || []).map((n) => {
+          const lida = !!n.lida;
+          const texto = (NOTIFICACAO_SOCIAL_TEXTO[n.tipo] || ((nome) => `${nome} fez algo na comunidade`))(n.ator_nome || n.ator_slug);
+          return (
+            <button key={n.id} type="button" onClick={() => !lida && marcarLida(n.id)}
+              style={{ display: "flex", alignItems: "center", gap: T.esp.sm, width: "100%", textAlign: "left", background: lida ? "none" : T.panelAlt, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: T.esp.sm, cursor: lida ? "default" : "pointer" }}>
+              <div style={{ fontSize: T.tam.md, flex: "none" }}>{NOTIFICACAO_SOCIAL_ICONE[n.tipo] || "🔔"}</div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: T.tam.sm, fontWeight: lida ? 400 : 600, color: T.text }}>{texto}</div>
+                <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint }}>{polarisQuando(n.criado_em)}</span>
+              </div>
+              {!lida && <div style={{ width: 8, height: 8, borderRadius: "999px", background: T.accent, flex: "none" }} />}
+            </button>
+          );
+        })}
       </div>
     </div>
   );
@@ -6864,6 +7039,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
     { grupo: "comunidade", Icon: IconFeed, nome: "Feed", detalhe: "Publicações e stories de 24h de quem você é amigo", acao: () => setVista("feed"), acaoLabel: "Ver feed" },
     { grupo: "comunidade", Icon: IconMultiusuario, nome: "Amigos", detalhe: "Pedidos recebidos e enviados, e gente nova pra adicionar", acao: () => setVista("amigos"), acaoLabel: "Ver amigos" },
     { grupo: "comunidade", Icon: IconChatPrivado, nome: "Chat privado", detalhe: "Conversa direta com cada amigo, separada do chat com o Polaris", acao: () => setVista("chatprivado"), acaoLabel: "Ver chat" },
+    { grupo: "comunidade", Icon: IconSino, nome: "Notificações da comunidade", detalhe: "Pedido de amizade, curtida, comentário e mensagem nova — tudo num só lugar", acao: () => setVista("notificacoessociais"), acaoLabel: "Ver notificações" },
     { grupo: "saldo", Icon: IconFinanceiro, nome: "Recompensas", detalhe: "Seus pontos, seu código de indicação e o resgate por saldo extra", acao: () => setVista("recompensas"), acaoLabel: "Abrir" },
     { grupo: "operacao", Icon: IconFinanceiro, nome: "Minha tarefa", detalhe: "Inicia, pausa e conclui a tarefa que você está fazendo agora", acao: () => setVista("minhatarefa"), acaoLabel: "Abrir" },
     { grupo: "nucleo", Icon: IconMultiusuario, nome: "Sobre mim", detalhe: "Opcional e privado — só você e o seu Polaris veem isso, ninguém mais", acao: abrirSobreMim, acaoLabel: "Editar" },
@@ -8254,6 +8430,9 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
         )}
         {vista === "chatprivado" && (
           <ChatPrivadoView T={T} token={token} />
+        )}
+        {vista === "notificacoessociais" && (
+          <NotificacoesSociaisView T={T} token={token} />
         )}
         {vista === "tarefasadmin" && (
           <TarefasAdminView T={T} token={token} />

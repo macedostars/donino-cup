@@ -2057,3 +2057,119 @@ Suíte inteira: 73 suítes, 0 falhas. `varredura.sh`: sem falha.
   denúncia reusado nos 3 lugares
 - [x] Suíte inteira (73) e varredura sem falha
 - [ ] Aplicar na hospedagem — ainda depende do acesso ao cPanel
+
+## 2026-10-26 — Chat: mídia + visualização única (estilo WhatsApp) + notificações reais
+
+Pedido do dono, confirmado direto no chat ("Sim é aplicar") depois de
+ver as duas propostas relayed por uma rotina agendada. Duas frentes na
+mesma rodada, de propósito: a notificação de "mensagem nova" anuncia
+uma mídia de visualização única sem revelar o conteúdo dela — é o
+mesmo princípio dos dois lados.
+
+**1. Mídia no chat privado** — `chat_privado_mandar_mensagem` passou a
+aceitar `midia_base64`, reusando `polaris_rede_social_salvar_midia()`
+sem nenhum mecanismo de upload novo (mesma whitelist de extensão,
+mesma pasta protegida por `.htaccess`). 5 colunas novas em
+`mensagens_privadas` (`midia_url`, `midia_tipo`, `visualizacao_unica`,
+`midia_consumida_em`, `apagada`), todas com `ALTER TABLE ... ADD
+COLUMN IF NOT EXISTS` além do `CREATE TABLE IF NOT EXISTS` — primeira
+vez que uma tabela JÁ existente ganha coluna nesta suíte, então
+schema.sql precisa dos dois caminhos pra continuar seguro de reaplicar
+tanto em banco novo quanto no já implantado.
+
+**2. Visualização única** — a decisão mais sensível da rodada: **o
+REMETENTE nunca vê a própria mídia de novo, nem antes do destinatário
+abrir** ("nem o remetente guarda cópia visível depois", pedido
+explícito do dono). `chat_privado_historico` nunca inclui `midia_url`
+pra quem é o autor da mensagem, em nenhum momento — não é uma janela
+de tempo que expira, é uma regra que nunca libera pro autor, ponto.
+Pro destinatário, a URL vem exatamente UMA vez: no primeiro
+`chat_privado_historico` que ele chamar depois do envio, o próprio ato
+de ler já consome (mesmo UPDATE que marca "lida", lógica adicional) —
+apaga o arquivo físico de verdade (`polaris_rede_social_apagar_
+arquivo_midia`, não só um campo no banco) e zera `midia_url`. Dali pra
+frente, os dois lados só veem "visualizada: true/false" — nunca o
+conteúdo. `apagada` substituiu o sentinel antigo `texto === ''`: com
+mídia sem legenda, texto vazio virou um estado legítimo que não é
+"apagada" nenhuma.
+
+**3. Notificação de verdade** — tabela nova `notificacoes_sociais`
+(MySQL, não o `NOTIFICACOES_FILE` em JSON do resto do monólito — a
+rede social já está inteira no MySQL, e contagem de não-lidas por
+pessoa pede índice, não reescrita de arquivo a cada curtida). Cobre
+pedido de amizade, aceite, curtida (só ao curtir, nunca ao descurtir
+nem ao curtir o próprio post), comentário e mensagem nova — 5 pontos
+de chamada em `polaris_rede_social_notificar()`. Guarda só `tipo`/
+`ator_slug`/`alvo_id`, **nunca o texto** do post/comentário/mensagem:
+é o que deixa "mensagem nova" anunciar uma mídia de visualização única
+sem vazar o conteúdo por um caminho que não passa pela regra do item
+2. Ações novas: `notificacoes_sociais_listar` (com contagem de não
+lidas) e `notificacoes_sociais_marcar_lida` (uma por `notificacao_id`,
+ou todas de uma vez sem o campo).
+
+**Dois bugs reais achados rodando a suíte, não hipotéticos:**
+- `comentario_criar` e `chat_privado_mandar_mensagem` chamavam
+  `lastInsertId()` DEPOIS de `polaris_rede_social_notificar()` — e
+  notificar() faz outro INSERT (em `notificacoes_sociais`) na MESMA
+  conexão PDO, então `lastInsertId()` voltava o id da NOTIFICAÇÃO, não
+  do comentário/mensagem que acabou de ser criado. Pego porque o teste
+  tentava apagar o próprio comentário/mensagem usando o id errado e
+  recebia "não é seu". Os dois pontos passaram a ler o id ANTES de
+  chamar notificar().
+- A limpeza do banco entre rodadas da suíte (linha 1 do script) nunca
+  zerava `notificacoes_sociais`/`bloqueios`/`denuncias` — rodar a
+  suíte mais de uma vez sem reiniciar o banco somava o lixo de
+  notificação de uma rodada com a contagem de "não lidas" da próxima
+  (achado com "esperado=1 obtido=9"). As 3 tabelas entraram na
+  limpeza.
+
+Mais um ajuste no próprio teste (não no backend): a checagem "o
+arquivo existe antes de ser consumido" pegava a URL da MESMA resposta
+que já tinha consumido a mídia (ler o histórico É o que consome) —
+sempre dava 404. Corrigido pra espiar a coluna direto no banco ANTES
+da leitura que consome, mesmo truque já usado mais abaixo no próprio
+arquivo pra apagar-com-mídia-não-vista.
+
+**Tela**: `ChatPrivadoThread` ganhou anexar foto/vídeo (mesmo padrão
+de FileReader→data URI do Feed, mesmo teto de 10MB checado no
+cliente) e o checkbox "👁 Visualização única" só quando há mídia
+anexada. Mensagens com mídia aberta mostram a imagem/vídeo de
+verdade; mídia de visualização única fechada (vista ou não) e
+qualquer legenda dela entram NO MESMO balão — de propósito, pra não
+duplicar `estiloBalao()` num segundo balão por mensagem (regra que o
+`balao_mensagem_test.sh` já cobrava pros outros 3 lugares). Entrada
+nova no menu Comunidade — "Notificações da comunidade" — com tela
+própria (`NotificacoesSociaisView`): lista com ícone por tipo, ponto
+de não-lida, marcar uma ou todas. Decisão de escopo: não coloquei
+contador de não-lidas num badge ao vivo no menu genérico de
+configurações (ele é renderizado em 2-3 lugares diferentes, incluindo
+a paleta de comando — mexer lá por uma única tela é risco maior que o
+ganho); o contador aparece dentro da própria tela de notificações.
+
+**Testado** (mesma bancada MariaDB descartável; mutação confirmada na
+checagem mais sensível — forçar `$ehDestinatario = true` faz o
+REMETENTE receber a própria mídia de visualização única, e o teste
+pega isso; e tirar uma ação da lista de bloqueio de criança faz o
+teste de bloqueio infantil falhar — os dois restaurados depois,
+suíte verde de novo): `rede_social_test.sh` 125 → 159 checks, 0
+falhas, confirmado determinístico em 2 execuções seguidas. Suíte
+inteira: 73 suítes, 0 falhas. `varredura.sh`: sem falha.
+
+**Critério de pronto:**
+- [x] Mídia no chat reusando `polaris_rede_social_salvar_midia()`,
+  sem mecanismo de upload novo
+- [x] Remetente nunca vê a própria mídia de visualização única, nem
+  antes do destinatário abrir — mutação confirmada
+- [x] Destinatário recebe a URL uma única vez; arquivo físico apagado
+  de verdade na consumação (confirmado com HTTP 200→404, não só campo
+  no banco)
+- [x] `apagada` como coluna explícita, não mais sentinel de texto vazio
+- [x] Notificação cobre pedido/aceite/curtida/comentário/mensagem,
+  nunca o conteúdo
+- [x] 2 ações novas no bloqueio de conta de criança
+- [x] 2 bugs reais de `lastInsertId()` e 1 de limpeza de teste, achados
+  e corrigidos rodando a suíte, não hipotéticos
+- [x] Tela: anexar mídia + visualização única no chat, tela de
+  notificações no menu Comunidade
+- [x] Suíte inteira (73) e varredura sem falha
+- [ ] Aplicar na hospedagem — ainda depende do acesso ao cPanel

@@ -60,11 +60,16 @@ if ! mysql_teste -e "SELECT 1;" > /dev/null 2>&1; then
   exit 1
 fi
 
-# Limpa as 5 tabelas da rede social antes de começar — o banco é
+# Limpa as tabelas da rede social antes de começar — o banco é
 # compartilhado entre execuções da suíte, ao contrário da pasta JSON
 # que cada rodada ganha nova. 'publicacoes' primeiro: curtidas e
 # comentarios têm FK ON DELETE CASCADE nela.
-mysql_teste -e "DELETE FROM publicacoes; DELETE FROM amizades; DELETE FROM mensagens_privadas;" 2>&1
+#
+# notificacoes_sociais/bloqueios/denuncias entraram aqui em 26/10/2026:
+# sem isso, "não lidas" de uma rodada soma com o lixo de notificação
+# de rodadas anteriores (bug real, pego pelo teste de contagem de não
+# lidas voltando 9 em vez de 1).
+mysql_teste -e "DELETE FROM publicacoes; DELETE FROM amizades; DELETE FROM mensagens_privadas; DELETE FROM notificacoes_sociais; DELETE FROM bloqueios; DELETE FROM denuncias;" 2>&1
 
 porta_ocupada "$PORTA" && exit 1
 FIX="$(mktemp -d)"
@@ -102,6 +107,11 @@ define('POLARIS_USERS', [
     // bate no mesmo teto de 20/60s, e o Joãozinho sozinho não cabe mais
     // nisso desde que a lista cresceu de 14 pra 22.
     'TOKEN_MARIAZINHA'=> ['slug' => 'mariazinha', 'nome' => 'Mariazinha', 'admin' => false, 'crianca' => true, 'responsavel' => 'ana'],
+    // Mais dois frescos, 26/10/2026, pra mídia+visualização única no
+    // chat e notificações: Gustavo e Helena já estão perto do teto só
+    // com o bloco anterior (bloquear/apagar/desfazer).
+    'TOKEN_LEONARDO'  => ['slug' => 'leonardo',  'nome' => 'Leonardo',  'admin' => false],
+    'TOKEN_MARINA'    => ['slug' => 'marina',    'nome' => 'Marina',    'admin' => false],
 ]);
 PHPC
 php -S "127.0.0.1:${PORTA}" -t "$FIX/public_html" > "$FIX/servidor.log" 2>&1 &
@@ -142,8 +152,45 @@ lista_tem_slug() {
   ' "$campo" "$slug"
 }
 
-echo "=== Conta de criança: nenhuma das 22 ações da rede social funciona ==="
-# Duas contas de criança, não uma: 22 chamadas seguidas no MESMO token
+campo_mensagem() {
+  # Lê um campo de UMA mensagem específica dentro de {"mensagens":[...]},
+  # achada pelo id — diferente de campo_aninhado (que é por posição), as
+  # mensagens de visualização única mudam de posição conforme o teste
+  # manda mais mensagens, e o que importa aqui é SE a chave existe, não
+  # só o valor: "AUSENTE" é a prova de que o campo foi omitido de
+  # propósito (midia_url escondida do remetente, ou já consumida).
+  local id="$1" campo="$2"
+  php -r '
+    $d = json_decode(stream_get_contents(STDIN), true);
+    foreach ($d["mensagens"] ?? [] as $m) {
+      if ((int) ($m["id"] ?? 0) === (int) $argv[1]) {
+        if (!array_key_exists($argv[2], $m)) { echo "AUSENTE"; exit; }
+        $v = $m[$argv[2]];
+        echo is_bool($v) ? ($v ? "true" : "false") : (is_scalar($v) ? $v : json_encode($v));
+        exit;
+      }
+    }
+    echo "MENSAGEM_NAO_ACHADA";
+  ' "$id" "$campo"
+}
+
+campo_notificacao() {
+  # Confere se existe uma notificação com {tipo, ator_slug} dados dentro
+  # de {"notificacoes":[...]} — devolve "1"/"0". alvo_id é opcional
+  # (string vazia = não confere).
+  local tipo="$1" ator="$2" alvo="${3:-}"
+  php -r '
+    $d = json_decode(stream_get_contents(STDIN), true);
+    foreach ($d["notificacoes"] ?? [] as $n) {
+      if (($n["tipo"] ?? null) === $argv[1] && ($n["ator_slug"] ?? null) === $argv[2]
+          && ($argv[3] === "" || (string) ($n["alvo_id"] ?? "") === $argv[3])) { echo "1"; exit; }
+    }
+    echo "0";
+  ' "$tipo" "$ator" "$alvo"
+}
+
+echo "=== Conta de criança: nenhuma das 24 ações da rede social funciona ==="
+# Duas contas de criança, não uma: 24 chamadas seguidas no MESMO token
 # bate no teto de 20/60s (polaris_checar_rate_limit) — a Mariazinha
 # pega a segunda metade da lista, sem dividir nada na metade de uma
 # chamada só.
@@ -154,7 +201,8 @@ for ACAO in post_criar story_criar curtida_alternar comentario_criar feed_listar
 done
 for ACAO in amigos_pessoas_disponiveis chat_privado_mandar_mensagem chat_privado_historico chats_listar \
             usuario_bloquear usuario_desbloquear usuario_bloqueados_listar denunciar_conteudo \
-            post_apagar comentario_apagar mensagem_apagar; do
+            post_apagar comentario_apagar mensagem_apagar \
+            notificacoes_sociais_listar notificacoes_sociais_marcar_lida; do
   RESP="$(polaris_post TOKEN_MARIAZINHA "{\"acao\":\"${ACAO}\"}")"
   check "criança bloqueada em '${ACAO}'" "Rede social não está disponível nessa conta." "$(echo "$RESP" | campo erro)"
 done
@@ -518,5 +566,129 @@ check "Helena aceitou o Gustavo de novo" "true" "$(echo "$RESP_REACEITA" | campo
 RESP_HIST_POS_REAMIZADE="$(polaris_post TOKEN_HELENA '{"acao":"chat_privado_historico","com_slug":"gustavo"}')"
 check "o histórico antigo reaparece inteiro — nada foi perdido, só ficou inacessível" "true" "$(echo "$RESP_HIST_POS_REAMIZADE" | campo ok)"
 check "e a mensagem de antes do desfazer continua lá" "1" "$(echo "$RESP_HIST_POS_REAMIZADE" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo count($d["mensagens"]??[]) >= 1 ? 1 : 0;')"
+
+echo ""
+echo "=== Notificações de verdade: pedido de amizade e aceite ==="
+# Leonardo e Marina, não Gustavo/Helena — o bloco acima já deixou os
+# dois perto do teto de 20 req/60s.
+RESP_PEDE_LM="$(polaris_post TOKEN_LEONARDO '{"acao":"amigo_solicitar","destinatario_slug":"marina"}')"
+check "Leonardo pediu amizade à Marina" "pendente" "$(echo "$RESP_PEDE_LM" | campo status)"
+RESP_NOTIF_MARINA_1="$(polaris_post TOKEN_MARINA '{"acao":"notificacoes_sociais_listar"}')"
+check "a Marina tem notificação de pedido de amizade" "1" "$(echo "$RESP_NOTIF_MARINA_1" | campo_notificacao pedido_amizade leonardo)"
+check "e está contada em não lidas" "1" "$(echo "$RESP_NOTIF_MARINA_1" | campo nao_lidas)"
+
+RESP_ACEITA_LM="$(polaris_post TOKEN_MARINA '{"acao":"amigo_aceitar","solicitante_slug":"leonardo"}')"
+check "Marina aceitou" "true" "$(echo "$RESP_ACEITA_LM" | campo ok)"
+RESP_NOTIF_LEONARDO_1="$(polaris_post TOKEN_LEONARDO '{"acao":"notificacoes_sociais_listar"}')"
+check "o Leonardo é notificado do aceite" "1" "$(echo "$RESP_NOTIF_LEONARDO_1" | campo_notificacao pedido_aceito marina)"
+
+echo ""
+echo "=== Marcar como lida: uma por vez, ou todas de uma vez ==="
+ID_NOTIF_PEDIDO="$(echo "$RESP_NOTIF_MARINA_1" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["notificacoes"]??[] as $n){ if($n["tipo"]==="pedido_amizade"){echo $n["id"]; exit;}} echo 0;')"
+polaris_post TOKEN_MARINA "{\"acao\":\"notificacoes_sociais_marcar_lida\",\"notificacao_id\":${ID_NOTIF_PEDIDO}}" > /dev/null
+RESP_NOTIF_MARINA_2="$(polaris_post TOKEN_MARINA '{"acao":"notificacoes_sociais_listar"}')"
+check "marcar uma específica zera as não lidas (só tinha essa)" "0" "$(echo "$RESP_NOTIF_MARINA_2" | campo nao_lidas)"
+
+echo ""
+echo "=== Notificações: curtida (só ao curtir), comentário, e nunca em si mesmo ==="
+RESP_POST_LEONARDO="$(polaris_post TOKEN_LEONARDO '{"acao":"post_criar","texto":"Post do Leonardo"}')"
+ID_POST_LEONARDO="$(echo "$RESP_POST_LEONARDO" | campo publicacao_id)"
+
+polaris_post TOKEN_MARINA "{\"acao\":\"curtida_alternar\",\"publicacao_id\":\"${ID_POST_LEONARDO}\"}" > /dev/null
+RESP_NOTIF_LEONARDO_2="$(polaris_post TOKEN_LEONARDO '{"acao":"notificacoes_sociais_listar"}')"
+check "curtir notifica o autor" "1" "$(echo "$RESP_NOTIF_LEONARDO_2" | campo_notificacao curtida marina "$ID_POST_LEONARDO")"
+
+polaris_post TOKEN_MARINA "{\"acao\":\"curtida_alternar\",\"publicacao_id\":\"${ID_POST_LEONARDO}\"}" > /dev/null
+RESP_NOTIF_LEONARDO_3="$(polaris_post TOKEN_LEONARDO '{"acao":"notificacoes_sociais_listar"}')"
+check "descurtir NÃO soma notificação nova (continua só 1 curtida)" "1" "$(echo "$RESP_NOTIF_LEONARDO_3" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo count(array_filter($d["notificacoes"]??[], fn($n)=>$n["tipo"]==="curtida"));')"
+
+polaris_post TOKEN_LEONARDO "{\"acao\":\"curtida_alternar\",\"publicacao_id\":\"${ID_POST_LEONARDO}\"}" > /dev/null
+RESP_NOTIF_LEONARDO_4="$(polaris_post TOKEN_LEONARDO '{"acao":"notificacoes_sociais_listar"}')"
+check "curtir o PRÓPRIO post não notifica ninguém (continua só 1 curtida)" "1" "$(echo "$RESP_NOTIF_LEONARDO_4" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo count(array_filter($d["notificacoes"]??[], fn($n)=>$n["tipo"]==="curtida"));')"
+
+polaris_post TOKEN_MARINA "{\"acao\":\"comentario_criar\",\"publicacao_id\":\"${ID_POST_LEONARDO}\",\"texto\":\"Legal!\"}" > /dev/null
+RESP_NOTIF_LEONARDO_5="$(polaris_post TOKEN_LEONARDO '{"acao":"notificacoes_sociais_listar"}')"
+check "comentar notifica o autor" "1" "$(echo "$RESP_NOTIF_LEONARDO_5" | campo_notificacao comentario marina "$ID_POST_LEONARDO")"
+
+echo ""
+echo "=== Chat: mídia normal (sempre visível, não consome) ==="
+PNG_1X1="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQAAAAA3bvkPAAAACklEQVR4AWMAAQAABQABDQottAAAAABJRU5ErkJggg=="
+RESP_MSG_FOTO_NORMAL="$(polaris_post TOKEN_LEONARDO "{\"acao\":\"chat_privado_mandar_mensagem\",\"destinatario_slug\":\"marina\",\"midia_base64\":\"data:image/png;base64,${PNG_1X1}\"}")"
+check "mensagem só de mídia (sem texto) é aceita" "true" "$(echo "$RESP_MSG_FOTO_NORMAL" | campo ok)"
+ID_MSG_FOTO_NORMAL="$(echo "$RESP_MSG_FOTO_NORMAL" | campo mensagem_id)"
+
+RESP_NOTIF_MARINA_3="$(polaris_post TOKEN_MARINA '{"acao":"notificacoes_sociais_listar"}')"
+check "mensagem (com mídia) notifica a destinatária" "1" "$(echo "$RESP_NOTIF_MARINA_3" | campo_notificacao mensagem leonardo)"
+
+RESP_HIST_FOTO_1="$(polaris_post TOKEN_MARINA '{"acao":"chat_privado_historico","com_slug":"leonardo"}')"
+check "a Marina vê a URL da foto normal" "1" "$(echo "$RESP_HIST_FOTO_1" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["mensagens"]??[] as $m){ if($m["id"]=='"${ID_MSG_FOTO_NORMAL}"'){echo !empty($m["midia_url"])?1:0; exit;}} echo 0;')"
+RESP_HIST_FOTO_2="$(polaris_post TOKEN_MARINA '{"acao":"chat_privado_historico","com_slug":"leonardo"}')"
+check "reabrir de novo — mídia normal NÃO se consome, continua lá" "1" "$(echo "$RESP_HIST_FOTO_2" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["mensagens"]??[] as $m){ if($m["id"]=='"${ID_MSG_FOTO_NORMAL}"'){echo !empty($m["midia_url"])?1:0; exit;}} echo 0;')"
+RESP_CHATS_MARINA_FOTO="$(polaris_post TOKEN_MARINA '{"acao":"chats_listar"}')"
+check "a prévia da lista mostra '📷 Foto'" "📷 Foto" "$(echo "$RESP_CHATS_MARINA_FOTO" | campo_aninhado chats.0.ultima_mensagem)"
+
+echo ""
+echo "=== Chat: visualização única — consome na primeira leitura do DESTINATÁRIO ==="
+RESP_MSG_UNICA="$(polaris_post TOKEN_LEONARDO "{\"acao\":\"chat_privado_mandar_mensagem\",\"destinatario_slug\":\"marina\",\"midia_base64\":\"data:image/png;base64,${PNG_1X1}\",\"visualizacao_unica\":true}")"
+check "mensagem de visualização única é aceita" "true" "$(echo "$RESP_MSG_UNICA" | campo ok)"
+ID_MSG_UNICA="$(echo "$RESP_MSG_UNICA" | campo mensagem_id)"
+
+RESP_CHATS_LEONARDO_PREV="$(polaris_post TOKEN_LEONARDO '{"acao":"chats_listar"}')"
+check "prévia mostra 'visualização única' pros dois lados, antes de abrir" "📷 Foto · visualização única" "$(echo "$RESP_CHATS_LEONARDO_PREV" | campo_aninhado chats.0.ultima_mensagem)"
+
+RESP_HIST_LEONARDO_ANTES="$(polaris_post TOKEN_LEONARDO '{"acao":"chat_privado_historico","com_slug":"marina"}')"
+check "o REMETENTE nunca vê a própria mídia de visualização única, nem antes da Marina abrir" "AUSENTE" "$(echo "$RESP_HIST_LEONARDO_ANTES" | campo_mensagem "$ID_MSG_UNICA" midia_url)"
+check "mas sabe que é de visualização única" "true" "$(echo "$RESP_HIST_LEONARDO_ANTES" | campo_mensagem "$ID_MSG_UNICA" midia_visualizacao_unica)"
+check "e que ainda não foi vista" "false" "$(echo "$RESP_HIST_LEONARDO_ANTES" | campo_mensagem "$ID_MSG_UNICA" midia_visualizada)"
+
+# O peek direto no banco tem que vir ANTES da primeira leitura da Marina:
+# ler o histórico É o que consome (apaga o arquivo) — pegar a URL da
+# PRÓPRIA resposta que consumiu e só então checar o disco sempre dá 404,
+# porque o apagamento já aconteceu dentro dessa mesma chamada. Mesmo
+# truque de CAMINHO_ARQUIVO_2 mais abaixo: espiar a coluna antes de
+# disparar a ação que a esvazia.
+CAMINHO_ARQUIVO_UNICO="$(mysql_teste -N -e "SELECT midia_url FROM mensagens_privadas WHERE id = ${ID_MSG_UNICA};" | sed -E 's#https?://[^/]+/##')"
+STATUS_ANTES_CONSUMO="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/${CAMINHO_ARQUIVO_UNICO}")"
+check "o arquivo existe de verdade no disco antes de ser consumido" "200" "$STATUS_ANTES_CONSUMO"
+
+RESP_HIST_MARINA_PRIMEIRA="$(polaris_post TOKEN_MARINA '{"acao":"chat_privado_historico","com_slug":"leonardo"}')"
+URL_MIDIA_UNICA="$(echo "$RESP_HIST_MARINA_PRIMEIRA" | campo_mensagem "$ID_MSG_UNICA" midia_url)"
+check "a Marina vê a mídia na PRIMEIRA leitura (é a vez dela)" "1" "$([ -n "$URL_MIDIA_UNICA" ] && [ "$URL_MIDIA_UNICA" != "AUSENTE" ] && echo 1 || echo 0)"
+
+RESP_HIST_MARINA_SEGUNDA="$(polaris_post TOKEN_MARINA '{"acao":"chat_privado_historico","com_slug":"leonardo"}')"
+check "reabrir de novo — a mídia já não está mais lá (consumida na primeira vez)" "AUSENTE" "$(echo "$RESP_HIST_MARINA_SEGUNDA" | campo_mensagem "$ID_MSG_UNICA" midia_url)"
+check "e o status agora é 'visualizada: true'" "true" "$(echo "$RESP_HIST_MARINA_SEGUNDA" | campo_mensagem "$ID_MSG_UNICA" midia_visualizada)"
+STATUS_DEPOIS_CONSUMO="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/${CAMINHO_ARQUIVO_UNICO}")"
+check "o arquivo físico realmente sumiu do disco (404), não só o campo no banco" "404" "$STATUS_DEPOIS_CONSUMO"
+
+RESP_HIST_LEONARDO_DEPOIS="$(polaris_post TOKEN_LEONARDO '{"acao":"chat_privado_historico","com_slug":"marina"}')"
+check "o remetente, depois de consumida, só sabe que FOI vista — nunca reabre o conteúdo" "true" "$(echo "$RESP_HIST_LEONARDO_DEPOIS" | campo_mensagem "$ID_MSG_UNICA" midia_visualizada)"
+check "e continua sem a URL" "AUSENTE" "$(echo "$RESP_HIST_LEONARDO_DEPOIS" | campo_mensagem "$ID_MSG_UNICA" midia_url)"
+
+RESP_CHATS_MARINA_DEPOIS="$(polaris_post TOKEN_MARINA '{"acao":"chats_listar"}')"
+check "a prévia da lista agora diz 'Foto visualizada'" "📷 Foto visualizada" "$(echo "$RESP_CHATS_MARINA_DEPOIS" | campo_aninhado chats.0.ultima_mensagem)"
+
+echo ""
+echo "=== Chat: apagar mensagem com mídia única ainda não vista também apaga o arquivo ==="
+RESP_MSG_UNICA_2="$(polaris_post TOKEN_LEONARDO "{\"acao\":\"chat_privado_mandar_mensagem\",\"destinatario_slug\":\"marina\",\"midia_base64\":\"data:image/png;base64,${PNG_1X1}\",\"visualizacao_unica\":true}")"
+ID_MSG_UNICA_2="$(echo "$RESP_MSG_UNICA_2" | campo mensagem_id)"
+RESP_HIST_PRA_PEGAR_URL="$(polaris_post TOKEN_LEONARDO '{"acao":"chat_privado_historico","com_slug":"marina"}')"
+# O remetente não vê a URL (correto) — pega ela direto do banco de teste, só pra montar o caminho do arquivo nesta checagem.
+CAMINHO_ARQUIVO_2="$(mysql_teste -N -e "SELECT midia_url FROM mensagens_privadas WHERE id = ${ID_MSG_UNICA_2};" | sed -E 's#https?://[^/]+/##')"
+polaris_post TOKEN_LEONARDO "{\"acao\":\"mensagem_apagar\",\"mensagem_id\":${ID_MSG_UNICA_2}}" > /dev/null
+STATUS_APOS_APAGAR="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/${CAMINHO_ARQUIVO_2}")"
+check "apagar a mensagem apaga o arquivo da mídia única que ninguém tinha visto ainda" "404" "$STATUS_APOS_APAGAR"
+RESP_HIST_APOS_APAGAR="$(polaris_post TOKEN_MARINA '{"acao":"chat_privado_historico","com_slug":"leonardo"}')"
+check "pra Marina, a mensagem apagada vira 'Mensagem apagada', nunca mostrou a mídia" "Mensagem apagada" "$(echo "$RESP_HIST_APOS_APAGAR" | campo_mensagem "$ID_MSG_UNICA_2" texto)"
+
+echo ""
+echo "=== Chat: vídeo também funciona, não só foto ==="
+VIDEO_FAKE="$(printf 'bytes de video fake' | base64 -w0)"
+RESP_MSG_VIDEO="$(polaris_post TOKEN_LEONARDO "{\"acao\":\"chat_privado_mandar_mensagem\",\"destinatario_slug\":\"marina\",\"midia_base64\":\"data:video/mp4;base64,${VIDEO_FAKE}\"}")"
+ID_MSG_VIDEO="$(echo "$RESP_MSG_VIDEO" | campo mensagem_id)"
+RESP_HIST_VIDEO="$(polaris_post TOKEN_MARINA '{"acao":"chat_privado_historico","com_slug":"leonardo"}')"
+check "o tipo da mídia é 'video', não 'foto'" "video" "$(echo "$RESP_HIST_VIDEO" | campo_mensagem "$ID_MSG_VIDEO" midia_tipo)"
+RESP_CHATS_MARINA_VIDEO="$(polaris_post TOKEN_MARINA '{"acao":"chats_listar"}')"
+check "a prévia da lista mostra '🎥 Vídeo'" "🎥 Vídeo" "$(echo "$RESP_CHATS_MARINA_VIDEO" | campo_aninhado chats.0.ultima_mensagem)"
 
 resumo "Rede social: Feed/Stories, Amigos e Chat privado"

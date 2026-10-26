@@ -280,7 +280,59 @@ CREATE TABLE IF NOT EXISTS mensagens_privadas (
     texto TEXT NOT NULL,
     criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     lida_em DATETIME DEFAULT NULL,
+
+    -- Pedido do dono, 26/10/2026 (mídia no chat + visualização única,
+    -- estilo WhatsApp). midia_tipo sobrevive mesmo depois que
+    -- midia_url é zerada na consumação — é só pra "Foto visualizada"
+    -- continuar dizendo "Foto" e não um genérico "Mídia".
+    midia_url VARCHAR(500) DEFAULT NULL,
+    midia_tipo ENUM('foto','video') DEFAULT NULL,
+    visualizacao_unica BOOLEAN NOT NULL DEFAULT FALSE,
+    midia_consumida_em DATETIME DEFAULT NULL,
+
+    -- 'apagada' troca o sentinel antigo de "texto = ''" (da rodada de
+    -- mensagem_apagar em 26/10/2026): aquele sentinel parava de ser
+    -- seguro no dia em que uma mensagem passou a poder ter mídia SEM
+    -- legenda — texto vazio virou um estado legítimo e não mais sinal
+    -- exclusivo de "apagada". Ver polaris.php.
+    apagada BOOLEAN NOT NULL DEFAULT FALSE,
+
     INDEX idx_chat (chat_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- mensagens_privadas já existia (rede social, 25/10/2026) ANTES das 5
+-- colunas acima — CREATE TABLE IF NOT EXISTS não adiciona coluna a
+-- tabela que já existe, só cria a tabela inteira quando ela não existe.
+-- Os ALTER abaixo são o que de fato aplica as colunas novas num banco
+-- que já tinha a tabela (produção incluída); em banco novo, viram
+-- no-op porque o CREATE já criou tudo com elas.
+ALTER TABLE mensagens_privadas ADD COLUMN IF NOT EXISTS midia_url VARCHAR(500) DEFAULT NULL;
+ALTER TABLE mensagens_privadas ADD COLUMN IF NOT EXISTS midia_tipo ENUM('foto','video') DEFAULT NULL;
+ALTER TABLE mensagens_privadas ADD COLUMN IF NOT EXISTS visualizacao_unica BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE mensagens_privadas ADD COLUMN IF NOT EXISTS midia_consumida_em DATETIME DEFAULT NULL;
+ALTER TABLE mensagens_privadas ADD COLUMN IF NOT EXISTS apagada BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Notificações de verdade pra rede social — pedido do dono, 26/10/2026.
+-- Tabela própria, não o NOTIFICACOES_FILE (JSON) que o resto do
+-- monólito usa: a rede social inteira já mora no MySQL (mesma decisão
+-- de bloqueios/denuncias), e aqui precisa de contagem de não lidas por
+-- pessoa toda hora que o Feed/Amigos/Chat abre — índice de banco é
+-- barato pra isso, abrir e reescrever um arquivo JSON a cada
+-- curtida/comentário/mensagem não seria.
+CREATE TABLE IF NOT EXISTS notificacoes_sociais (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    destinatario_slug VARCHAR(64) NOT NULL,
+    tipo ENUM('pedido_amizade','pedido_aceito','curtida','comentario','mensagem') NOT NULL,
+    ator_slug VARCHAR(64) NOT NULL,
+
+    -- alvo_id muda de formato com o tipo (publicacao_id pra curtida/
+    -- comentario, chat_id pra mensagem, NULL pra pedido_amizade/
+    -- pedido_aceito — a pessoa já é o ator) — mesma razão de
+    -- denuncias.alvo_id ser VARCHAR.
+    alvo_id VARCHAR(64) DEFAULT NULL,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    lida_em DATETIME DEFAULT NULL,
+    INDEX idx_destinatario (destinatario_slug, lida_em)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Pedido do dono, 26/10/2026 (via rotina agendada, confirmado por ele
