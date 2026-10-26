@@ -234,6 +234,10 @@ if (!defined('MIDIAS_SOCIAIS_DIR')) define('MIDIAS_SOCIAIS_DIR', __DIR__ . '/../
 // com margem pro JSON em volta (texto do post, aspas, chaves) ainda
 // sobrar dentro dos 15MB.
 if (!defined('TAMANHO_MAX_MIDIA_SOCIAL')) define('TAMANHO_MAX_MIDIA_SOCIAL', 10 * 1024 * 1024);
+// Tamanho de página da paginação por cursor (feed_listar e
+// notificacoes_sociais_listar, pedido do dono, 26/10/2026) — ver
+// comentário maior perto de feed_listar.
+if (!defined('POLARIS_REDE_SOCIAL_PAGINA')) define('POLARIS_REDE_SOCIAL_PAGINA', 20);
 // Achado testando o item 3 (mecanismo de nível por ação): definido bem
 // mais abaixo no arquivo (perto de onde as ações de livros vivem), mas
 // polaris_ler_livros() já era chamada por 'ver_metricas' (mais acima,
@@ -8139,6 +8143,109 @@ if (($body['acao'] ?? '') === 'master_excluir_conta') {
             $stUsu->execute([$slugExcluir]);
             if ($stUsu->rowCount() > 0) $removidoEx[] = 'espelho de identidade do Core';
         } catch (Throwable $eCore) { /* Core nao instalado nesta base */ }
+
+        // Rede social (pedido do dono, 26/10/2026 — LGPD): mesma pasta
+        // opcional do 'usuarios' acima, pra nao quebrar num ambiente que
+        // ainda nao rodou o schema.sql com as tabelas da rede social.
+        //
+        // Regra de ouro, repetida nos 8 pontos abaixo: conteudo que SO a
+        // pessoa excluida tem (post proprio, curtida/comentario em post
+        // de outro, amizade, bloqueio) e DELETE de verdade. Conteudo que
+        // mora numa conversa/notificacao de OUTRA pessoa que continua
+        // existindo (mensagem que ela mandou, notificacao onde ela foi
+        // quem agiu) e ANONIMIZADO em vez de apagado — autor_slug/
+        // ator_slug vira o sentinel 'conta-apagada', mas a LINHA fica,
+        // exatamente pelo motivo que o pedido apontou: apagar a linha
+        // deixaria a conversa do OUTRO lado com um buraco no meio (ele
+        // via aquela mensagem, agora ela so some sem explicacao) — e e
+        // o MESMO raciocinio que ja levou mensagem_apagar (rodada
+        // anterior) a ser soft delete em vez de DELETE. Denuncia e o
+        // unico caso que fica de pe mesmo quando a pessoa excluida e o
+        // ALVO: e registro de moderacao (interesse legitimo de guardar
+        // historico de conduta), nao conteudo dela.
+        try {
+            $SENTINEL_CONTA_APAGADA = 'conta-apagada';
+
+            // 1. Posts/stories proprios: DELETE de verdade. Curtidas e
+            // comentarios de QUALQUER pessoa nesses posts somem junto
+            // pela FK ON DELETE CASCADE do schema (mesmo comportamento
+            // que post_apagar ja tem hoje).
+            $stPostsEx = $pdoEx->prepare('DELETE FROM publicacoes WHERE autor_slug = ?');
+            $stPostsEx->execute([$slugExcluir]);
+            if ($stPostsEx->rowCount() > 0) $removidoEx[] = 'publicacoes e stories (' . $stPostsEx->rowCount() . ')';
+
+            // 2 e 3. Curtidas/comentarios que ELA fez em posts de OUTRAS
+            // pessoas (que continuam existindo) — DELETE, mesma regra de
+            // curtida_alternar/comentario_apagar: sem texto pra proteger
+            // do lado de quem recebeu (curtida nao tem texto nenhum, e
+            // comentario apagado pelo proprio autor ja some sem deixar
+            // rastro hoje).
+            $stCurtidasEx = $pdoEx->prepare('DELETE FROM curtidas WHERE autor_slug = ?');
+            $stCurtidasEx->execute([$slugExcluir]);
+            if ($stCurtidasEx->rowCount() > 0) $removidoEx[] = 'curtidas em posts de outros (' . $stCurtidasEx->rowCount() . ')';
+            $stComentEx = $pdoEx->prepare('DELETE FROM comentarios WHERE autor_slug = ?');
+            $stComentEx->execute([$slugExcluir]);
+            if ($stComentEx->rowCount() > 0) $removidoEx[] = 'comentarios em posts de outros (' . $stComentEx->rowCount() . ')';
+
+            // 4. Amizades (pedidos pendentes ou aceitos): DELETE — sem
+            // sentido manter um vinculo com quem nao existe mais, e sem
+            // conteudo nenhum pra proteger do lado do outro.
+            $stAmizEx = $pdoEx->prepare('DELETE FROM amizades WHERE solicitante_slug = ? OR destinatario_slug = ?');
+            $stAmizEx->execute([$slugExcluir, $slugExcluir]);
+            if ($stAmizEx->rowCount() > 0) $removidoEx[] = 'amizades (' . $stAmizEx->rowCount() . ')';
+
+            // 5. Mensagens que ELA mandou: soft delete, reusando as
+            // MESMAS colunas de mensagem_apagar (apagada/texto/midia_url)
+            // — quem recebeu continua vendo "Mensagem apagada" no lugar,
+            // nao um buraco. Midia nao consumida (visualizacao unica ou
+            // nao) e apagada do disco de verdade primeiro, com o mesmo
+            // helper que mensagem_apagar ja usa.
+            $stAcharMidiasEx = $pdoEx->prepare('SELECT midia_url FROM mensagens_privadas WHERE autor_slug = ? AND midia_url IS NOT NULL');
+            $stAcharMidiasEx->execute([$slugExcluir]);
+            $bytesMidiasEx = 0;
+            foreach ($stAcharMidiasEx->fetchAll() as $linhaMidiaEx) {
+                $caminhoMidiaEx = MIDIAS_SOCIAIS_DIR . '/' . basename((string) $linhaMidiaEx['midia_url']);
+                if (is_file($caminhoMidiaEx)) $bytesMidiasEx += (int) @filesize($caminhoMidiaEx);
+                polaris_rede_social_apagar_arquivo_midia($linhaMidiaEx['midia_url']);
+            }
+            $stMsgsEx = $pdoEx->prepare(
+                "UPDATE mensagens_privadas SET apagada = 1, texto = '', midia_url = NULL, autor_slug = ?
+                 WHERE autor_slug = ?"
+            );
+            $stMsgsEx->execute([$SENTINEL_CONTA_APAGADA, $slugExcluir]);
+            if ($stMsgsEx->rowCount() > 0) {
+                $removidoEx[] = 'mensagens enviadas, anonimizadas (' . $stMsgsEx->rowCount() . ')';
+                $bytesEx += $bytesMidiasEx;
+            }
+
+            // 6. Bloqueios nos dois sentidos: DELETE — vinculo de
+            // seguranca sem sentido contra quem nao existe mais.
+            $stBloqEx = $pdoEx->prepare('DELETE FROM bloqueios WHERE bloqueador_slug = ? OR bloqueado_slug = ?');
+            $stBloqEx->execute([$slugExcluir, $slugExcluir]);
+            if ($stBloqEx->rowCount() > 0) $removidoEx[] = 'bloqueios (' . $stBloqEx->rowCount() . ')';
+
+            // 7. Denuncias: NUNCA apagadas por exclusao de conta — ficam
+            // de pe mesmo quando a pessoa excluida e o ALVO (tipo_alvo
+            // 'pessoa', alvo_id = slug dela), porque sao registro de
+            // moderacao sobre conduta passada, nao conteudo da pessoa.
+            // Só a identidade de quem DENUNCIOU e anonimizada, quando a
+            // pessoa excluida foi quem denunciou.
+            $stDenunEx = $pdoEx->prepare('UPDATE denuncias SET denunciante_slug = ? WHERE denunciante_slug = ?');
+            $stDenunEx->execute([$SENTINEL_CONTA_APAGADA, $slugExcluir]);
+            if ($stDenunEx->rowCount() > 0) $removidoEx[] = 'identidade de quem denunciou, anonimizada (' . $stDenunEx->rowCount() . ')';
+
+            // 8. Notificacoes: as que seriam ENTREGUES a ela (destinatario)
+            // nao tem mais pra quem ir — DELETE. As que ela gerou pra
+            // OUTRA pessoa (ator — curtiu/comentou/mandou mensagem) ficam,
+            // anonimizadas, pelo mesmo motivo do item 5: nao sumir sem
+            // explicacao do historico de quem recebeu a notificacao.
+            $stNotifDestEx = $pdoEx->prepare('DELETE FROM notificacoes_sociais WHERE destinatario_slug = ?');
+            $stNotifDestEx->execute([$slugExcluir]);
+            if ($stNotifDestEx->rowCount() > 0) $removidoEx[] = 'notificacoes recebidas (' . $stNotifDestEx->rowCount() . ')';
+            $stNotifAtorEx = $pdoEx->prepare('UPDATE notificacoes_sociais SET ator_slug = ? WHERE ator_slug = ?');
+            $stNotifAtorEx->execute([$SENTINEL_CONTA_APAGADA, $slugExcluir]);
+            if ($stNotifAtorEx->rowCount() > 0) $removidoEx[] = 'notificacoes geradas por ela, anonimizadas (' . $stNotifAtorEx->rowCount() . ')';
+        } catch (Throwable $eRedeSocial) { /* rede social nao instalada nesta base (schema.sql antigo) */ }
     } catch (Throwable $eEx) {
         $falhasEx[] = 'banco de dados (' . $eEx->getMessage() . ')';
     }
@@ -8266,6 +8373,36 @@ if ($currentUserIsCrianca && in_array($acaoSolicitada, [
     exit;
 }
 
+// Limite de taxa pra postar/comentar/curtir/pedir amizade (pedido do
+// dono, 26/10/2026) — reusa polaris_checar_rate_limit()/RATE_LIMIT_FILE
+// que já existia (aplicado globalmente a TODA ação, 20 req/60s por
+// pessoa, lá no topo do arquivo), em vez de inventar um mecanismo
+// novo. A diferença é a CHAVE: aqui a chave é "slug:acao" (ou um nome
+// de categoria quando duas ações compartilham o mesmo risco — post e
+// story são a mesma categoria "publicar"), não só "slug" — pra um
+// flood de curtidas não gastar a cota de quem só quer postar, e
+// vice-versa. Os números abaixo são bem mais generosos que o teto
+// global (que já filtra abuso pesado); a ideia aqui é pegar flood
+// automatizado numa ação específica sem incomodar uso humano normal
+// (alguém passando o dedo rápido curtindo vários posts, por exemplo).
+// 'postar' inclui post_criar E story_criar na MESMA cota — as duas são
+// "publicar conteúdo", mesmo risco de flood.
+$POLARIS_LIMITES_REDE_SOCIAL = [
+    'post_criar'       => ['categoria' => 'publicar',       'max' => 5],
+    'story_criar'      => ['categoria' => 'publicar',       'max' => 5],
+    'comentario_criar' => ['categoria' => 'comentar',       'max' => 15],
+    'curtida_alternar' => ['categoria' => 'curtir',         'max' => 30],
+    'amigo_solicitar'  => ['categoria' => 'pedir_amizade',  'max' => 10],
+];
+if (isset($POLARIS_LIMITES_REDE_SOCIAL[$acaoSolicitada])) {
+    $limiteRedeSocial = $POLARIS_LIMITES_REDE_SOCIAL[$acaoSolicitada];
+    if (!polaris_checar_rate_limit($currentUserSlug . ':' . $limiteRedeSocial['categoria'], $limiteRedeSocial['max'], 60)) {
+        http_response_code(429);
+        echo json_encode(['ok' => false, 'erro' => 'Muitas requisições. Aguarde um momento.']);
+        exit;
+    }
+}
+
 function polaris_rede_social_pub_id() {
     return 'pub_' . uniqid('', true);
 }
@@ -8279,6 +8416,40 @@ function polaris_rede_social_pub_id() {
 // abaixo; qualquer coisa fora dela é arquivo invalido, não um .php
 // disfarçado. Devolve a URL pública, ou null se o arquivo for inválido,
 // grande demais ou de um tipo fora da lista.
+// Compressão de upload (pedido do dono, 26/10/2026) — só JPEG, só se o
+// GD estiver disponível (feature detection: ambiente sem GD continua
+// funcionando igual, só sem o corte de tamanho — nunca falha o upload
+// por falta da extensão). PNG/WebP ficam de fora de propósito: GD
+// recodificaria os dois como JPEG e apagaria o canal alfa sem avisar
+// se tivessem transparência. GIF fica de fora porque pode ser
+// animado — imagecreatefromstring() só lê o primeiro quadro, então
+// "comprimir" um GIF animado congelaria a animação sem avisar. JPEG é
+// o único dos 3 formatos de foto sem esse risco, e é também o que
+// mais pesa na prática: é o formato padrão de câmera de celular, onde
+// uma foto só já nasce entre 3-8MB antes de qualquer coisa.
+// Vídeo fica de fora nesta rodada: o projeto já usa ffmpeg (Polaris
+// Play), mas comprimir vídeo é pesado de CPU e lento o bastante pra
+// arriscar timeout numa hospedagem compartilhada — fica documentado
+// como próximo passo, não como esquecimento.
+function polaris_rede_social_comprimir_imagem($bytes, $extensao) {
+    if ($extensao !== 'jpg' || !extension_loaded('gd')) return $bytes;
+    $imagem = @imagecreatefromstring($bytes);
+    if ($imagem === false) return $bytes;
+    $maxLado = 1600;
+    $larguraOriginal = imagesx($imagem);
+    $alturaOriginal = imagesy($imagem);
+    if (max($larguraOriginal, $alturaOriginal) > $maxLado) {
+        $fator = $maxLado / max($larguraOriginal, $alturaOriginal);
+        $redimensionada = imagescale($imagem, (int) round($larguraOriginal * $fator), (int) round($alturaOriginal * $fator));
+        if ($redimensionada !== false) { imagedestroy($imagem); $imagem = $redimensionada; }
+    }
+    ob_start();
+    $salvouJpeg = imagejpeg($imagem, null, 82);
+    $bytesComprimidos = ob_get_clean();
+    imagedestroy($imagem);
+    return ($salvouJpeg && $bytesComprimidos !== false && $bytesComprimidos !== '') ? $bytesComprimidos : $bytes;
+}
+
 function polaris_rede_social_salvar_midia($dataUri, $slugAutor) {
     if (!preg_match('/^data:(image|video)\/([a-zA-Z0-9.+-]+);base64,/', (string) $dataUri, $m)) {
         return null;
@@ -8293,6 +8464,7 @@ function polaris_rede_social_salvar_midia($dataUri, $slugAutor) {
     $bytes = base64_decode(substr($dataUri, strpos($dataUri, ',') + 1), true);
     if ($bytes === false || $bytes === '') return null;
     if (strlen($bytes) > TAMANHO_MAX_MIDIA_SOCIAL) return null;
+    $bytes = polaris_rede_social_comprimir_imagem($bytes, $extensao);
 
     if (!is_dir(MIDIAS_SOCIAIS_DIR)) {
         @mkdir(MIDIAS_SOCIAIS_DIR, 0755, true);
@@ -8475,18 +8647,42 @@ if ($acaoSolicitada === 'story_criar') {
 // bloqueado sai de polaris_rede_social_amigos_aceitos() na mesma
 // consulta que já existia, sem código novo. E quem nunca foi amigo já
 // não entrava no feed de ninguém antes do bloqueio existir.
+// Paginação por cursor (pedido do dono, 26/10/2026) — por 'id'
+// (AUTO_INCREMENT), não por OFFSET: OFFSET relê e descarta todas as
+// linhas antes dele a cada página, fica mais lento conforme o feed
+// cresce E fica instável se alguém publicar algo entre duas páginas
+// (desloca o que já tinha sido visto). 'id' cresce na mesma ordem de
+// 'criado_em' (toda linha nasce com NOW(), nunca com data retroativa),
+// então "id < cursor" é equivalente a "mais antigo que o cursor" sem
+// precisar comparar os dois campos. O cursor viaja como o próprio
+// 'id' interno — não tem nada sensível nele, é só um contador.
+//
+// chats_listar NÃO ganhou paginação nesta rodada: ela itera por AMIGO
+// (uma linha por amigo com conversa), não por mensagem — o tamanho é
+// limitado por quantos amigos a pessoa tem, não por quantas mensagens
+// foram trocadas. Não é o mesmo problema de crescimento sem teto que
+// feed_listar e notificacoes_sociais_listar têm.
 if ($acaoSolicitada === 'feed_listar') {
+    $antesDeFeed = isset($body['antes_de']) ? (int) $body['antes_de'] : null;
     $pdoFeed = polaris_db();
     $autoresFeed = array_merge([$currentUserSlug], polaris_rede_social_amigos_aceitos($pdoFeed, $currentUserSlug));
     $phAutores = implode(',', array_fill(0, count($autoresFeed), '?'));
+    $condicaoCursorFeed = $antesDeFeed !== null ? 'AND id < ?' : '';
+    $parametrosFeed = $antesDeFeed !== null ? array_merge($autoresFeed, [$antesDeFeed]) : $autoresFeed;
     $stmtFeed = $pdoFeed->prepare(
-        "SELECT publicacao_id, autor_slug, tipo, texto, midia_url, criado_em, expira_em
+        "SELECT id, publicacao_id, autor_slug, tipo, texto, midia_url, criado_em, expira_em
          FROM publicacoes
-         WHERE autor_slug IN ($phAutores) AND (expira_em IS NULL OR expira_em > NOW())
-         ORDER BY criado_em DESC, id DESC LIMIT 100"
+         WHERE autor_slug IN ($phAutores) AND (expira_em IS NULL OR expira_em > NOW()) $condicaoCursorFeed
+         ORDER BY criado_em DESC, id DESC LIMIT " . (POLARIS_REDE_SOCIAL_PAGINA + 1)
     );
-    $stmtFeed->execute($autoresFeed);
+    $stmtFeed->execute($parametrosFeed);
     $linhasFeed = $stmtFeed->fetchAll();
+    // Pede uma linha além da página pra saber se tem mais sem outra
+    // consulta (COUNT seria uma segunda ida ao banco só pra responder
+    // sim/não) — a extra nunca entra no resultado, só decide o cursor.
+    $temMaisFeed = count($linhasFeed) > POLARIS_REDE_SOCIAL_PAGINA;
+    if ($temMaisFeed) { $linhasFeed = array_slice($linhasFeed, 0, POLARIS_REDE_SOCIAL_PAGINA); }
+    $proximoCursorFeed = $temMaisFeed ? (int) $linhasFeed[count($linhasFeed) - 1]['id'] : null;
 
     $nomesFeed = polaris_rede_social_nomes();
     $resultadoFeed = [];
@@ -8522,6 +8718,7 @@ if ($acaoSolicitada === 'feed_listar') {
 
         foreach ($linhasFeed as $p) {
             $resultadoFeed[] = [
+                'id' => (int) $p['id'], // cursor de paginação — passar de volta em 'antes_de' pra pedir a próxima página
                 'publicacao_id' => $p['publicacao_id'],
                 'tipo' => $p['tipo'],
                 'autor_slug' => $p['autor_slug'],
@@ -8537,7 +8734,7 @@ if ($acaoSolicitada === 'feed_listar') {
             ];
         }
     }
-    echo json_encode(['ok' => true, 'feed' => $resultadoFeed]);
+    echo json_encode(['ok' => true, 'feed' => $resultadoFeed, 'proximo_cursor' => $proximoCursorFeed]);
     exit;
 }
 
@@ -9179,19 +9376,35 @@ if ($acaoSolicitada === 'amigo_desfazer') {
 }
 
 // Notificação de verdade (pedido do dono, 26/10/2026) — lista as mais
-// recentes (lidas e não lidas, teto de 50) com a contagem de não lidas
-// à parte, pra tela mostrar o número sem ter que contar ela mesma.
-// Nunca devolve texto de mensagem/comentário/post, só o endereço
-// (alvo_id) — quem quer o conteúdo chama feed_listar/chat_privado_
-// historico, e é aí, não aqui, que visualização única é consumida.
+// recentes (lidas e não lidas) com a contagem de não lidas à parte,
+// pra tela mostrar o número sem ter que contar ela mesma. Nunca
+// devolve texto de mensagem/comentário/post, só o endereço (alvo_id)
+// — quem quer o conteúdo chama feed_listar/chat_privado_historico, e
+// é aí, não aqui, que visualização única é consumida.
+//
+// Paginação por cursor igual feed_listar (mesmo 'antes_de'/'proximo_
+// cursor', mesmo raciocínio de 'id' em vez de OFFSET — ver comentário
+// grande perto de feed_listar). A contagem de não lidas NUNCA é
+// cortada pelo cursor — ela conta TODAS as não lidas da pessoa, não
+// só as da página atual, senão o número no sino mentiria pra quem tem
+// mais de uma página de notificação.
 if ($acaoSolicitada === 'notificacoes_sociais_listar') {
+    $antesDeNotif = isset($body['antes_de']) ? (int) $body['antes_de'] : null;
     $pdoNotifListar = polaris_db();
     $nomesNotif = polaris_rede_social_nomes();
+    $condicaoCursorNotif = $antesDeNotif !== null ? 'AND id < :antes' : '';
     $stmtNotif = $pdoNotifListar->prepare(
-        'SELECT id, tipo, ator_slug, alvo_id, criado_em, lida_em FROM notificacoes_sociais
-         WHERE destinatario_slug = :eu ORDER BY criado_em DESC, id DESC LIMIT 50'
+        "SELECT id, tipo, ator_slug, alvo_id, criado_em, lida_em FROM notificacoes_sociais
+         WHERE destinatario_slug = :eu $condicaoCursorNotif
+         ORDER BY criado_em DESC, id DESC LIMIT " . (POLARIS_REDE_SOCIAL_PAGINA + 1)
     );
-    $stmtNotif->execute(['eu' => $currentUserSlug]);
+    $parametrosNotif = ['eu' => $currentUserSlug];
+    if ($antesDeNotif !== null) { $parametrosNotif['antes'] = $antesDeNotif; }
+    $stmtNotif->execute($parametrosNotif);
+    $linhasNotif = $stmtNotif->fetchAll();
+    $temMaisNotif = count($linhasNotif) > POLARIS_REDE_SOCIAL_PAGINA;
+    if ($temMaisNotif) { $linhasNotif = array_slice($linhasNotif, 0, POLARIS_REDE_SOCIAL_PAGINA); }
+    $proximoCursorNotif = $temMaisNotif ? (int) $linhasNotif[count($linhasNotif) - 1]['id'] : null;
     $notificacoes = array_map(
         fn($n) => [
             'id' => (int) $n['id'],
@@ -9202,11 +9415,11 @@ if ($acaoSolicitada === 'notificacoes_sociais_listar') {
             'criado_em' => $n['criado_em'],
             'lida' => $n['lida_em'] !== null,
         ],
-        $stmtNotif->fetchAll()
+        $linhasNotif
     );
     $stmtNaoLidasNotif = $pdoNotifListar->prepare('SELECT COUNT(*) FROM notificacoes_sociais WHERE destinatario_slug = :eu AND lida_em IS NULL');
     $stmtNaoLidasNotif->execute(['eu' => $currentUserSlug]);
-    echo json_encode(['ok' => true, 'notificacoes' => $notificacoes, 'nao_lidas' => (int) $stmtNaoLidasNotif->fetchColumn()]);
+    echo json_encode(['ok' => true, 'notificacoes' => $notificacoes, 'nao_lidas' => (int) $stmtNaoLidasNotif->fetchColumn(), 'proximo_cursor' => $proximoCursorNotif]);
     exit;
 }
 
