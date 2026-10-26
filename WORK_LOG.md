@@ -1886,3 +1886,76 @@ o mesmo balão, não um quarto estilo).
   `tests/tela_backend_test.sh` confirmando o contrato nos dois sentidos
 - [x] Suíte inteira (73) e varredura sem falha
 - [ ] Aplicar na hospedagem — ainda depende do acesso ao cPanel
+
+## 2026-10-26 — Rede social: cancelar pedido + upload real de mídia
+
+Pedido do dono de volta, direto: "Quero a função de cancelar, e tem que
+fazer upload real." As duas lacunas que a rodada anterior deixou de
+propósito (sem inventar um botão sem função por trás, sem link colado
+fingindo upload) — agora resolvidas.
+
+**Cancelar pedido enviado** — ação nova `amigo_cancelar`. Apaga a linha
+pendente (não marca "cancelada": a UNIQUE KEY do par solicitante/
+destinatário faz um pedido novo depois do cancelamento cair no mesmo
+INSERT normal de sempre, sem precisar reabrir estado nenhum). Só
+cancela o PRÓPRIO pedido — tentar cancelar o pedido de outra pessoa (ex:
+Bruno tentando cancelar o que a Elis mandou pra ele) dá o mesmo erro de
+"não há pedido seu esperando resposta". Entrou no bloqueio de conta de
+criança (14 ações agora). Botão "Cancelar" na aba Enviados e no mesmo
+lugar da aba Adicionar (onde já aparecia "pedido enviado" sem ação
+nenhuma atrás).
+
+**Upload real de foto/vídeo** — post_criar e story_criar agora aceitam
+`midia_base64` (data URI), decodificado e salvo em arquivo de verdade
+em `/midias-sociais/`, igual ao que `salvar_meu_perfil` já faz pro
+avatar — com uma diferença de propósito: a extensão do arquivo sai de
+uma LISTA BRANCA (jpg/png/gif/webp/mp4/webm/mov/ogv), não do que vier
+depois de "image/" no cabeçalho do data URI. O cabeçalho é texto que o
+CLIENTE escreve — sem lista branca, `data:image/php;base64,...`
+passaria pelo "é image/algo" e viraria um `.php` dentro de uma pasta
+pública. A pasta também ganha `.htaccess` próprio desligando execução
+de PHP nela, cinto e suspensório.
+
+**Achado no caminho, não tocado**: o teto que eu ia copiar do
+`upload_arquivo_pessoal` (20MB) já é inatingível na prática — todo
+corpo de requisição passa por `polaris_ler_corpo_seguro()`, que corta
+em 15MB (`POLARIS_MAX_REQUEST_BYTES`) antes de qualquer ação rodar, e
+20MB em base64 pesa ~26,7MB. Isso é alguma coisa de antes desta rodada,
+não desta mudança — mencionado aqui, não corrigido, porque conserto de
+limite global é estrutura compartilhada por toda a API e não foi
+pedido. O teto da mídia social saiu de 20MB (primeira tentativa) pra
+**10MB**, que é o que realmente cabe com margem dentro dos 15MB globais.
+
+Tela: o composer do Feed troca o campo de link por um seletor de
+arquivo de verdade (mesmo padrão de FileReader que o chat e "Meus
+arquivos" já usam), com pré-visualização e botão de remover antes de
+publicar. Post, story e a pré-visualização da story agora decidem entre
+`<img>` e `<video>` pela extensão da URL salva (`polarisEhVideoUrl`),
+num componente só (`MidiaPublicacao`) reusado nos dois lugares que
+desenham mídia.
+
+**Testado** (mesma bancada MariaDB descartável): `amigo_cancelar` com
+4 casos (cancela, cancela de novo sem ter o que cancelar, tenta
+cancelar o pedido de outra pessoa, confirma que o par volta pra
+"nenhuma"); upload com PNG 1×1 válido (confirma que vira arquivo real
+em `/midias-sociais/`, não o link), data URI inválido, extensão fora da
+lista branca (`image/php` com conteúdo `<?php ... ?>`, confirma que não
+salva), arquivo maior que 10MB, e `story_criar` com o mesmo caminho. O
+bloco de upload roda com a Elis, não a Ana: o limitador de 20
+requisições/60s por pessoa (`polaris_checar_rate_limit`) já estava
+quase no teto só com o resto da suíte usando a Ana, e rodar mais 6
+chamadas nela ali virava 429 ("Muitas requisições") em vez do que o
+teste queria medir — achado rodando a suíte, corrigido redistribuindo
+quem chama, não afrouxando o limitador.
+
+`rede_social_test.sh`: 62 → 75 checks, 0 falhas. Suíte inteira: 73
+suítes, 0 falhas. `varredura.sh`: sem falha.
+
+**Critério de pronto:**
+- [x] `amigo_cancelar` (backend + botão nas duas abas onde fazia falta)
+- [x] Upload real (base64 → arquivo em `/midias-sociais/`), lista
+  branca de extensão, pasta protegida contra execução de PHP
+- [x] Feed mostra foto OU vídeo, nos dois lugares (post e story)
+- [x] `rede_social_test.sh` cobrindo as 2 lacunas (75 checks)
+- [x] Suíte inteira (73) e varredura sem falha
+- [ ] Aplicar na hospedagem — ainda depende do acesso ao cPanel

@@ -4445,6 +4445,13 @@ function polarisQuando(sqlDatetime) {
 function polarisSemAcento(s) {
   return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
+// midia_url do post/story vira <video> ou <img> dependendo da extensão
+// real do arquivo salvo (polaris_rede_social_salvar_midia só grava
+// jpg/png/gif/webp/mp4/webm/mov/ogv) — sem mimetype junto da URL, a
+// extensão é o único jeito barato de saber qual tag usar.
+function polarisEhVideoUrl(url) {
+  return /\.(mp4|webm|mov|ogv)(\?|$)/i.test(String(url || ""));
+}
 // Avatar com a inicial do nome — a mesma pessoa sempre cai na mesma cor,
 // sorteada pela soma dos códigos do nome (não pelo slug: nome é o que a
 // tela mostra, e duas pessoas com o mesmo primeiro nome já diferem por
@@ -4478,12 +4485,25 @@ const IconEnviarMsg = ({ color = "currentColor" }) => (
 const IconVoltarSeta = ({ color = "currentColor" }) => (
   <svg width={ICONE.sm} height={ICONE.sm} viewBox="0 0 24 24"><path d="M15 5 7 12l8 7" fill="none" stroke={color} strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/></svg>
 );
+const IconAnexar = ({ color = "currentColor" }) => (
+  <svg width={ICONE.sm} height={ICONE.sm} viewBox="0 0 24 24"><path d="M8 12.5 15 5.5a3.5 3.5 0 0 1 5 5L10.5 20a5 5 0 0 1-7-7L12 4.5" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+);
+// post/story usa a mesma mídia nos dois lugares que a desenham (o card
+// do feed e o visualizador de story) — um componente só, pra extensão
+// virar <video> ou <img> do mesmo jeito nos dois.
+function MidiaPublicacao({ url, T, altura }) {
+  if (!url) return null;
+  const estilo = { width: "100%", maxHeight: altura, borderRadius: T.raio.md, display: "block", background: T.input };
+  return polarisEhVideoUrl(url)
+    ? <video src={url} controls style={estilo} onError={(e) => { e.target.style.display = "none"; }} />
+    : <img src={url} alt="" style={estilo} onError={(e) => { e.target.style.display = "none"; }} />;
+}
 
 function FeedView({ T, token }) {
   const [feed, setFeed] = useState(null);
   const [erro, setErro] = useState("");
   const [textoNovo, setTextoNovo] = useState("");
-  const [midiaNova, setMidiaNova] = useState("");
+  const [midiaArquivo, setMidiaArquivo] = useState(null); // {previewUrl, ehVideo, nome} ou null
   const [publicando, setPublicando] = useState(false);
   const [mostrarComposer, setMostrarComposer] = useState(false);
   const [curtindoId, setCurtindoId] = useState(null);
@@ -4491,6 +4511,28 @@ function FeedView({ T, token }) {
   const [textoComentario, setTextoComentario] = useState("");
   const [enviandoComentario, setEnviandoComentario] = useState(false);
   const [storyAberta, setStoryAberta] = useState(null);
+  const midiaInputRef = useRef(null);
+
+  // Mesmo padrão de aceitarArquivoImagem (chat) e enviarArquivoPessoal
+  // (Meus arquivos): FileReader -> data URI, com o mesmo teto de 10MB
+  // que o servidor aplica (polaris_rede_social_salvar_midia) — falhar
+  // aqui na hora é melhor que mandar 10MB pela rede só pra descobrir.
+  const escolherMidia = (file) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
+      setErro("Só é possível anexar foto ou vídeo.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setErro("Arquivo muito grande (máximo 10MB).");
+      return;
+    }
+    setErro("");
+    const ehVideo = file.type.startsWith("video/");
+    const reader = new FileReader();
+    reader.onload = () => setMidiaArquivo({ previewUrl: reader.result, ehVideo, nome: file.name });
+    reader.readAsDataURL(file);
+  };
 
   const carregar = () => {
     fetch(POLARIS_API_URL, {
@@ -4509,19 +4551,18 @@ function FeedView({ T, token }) {
 
   const publicar = (comoStory) => {
     const texto = textoNovo.trim();
-    const midia = midiaNova.trim();
-    if (!texto && !midia) { setErro("Escreva algo ou cole o link de uma foto/vídeo."); return; }
+    if (!texto && !midiaArquivo) { setErro("Escreva algo ou anexe uma foto/vídeo."); return; }
     setPublicando(true);
     setErro("");
     fetch(POLARIS_API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-      body: JSON.stringify({ acao: comoStory ? "story_criar" : "post_criar", texto, midia_url: midia || undefined }),
+      body: JSON.stringify({ acao: comoStory ? "story_criar" : "post_criar", texto, midia_base64: midiaArquivo ? midiaArquivo.previewUrl : undefined }),
     })
       .then((r) => polarisJson(r))
       .then((data) => {
         if (!data.ok) { setErro(data.erro || "Não consegui publicar."); return; }
-        setTextoNovo(""); setMidiaNova(""); setMostrarComposer(false);
+        setTextoNovo(""); setMidiaArquivo(null); setMostrarComposer(false);
         carregar();
       })
       .catch((e) => setErro(e.message || "Falha ao falar com o servidor."))
@@ -4599,7 +4640,11 @@ function FeedView({ T, token }) {
             <button type="button" onClick={() => setStoryAberta(null)} style={{ background: "none", border: "none", color: T.muted, cursor: "pointer", fontSize: T.tam.md, padding: "0 0 0 6px" }}>✕</button>
           </div>
           {storyAberta.texto && <p style={{ margin: 0, fontSize: T.tam.sm, lineHeight: 1.5 }}>{storyAberta.texto}</p>}
-          {storyAberta.midia_url && <img src={storyAberta.midia_url} alt="" style={{ width: "100%", borderRadius: T.raio.md, marginTop: T.esp.sm, display: "block" }} onError={(e) => { e.target.style.display = "none"; }} />}
+          {storyAberta.midia_url && (
+            <div style={{ marginTop: T.esp.sm }}>
+              <MidiaPublicacao url={storyAberta.midia_url} T={T} altura={420} />
+            </div>
+          )}
         </div>
       )}
 
@@ -4612,9 +4657,23 @@ function FeedView({ T, token }) {
         <div style={{ border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: T.esp.sm, marginBottom: T.esp.md, background: T.panelAlt }}>
           <textarea value={textoNovo} onChange={(e) => setTextoNovo(e.target.value)} rows={3} placeholder="O que você quer contar?"
             style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "9px 10px", color: T.text, fontSize: T.tam.sm, outline: "none", resize: "vertical", fontFamily: "inherit", marginBottom: T.esp.xs }} />
-          <input value={midiaNova} onChange={(e) => setMidiaNova(e.target.value)} placeholder="Link de uma foto/vídeo (opcional)"
-            className="polaris-mono"
-            style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "9px 10px", color: T.text, fontSize: T.tam.xs, outline: "none", marginBottom: T.esp.sm }} />
+          <input ref={midiaInputRef} type="file" accept="image/*,video/*" style={{ display: "none" }}
+            onChange={(e) => { escolherMidia(e.target.files[0]); e.target.value = ""; }} />
+          {!midiaArquivo && (
+            <button type="button" onClick={() => midiaInputRef.current && midiaInputRef.current.click()}
+              style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.muted3, fontSize: T.tam.xs, cursor: "pointer", marginBottom: T.esp.sm }}>
+              <IconAnexar color={T.muted3} /> Anexar foto ou vídeo
+            </button>
+          )}
+          {midiaArquivo && (
+            <div style={{ position: "relative", marginBottom: T.esp.sm, display: "inline-block" }}>
+              {midiaArquivo.ehVideo
+                ? <video src={midiaArquivo.previewUrl} style={{ maxWidth: "100%", maxHeight: 160, borderRadius: T.raio.sm, display: "block" }} muted />
+                : <img src={midiaArquivo.previewUrl} alt="" style={{ maxWidth: "100%", maxHeight: 160, borderRadius: T.raio.sm, display: "block" }} />}
+              <button type="button" onClick={() => setMidiaArquivo(null)} aria-label="Remover anexo"
+                style={{ position: "absolute", top: 6, right: 6, width: 24, height: 24, borderRadius: "999px", background: "rgba(18,21,26,0.75)", border: "none", color: "#F3F1EC", cursor: "pointer", display: "grid", placeItems: "center" }}>✕</button>
+            </div>
+          )}
           <div style={{ display: "flex", gap: T.esp.sm }}>
             <button type="button" onClick={() => publicar(false)} disabled={publicando} style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), flex: 1, cursor: "pointer" }}>
               {publicando ? "…" : "Publicar"}
@@ -4645,7 +4704,7 @@ function FeedView({ T, token }) {
               </div>
             </div>
             {p.texto && <p style={{ margin: "0 0 10px", fontSize: T.tam.sm, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{p.texto}</p>}
-            {p.midia_url && <img src={p.midia_url} alt="" style={{ width: "100%", borderRadius: T.raio.md, marginBottom: 10, display: "block" }} onError={(e) => { e.target.style.display = "none"; }} />}
+            {p.midia_url && <div style={{ marginBottom: 10 }}><MidiaPublicacao url={p.midia_url} T={T} altura={420} /></div>}
             <div style={{ display: "flex", gap: T.esp.xs }}>
               <button type="button" onClick={() => alternarCurtida(p.publicacao_id)} disabled={curtindoId === p.publicacao_id}
                 style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 28, padding: "0 10px", borderRadius: "999px", border: `1px solid ${p.eu_curti ? T.error : T.border2}`, background: p.eu_curti ? "rgba(193,68,60,0.1)" : T.panel, color: p.eu_curti ? T.errorSoft : T.muted3, fontSize: T.tam.xs, cursor: "pointer" }}>
@@ -4790,6 +4849,10 @@ function AmigosView({ T, token }) {
                 <div style={{ fontWeight: 600, fontSize: T.tam.sm }}>{p.nome}</div>
                 <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.warn }}>aguardando resposta</div>
               </div>
+              <button type="button" disabled={agindoSlug === p.slug} onClick={() => chamar("amigo_cancelar", { destinatario_slug: p.slug }, p.slug)}
+                style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.muted3, fontSize: T.tam.xs, cursor: "pointer" }}>
+                {agindoSlug === p.slug ? "…" : "Cancelar"}
+              </button>
             </div>
           ))}
         </div>
@@ -4807,7 +4870,12 @@ function AmigosView({ T, token }) {
                 <AvatarPessoa nome={p.nome} />
                 <div style={{ fontWeight: 600, fontSize: T.tam.sm, flex: 1 }}>{p.nome}</div>
                 {p.relacao === "amigo" && <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.success }}>já são amigos</span>}
-                {p.relacao === "pendente_enviado" && <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.warn }}>pedido enviado</span>}
+                {p.relacao === "pendente_enviado" && (
+                  <button type="button" disabled={agindoSlug === p.slug} onClick={() => chamar("amigo_cancelar", { destinatario_slug: p.slug }, p.slug)}
+                    style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.muted3, fontSize: T.tam.xs, cursor: "pointer" }}>
+                    {agindoSlug === p.slug ? "…" : "Cancelar pedido"}
+                  </button>
+                )}
                 {p.relacao === "pendente_recebido" && (
                   <button type="button" disabled={agindoSlug === p.slug} onClick={() => chamar("amigo_aceitar", { solicitante_slug: p.slug }, p.slug)}
                     style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), cursor: "pointer" }}>Aceitar</button>

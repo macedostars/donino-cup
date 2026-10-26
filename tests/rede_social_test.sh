@@ -10,6 +10,13 @@
 # (quem dá pra adicionar), chat_privado_historico e chats_listar (a lista
 # de conversas que abre primeiro no Chat).
 #
+# 26/10/2026, pedido do dono de volta ("Quero a função de cancelar, e
+# tem que fazer upload real"): amigo_cancelar (desfaz um pedido que EU
+# mandei, antes da resposta) e midia_base64 em post_criar/story_criar
+# (upload de verdade — base64 validado contra uma lista branca de
+# extensão, salvo em arquivo, devolve URL — não mais um campo de link
+# pra colar).
+#
 # Diferente do resto dos testes, este fala com um MySQL de verdade (as
 # tabelas crescem e pedem busca/paginação — não cabem em arquivo JSON).
 # Sobe contra um servidor MariaDB DESCARTÁVEL, igual ao app PHP sobe
@@ -103,9 +110,9 @@ campo_aninhado() {
   ' "$caminho"
 }
 
-echo "=== Conta de criança: nenhuma das 13 ações da rede social funciona ==="
+echo "=== Conta de criança: nenhuma das 14 ações da rede social funciona ==="
 for ACAO in post_criar story_criar curtida_alternar comentario_criar feed_listar \
-            amigo_solicitar amigo_aceitar amigo_recusar amigos_listar amigos_pessoas_disponiveis \
+            amigo_solicitar amigo_aceitar amigo_recusar amigo_cancelar amigos_listar amigos_pessoas_disponiveis \
             chat_privado_mandar_mensagem chat_privado_historico chats_listar; do
   RESP="$(polaris_post TOKEN_JOAOZINHO "{\"acao\":\"${ACAO}\"}")"
   check "criança bloqueada em '${ACAO}'" "Rede social não está disponível nessa conta." "$(echo "$RESP" | campo erro)"
@@ -258,5 +265,68 @@ check "o Joãozinho (conta de criança) não aparece pra ninguém adicionar" "0"
 
 RESP_DISPONIVEIS_BRUNO="$(polaris_post TOKEN_BRUNO '{"acao":"amigos_pessoas_disponiveis"}')"
 check "pro Bruno, a relação com a Elis aparece como pedido recebido (ela pediu, ele não respondeu)" "pendente_recebido" "$(echo "$RESP_DISPONIVEIS_BRUNO" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["pessoas"]??[] as $p){ if($p["slug"]==="elis"){echo $p["relacao"]; exit;}} echo "faltou";')"
+
+echo ""
+echo "=== Cancelar pedido enviado, antes da resposta ==="
+# Ana <-> Carla estava "nenhuma" até aqui (conferido acima) — usar esse
+# par e terminar o bloco com ele cancelado de volta pra "nenhuma" é o
+# que deixa o teste anterior (linha acima) continuar válido sem precisar
+# reordenar nada.
+RESP_PEDE_CARLA="$(polaris_post TOKEN_ANA '{"acao":"amigo_solicitar","destinatario_slug":"carla"}')"
+check "Ana pediu amizade a Carla" "pendente" "$(echo "$RESP_PEDE_CARLA" | campo status)"
+RESP_CARLA_VE_PEDIDO="$(polaris_post TOKEN_CARLA '{"acao":"amigos_listar"}')"
+check "Carla vê o pedido da Ana chegando" "ana" "$(echo "$RESP_CARLA_VE_PEDIDO" | campo_aninhado pendentes_recebidos.0.slug)"
+
+RESP_CANCELA="$(polaris_post TOKEN_ANA '{"acao":"amigo_cancelar","destinatario_slug":"carla"}')"
+check "Ana cancelou o próprio pedido" "true" "$(echo "$RESP_CANCELA" | campo ok)"
+RESP_CARLA_DEPOIS_CANCELA="$(polaris_post TOKEN_CARLA '{"acao":"amigos_listar"}')"
+check "o pedido cancelado some da lista da Carla" "[]" "$(echo "$RESP_CARLA_DEPOIS_CANCELA" | campo pendentes_recebidos)"
+
+RESP_CANCELA_DE_NOVO="$(polaris_post TOKEN_ANA '{"acao":"amigo_cancelar","destinatario_slug":"carla"}')"
+check "cancelar de novo (já não há nada pra cancelar) é recusado" "Não há pedido seu esperando essa pessoa responder." "$(echo "$RESP_CANCELA_DE_NOVO" | campo erro)"
+
+RESP_CANCELA_ERRADO="$(polaris_post TOKEN_BRUNO '{"acao":"amigo_cancelar","destinatario_slug":"elis"}')"
+check "cancelar um pedido que não é seu (é a Elis quem pediu pro Bruno, não o contrário) é recusado" "Não há pedido seu esperando essa pessoa responder." "$(echo "$RESP_CANCELA_ERRADO" | campo erro)"
+
+echo ""
+echo "=== Upload real de mídia no post/story (base64, não link colado) ==="
+# Usa a Elis pro bloco inteiro, não a Ana: o limitador de taxa é 20
+# requisições/60s POR PESSOA (polaris_checar_rate_limit), e a Ana já
+# soma quase 20 só no resto desta suíte — rodar mais 6 chamadas nela
+# aqui furava o teto e virava 429 ("Muitas requisições"), não o que
+# este bloco quer medir. A Elis mal foi usada até aqui.
+#
+# PNG 1x1 transparente, de domínio público — só precisa decodificar como
+# bytes válidos, a mesma régua de rigor do avatar (salvar_meu_perfil):
+# ninguém abre o arquivo pra confirmar que É mesmo uma foto.
+PNG_1X1="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQAAAAA3bvkPAAAACklEQVR4AWMAAQAABQABDQottAAAAABJRU5ErkJggg=="
+RESP_UPLOAD_OK="$(polaris_post TOKEN_ELIS "{\"acao\":\"post_criar\",\"texto\":\"Com foto de verdade\",\"midia_base64\":\"data:image/png;base64,${PNG_1X1}\"}")"
+check "post com upload real foi criado" "true" "$(echo "$RESP_UPLOAD_OK" | campo ok)"
+RESP_FEED_UPLOAD="$(polaris_post TOKEN_ELIS '{"acao":"feed_listar"}')"
+MIDIA_SALVA="$(echo "$RESP_FEED_UPLOAD" | campo_aninhado feed.0.midia_url)"
+check "a mídia virou arquivo de verdade em /midias-sociais/, não o link colado" "1" "$(echo "$MIDIA_SALVA" | grep -cE '^https://[^ ]+/midias-sociais/midia-elis-.+\.png$')"
+
+RESP_UPLOAD_VAZIO="$(polaris_post TOKEN_ELIS '{"acao":"post_criar","midia_base64":"não é um data URI"}')"
+check "lixo no lugar do data URI é recusado" "Arquivo inválido ou maior que 10MB — use foto ou vídeo." "$(echo "$RESP_UPLOAD_VAZIO" | campo erro)"
+
+# A tentativa de injeção: o cabeçalho "data:TIPO/EXTENSÃO;base64," é
+# texto que o CLIENTE escreve. Sem lista branca, "data:image/php;..."
+# passaria o regex de "é image/algo" e viraria um .php dentro de uma
+# pasta pública — a ação está bloqueada bem antes disso, na extensão.
+FALSO_PHP="$(printf '<?php echo "pwned"; ?>' | base64 -w0)"
+RESP_UPLOAD_PHP="$(polaris_post TOKEN_ELIS "{\"acao\":\"post_criar\",\"midia_base64\":\"data:image/php;base64,${FALSO_PHP}\"}")"
+check "extensão fora da lista branca (image/php) é recusada, não salva um .php" "Arquivo inválido ou maior que 10MB — use foto ou vídeo." "$(echo "$RESP_UPLOAD_PHP" | campo erro)"
+
+# Maior que o teto (10MB) — mas ainda abaixo do limite de corpo da
+# requisição inteira (15MB, ver POLARIS_MAX_REQUEST_BYTES), senão o que
+# essa checagem mediria era o OUTRO limite, não o da mídia.
+ARQUIVO_GRANDE_B64="$(head -c $((10 * 1024 * 1024 + 1024)) /dev/zero | base64 -w0)"
+printf '{"acao":"post_criar","midia_base64":"data:image/png;base64,%s"}' "$ARQUIVO_GRANDE_B64" > "$FIX/corpo-midia-grande.json"
+RESP_UPLOAD_GRANDE="$(curl -s -X POST "$BASE/api/polaris.php" -H 'X-Forwarded-Proto: https' -H 'X-Polaris-Token: TOKEN_ELIS' -H 'Content-Type: application/json' --data "@$FIX/corpo-midia-grande.json")"
+check "arquivo maior que 10MB é recusado" "Arquivo inválido ou maior que 10MB — use foto ou vídeo." "$(echo "$RESP_UPLOAD_GRANDE" | campo erro)"
+rm -f "$FIX/corpo-midia-grande.json"
+
+RESP_UPLOAD_STORY="$(polaris_post TOKEN_ELIS "{\"acao\":\"story_criar\",\"midia_base64\":\"data:image/png;base64,${PNG_1X1}\"}")"
+check "story_criar também aceita upload real (mesma função compartilhada)" "true" "$(echo "$RESP_UPLOAD_STORY" | campo ok)"
 
 resumo "Rede social: Feed/Stories, Amigos e Chat privado"

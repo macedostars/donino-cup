@@ -221,6 +221,19 @@ if (!defined('ACERVO_AREA')) define('ACERVO_AREA', 'guias');
 if (!defined('MONITORAMENTO_MAPA_FILE')) define('MONITORAMENTO_MAPA_FILE', POLARIS_SECRETS_DIR . '/monitoramento-mapa.json');
 if (!defined('AVATARES_DIR')) define('AVATARES_DIR', __DIR__ . '/../avatares');
 if (!defined('PERFIS_PUBLICOS_FILE')) define('PERFIS_PUBLICOS_FILE', POLARIS_SECRETS_DIR . '/perfis-publicos.json');
+// Foto/vídeo real do Feed e dos Stories (rede social, 26/10/2026) — pasta
+// pública própria, igual AVATARES_DIR, não dentro dela: avatar é 1 por
+// pessoa e sobrescreve; publicação é N por pessoa e não pode.
+if (!defined('MIDIAS_SOCIAIS_DIR')) define('MIDIAS_SOCIAIS_DIR', __DIR__ . '/../midias-sociais');
+// NÃO é o mesmo teto do upload_arquivo_pessoal (20MB) de propósito: esse
+// teto já é inatingível na prática, porque TUDO que chega no corpo da
+// requisição passa por polaris_ler_corpo_seguro(), que corta em
+// POLARIS_MAX_REQUEST_BYTES (15MB) antes de qualquer ação rodar — um
+// arquivo de 20MB em base64 pesa ~26,7MB e nunca chega inteiro. Esse
+// teto aqui é o que REALMENTE cabe: 10MB crus viram ~13,3MB em base64,
+// com margem pro JSON em volta (texto do post, aspas, chaves) ainda
+// sobrar dentro dos 15MB.
+if (!defined('TAMANHO_MAX_MIDIA_SOCIAL')) define('TAMANHO_MAX_MIDIA_SOCIAL', 10 * 1024 * 1024);
 // Achado testando o item 3 (mecanismo de nível por ação): definido bem
 // mais abaixo no arquivo (perto de onde as ações de livros vivem), mas
 // polaris_ler_livros() já era chamada por 'ver_metricas' (mais acima,
@@ -8243,7 +8256,7 @@ if (($body['acao'] ?? '') === 'master_listar_certidoes') {
 // vazando do mesmo jeito.
 if ($currentUserIsCrianca && in_array($acaoSolicitada, [
     'post_criar', 'story_criar', 'curtida_alternar', 'comentario_criar', 'feed_listar',
-    'amigo_solicitar', 'amigo_aceitar', 'amigo_recusar', 'amigos_listar', 'amigos_pessoas_disponiveis',
+    'amigo_solicitar', 'amigo_aceitar', 'amigo_recusar', 'amigo_cancelar', 'amigos_listar', 'amigos_pessoas_disponiveis',
     'chat_privado_mandar_mensagem', 'chat_privado_historico', 'chats_listar',
 ], true)) {
     echo json_encode(['ok' => false, 'erro' => 'Rede social não está disponível nessa conta.']);
@@ -8252,6 +8265,45 @@ if ($currentUserIsCrianca && in_array($acaoSolicitada, [
 
 function polaris_rede_social_pub_id() {
     return 'pub_' . uniqid('', true);
+}
+
+// Upload real de foto/vídeo pro post/story — mesmo padrão de
+// salvar_meu_perfil (data URI base64, validado, salvo como arquivo),
+// com uma diferença de propósito: ali a extensão sai direto do que
+// vier depois de "image/" no cabeçalho, que é texto que o CLIENTE
+// escreve — "data:image/php;base64,..." passaria batido e virava um
+// .php dentro de pasta pública. Aqui a extensão só sai da lista branca
+// abaixo; qualquer coisa fora dela é arquivo invalido, não um .php
+// disfarçado. Devolve a URL pública, ou null se o arquivo for inválido,
+// grande demais ou de um tipo fora da lista.
+function polaris_rede_social_salvar_midia($dataUri, $slugAutor) {
+    if (!preg_match('/^data:(image|video)\/([a-zA-Z0-9.+-]+);base64,/', (string) $dataUri, $m)) {
+        return null;
+    }
+    $extensoesPermitidas = [
+        'jpeg' => 'jpg', 'jpg' => 'jpg', 'png' => 'png', 'gif' => 'gif', 'webp' => 'webp',
+        'mp4' => 'mp4', 'webm' => 'webm', 'quicktime' => 'mov', 'mov' => 'mov', 'ogg' => 'ogv',
+    ];
+    $extensao = $extensoesPermitidas[strtolower($m[2])] ?? null;
+    if ($extensao === null) return null;
+
+    $bytes = base64_decode(substr($dataUri, strpos($dataUri, ',') + 1), true);
+    if ($bytes === false || $bytes === '') return null;
+    if (strlen($bytes) > TAMANHO_MAX_MIDIA_SOCIAL) return null;
+
+    if (!is_dir(MIDIAS_SOCIAIS_DIR)) {
+        @mkdir(MIDIAS_SOCIAIS_DIR, 0755, true);
+        // Cinto e suspensório: mesmo com a lista branca acima, uma pasta
+        // que recebe bytes de upload direto do cliente nunca deveria
+        // executar nada nela, em hospedagem compartilhada.
+        @file_put_contents(
+            MIDIAS_SOCIAIS_DIR . '/.htaccess',
+            "<IfModule mod_php7.c>\nphp_flag engine off\n</IfModule>\n<FilesMatch \"\\.(php|phtml|php\\d|phar)$\">\n  <IfModule mod_authz_core.c>\n    Require all denied\n  </IfModule>\n  <IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n  </IfModule>\n</FilesMatch>\n"
+        );
+    }
+    $nomeArquivo = 'midia-' . $slugAutor . '-' . uniqid('', true) . '.' . $extensao;
+    if (!@file_put_contents(MIDIAS_SOCIAIS_DIR . '/' . $nomeArquivo, $bytes)) return null;
+    return 'https://' . $_SERVER['HTTP_HOST'] . '/midias-sociais/' . $nomeArquivo;
 }
 
 // Id do chat determinístico pelos dois slugs em ordem alfabética — não
@@ -8298,6 +8350,14 @@ function polaris_rede_social_nomes() {
 if ($acaoSolicitada === 'post_criar') {
     $textoPost = trim((string) ($body['texto'] ?? ''));
     $midiaPost = trim((string) ($body['midia_url'] ?? ''));
+    if (!empty($body['midia_base64'])) {
+        $midiaUploadPost = polaris_rede_social_salvar_midia($body['midia_base64'], $currentUserSlug);
+        if ($midiaUploadPost === null) {
+            echo json_encode(['ok' => false, 'erro' => 'Arquivo inválido ou maior que 10MB — use foto ou vídeo.']);
+            exit;
+        }
+        $midiaPost = $midiaUploadPost;
+    }
     if ($textoPost === '' && $midiaPost === '') {
         echo json_encode(['ok' => false, 'erro' => 'Escreva algo ou anexe uma foto/vídeo.']);
         exit;
@@ -8317,6 +8377,14 @@ if ($acaoSolicitada === 'post_criar') {
 if ($acaoSolicitada === 'story_criar') {
     $textoStory = trim((string) ($body['texto'] ?? ''));
     $midiaStory = trim((string) ($body['midia_url'] ?? ''));
+    if (!empty($body['midia_base64'])) {
+        $midiaUploadStory = polaris_rede_social_salvar_midia($body['midia_base64'], $currentUserSlug);
+        if ($midiaUploadStory === null) {
+            echo json_encode(['ok' => false, 'erro' => 'Arquivo inválido ou maior que 10MB — use foto ou vídeo.']);
+            exit;
+        }
+        $midiaStory = $midiaUploadStory;
+    }
     if ($textoStory === '' && $midiaStory === '') {
         echo json_encode(['ok' => false, 'erro' => 'Escreva algo ou anexe uma foto/vídeo.']);
         exit;
@@ -8539,6 +8607,25 @@ if ($acaoSolicitada === 'amigo_recusar') {
     $stmtRecusar->execute(['sol' => $solicitanteRecusar, 'eu' => $currentUserSlug]);
     if ($stmtRecusar->rowCount() === 0) {
         echo json_encode(['ok' => false, 'erro' => 'Não há pedido pendente dessa pessoa.']);
+        exit;
+    }
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// Cancelar um pedido que EU mandei, antes da outra pessoa responder.
+// Apaga a linha (não marca "cancelada") de propósito: se eu mudar de
+// ideia e pedir de novo depois, amigo_solicitar faz um INSERT normal
+// em vez de precisar reabrir um status novo — mesma UNIQUE KEY do par
+// solicitante/destinatário, um estado a menos pra tratar.
+if ($acaoSolicitada === 'amigo_cancelar') {
+    $destinatarioCancelar = trim((string) ($body['destinatario_slug'] ?? ''));
+    $stmtCancelar = polaris_db()->prepare(
+        "DELETE FROM amizades WHERE solicitante_slug = :eu AND destinatario_slug = :dest AND status = 'pendente'"
+    );
+    $stmtCancelar->execute(['eu' => $currentUserSlug, 'dest' => $destinatarioCancelar]);
+    if ($stmtCancelar->rowCount() === 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Não há pedido seu esperando essa pessoa responder.']);
         exit;
     }
     echo json_encode(['ok' => true]);
