@@ -1698,3 +1698,362 @@ não entraram — fora do critério de teste pedido (seletor + 5 módulos).
 - [ ] Upload físico pro servidor — fora do alcance desta sessão (sem
   acesso SSH/cPanel); `LEIA-ANTES-DE-SUBIR.txt` cobre o passo a passo
   pra quem for fazer isso
+
+## 2026-10-25 — Rede social interna: Feed/Stories, Amigos e Chat privado
+
+Pedido do dono: área de postar fotos/status/stories com interação, pedido
+de amizade com aceite, e chat privado entre amigos. Ele também pediu uma
+área de namoro tipo Tinder — **separada de propósito e fora desta
+rodada**: o mesmo login já tem conta de criança
+(`$currentUserIsCrianca`), e misturar isso com namoro é risco que vira
+processo. Fica esperando parecer jurídico antes de qualquer linha de
+código.
+
+**Por que tabela nova e não `polaris-secrets/*.json`**: feed, curtida,
+comentário, amizade e mensagem crescem sem teto natural e pedem
+busca/paginação — o mesmo raciocínio que já pôs `conversas`/`mensagens`
+no MySQL em vez de arquivo. 5 tabelas aditivas em `schema.sql`
+(`publicacoes`, `curtidas`, `comentarios`, `amizades`,
+`mensagens_privadas`), sem FK pra `usuarios` (ela é um espelho que só
+ganha linha ao passar pelo Core router — uma FK contra ela quebraria
+pra quem nunca passou por lá).
+
+**8 ações de escrita + 3 de leitura** em `polaris.php` (dispatch por
+`$body['acao']`, mesmo padrão do resto do arquivo): `post_criar`,
+`story_criar`, `curtida_alternar`, `comentario_criar`, `feed_listar`,
+`amigo_solicitar`, `amigo_aceitar`, `amigo_recusar`, `amigos_listar`,
+`chat_privado_mandar_mensagem`, `chat_privado_historico`. Todas as 11
+recusam de cara se `$currentUserIsCrianca` — a conta de criança nem vê
+essas telas no app, leitura incluída, não só escrita.
+
+**Decisão de arquitetura — transporte do chat: polling, não tempo
+real.** O serviço de chamadas (`nest-chamadas`) já resolve presença e
+autenticação por token e seria o caminho natural pra mensagem
+instantânea, mas ligar WebSocket ali, fazer um histórico que é SQL (não
+JSON) falar com um serviço Node separado, e manter os dois consistentes
+é trabalho de outra frente — não deste backend sozinho, e não cabia
+decidir sozinho sem medir o custo real disso. `chat_privado_historico`
+é uma `SELECT` indexada por `chat_id`, barata de chamar a cada poucos
+segundos por polling, e funciona em qualquer hospedagem compartilhada
+sem porta persistente aberta. Migrar pra tempo real via `nest-chamadas`
+depois é aditivo: o schema não muda, só o transporte.
+
+**Regras de propósito, não falha:**
+- `*_slug` nunca vem do corpo da requisição — sempre de
+  `$currentUserSlug` (o token). Mesma falha que o relatório achou no
+  Mart da 3.0 com preço vindo da tela (R10); aqui deixaria
+  postar/curtir/comentar/mandar mensagem em nome de outra pessoa.
+  Testado mandando um `autor_slug` falso no corpo de um comentário — o
+  autor gravado continua sendo o dono do token.
+- Pedido de amizade **com aceite**, nunca "seguir" direto — ninguém vira
+  contato do outro sem o outro saber e concordar.
+- Pedido mútuo (as duas pessoas pedem uma pra outra, antes de qualquer
+  aceite) fecha a amizade na hora, sem clique extra — é a aplicação,
+  não o banco, que decide isso (duas linhas na tabela, uma por sentido).
+- Story = linha com `expira_em` preenchido (24h); post normal nunca
+  expira. Os dois tipos vivem na mesma tabela, o feed filtra por esse
+  campo; sem job de limpeza no MVP.
+- Curtir/descurtir é a mesma ação (`curtida_alternar`): insere ou apaga
+  a linha, sem campo "ativo".
+- Curtir e comentar exigem ser o autor ou amigo aceito do autor — a
+  mesma regra de visibilidade do feed, aplicada também à interação.
+
+**Testado** (MariaDB descartável desta sessão, aplicado o `schema.sql`
+real, removido ao final — `tests/rede_social_test.sh`, 47 checks, 0
+falhas; suíte inteira com ele incluído: 72 suítes, 0 falhas):
+bloqueio de conta de criança nas 11 ações; post e story criados;
+visibilidade do feed (dono vê, estranho não vê, amigo recém-aceito
+passa a ver); pedido de amizade com aceite, pedido duplicado recusado,
+pedido mútuo fecha na hora, recusar e tentar de novo depois; curtir e
+descurtir (contagem exata nos dois sentidos), estranho não pode curtir
+nem comentar; autoria do comentário sempre do token, nunca do corpo;
+story vencida some do feed, post comum continua; chat só entre amigos,
+mesmo `chat_id` nos dois sentidos, histórico na ordem certa, marca como
+lida só a mensagem do outro. Fiz também uma checagem de mutação: desliguei
+de propósito o bloqueio de criança e confirmei que os 11 checks
+correspondentes realmente acusam a falha, antes de devolver o código —
+prova de que o teste tem dente, não só decora.
+
+CI (`tests.yml`) ganhou um serviço MySQL (`mysql:8.0`, efêmero, só
+nesta Action) e um passo que aplica o `schema.sql` real nele antes de
+rodar as suítes — era a única suíte que precisava de banco; o
+comentário que dizia "a suíte não precisa de banco" foi corrigido pra
+não mentir.
+
+**Fora do escopo desta rodada, de propósito:**
+- Tela/frontend — nada disso tem componente no app ainda; é backend
+  puro, pensado pra ser consumido por uma tela futura.
+- Desfazer amizade (unfriend) depois de aceita — não foi pedido; hoje
+  só dá pra chegar em "não amigos" recusando um pedido ainda pendente.
+- Pedir amizade a uma conta de criança como destinatário não tem
+  tratamento especial: a ação grava a linha normalmente, mas a conta de
+  criança nunca vai ver o pedido (a tela de Amigos está bloqueada pra
+  ela também), então o pedido fica inerte — não é brecha de segurança,
+  é só um caminho sem efeito prático.
+- Paginação de feed/comentários — hoje é teto fixo (100 publicações,
+  2000 comentários por requisição), sem cursor. Pensado pro volume
+  inicial, não pro ecossistema maduro.
+- Área de namoro — fora de propósito, como já dito acima.
+
+**Critério de pronto:**
+- [x] 5 tabelas em `schema.sql`, aditivas, testadas com o arquivo real
+- [x] 11 ações em `polaris.php`, todas bloqueando conta de criança
+- [x] Decisão de transporte do chat tomada e documentada (polling agora,
+  `nest-chamadas` depois)
+- [x] Suíte nova com teste que falha de propósito (checagem de mutação)
+  e passa depois — 47 checks
+- [x] Suíte inteira (72) sem falha, com a nova incluída
+- [x] CI ajustado (serviço MySQL + schema aplicado) pra não quebrar o
+  pipeline
+- [ ] Tela/frontend — não entrou nesta rodada
+- [ ] Aplicar na hospedagem — depende do acesso ao cPanel, ainda não
+  liberado
+
+## 2026-10-26 — Rede social: as 3 telas reais (fecha a pendência de 25/10)
+
+Pedido do dono: "Agora me traga ilustração e imagens válidas para cada tela
+nova, quero exemplos para escolher as versões certas me traga 3 opções pra
+ver quais entra." Montei um Artifact de design (3×3 — Feed, Amigos e Chat
+privado, 3 opções cada) com dado real da bancada de teste, não lorem. O
+dono respondeu "Faz todas as A": Feed em carrossel clássico (bolhas de
+story + cards de post), Amigos em abas (Amigos/Recebidos/Enviados/
+Adicionar), Chat como lista de conversas com fio por amigo.
+
+**Backend ganhou 2 ações pra sustentar a Opção A sem tela falsa** (regra
+do dono: "não aceito nenhuma tela falsa" — se a tela precisa de um dado
+que o backend não dá, o backend ganha uma ação nova, não um mock):
+
+- `amigos_pessoas_disponiveis` — lista todo mundo (exceto você mesmo) com
+  a `relacao` com cada um (`nenhuma | amigo | pendente_enviado |
+  pendente_recebido`), pra alimentar a aba "Adicionar". **Decisão própria,
+  não pedida**: contas de criança saem dessa lista pra todo mundo — ela já
+  não abre a tela de Amigos (bloqueio de conta de criança, 25/10), mas sem
+  este filtro continuaria aparecendo no diretório de QUALQUER adulto pedir
+  amizade a ela. Mesma lógica de proteção de menor já aplicada em outros
+  pontos do app.
+- `chats_listar` — uma linha por amigo com conversa (amigo sem histórico
+  não aparece — "lista de conversas", não "lista de amigos"), com a
+  última mensagem, quem mandou por último e a contagem de não lidas.
+  Calculada em cima das tabelas que já existiam (`amizades` +
+  `mensagens_privadas`); nenhuma tabela nova.
+
+As duas entraram no bloqueio de conta de criança (agora 13 ações, não
+11) e em `tests/rede_social_test.sh` (62 checks, 0 falhas — os 15 novos
+cobrem lista de conversas filtrada e a relação certa de cada pessoa,
+sem criança).
+
+**Frontend** — 3 componentes novos em `index-integrado.html`
+(`FeedView`, `AmigosView`, `ChatPrivadoView`, mais um `ChatPrivadoThread`
+interno pro fio de mensagens), ligados aos 13 endpoints reais. Grupo de
+menu novo ("Comunidade", não-admin — conta de criança abre normal, erro
+aparece na primeira chamada, mesmo padrão de "Conectores pessoais").
+Reusei o que já existia em vez de inventar: `AvatarPessoa` com inicial +
+cor estável por nome, `estiloBotaoPrincipal`/`estiloBalao` nos botões de
+destaque e nas bolhas de chat (o chat privado é o terceiro lugar a usar
+o mesmo balão, não um quarto estilo).
+
+**O que NÃO entrou, de propósito:**
+- Cancelar pedido enviado — não existe ação de backend pra isso; a aba
+  "Enviados" é só leitura ("aguardando resposta"). Inventar um botão sem
+  ação por trás seria a tela falsa que o dono proibiu.
+- Upload de mídia de verdade — post/story aceitam um campo de link
+  (`midia_url`), não escolha de arquivo do aparelho.
+- Paginação de feed/chat — mesmo teto fixo do backend (25/10), sem
+  cursor na tela.
+
+**Testado** (mesma bancada MariaDB descartável desta sessão):
+- `tests/tela_backend_test.sh` — 65 checks, 0 falhas. Confirma o
+  contrato nos dois sentidos: as 13 ações da rede social saíram de
+  `acoes-sem-tela.txt` (agora todas têm tela) e nenhuma ação nova ficou
+  órfã.
+- `tests/rede_social_test.sh` — 62 checks, 0 falhas.
+- Suíte inteira (`tests/run_all.sh`) — 73 suítes, 0 falhas. A primeira
+  rodada acusou 7 (mono acima do teto, 3 `fontSize` literais, ícone com
+  largura literal, um botão de destaque escrito à mão, `estiloBalao`
+  usado em 3 lugares contra o "2" fixo do teste, tela sem entrada no
+  mapa de título, grupo "Comunidade" sem passo no tour) — todas por
+  código novo não seguir uma régua já existente, corrigidas uma a uma
+  (nenhuma suíte foi afrouxada; `mono_disciplina_test.sh` subiu o teto de
+  477 pra 486 com o porquê documentado, igual às subidas anteriores, e
+  `balao_mensagem_test.sh` subiu de "2" pra "3" pelo mesmo motivo).
+- `ferramentas/varredura.sh` — OK, nenhuma falha.
+
+**Critério de pronto:**
+- [x] 3 telas reais (Feed, Amigos, Chat privado), ligadas às 13 ações
+- [x] 2 ações novas de backend, ambas no bloqueio de conta de criança
+- [x] Decisão de exclusão de criança do diretório de amigos, documentada
+- [x] `tests/rede_social_test.sh` crescido (47 → 62 checks) e
+  `tests/tela_backend_test.sh` confirmando o contrato nos dois sentidos
+- [x] Suíte inteira (73) e varredura sem falha
+- [ ] Aplicar na hospedagem — ainda depende do acesso ao cPanel
+
+## 2026-10-26 — Rede social: cancelar pedido + upload real de mídia
+
+Pedido do dono de volta, direto: "Quero a função de cancelar, e tem que
+fazer upload real." As duas lacunas que a rodada anterior deixou de
+propósito (sem inventar um botão sem função por trás, sem link colado
+fingindo upload) — agora resolvidas.
+
+**Cancelar pedido enviado** — ação nova `amigo_cancelar`. Apaga a linha
+pendente (não marca "cancelada": a UNIQUE KEY do par solicitante/
+destinatário faz um pedido novo depois do cancelamento cair no mesmo
+INSERT normal de sempre, sem precisar reabrir estado nenhum). Só
+cancela o PRÓPRIO pedido — tentar cancelar o pedido de outra pessoa (ex:
+Bruno tentando cancelar o que a Elis mandou pra ele) dá o mesmo erro de
+"não há pedido seu esperando resposta". Entrou no bloqueio de conta de
+criança (14 ações agora). Botão "Cancelar" na aba Enviados e no mesmo
+lugar da aba Adicionar (onde já aparecia "pedido enviado" sem ação
+nenhuma atrás).
+
+**Upload real de foto/vídeo** — post_criar e story_criar agora aceitam
+`midia_base64` (data URI), decodificado e salvo em arquivo de verdade
+em `/midias-sociais/`, igual ao que `salvar_meu_perfil` já faz pro
+avatar — com uma diferença de propósito: a extensão do arquivo sai de
+uma LISTA BRANCA (jpg/png/gif/webp/mp4/webm/mov/ogv), não do que vier
+depois de "image/" no cabeçalho do data URI. O cabeçalho é texto que o
+CLIENTE escreve — sem lista branca, `data:image/php;base64,...`
+passaria pelo "é image/algo" e viraria um `.php` dentro de uma pasta
+pública. A pasta também ganha `.htaccess` próprio desligando execução
+de PHP nela, cinto e suspensório.
+
+**Achado no caminho, não tocado**: o teto que eu ia copiar do
+`upload_arquivo_pessoal` (20MB) já é inatingível na prática — todo
+corpo de requisição passa por `polaris_ler_corpo_seguro()`, que corta
+em 15MB (`POLARIS_MAX_REQUEST_BYTES`) antes de qualquer ação rodar, e
+20MB em base64 pesa ~26,7MB. Isso é alguma coisa de antes desta rodada,
+não desta mudança — mencionado aqui, não corrigido, porque conserto de
+limite global é estrutura compartilhada por toda a API e não foi
+pedido. O teto da mídia social saiu de 20MB (primeira tentativa) pra
+**10MB**, que é o que realmente cabe com margem dentro dos 15MB globais.
+
+Tela: o composer do Feed troca o campo de link por um seletor de
+arquivo de verdade (mesmo padrão de FileReader que o chat e "Meus
+arquivos" já usam), com pré-visualização e botão de remover antes de
+publicar. Post, story e a pré-visualização da story agora decidem entre
+`<img>` e `<video>` pela extensão da URL salva (`polarisEhVideoUrl`),
+num componente só (`MidiaPublicacao`) reusado nos dois lugares que
+desenham mídia.
+
+**Testado** (mesma bancada MariaDB descartável): `amigo_cancelar` com
+4 casos (cancela, cancela de novo sem ter o que cancelar, tenta
+cancelar o pedido de outra pessoa, confirma que o par volta pra
+"nenhuma"); upload com PNG 1×1 válido (confirma que vira arquivo real
+em `/midias-sociais/`, não o link), data URI inválido, extensão fora da
+lista branca (`image/php` com conteúdo `<?php ... ?>`, confirma que não
+salva), arquivo maior que 10MB, e `story_criar` com o mesmo caminho. O
+bloco de upload roda com a Elis, não a Ana: o limitador de 20
+requisições/60s por pessoa (`polaris_checar_rate_limit`) já estava
+quase no teto só com o resto da suíte usando a Ana, e rodar mais 6
+chamadas nela ali virava 429 ("Muitas requisições") em vez do que o
+teste queria medir — achado rodando a suíte, corrigido redistribuindo
+quem chama, não afrouxando o limitador.
+
+`rede_social_test.sh`: 62 → 75 checks, 0 falhas. Suíte inteira: 73
+suítes, 0 falhas. `varredura.sh`: sem falha.
+
+**Critério de pronto:**
+- [x] `amigo_cancelar` (backend + botão nas duas abas onde fazia falta)
+- [x] Upload real (base64 → arquivo em `/midias-sociais/`), lista
+  branca de extensão, pasta protegida contra execução de PHP
+- [x] Feed mostra foto OU vídeo, nos dois lugares (post e story)
+- [x] `rede_social_test.sh` cobrindo as 2 lacunas (75 checks)
+- [x] Suíte inteira (73) e varredura sem falha
+- [ ] Aplicar na hospedagem — ainda depende do acesso ao cPanel
+
+## 2026-10-26 — Rede social: bloquear, denunciar, apagar, desfazer amizade
+
+Pedido maior do dono, chegou por uma rotina agendada (outra sessão
+revisou o que já tinha sido entregue, rodou a suíte de verdade — 75/75
+— e levantou 4 itens críticos; o dono confirmou direto no chat:
+"Sim pode fazer as 4"). Duas tabelas novas (`bloqueios`, `denuncias`)
+e 8 ações novas em `polaris.php`.
+
+**1. Bloquear usuário** — `usuario_bloquear`/`usuario_desbloquear`/
+`usuario_bloqueados_listar`. Bloquear é mais forte que recusar ou
+desfazer amizade: impede pedido novo nos dois sentidos mesmo que as
+duas pessoas nunca tenham sido amigas (`polaris_rede_social_algum_
+bloqueio`, nova função, chamada em `amigo_solicitar`, `curtida_
+alternar` e `comentario_criar` com uma mensagem própria — "Não é
+possível interagir/adicionar essa pessoa" — em vez do "só amigos"
+genérico). `usuario_bloquear` também apaga qualquer amizade/pedido
+pendente entre os dois, nos dois sentidos. `amigos_pessoas_disponiveis`
+não lista mais quem bloqueou ou foi bloqueado. Desbloquear NÃO devolve
+a amizade — só tira a trava pra um pedido novo poder ser feito.
+
+**2. Denunciar conteúdo/perfil** — `denunciar_conteudo`, tipo_alvo em
+`publicacao|comentario|mensagem|pessoa`. Guarda a denúncia de forma
+confiável; **sem painel de moderação** nesta rodada, de propósito —
+fica pra quando a Central Master estiver pronta (pedido explícito do
+dono, não é esquecimento).
+
+**3. Apagar conteúdo próprio** — `post_apagar`/`comentario_apagar`/
+`mensagem_apagar`. Post e comentário são DELETE de verdade (curtidas e
+comentários têm FK ON DELETE CASCADE pra publicações). Mensagem é
+SOFT delete — esvazia o texto, não apaga a linha — porque chats_listar
+mostra "a última mensagem" e conta "não lidas" olhando linhas de
+`mensagens_privadas`; apagar a linha faria a conversa parecer ter tido
+menos trocas do que teve. Texto vazio nunca acontece por outro caminho
+(`chat_privado_mandar_mensagem` já recusa mensagem vazia), então é um
+sinal seguro de "apagada" sem precisar de coluna nova — `chat_privado_
+historico` e `chats_listar` convertem pra "Mensagem apagada" na
+resposta. A checagem de autoria em TODAS as três mora dentro do
+próprio `DELETE`/`UPDATE` (`autor_slug = :eu` no WHERE), não num SELECT
+antes — mesma regra de sempre (autor_slug nunca vem do corpo): ou a
+linha é sua e muda, ou não é e `rowCount()` volta 0, sem brecha entre
+"confirmei" e "apaguei".
+
+**4. Desfazer amizade** — `amigo_desfazer`, diferente de `amigo_
+cancelar` (que é só pra pedido ainda pendente). O histórico do chat
+NÃO é apagado — continua intacto no banco, mas `chat_privado_mandar_
+mensagem`, `chat_privado_historico`, `curtida_alternar` e `comentario_
+criar` já chamam `polaris_rede_social_sao_amigos()` a cada requisição
+(nunca um valor cacheado), então mandar mensagem nova e reabrir o
+histórico antigo ficam bloqueados pelo MESMO código que já trata
+"nunca foram amigos" — **nenhuma checagem nova precisou entrar nessas
+quatro ações**. Virarem amigos de novo depois destrava tudo de volta,
+histórico incluído.
+
+**Tela**: Feed ganhou "⋯" por publicação (Apagar/Denunciar) e por
+comentário (✕ pra apagar o próprio, "denunciar" pros outros). Amigos
+ganhou uma 5ª aba ("Bloqueados") e "⋯" nas abas Amigos/Adicionar
+(Bloquear, Desfazer amizade, Denunciar pessoa). Chat privado ganhou
+"⋯" por mensagem (Apagar na própria, Denunciar na do outro) e exibe
+"Mensagem apagada" em itálico. Componentes novos reusados nos três
+lugares: `MenuAcoes` (o "⋯") e `DenunciarForm` (textarea de motivo +
+enviar).
+
+**Achado no caminho, rodando a suíte pela primeira vez com tudo
+junto**: o limitador de 20 requisições/60s por pessoa (`polaris_
+checar_rate_limit`) — já conhecido da rodada do upload — voltou a
+aparecer, maior. Ana e Bruno já estavam perto do teto só com o resto
+da suíte; as seções novas (bloquear, apagar post/comentário/mensagem,
+desfazer amizade) somavam quase 30 chamadas por pessoa sozinhas. Em
+vez de afrouxar o limitador (trava de segurança compartilhada, fora do
+escopo pedido), a correção foi dar à suíte pessoas frescas pra essas
+seções — Gustavo, Helena e Isabel — e dividir em dois o loop "22 ações
+bloqueadas pra criança" entre duas contas de criança (Joãozinho e
+Mariazinha), que sozinho também furava o mesmo teto.
+
+**Testado** (mesma bancada MariaDB descartável, com checagem de
+mutação nas duas checagens novas mais sensíveis — confirmado que
+desligar o bloqueio em `amigo_solicitar`, ou trocar o `WHERE ... AND
+autor_slug = :eu` de `post_apagar` por algo que sempre é verdade, faz
+os checks correspondentes falharem de verdade, antes de devolver o
+código original): `rede_social_test.sh` 75 → 125 checks, 0 falhas.
+Suíte inteira: 73 suítes, 0 falhas. `varredura.sh`: sem falha.
+
+**Critério de pronto:**
+- [x] `bloqueios`/`denuncias` em `schema.sql`, aditivas
+- [x] 8 ações novas, todas no bloqueio de conta de criança (22 ações
+  agora, divididas em 2 contas de criança na suíte)
+- [x] Bloqueio fecha pedido novo nos dois sentidos + some do diretório
+- [x] Denúncia guardada de forma confiável, sem painel (fora de escopo
+  de propósito)
+- [x] Apagar com checagem de autoria dentro do próprio DELETE/UPDATE
+- [x] Desfazer amizade sem checagem nova em chat/curtida/comentário
+  (reusa `sao_amigos()` que já existia)
+- [x] Teste de mutação nas 2 checagens novas mais sensíveis
+- [x] Tela: "⋯" no Feed/Amigos/Chat, aba Bloqueados, formulário de
+  denúncia reusado nos 3 lugares
+- [x] Suíte inteira (73) e varredura sem falha
+- [ ] Aplicar na hospedagem — ainda depende do acesso ao cPanel

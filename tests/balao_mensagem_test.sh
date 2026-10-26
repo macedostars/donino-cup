@@ -26,7 +26,11 @@ check "estiloBalao é declarado uma vez"              "1" \
   "$(grep -c '^function estiloBalao(T, ehUsuario, opcoes) {' "$FONTE")"
 # O chat e a pré-visualização da conversa salva. Estavam divergindo:
 # raio.lg contra raio.md, tam.md contra tam.sm, border contra border2.
-check "e usado nos dois — chat e conversa salva"     "2" \
+#
+# 2 -> 3 em 25/10/2026, pelo chat privado da rede social: o terceiro
+# fio (ChatPrivadoThread) reusa o mesmo estiloBalao em vez de desenhar
+# balão próprio — é reuso, não divergência nova.
+check "e usado nos três — chat, chat privado e conversa salva" "3" \
   "$(grep -c '\.\.\.estiloBalao(T,' "$FONTE")"
 check "nenhum balão escrito à mão sobrou"            "0" \
   "$(grep -c 'background: isUser ? T.userBubble : T.panelAlt' "$FONTE")"

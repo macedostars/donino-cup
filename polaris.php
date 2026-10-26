@@ -221,6 +221,19 @@ if (!defined('ACERVO_AREA')) define('ACERVO_AREA', 'guias');
 if (!defined('MONITORAMENTO_MAPA_FILE')) define('MONITORAMENTO_MAPA_FILE', POLARIS_SECRETS_DIR . '/monitoramento-mapa.json');
 if (!defined('AVATARES_DIR')) define('AVATARES_DIR', __DIR__ . '/../avatares');
 if (!defined('PERFIS_PUBLICOS_FILE')) define('PERFIS_PUBLICOS_FILE', POLARIS_SECRETS_DIR . '/perfis-publicos.json');
+// Foto/vídeo real do Feed e dos Stories (rede social, 26/10/2026) — pasta
+// pública própria, igual AVATARES_DIR, não dentro dela: avatar é 1 por
+// pessoa e sobrescreve; publicação é N por pessoa e não pode.
+if (!defined('MIDIAS_SOCIAIS_DIR')) define('MIDIAS_SOCIAIS_DIR', __DIR__ . '/../midias-sociais');
+// NÃO é o mesmo teto do upload_arquivo_pessoal (20MB) de propósito: esse
+// teto já é inatingível na prática, porque TUDO que chega no corpo da
+// requisição passa por polaris_ler_corpo_seguro(), que corta em
+// POLARIS_MAX_REQUEST_BYTES (15MB) antes de qualquer ação rodar — um
+// arquivo de 20MB em base64 pesa ~26,7MB e nunca chega inteiro. Esse
+// teto aqui é o que REALMENTE cabe: 10MB crus viram ~13,3MB em base64,
+// com margem pro JSON em volta (texto do post, aspas, chaves) ainda
+// sobrar dentro dos 15MB.
+if (!defined('TAMANHO_MAX_MIDIA_SOCIAL')) define('TAMANHO_MAX_MIDIA_SOCIAL', 10 * 1024 * 1024);
 // Achado testando o item 3 (mecanismo de nível por ação): definido bem
 // mais abaixo no arquivo (perto de onde as ações de livros vivem), mas
 // polaris_ler_livros() já era chamada por 'ver_metricas' (mais acima,
@@ -1829,8 +1842,15 @@ if (!defined('COST_FILE')) define('COST_FILE', POLARIS_SECRETS_DIR . '/cost.json
 function polaris_db() {
     static $pdo = null;
     if ($pdo === null) {
+        // DB_PORT é opcional (produção nunca define — a porta padrão do
+        // MySQL já resolve). Só existe pra bancada de teste: a suíte da
+        // rede social sobe o próprio MariaDB descartável numa porta
+        // diferente da 3306, porque a suíte do Governed Executor já usa
+        // a 3306 pra ela mesma — sem isso as duas colidiam quando a
+        // suíte inteira roda tudo junto.
+        $dsn = 'mysql:host=' . DB_HOST . (defined('DB_PORT') ? ';port=' . DB_PORT : '') . ';dbname=' . DB_NAME . ';charset=utf8mb4';
         $pdo = new PDO(
-            'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4',
+            $dsn,
             DB_USER,
             DB_PASS,
             [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
@@ -8201,6 +8221,813 @@ if (($body['acao'] ?? '') === 'master_listar_certidoes') {
         return $cmp !== 0 ? $cmp : strcmp((string) ($b['arquivo'] ?? ''), (string) ($a['arquivo'] ?? ''));
     });
     echo json_encode(['ok' => true, 'certidoes' => array_slice($certidoes, 0, 200), 'total' => count($certidoes)]);
+    exit;
+}
+
+// ============================================================
+// REDE SOCIAL — Feed/Stories, Amigos e Chat privado
+// ============================================================
+// Pedido do dono, 25/10/2026: feed com fotos/status/stories, pedido de
+// amizade com aceite, e chat privado entre amigos. Tabelas em
+// schema.sql (publicacoes/curtidas/comentarios/amizades/
+// mensagens_privadas). A área de namoro fica de fora desta rodada de
+// propósito — pede parecer jurídico antes, porque este mesmo login já
+// tem conta de criança.
+//
+// TRANSPORTE DO CHAT: polling, não tempo real nesta rodada. O serviço
+// de chamadas (nest-chamadas) já resolve presença e autenticação por
+// token e seria o caminho natural pra mensagem instantânea — mas ligar
+// WebSocket ali, fazer um histórico que é SQL (não JSON) falar com um
+// serviço Node separado, e manter os dois consistentes é trabalho de
+// outra frente, não deste backend sozinho. 'chat_privado_historico'
+// aqui é uma SELECT indexada por chat_id, barata de chamar a cada
+// poucos segundos, e funciona em qualquer hospedagem compartilhada sem
+// porta persistente aberta. Migrar pra tempo real via nest-chamadas
+// depois é aditivo: o schema não muda, só o transporte.
+//
+// *_slug NUNCA vem do corpo da requisição — sempre de $currentUserSlug
+// (o token). Mesma falha que o R10 achou no Mart da 3.0 com preço
+// vindo da tela: aqui deixaria postar/curtir/comentar/mandar mensagem
+// em nome de outra pessoa.
+//
+// REGRA QUE ATRAVESSA TUDO: toda ação daqui — leitura ou escrita —
+// recusa de cara se $currentUserIsCrianca. A conta de criança nem vê
+// essas telas no app; bloquear só a escrita deixaria a leitura
+// vazando do mesmo jeito.
+if ($currentUserIsCrianca && in_array($acaoSolicitada, [
+    'post_criar', 'story_criar', 'curtida_alternar', 'comentario_criar', 'feed_listar',
+    'amigo_solicitar', 'amigo_aceitar', 'amigo_recusar', 'amigo_cancelar', 'amigo_desfazer', 'amigos_listar', 'amigos_pessoas_disponiveis',
+    'chat_privado_mandar_mensagem', 'chat_privado_historico', 'chats_listar',
+    'usuario_bloquear', 'usuario_desbloquear', 'usuario_bloqueados_listar', 'denunciar_conteudo',
+    'post_apagar', 'comentario_apagar', 'mensagem_apagar',
+], true)) {
+    echo json_encode(['ok' => false, 'erro' => 'Rede social não está disponível nessa conta.']);
+    exit;
+}
+
+function polaris_rede_social_pub_id() {
+    return 'pub_' . uniqid('', true);
+}
+
+// Upload real de foto/vídeo pro post/story — mesmo padrão de
+// salvar_meu_perfil (data URI base64, validado, salvo como arquivo),
+// com uma diferença de propósito: ali a extensão sai direto do que
+// vier depois de "image/" no cabeçalho, que é texto que o CLIENTE
+// escreve — "data:image/php;base64,..." passaria batido e virava um
+// .php dentro de pasta pública. Aqui a extensão só sai da lista branca
+// abaixo; qualquer coisa fora dela é arquivo invalido, não um .php
+// disfarçado. Devolve a URL pública, ou null se o arquivo for inválido,
+// grande demais ou de um tipo fora da lista.
+function polaris_rede_social_salvar_midia($dataUri, $slugAutor) {
+    if (!preg_match('/^data:(image|video)\/([a-zA-Z0-9.+-]+);base64,/', (string) $dataUri, $m)) {
+        return null;
+    }
+    $extensoesPermitidas = [
+        'jpeg' => 'jpg', 'jpg' => 'jpg', 'png' => 'png', 'gif' => 'gif', 'webp' => 'webp',
+        'mp4' => 'mp4', 'webm' => 'webm', 'quicktime' => 'mov', 'mov' => 'mov', 'ogg' => 'ogv',
+    ];
+    $extensao = $extensoesPermitidas[strtolower($m[2])] ?? null;
+    if ($extensao === null) return null;
+
+    $bytes = base64_decode(substr($dataUri, strpos($dataUri, ',') + 1), true);
+    if ($bytes === false || $bytes === '') return null;
+    if (strlen($bytes) > TAMANHO_MAX_MIDIA_SOCIAL) return null;
+
+    if (!is_dir(MIDIAS_SOCIAIS_DIR)) {
+        @mkdir(MIDIAS_SOCIAIS_DIR, 0755, true);
+        // Cinto e suspensório: mesmo com a lista branca acima, uma pasta
+        // que recebe bytes de upload direto do cliente nunca deveria
+        // executar nada nela, em hospedagem compartilhada.
+        @file_put_contents(
+            MIDIAS_SOCIAIS_DIR . '/.htaccess',
+            "<IfModule mod_php7.c>\nphp_flag engine off\n</IfModule>\n<FilesMatch \"\\.(php|phtml|php\\d|phar)$\">\n  <IfModule mod_authz_core.c>\n    Require all denied\n  </IfModule>\n  <IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n  </IfModule>\n</FilesMatch>\n"
+        );
+    }
+    $nomeArquivo = 'midia-' . $slugAutor . '-' . uniqid('', true) . '.' . $extensao;
+    if (!@file_put_contents(MIDIAS_SOCIAIS_DIR . '/' . $nomeArquivo, $bytes)) return null;
+    return 'https://' . $_SERVER['HTTP_HOST'] . '/midias-sociais/' . $nomeArquivo;
+}
+
+// Id do chat determinístico pelos dois slugs em ordem alfabética — não
+// importa quem manda a primeira mensagem, as duas pessoas chegam no
+// mesmo chat_id e o histórico nunca se divide em dois fios. Não existe
+// tabela "chats": o par de amigos É a conversa.
+function polaris_chat_privado_id($slugA, $slugB) {
+    $par = [$slugA, $slugB];
+    sort($par, SORT_STRING);
+    $id = 'chat:' . $par[0] . ':' . $par[1];
+    // Slug tão longo que estoura o VARCHAR(64) é teórico (slugs reais
+    // são curtos), mas um id ilegível é melhor que a coluna estourar.
+    return strlen($id) <= 64 ? $id : 'chat:' . substr(hash('sha256', $par[0] . ':' . $par[1]), 0, 58);
+}
+
+// Amigos aceitos de quem pediu — decide quem aparece no feed de quem, e
+// quem pode curtir/comentar/mandar mensagem pra quem. Olha os dois
+// sentidos: amizade não tem "dono" do vínculo depois de aceita.
+function polaris_rede_social_amigos_aceitos($pdo, $slug) {
+    $stmt = $pdo->prepare(
+        "SELECT CASE WHEN solicitante_slug = :slug THEN destinatario_slug ELSE solicitante_slug END AS amigo
+         FROM amizades WHERE status = 'aceita' AND (solicitante_slug = :slug OR destinatario_slug = :slug)"
+    );
+    $stmt->execute(['slug' => $slug]);
+    return array_column($stmt->fetchAll(), 'amigo');
+}
+
+function polaris_rede_social_sao_amigos($pdo, $a, $b) {
+    $stmt = $pdo->prepare(
+        "SELECT 1 FROM amizades WHERE status = 'aceita'
+         AND ((solicitante_slug = :a AND destinatario_slug = :b) OR (solicitante_slug = :b AND destinatario_slug = :a))
+         LIMIT 1"
+    );
+    $stmt->execute(['a' => $a, 'b' => $b]);
+    return (bool) $stmt->fetchColumn();
+}
+
+// Bloqueio em QUALQUER sentido já conta — bloquear é mais forte que "não
+// ser amigo": impede pedido novo, curtida, comentário e mensagem mesmo
+// que as duas pessoas nunca tenham sido amigas (sao_amigos() sozinha não
+// cobre isso: duas pessoas que nunca foram amigas já dão false ali, mas
+// nada impedia um NOVO pedido de amizade — é essa brecha que esta função
+// fecha nas ações que a chamam).
+function polaris_rede_social_algum_bloqueio($pdo, $a, $b) {
+    $stmt = $pdo->prepare(
+        "SELECT 1 FROM bloqueios WHERE (bloqueador_slug = :a AND bloqueado_slug = :b) OR (bloqueador_slug = :b AND bloqueado_slug = :a) LIMIT 1"
+    );
+    $stmt->execute(['a' => $a, 'b' => $b]);
+    return (bool) $stmt->fetchColumn();
+}
+
+function polaris_rede_social_nomes() {
+    $nomes = [];
+    foreach (polaris_todos_usuarios() as $u) { $nomes[$u['slug']] = $u['nome'] ?? $u['slug']; }
+    return $nomes;
+}
+
+if ($acaoSolicitada === 'post_criar') {
+    $textoPost = trim((string) ($body['texto'] ?? ''));
+    $midiaPost = trim((string) ($body['midia_url'] ?? ''));
+    if (!empty($body['midia_base64'])) {
+        $midiaUploadPost = polaris_rede_social_salvar_midia($body['midia_base64'], $currentUserSlug);
+        if ($midiaUploadPost === null) {
+            echo json_encode(['ok' => false, 'erro' => 'Arquivo inválido ou maior que 10MB — use foto ou vídeo.']);
+            exit;
+        }
+        $midiaPost = $midiaUploadPost;
+    }
+    if ($textoPost === '' && $midiaPost === '') {
+        echo json_encode(['ok' => false, 'erro' => 'Escreva algo ou anexe uma foto/vídeo.']);
+        exit;
+    }
+    $idPost = polaris_rede_social_pub_id();
+    polaris_db()->prepare(
+        "INSERT INTO publicacoes (publicacao_id, autor_slug, tipo, texto, midia_url) VALUES (:id, :slug, 'post', :texto, :midia)"
+    )->execute([
+        'id' => $idPost, 'slug' => $currentUserSlug,
+        'texto' => $textoPost !== '' ? $textoPost : null,
+        'midia' => $midiaPost !== '' ? $midiaPost : null,
+    ]);
+    echo json_encode(['ok' => true, 'publicacao_id' => $idPost]);
+    exit;
+}
+
+if ($acaoSolicitada === 'story_criar') {
+    $textoStory = trim((string) ($body['texto'] ?? ''));
+    $midiaStory = trim((string) ($body['midia_url'] ?? ''));
+    if (!empty($body['midia_base64'])) {
+        $midiaUploadStory = polaris_rede_social_salvar_midia($body['midia_base64'], $currentUserSlug);
+        if ($midiaUploadStory === null) {
+            echo json_encode(['ok' => false, 'erro' => 'Arquivo inválido ou maior que 10MB — use foto ou vídeo.']);
+            exit;
+        }
+        $midiaStory = $midiaUploadStory;
+    }
+    if ($textoStory === '' && $midiaStory === '') {
+        echo json_encode(['ok' => false, 'erro' => 'Escreva algo ou anexe uma foto/vídeo.']);
+        exit;
+    }
+    $idStory = polaris_rede_social_pub_id();
+    polaris_db()->prepare(
+        "INSERT INTO publicacoes (publicacao_id, autor_slug, tipo, texto, midia_url, expira_em)
+         VALUES (:id, :slug, 'story', :texto, :midia, DATE_ADD(NOW(), INTERVAL 24 HOUR))"
+    )->execute([
+        'id' => $idStory, 'slug' => $currentUserSlug,
+        'texto' => $textoStory !== '' ? $textoStory : null,
+        'midia' => $midiaStory !== '' ? $midiaStory : null,
+    ]);
+    echo json_encode(['ok' => true, 'publicacao_id' => $idStory]);
+    exit;
+}
+
+// Feed: as próprias publicações + as dos amigos aceitos, sem o que já
+// expirou (story com mais de 24h). Post normal nunca expira
+// (expira_em IS NULL).
+//
+// Bloqueio não precisa de filtro aqui — usuario_bloquear já apaga a
+// linha de amizade dos dois lados (ver a ação), então quem foi
+// bloqueado sai de polaris_rede_social_amigos_aceitos() na mesma
+// consulta que já existia, sem código novo. E quem nunca foi amigo já
+// não entrava no feed de ninguém antes do bloqueio existir.
+if ($acaoSolicitada === 'feed_listar') {
+    $pdoFeed = polaris_db();
+    $autoresFeed = array_merge([$currentUserSlug], polaris_rede_social_amigos_aceitos($pdoFeed, $currentUserSlug));
+    $phAutores = implode(',', array_fill(0, count($autoresFeed), '?'));
+    $stmtFeed = $pdoFeed->prepare(
+        "SELECT publicacao_id, autor_slug, tipo, texto, midia_url, criado_em, expira_em
+         FROM publicacoes
+         WHERE autor_slug IN ($phAutores) AND (expira_em IS NULL OR expira_em > NOW())
+         ORDER BY criado_em DESC, id DESC LIMIT 100"
+    );
+    $stmtFeed->execute($autoresFeed);
+    $linhasFeed = $stmtFeed->fetchAll();
+
+    $nomesFeed = polaris_rede_social_nomes();
+    $resultadoFeed = [];
+    if ($linhasFeed) {
+        $idsFeed = array_column($linhasFeed, 'publicacao_id');
+        $phIdsFeed = implode(',', array_fill(0, count($idsFeed), '?'));
+
+        $stmtCurtidasFeed = $pdoFeed->prepare("SELECT publicacao_id, COUNT(*) AS total FROM curtidas WHERE publicacao_id IN ($phIdsFeed) GROUP BY publicacao_id");
+        $stmtCurtidasFeed->execute($idsFeed);
+        $totalCurtidasPorPost = array_column($stmtCurtidasFeed->fetchAll(), 'total', 'publicacao_id');
+
+        $stmtMinhaCurtidaFeed = $pdoFeed->prepare("SELECT publicacao_id FROM curtidas WHERE autor_slug = ? AND publicacao_id IN ($phIdsFeed)");
+        $stmtMinhaCurtidaFeed->execute(array_merge([$currentUserSlug], $idsFeed));
+        $euCurtiSet = array_flip(array_column($stmtMinhaCurtidaFeed->fetchAll(), 'publicacao_id'));
+
+        // Últimos comentários por post bastam pro MVP — uma publicação
+        // com mais do que isso pede paginação própria, que não existe
+        // ainda. O teto é por REQUISIÇÃO (2000 linhas no total), não por
+        // post, de propósito: barato de calcular, caro de estourar.
+        $stmtComentariosFeed = $pdoFeed->prepare("SELECT id, publicacao_id, autor_slug, texto, criado_em FROM comentarios WHERE publicacao_id IN ($phIdsFeed) ORDER BY criado_em ASC, id ASC LIMIT 2000");
+        $stmtComentariosFeed->execute($idsFeed);
+        $comentariosPorPost = [];
+        foreach ($stmtComentariosFeed->fetchAll() as $c) {
+            $comentariosPorPost[$c['publicacao_id']][] = [
+                'id' => (int) $c['id'],
+                'autor_slug' => $c['autor_slug'],
+                'autor_nome' => $nomesFeed[$c['autor_slug']] ?? $c['autor_slug'],
+                'texto' => $c['texto'],
+                'criado_em' => $c['criado_em'],
+                'eu_sou_autor' => $c['autor_slug'] === $currentUserSlug,
+            ];
+        }
+
+        foreach ($linhasFeed as $p) {
+            $resultadoFeed[] = [
+                'publicacao_id' => $p['publicacao_id'],
+                'tipo' => $p['tipo'],
+                'autor_slug' => $p['autor_slug'],
+                'autor_nome' => $nomesFeed[$p['autor_slug']] ?? $p['autor_slug'],
+                'texto' => $p['texto'],
+                'midia_url' => $p['midia_url'],
+                'criado_em' => $p['criado_em'],
+                'expira_em' => $p['expira_em'],
+                'curtidas_total' => (int) ($totalCurtidasPorPost[$p['publicacao_id']] ?? 0),
+                'eu_curti' => isset($euCurtiSet[$p['publicacao_id']]),
+                'eu_sou_autor' => $p['autor_slug'] === $currentUserSlug,
+                'comentarios' => $comentariosPorPost[$p['publicacao_id']] ?? [],
+            ];
+        }
+    }
+    echo json_encode(['ok' => true, 'feed' => $resultadoFeed]);
+    exit;
+}
+
+if ($acaoSolicitada === 'curtida_alternar') {
+    $idPostCurtir = trim((string) ($body['publicacao_id'] ?? ''));
+    if ($idPostCurtir === '') {
+        echo json_encode(['ok' => false, 'erro' => 'Informe a publicação.']);
+        exit;
+    }
+    $pdoCurtir = polaris_db();
+    $stmtAutorCurtir = $pdoCurtir->prepare('SELECT autor_slug FROM publicacoes WHERE publicacao_id = :id');
+    $stmtAutorCurtir->execute(['id' => $idPostCurtir]);
+    $autorPostCurtir = $stmtAutorCurtir->fetchColumn();
+    if ($autorPostCurtir === false) {
+        echo json_encode(['ok' => false, 'erro' => 'Publicação não encontrada.']);
+        exit;
+    }
+    if ($autorPostCurtir !== $currentUserSlug) {
+        if (polaris_rede_social_algum_bloqueio($pdoCurtir, $currentUserSlug, $autorPostCurtir)) {
+            echo json_encode(['ok' => false, 'erro' => 'Não é possível interagir com essa pessoa.']);
+            exit;
+        }
+        if (!polaris_rede_social_sao_amigos($pdoCurtir, $currentUserSlug, $autorPostCurtir)) {
+            echo json_encode(['ok' => false, 'erro' => 'Só amigos podem interagir com essa publicação.']);
+            exit;
+        }
+    }
+    $stmtTemCurtida = $pdoCurtir->prepare('SELECT id FROM curtidas WHERE publicacao_id = :id AND autor_slug = :slug');
+    $stmtTemCurtida->execute(['id' => $idPostCurtir, 'slug' => $currentUserSlug]);
+    $idCurtidaExistente = $stmtTemCurtida->fetchColumn();
+    if ($idCurtidaExistente) {
+        $pdoCurtir->prepare('DELETE FROM curtidas WHERE id = :id')->execute(['id' => $idCurtidaExistente]);
+        $curtidoAgora = false;
+    } else {
+        $pdoCurtir->prepare('INSERT INTO curtidas (publicacao_id, autor_slug) VALUES (:id, :slug)')
+            ->execute(['id' => $idPostCurtir, 'slug' => $currentUserSlug]);
+        $curtidoAgora = true;
+    }
+    $stmtTotalCurtir = $pdoCurtir->prepare('SELECT COUNT(*) FROM curtidas WHERE publicacao_id = ?');
+    $stmtTotalCurtir->execute([$idPostCurtir]);
+    echo json_encode(['ok' => true, 'curtido' => $curtidoAgora, 'curtidas_total' => (int) $stmtTotalCurtir->fetchColumn()]);
+    exit;
+}
+
+if ($acaoSolicitada === 'comentario_criar') {
+    $idPostComentar = trim((string) ($body['publicacao_id'] ?? ''));
+    $textoComentario = trim((string) ($body['texto'] ?? ''));
+    if ($idPostComentar === '' || $textoComentario === '') {
+        echo json_encode(['ok' => false, 'erro' => 'Informe a publicação e o texto.']);
+        exit;
+    }
+    $pdoComentar = polaris_db();
+    $stmtAutorComentar = $pdoComentar->prepare('SELECT autor_slug FROM publicacoes WHERE publicacao_id = :id');
+    $stmtAutorComentar->execute(['id' => $idPostComentar]);
+    $autorPostComentar = $stmtAutorComentar->fetchColumn();
+    if ($autorPostComentar === false) {
+        echo json_encode(['ok' => false, 'erro' => 'Publicação não encontrada.']);
+        exit;
+    }
+    if ($autorPostComentar !== $currentUserSlug) {
+        if (polaris_rede_social_algum_bloqueio($pdoComentar, $currentUserSlug, $autorPostComentar)) {
+            echo json_encode(['ok' => false, 'erro' => 'Não é possível interagir com essa pessoa.']);
+            exit;
+        }
+        if (!polaris_rede_social_sao_amigos($pdoComentar, $currentUserSlug, $autorPostComentar)) {
+            echo json_encode(['ok' => false, 'erro' => 'Só amigos podem interagir com essa publicação.']);
+            exit;
+        }
+    }
+    $pdoComentar->prepare('INSERT INTO comentarios (publicacao_id, autor_slug, texto) VALUES (:id, :slug, :texto)')
+        ->execute(['id' => $idPostComentar, 'slug' => $currentUserSlug, 'texto' => $textoComentario]);
+    echo json_encode(['ok' => true, 'comentario_id' => (int) $pdoComentar->lastInsertId()]);
+    exit;
+}
+
+// Pedido de amizade COM ACEITE — nunca "seguir" direto. Ninguém vira
+// contato do outro sem o outro saber e concordar.
+if ($acaoSolicitada === 'amigo_solicitar') {
+    $destinatarioAmigo = trim((string) ($body['destinatario_slug'] ?? ''));
+    if ($destinatarioAmigo === '' || $destinatarioAmigo === $currentUserSlug) {
+        echo json_encode(['ok' => false, 'erro' => 'Informe quem você quer adicionar.']);
+        exit;
+    }
+    $nomesAmigo = polaris_rede_social_nomes();
+    if (!isset($nomesAmigo[$destinatarioAmigo])) {
+        echo json_encode(['ok' => false, 'erro' => 'Pessoa não encontrada.']);
+        exit;
+    }
+    $pdoAmigo = polaris_db();
+
+    // Bloqueio em qualquer sentido impede o pedido — é bem aqui que
+    // bloquear é mais forte que recusar: recusado dá pra tentar de novo
+    // (ver o 'recusada' abaixo), bloqueado não.
+    if (polaris_rede_social_algum_bloqueio($pdoAmigo, $currentUserSlug, $destinatarioAmigo)) {
+        echo json_encode(['ok' => false, 'erro' => 'Não é possível adicionar essa pessoa.']);
+        exit;
+    }
+
+    // Pedido mútuo: a outra pessoa já tinha pedido pra mim e está
+    // esperando resposta — meu pedido É a resposta, vira amizade na
+    // hora, sem clique extra de ninguém.
+    $stmtReversaAmigo = $pdoAmigo->prepare(
+        "SELECT id FROM amizades WHERE solicitante_slug = :dest AND destinatario_slug = :eu AND status = 'pendente'"
+    );
+    $stmtReversaAmigo->execute(['dest' => $destinatarioAmigo, 'eu' => $currentUserSlug]);
+    $idReversaAmigo = $stmtReversaAmigo->fetchColumn();
+    if ($idReversaAmigo) {
+        $pdoAmigo->prepare("UPDATE amizades SET status = 'aceita', respondido_em = NOW() WHERE id = :id")->execute(['id' => $idReversaAmigo]);
+        echo json_encode(['ok' => true, 'status' => 'aceita', 'mensagem' => 'Vocês já tinham pedido um ao outro — virou amizade na hora.']);
+        exit;
+    }
+
+    $stmtExistenteAmigo = $pdoAmigo->prepare('SELECT status FROM amizades WHERE solicitante_slug = :eu AND destinatario_slug = :dest');
+    $stmtExistenteAmigo->execute(['eu' => $currentUserSlug, 'dest' => $destinatarioAmigo]);
+    $statusExistenteAmigo = $stmtExistenteAmigo->fetchColumn();
+    if ($statusExistenteAmigo === 'pendente') {
+        echo json_encode(['ok' => false, 'erro' => 'Pedido já enviado, esperando resposta.']);
+        exit;
+    }
+    if ($statusExistenteAmigo === 'aceita') {
+        echo json_encode(['ok' => false, 'erro' => 'Vocês já são amigos.']);
+        exit;
+    }
+    if ($statusExistenteAmigo === 'recusada') {
+        // Pode tentar de novo depois de recusado — reabre a mesma linha
+        // em vez de duplicar (a UNIQUE KEY é o par solicitante/destinatário).
+        $pdoAmigo->prepare(
+            "UPDATE amizades SET status = 'pendente', criado_em = NOW(), respondido_em = NULL
+             WHERE solicitante_slug = :eu AND destinatario_slug = :dest"
+        )->execute(['eu' => $currentUserSlug, 'dest' => $destinatarioAmigo]);
+    } else {
+        $pdoAmigo->prepare('INSERT INTO amizades (solicitante_slug, destinatario_slug) VALUES (:eu, :dest)')
+            ->execute(['eu' => $currentUserSlug, 'dest' => $destinatarioAmigo]);
+    }
+    echo json_encode(['ok' => true, 'status' => 'pendente']);
+    exit;
+}
+
+if ($acaoSolicitada === 'amigo_aceitar') {
+    $solicitanteAceitar = trim((string) ($body['solicitante_slug'] ?? ''));
+    $stmtAceitar = polaris_db()->prepare(
+        "UPDATE amizades SET status = 'aceita', respondido_em = NOW()
+         WHERE solicitante_slug = :sol AND destinatario_slug = :eu AND status = 'pendente'"
+    );
+    $stmtAceitar->execute(['sol' => $solicitanteAceitar, 'eu' => $currentUserSlug]);
+    if ($stmtAceitar->rowCount() === 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Não há pedido pendente dessa pessoa.']);
+        exit;
+    }
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if ($acaoSolicitada === 'amigo_recusar') {
+    $solicitanteRecusar = trim((string) ($body['solicitante_slug'] ?? ''));
+    $stmtRecusar = polaris_db()->prepare(
+        "UPDATE amizades SET status = 'recusada', respondido_em = NOW()
+         WHERE solicitante_slug = :sol AND destinatario_slug = :eu AND status = 'pendente'"
+    );
+    $stmtRecusar->execute(['sol' => $solicitanteRecusar, 'eu' => $currentUserSlug]);
+    if ($stmtRecusar->rowCount() === 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Não há pedido pendente dessa pessoa.']);
+        exit;
+    }
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// Cancelar um pedido que EU mandei, antes da outra pessoa responder.
+// Apaga a linha (não marca "cancelada") de propósito: se eu mudar de
+// ideia e pedir de novo depois, amigo_solicitar faz um INSERT normal
+// em vez de precisar reabrir um status novo — mesma UNIQUE KEY do par
+// solicitante/destinatário, um estado a menos pra tratar.
+if ($acaoSolicitada === 'amigo_cancelar') {
+    $destinatarioCancelar = trim((string) ($body['destinatario_slug'] ?? ''));
+    $stmtCancelar = polaris_db()->prepare(
+        "DELETE FROM amizades WHERE solicitante_slug = :eu AND destinatario_slug = :dest AND status = 'pendente'"
+    );
+    $stmtCancelar->execute(['eu' => $currentUserSlug, 'dest' => $destinatarioCancelar]);
+    if ($stmtCancelar->rowCount() === 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Não há pedido seu esperando essa pessoa responder.']);
+        exit;
+    }
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if ($acaoSolicitada === 'amigos_listar') {
+    $pdoListarAmigos = polaris_db();
+    $nomesListarAmigos = polaris_rede_social_nomes();
+
+    $aceitosSlugs = polaris_rede_social_amigos_aceitos($pdoListarAmigos, $currentUserSlug);
+    $aceitos = array_map(fn($s) => ['slug' => $s, 'nome' => $nomesListarAmigos[$s] ?? $s], $aceitosSlugs);
+
+    $stmtRecebidosAmigos = $pdoListarAmigos->prepare("SELECT solicitante_slug, criado_em FROM amizades WHERE destinatario_slug = :eu AND status = 'pendente' ORDER BY criado_em DESC");
+    $stmtRecebidosAmigos->execute(['eu' => $currentUserSlug]);
+    $recebidos = array_map(
+        fn($r) => ['slug' => $r['solicitante_slug'], 'nome' => $nomesListarAmigos[$r['solicitante_slug']] ?? $r['solicitante_slug'], 'criado_em' => $r['criado_em']],
+        $stmtRecebidosAmigos->fetchAll()
+    );
+
+    $stmtEnviadosAmigos = $pdoListarAmigos->prepare("SELECT destinatario_slug, criado_em FROM amizades WHERE solicitante_slug = :eu AND status = 'pendente' ORDER BY criado_em DESC");
+    $stmtEnviadosAmigos->execute(['eu' => $currentUserSlug]);
+    $enviados = array_map(
+        fn($r) => ['slug' => $r['destinatario_slug'], 'nome' => $nomesListarAmigos[$r['destinatario_slug']] ?? $r['destinatario_slug'], 'criado_em' => $r['criado_em']],
+        $stmtEnviadosAmigos->fetchAll()
+    );
+
+    echo json_encode(['ok' => true, 'aceitos' => $aceitos, 'pendentes_recebidos' => $recebidos, 'pendentes_enviados' => $enviados]);
+    exit;
+}
+
+// Quem dá pra adicionar — todo mundo que não é você NEM é conta de
+// criança, com a relação atual (nenhuma/amigo/pendente nos dois
+// sentidos), pra tela de Amigos poder oferecer "Adicionar" sem a pessoa
+// precisar saber o slug de ninguém de cor. Não existe "buscar pessoa" à
+// parte: a lista inteira vem aqui, a busca em si é filtro na própria
+// tela — o ecossistema é fechado (sócios e pré-cadastro aprovado), não
+// uma rede aberta, então a lista não cresce sem controle.
+//
+// Conta de criança nunca aparece aqui, pra quem quer que esteja
+// chamando — ela já não consegue ABRIR a tela de Amigos (bloqueio no
+// topo do arquivo), mas sem este filtro continuaria aparecendo pra
+// QUALQUER ADULTO pedir amizade a ela. O pedido entraria pendente,
+// inerte, mas um diretório onde dá pra achar uma criança não é diretório
+// que essa conta deveria estar.
+if ($acaoSolicitada === 'amigos_pessoas_disponiveis') {
+    $pdoDisponiveis = polaris_db();
+
+    $stmtRelacoes = $pdoDisponiveis->prepare(
+        "SELECT solicitante_slug, destinatario_slug, status FROM amizades
+         WHERE status != 'recusada' AND (solicitante_slug = :eu OR destinatario_slug = :eu)"
+    );
+    $stmtRelacoes->execute(['eu' => $currentUserSlug]);
+    $relacoes = [];
+    foreach ($stmtRelacoes->fetchAll() as $r) {
+        $outro = $r['solicitante_slug'] === $currentUserSlug ? $r['destinatario_slug'] : $r['solicitante_slug'];
+        if ($r['status'] === 'aceita') {
+            $relacoes[$outro] = 'amigo';
+        } elseif ($r['solicitante_slug'] === $currentUserSlug) {
+            $relacoes[$outro] = 'pendente_enviado';
+        } else {
+            $relacoes[$outro] = 'pendente_recebido';
+        }
+    }
+
+    // Bloqueado em QUALQUER sentido some do diretório inteiro — igual à
+    // conta de criança acima, mas pelo motivo oposto: não é pra proteger
+    // quem está escondido, é pra não oferecer "Adicionar" num botão que
+    // amigo_solicitar vai recusar mesmo.
+    $stmtBloqueiosDisponiveis = $pdoDisponiveis->prepare(
+        "SELECT bloqueador_slug, bloqueado_slug FROM bloqueios WHERE bloqueador_slug = :eu OR bloqueado_slug = :eu"
+    );
+    $stmtBloqueiosDisponiveis->execute(['eu' => $currentUserSlug]);
+    $slugsBloqueados = [];
+    foreach ($stmtBloqueiosDisponiveis->fetchAll() as $b) {
+        $slugsBloqueados[$b['bloqueador_slug'] === $currentUserSlug ? $b['bloqueado_slug'] : $b['bloqueador_slug']] = true;
+    }
+
+    $pessoasDisponiveis = [];
+    foreach (polaris_todos_usuarios() as $pessoa) {
+        $slugPessoa = $pessoa['slug'] ?? '';
+        if ($slugPessoa === '' || $slugPessoa === $currentUserSlug || !empty($pessoa['crianca']) || isset($slugsBloqueados[$slugPessoa])) continue;
+        $pessoasDisponiveis[] = ['slug' => $slugPessoa, 'nome' => $pessoa['nome'] ?? $slugPessoa, 'relacao' => $relacoes[$slugPessoa] ?? 'nenhuma'];
+    }
+    // polaris_todos_usuarios() pode repetir slug entre pré-cadastro e
+    // admin-extra em cenário de migração; de-duplicar pelo slug evita
+    // a mesma pessoa aparecer duas vezes na lista.
+    $pessoasDisponiveis = array_values(array_column($pessoasDisponiveis, null, 'slug'));
+    usort($pessoasDisponiveis, fn($a, $b) => strcasecmp($a['nome'], $b['nome']));
+
+    echo json_encode(['ok' => true, 'pessoas' => $pessoasDisponiveis]);
+    exit;
+}
+
+if ($acaoSolicitada === 'chat_privado_mandar_mensagem') {
+    $destinatarioChat = trim((string) ($body['destinatario_slug'] ?? ''));
+    $textoChat = trim((string) ($body['texto'] ?? ''));
+    if ($destinatarioChat === '' || $textoChat === '') {
+        echo json_encode(['ok' => false, 'erro' => 'Informe o destinatário e o texto.']);
+        exit;
+    }
+    $pdoChat = polaris_db();
+    if (!polaris_rede_social_sao_amigos($pdoChat, $currentUserSlug, $destinatarioChat)) {
+        echo json_encode(['ok' => false, 'erro' => 'O chat privado é só entre amigos.']);
+        exit;
+    }
+    $chatIdMandar = polaris_chat_privado_id($currentUserSlug, $destinatarioChat);
+    $pdoChat->prepare('INSERT INTO mensagens_privadas (chat_id, autor_slug, texto) VALUES (:chat, :slug, :texto)')
+        ->execute(['chat' => $chatIdMandar, 'slug' => $currentUserSlug, 'texto' => $textoChat]);
+    echo json_encode(['ok' => true, 'chat_id' => $chatIdMandar, 'mensagem_id' => (int) $pdoChat->lastInsertId()]);
+    exit;
+}
+
+// Histórico por polling (ver nota no topo do bloco). Ao ler, marca como
+// lidas as mensagens que o OUTRO mandou — é a própria leitura que
+// confirma a leitura, sem ação separada.
+if ($acaoSolicitada === 'chat_privado_historico') {
+    $comQuemChat = trim((string) ($body['com_slug'] ?? ''));
+    if ($comQuemChat === '') {
+        echo json_encode(['ok' => false, 'erro' => 'Informe com quem é o chat.']);
+        exit;
+    }
+    $pdoHistChat = polaris_db();
+    if (!polaris_rede_social_sao_amigos($pdoHistChat, $currentUserSlug, $comQuemChat)) {
+        echo json_encode(['ok' => false, 'erro' => 'O chat privado é só entre amigos.']);
+        exit;
+    }
+    $chatIdHist = polaris_chat_privado_id($currentUserSlug, $comQuemChat);
+
+    $pdoHistChat->prepare(
+        "UPDATE mensagens_privadas SET lida_em = NOW()
+         WHERE chat_id = :chat AND autor_slug = :outro AND lida_em IS NULL"
+    )->execute(['chat' => $chatIdHist, 'outro' => $comQuemChat]);
+
+    $stmtHistChat = $pdoHistChat->prepare(
+        'SELECT id, autor_slug, texto, criado_em, lida_em FROM mensagens_privadas WHERE chat_id = :chat ORDER BY criado_em ASC, id ASC LIMIT 500'
+    );
+    $stmtHistChat->execute(['chat' => $chatIdHist]);
+    // texto === '' só é possível via mensagem_apagar — chat_privado_
+    // mandar_mensagem já recusa texto vazio na hora de enviar.
+    $mensagensHist = array_map(function ($m) {
+        $m['apagada'] = $m['texto'] === '';
+        if ($m['apagada']) $m['texto'] = 'Mensagem apagada';
+        return $m;
+    }, $stmtHistChat->fetchAll());
+    echo json_encode(['ok' => true, 'chat_id' => $chatIdHist, 'mensagens' => $mensagensHist]);
+    exit;
+}
+
+// A tela que abre primeiro: um chat por amigo que JÁ tem histórico (amigo
+// aceito sem mensagem nenhuma ainda não aparece aqui — aparece na lista
+// de amigos, de onde dá pra começar a conversa). Não existe tabela
+// "chats": cada chat_id é recalculado a partir da lista de amigos
+// aceitos, e só entra na resposta quem tem pelo menos uma mensagem.
+if ($acaoSolicitada === 'chats_listar') {
+    $pdoChats = polaris_db();
+    $amigosChats = polaris_rede_social_amigos_aceitos($pdoChats, $currentUserSlug);
+    $nomesChats = polaris_rede_social_nomes();
+
+    $stmtUltima = $pdoChats->prepare(
+        'SELECT autor_slug, texto, criado_em FROM mensagens_privadas WHERE chat_id = :chat ORDER BY criado_em DESC, id DESC LIMIT 1'
+    );
+    $stmtNaoLidas = $pdoChats->prepare(
+        "SELECT COUNT(*) FROM mensagens_privadas WHERE chat_id = :chat AND autor_slug = :amigo AND lida_em IS NULL"
+    );
+
+    $resultadoChats = [];
+    foreach ($amigosChats as $amigoChat) {
+        $chatIdListar = polaris_chat_privado_id($currentUserSlug, $amigoChat);
+        $stmtUltima->execute(['chat' => $chatIdListar]);
+        $ultimaMsg = $stmtUltima->fetch();
+        if (!$ultimaMsg) continue; // amigo sem conversa ainda não entra na lista
+
+        $stmtNaoLidas->execute(['chat' => $chatIdListar, 'amigo' => $amigoChat]);
+
+        // texto === '' só acontece por mensagem_apagar (ver a ação): quem
+        // manda nunca consegue enviar vazio, chat_privado_mandar_mensagem
+        // já recusa isso. Então '' é sinal seguro de "foi apagada",
+        // sem precisar de coluna nova.
+        $resultadoChats[] = [
+            'slug' => $amigoChat,
+            'nome' => $nomesChats[$amigoChat] ?? $amigoChat,
+            'ultima_mensagem' => $ultimaMsg['texto'] !== '' ? $ultimaMsg['texto'] : 'Mensagem apagada',
+            'ultima_apagada' => $ultimaMsg['texto'] === '',
+            'ultima_de_mim' => $ultimaMsg['autor_slug'] === $currentUserSlug,
+            'criado_em' => $ultimaMsg['criado_em'],
+            'nao_lidas' => (int) $stmtNaoLidas->fetchColumn(),
+        ];
+    }
+    usort($resultadoChats, fn($a, $b) => strcmp($b['criado_em'], $a['criado_em']));
+
+    echo json_encode(['ok' => true, 'chats' => $resultadoChats]);
+    exit;
+}
+
+// Pedido do dono, 26/10/2026 (bloquear, denunciar, apagar, desfazer
+// amizade). Bloquear é MAIS FORTE que recusar/desfazer: impede pedido
+// novo nos dois sentidos (ver polaris_rede_social_algum_bloqueio, usada
+// em amigo_solicitar/curtida_alternar/comentario_criar), mesmo que as
+// duas pessoas nunca tenham sido amigas.
+if ($acaoSolicitada === 'usuario_bloquear') {
+    $bloqueadoSlug = trim((string) ($body['bloqueado_slug'] ?? ''));
+    if ($bloqueadoSlug === '' || $bloqueadoSlug === $currentUserSlug) {
+        echo json_encode(['ok' => false, 'erro' => 'Informe quem você quer bloquear.']);
+        exit;
+    }
+    $nomesBloq = polaris_rede_social_nomes();
+    if (!isset($nomesBloq[$bloqueadoSlug])) {
+        echo json_encode(['ok' => false, 'erro' => 'Pessoa não encontrada.']);
+        exit;
+    }
+    $pdoBloq = polaris_db();
+    $pdoBloq->prepare('INSERT IGNORE INTO bloqueios (bloqueador_slug, bloqueado_slug) VALUES (:eu, :dest)')
+        ->execute(['eu' => $currentUserSlug, 'dest' => $bloqueadoSlug]);
+    // Bloquear desfaz amizade/pedido pendente nos dois sentidos — depois
+    // de bloqueado, não sobra nem rastro de "pendente" pra aceitar por
+    // engano caso o bloqueio seja desfeito depois.
+    $pdoBloq->prepare(
+        "DELETE FROM amizades WHERE (solicitante_slug = :eu AND destinatario_slug = :dest) OR (solicitante_slug = :dest AND destinatario_slug = :eu)"
+    )->execute(['eu' => $currentUserSlug, 'dest' => $bloqueadoSlug]);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if ($acaoSolicitada === 'usuario_desbloquear') {
+    $desbloquearSlug = trim((string) ($body['bloqueado_slug'] ?? ''));
+    $stmtDesbloq = polaris_db()->prepare('DELETE FROM bloqueios WHERE bloqueador_slug = :eu AND bloqueado_slug = :dest');
+    $stmtDesbloq->execute(['eu' => $currentUserSlug, 'dest' => $desbloquearSlug]);
+    if ($stmtDesbloq->rowCount() === 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Você não tinha bloqueado essa pessoa.']);
+        exit;
+    }
+    // Desbloquear NÃO devolve a amizade — só tira a trava pra um pedido
+    // novo poder ser feito (por qualquer lado), igual duas pessoas que
+    // nunca foram amigas.
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if ($acaoSolicitada === 'usuario_bloqueados_listar') {
+    $pdoListaBloq = polaris_db();
+    $nomesListaBloq = polaris_rede_social_nomes();
+    $stmtListaBloq = $pdoListaBloq->prepare('SELECT bloqueado_slug, criado_em FROM bloqueios WHERE bloqueador_slug = :eu ORDER BY criado_em DESC');
+    $stmtListaBloq->execute(['eu' => $currentUserSlug]);
+    $bloqueados = array_map(
+        fn($r) => ['slug' => $r['bloqueado_slug'], 'nome' => $nomesListaBloq[$r['bloqueado_slug']] ?? $r['bloqueado_slug'], 'criado_em' => $r['criado_em']],
+        $stmtListaBloq->fetchAll()
+    );
+    echo json_encode(['ok' => true, 'bloqueados' => $bloqueados]);
+    exit;
+}
+
+// Guarda a denúncia de forma confiável — SEM painel de moderação pro
+// admin ver ainda; isso fica pra quando a Central Master estiver
+// pronta (pedido explícito do dono: não construir o painel agora).
+// alvo_id muda de formato com tipo_alvo (publicacao_id é string,
+// comentário/mensagem são o id numérico da linha, pessoa é o slug) —
+// por isso a coluna é VARCHAR e esta ação não valida se o alvo existe
+// de verdade: confiar que ele existia na hora de denunciar é o bastante
+// pra guardar a denúncia, e checar duas vezes é trabalho do painel que
+// ainda não existe.
+if ($acaoSolicitada === 'denunciar_conteudo') {
+    $tipoAlvoDenuncia = trim((string) ($body['tipo_alvo'] ?? ''));
+    $alvoIdDenuncia = trim((string) ($body['alvo_id'] ?? ''));
+    $motivoDenuncia = trim((string) ($body['motivo'] ?? ''));
+    if (!in_array($tipoAlvoDenuncia, ['publicacao', 'comentario', 'mensagem', 'pessoa'], true) || $alvoIdDenuncia === '' || $motivoDenuncia === '') {
+        echo json_encode(['ok' => false, 'erro' => 'Informe o tipo, o alvo e o motivo da denúncia.']);
+        exit;
+    }
+    polaris_db()->prepare(
+        'INSERT INTO denuncias (denunciante_slug, tipo_alvo, alvo_id, motivo) VALUES (:eu, :tipo, :alvo, :motivo)'
+    )->execute(['eu' => $currentUserSlug, 'tipo' => $tipoAlvoDenuncia, 'alvo' => $alvoIdDenuncia, 'motivo' => $motivoDenuncia]);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// Apagar post/story é DELETE de verdade (não soft-delete): curtidas e
+// comentarios têm FK ON DELETE CASCADE pra publicacoes (schema.sql), e
+// não existe "post apagado, mas ainda visível pelo link" nesta tela —
+// uma vez apagado, some de verdade, dos dois jeitos.
+//
+// A checagem de autoria mora DENTRO do próprio DELETE (autor_slug = :eu
+// no WHERE), não num SELECT antes — autor_slug nunca vem do corpo
+// (mesma regra do topo do arquivo), e assim não existe brecha entre
+// "confirmei que é meu" e "apaguei": ou a linha é sua e some, ou não é
+// e rowCount() volta 0.
+if ($acaoSolicitada === 'post_apagar') {
+    $idApagarPost = trim((string) ($body['publicacao_id'] ?? ''));
+    $stmtApagarPost = polaris_db()->prepare('DELETE FROM publicacoes WHERE publicacao_id = :id AND autor_slug = :eu');
+    $stmtApagarPost->execute(['id' => $idApagarPost, 'eu' => $currentUserSlug]);
+    if ($stmtApagarPost->rowCount() === 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Publicação não encontrada, ou não é sua.']);
+        exit;
+    }
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// Mesmo padrão de post_apagar: checagem de autoria dentro do DELETE.
+if ($acaoSolicitada === 'comentario_apagar') {
+    $idApagarComentario = (int) ($body['comentario_id'] ?? 0);
+    $stmtApagarComentario = polaris_db()->prepare('DELETE FROM comentarios WHERE id = :id AND autor_slug = :eu');
+    $stmtApagarComentario->execute(['id' => $idApagarComentario, 'eu' => $currentUserSlug]);
+    if ($stmtApagarComentario->rowCount() === 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Comentário não encontrado, ou não é seu.']);
+        exit;
+    }
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// Mensagem é SOFT delete (esvazia o texto, NÃO apaga a linha) — decisão
+// ao contrário de post/comentário, e de propósito: chats_listar mostra
+// "a última mensagem" e conta "não lidas" olhando linhas de
+// mensagens_privadas. Apagar a linha faria a conversa parecer ter tido
+// menos trocas do que teve (o OUTRO lado perderia o contexto de uma
+// resposta que ele já tinha lido), e descontar do contador uma mensagem
+// que a pessoa nunca marcou como lida seria inventar leitura que não
+// aconteceu. Esvaziar o texto é o sinal de "apagada" que
+// chat_privado_historico e chats_listar já sabem converter pra
+// "Mensagem apagada" — texto vazio nunca acontece por outro caminho,
+// porque chat_privado_mandar_mensagem recusa mandar mensagem vazia.
+if ($acaoSolicitada === 'mensagem_apagar') {
+    $idApagarMsg = (int) ($body['mensagem_id'] ?? 0);
+    $stmtApagarMsg = polaris_db()->prepare("UPDATE mensagens_privadas SET texto = '' WHERE id = :id AND autor_slug = :eu");
+    $stmtApagarMsg->execute(['id' => $idApagarMsg, 'eu' => $currentUserSlug]);
+    if ($stmtApagarMsg->rowCount() === 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Mensagem não encontrada, ou não é sua.']);
+        exit;
+    }
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// Diferente de amigo_cancelar (só pra pedido ainda PENDENTE): isto
+// termina uma amizade JÁ ACEITA. O histórico do chat NÃO é apagado —
+// continua intacto no banco, mas chat_privado_mandar_mensagem,
+// chat_privado_historico, curtida_alternar e comentario_criar já
+// chamam polaris_rede_social_sao_amigos() a cada requisição (nunca um
+// valor cacheado), então mandar mensagem nova e reabrir o histórico
+// antigo ficam bloqueados pelo MESMO código que já trata "nunca foram
+// amigos" — nenhuma checagem nova precisou entrar nessas quatro ações.
+// Virarem amigos de novo depois destrava tudo de volta, histórico
+// incluído: nada foi perdido, só ficou inacessível enquanto não eram
+// amigos.
+if ($acaoSolicitada === 'amigo_desfazer') {
+    $exAmigoSlug = trim((string) ($body['amigo_slug'] ?? ''));
+    $stmtDesfazer = polaris_db()->prepare(
+        "DELETE FROM amizades WHERE status = 'aceita'
+         AND ((solicitante_slug = :eu AND destinatario_slug = :outro) OR (solicitante_slug = :outro AND destinatario_slug = :eu))"
+    );
+    $stmtDesfazer->execute(['eu' => $currentUserSlug, 'outro' => $exAmigoSlug]);
+    if ($stmtDesfazer->rowCount() === 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Vocês não são amigos.']);
+        exit;
+    }
+    echo json_encode(['ok' => true]);
     exit;
 }
 

@@ -43,6 +43,36 @@ jobs:
     name: Testes e cobertura
     runs-on: ubuntu-latest
     timeout-minutes: 10
+
+    # Serviço de banco pra UMA suíte só: tests/rede_social_test.sh
+    # (feed/stories/amigos/chat). O resto continua sem banco — a nota
+    # abaixo do passo "Rodar as suítes" explica por quê. Credenciais
+    # fixas de propósito: é um banco descartável que só esta Action vê,
+    # nunca o de produção, e bater com os padrões de
+    # tests/rede_social_test.sh evita variável de ambiente redundante.
+    #
+    # Porta do HOST mapeada em 3307, não 3306: a suíte do Governed
+    # Executor sobe o PRÓPRIO MariaDB na 3306 pra ela mesma (achado
+    # rodando a suíte inteira localmente — as duas colidiam, "Address
+    # already in use", quando tudo roda junto). 3307 é só a porta que o
+    # runner enxerga de fora; dentro do container o MySQL continua na
+    # 3306 dele, intocada.
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: polaris_teste
+          MYSQL_USER: polaris_teste
+          MYSQL_PASSWORD: senha-de-teste
+          MYSQL_ROOT_PASSWORD: raiz-de-teste
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd="mysqladmin ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
     steps:
       - uses: actions/checkout@v4
 
@@ -61,6 +91,12 @@ jobs:
       - name: Instalar dependência de build
         run: npm install --no-audit --no-fund @babel/standalone
 
+      # schema.sql é idempotente (CREATE TABLE IF NOT EXISTS, INSERT
+      # IGNORE) — o mesmo arquivo que roda em produção, sem versão
+      # adaptada pra CI.
+      - name: Aplicar schema.sql no banco de teste
+        run: mysql -h 127.0.0.1 -P 3307 -u polaris_teste -psenha-de-teste polaris_teste < schema.sql
+
       # A suíte não precisa de banco: polaris_db() só conecta quando alguma
       # ação usa banco, e nenhuma das cobertas usa. O servidor é o próprio
       # php -S, subido por tests/lib.sh contra uma pasta de segredos
@@ -73,7 +109,7 @@ jobs:
       - name: Compilar o index.html
         run: node ferramentas/compilar-index.js index-integrado.html index.html
 
-      - name: Rodar as 25 suítes
+      - name: Rodar as 72 suítes
         run: bash tests/run_all.sh | tee /tmp/suites.log
 
       - name: Relatório de cobertura

@@ -180,3 +180,142 @@ INSERT IGNORE INTO polaris_club_beneficios
     ('pro',     50.00, 1.00, 'Frete grátis acima de US$ 50. Cashback normal.'),
     ('plus',    25.00, 1.50, 'Frete grátis acima de US$ 25. Cashback 1,5x.'),
     ('premium',  0.00, 2.00, 'Frete grátis sempre. Cashback em dobro.');
+
+-- ============================================================
+-- REDE SOCIAL — Feed/Stories, Amigos e Chat privado
+-- ============================================================
+-- Pedido do dono, 25/10/2026: feed com fotos/status/stories, pedido de
+-- amizade com aceite, e chat privado entre amigos. A área de namoro
+-- (tipo Tinder) fica de fora desta rodada de propósito — pede parecer
+-- jurídico antes, porque o MESMO login já tem conta de criança
+-- ($currentUserIsCrianca em polaris.php), e misturar isso com namoro é
+-- risco que vira processo.
+--
+-- POR QUE TABELA NOVA E NÃO polaris-secrets/*.json
+-- Feed, curtida, comentário, amizade e mensagem CRESCEM sem teto natural
+-- e pedem busca/paginação — exatamente o que um arquivo JSON inteiro
+-- lido e regravado a cada escrita não aguenta. É o mesmo raciocínio que
+-- já pôs conversas/mensagens no MySQL em vez de arquivo.
+--
+-- Sem FK pra 'usuarios' (a tabela logo acima): ela é um ESPELHO que só
+-- ganha linha quando a pessoa passa pelo Core router, não a fonte de
+-- identidade. Uma FK contra ela quebraria pra qualquer pessoa que nunca
+-- bateu no router — mesmo motivo por que conversas/mensagens/
+-- task_tracking também guardam usuario_slug solto, sem FK.
+--
+-- *_slug NUNCA vem do corpo da requisição em nenhuma ação de escrita —
+-- sempre de $currentUser['slug'] no token. É o mesmo erro que o
+-- relatório achou no Mart da 3.0 com preço vindo da tela (R10); aqui a
+-- mesma falha deixaria alguém postar, curtir ou comentar em nome de
+-- outra pessoa.
+
+CREATE TABLE IF NOT EXISTS publicacoes (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    publicacao_id VARCHAR(64) NOT NULL UNIQUE,
+    autor_slug VARCHAR(64) NOT NULL,
+    tipo ENUM('post','story') NOT NULL,
+    texto TEXT DEFAULT NULL,
+    midia_url VARCHAR(500) DEFAULT NULL,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    -- NULL = post normal, fica. Preenchido = story, some do feed depois
+    -- desse horário (criado_em + 24h). Os dois tipos vivem na mesma
+    -- tabela e o feed filtra por este campo — não há job de limpeza no
+    -- MVP: a story expirada só para de aparecer, a linha continua no
+    -- banco até uma faxina futura decidir apagar de verdade.
+    expira_em DATETIME DEFAULT NULL,
+
+    INDEX idx_autor (autor_slug), INDEX idx_criado (criado_em)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS curtidas (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    publicacao_id VARCHAR(64) NOT NULL,
+    autor_slug VARCHAR(64) NOT NULL,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- Uma curtida por pessoa por publicação — é o que faz "alternar"
+    -- (curtir/descurtir) ser só inserir ou apagar esta linha, sem
+    -- precisar de um campo "ativo" pra marcar/desmarcar.
+    UNIQUE KEY unica_curtida (publicacao_id, autor_slug),
+    FOREIGN KEY (publicacao_id) REFERENCES publicacoes(publicacao_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS comentarios (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    publicacao_id VARCHAR(64) NOT NULL,
+    autor_slug VARCHAR(64) NOT NULL,
+    texto TEXT NOT NULL,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (publicacao_id) REFERENCES publicacoes(publicacao_id) ON DELETE CASCADE,
+    INDEX idx_publicacao (publicacao_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS amizades (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    solicitante_slug VARCHAR(64) NOT NULL,
+    destinatario_slug VARCHAR(64) NOT NULL,
+    status ENUM('pendente','aceita','recusada') NOT NULL DEFAULT 'pendente',
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    respondido_em DATETIME DEFAULT NULL,
+
+    -- Só trava o PAR NESTA ORDEM (quem pediu, pra quem). Pedido mútuo —
+    -- as duas pessoas pedem uma pra outra ao mesmo tempo — é permitido
+    -- como DUAS linhas (A->B e B->A); quem chega por último na ação
+    -- amigo_solicitar encontra a linha pendente do outro sentido e a
+    -- amizade vira aceita na hora, sem precisar de clique extra. É a
+    -- aplicação (polaris.php), não o banco, que decide isso.
+    UNIQUE KEY unico_par (solicitante_slug, destinatario_slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS mensagens_privadas (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+
+    -- Não existe uma tabela "chats" à parte — o par de amigos É a
+    -- conversa. O id é determinístico pelos dois slugs em ordem
+    -- alfabética (polaris_chat_privado_id em polaris.php), então não
+    -- importa quem manda a primeira mensagem: as duas pessoas chegam no
+    -- mesmo chat_id e o histórico nunca se divide em dois fios.
+    chat_id VARCHAR(64) NOT NULL,
+    autor_slug VARCHAR(64) NOT NULL,
+    texto TEXT NOT NULL,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    lida_em DATETIME DEFAULT NULL,
+    INDEX idx_chat (chat_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Pedido do dono, 26/10/2026 (via rotina agendada, confirmado por ele
+-- direto no chat): bloquear, denunciar, apagar conteúdo próprio e
+-- desfazer amizade. As duas tabelas novas são estas duas abaixo —
+-- apagar e desfazer amizade não precisam de tabela nova, só de ação
+-- nova em polaris.php (ver os comentários de post_apagar/
+-- comentario_apagar/mensagem_apagar/amigo_desfazer lá).
+CREATE TABLE IF NOT EXISTS bloqueios (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    bloqueador_slug VARCHAR(64) NOT NULL,
+    bloqueado_slug VARCHAR(64) NOT NULL,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    -- Bloqueio é por SENTIDO (A bloqueou B não é o mesmo que B bloqueou
+    -- A), mas as checagens de interação (polaris_rede_social_algum_bloqueio
+    -- em polaris.php) olham os dois sentidos — bloqueio de QUALQUER lado
+    -- já impede a interação dos dois lados. É a aplicação que decide
+    -- isso, igual amizades.
+    UNIQUE KEY unico_bloqueio (bloqueador_slug, bloqueado_slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS denuncias (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    denunciante_slug VARCHAR(64) NOT NULL,
+    tipo_alvo ENUM('publicacao','comentario','mensagem','pessoa') NOT NULL,
+
+    -- alvo_id é o publicacao_id (string), o id numérico do comentário/
+    -- mensagem, ou o slug da pessoa — o formato muda com tipo_alvo, por
+    -- isso é VARCHAR e não INT: guardar a denúncia de forma confiável é
+    -- o pedido desta rodada, não construir o painel de moderação pra
+    -- olhar isso (fica pra quando a Central Master estiver pronta).
+    alvo_id VARCHAR(64) NOT NULL,
+    motivo TEXT NOT NULL,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    status ENUM('pendente','analisada') NOT NULL DEFAULT 'pendente',
+    INDEX idx_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

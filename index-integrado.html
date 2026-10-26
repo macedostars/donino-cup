@@ -310,6 +310,9 @@ const COTACAO_USD_BRL = 5.10;
 
 const TELAS_DO_PAINEL = {
   conversas:             ["Núcleo",   "Conversas"],
+  feed:                  ["Comunidade", "Feed"],
+  amigos:                ["Comunidade", "Amigos"],
+  chatprivado:           ["Comunidade", "Chat privado"],
   play:                  ["Guias",    "Guias em vídeo"],
   acervo:                ["Guias",    "Acervo em domínio público"],
   minhatarefa:           ["Operação", "Minha tarefa"],
@@ -1292,6 +1295,15 @@ const IconCusto = ({ color = "#F3F1EC" }) => (
 );
 const IconMultiusuario = ({ color = "#F3F1EC" }) => (
   <svg width={ICONE.lg} height={ICONE.lg} viewBox="0 0 64 64"><circle cx="24" cy="20" r="8" fill="none" stroke={color} strokeWidth="4"/><path d="M10 50 c0 -12 8 -18 14 -18 s14 6 14 18" fill="none" stroke={color} strokeWidth="4" strokeLinecap="round"/><circle cx="42" cy="24" r="7" fill="none" stroke="#B8935A" strokeWidth="3.5"/><path d="M32 50 c1 -10 7 -15 12 -15 s11 5 12 15" fill="none" stroke="#B8935A" strokeWidth="3.5" strokeLinecap="round"/></svg>
+);
+const IconGrupoComunidade = ({ color = "#F3F1EC" }) => (
+  <svg width={ICONE.lg} height={ICONE.lg} viewBox="0 0 64 64"><circle cx="24" cy="24" r="9" fill="none" stroke={color} strokeWidth="4"/><path d="M9 52 c0 -12 7 -19 15 -19 s15 7 15 19" fill="none" stroke={color} strokeWidth="4" strokeLinecap="round"/><circle cx="46" cy="30" r="6.5" fill="none" stroke="#B8935A" strokeWidth="3.5"/><path d="M37 52 c1 -9 6 -13 9 -13 s8 4 9 13" fill="none" stroke="#B8935A" strokeWidth="3.5" strokeLinecap="round"/></svg>
+);
+const IconFeed = ({ color = "#F3F1EC" }) => (
+  <svg width={ICONE.lg} height={ICONE.lg} viewBox="0 0 64 64"><rect x="8" y="12" width="48" height="40" rx="6" fill="none" stroke={color} strokeWidth="4"/><line x1="8" y1="24" x2="56" y2="24" stroke={color} strokeWidth="4"/><line x1="16" y1="34" x2="40" y2="34" stroke={color} strokeWidth="4" strokeLinecap="round"/><line x1="16" y1="42" x2="32" y2="42" stroke={color} strokeWidth="4" strokeLinecap="round"/><circle cx="16" cy="18" r="2.5" fill="#B8935A"/></svg>
+);
+const IconChatPrivado = ({ color = "#F3F1EC" }) => (
+  <svg width={ICONE.lg} height={ICONE.lg} viewBox="0 0 64 64"><path d="M10 14h44v26H30l-10 10v-10H10Z" fill="none" stroke={color} strokeWidth="4" strokeLinejoin="round"/><circle cx="24" cy="27" r="2.6" fill="#B8935A"/><circle cx="34" cy="27" r="2.6" fill="#B8935A"/><circle cx="44" cy="27" r="2.6" fill="#B8935A"/></svg>
 );
 const IconBuscaWeb = ({ color = "#F3F1EC" }) => (
   <svg width={ICONE.lg} height={ICONE.lg} viewBox="0 0 64 64"><circle cx="28" cy="28" r="16" fill="none" stroke={color} strokeWidth="4"/><line x1="39" y1="39" x2="52" y2="52" stroke={color} strokeWidth="4" strokeLinecap="round"/><circle cx="28" cy="28" r="3" fill="#B8935A"/></svg>
@@ -4404,6 +4416,832 @@ function ConversasView({ T, token, onAbrirConversa, onNovaConversa, onConversaAp
   );
 }
 
+// ============================================================
+// REDE SOCIAL — Feed/Stories, Amigos e Chat privado (Opção A)
+// ============================================================
+// Pedido do dono, 25/10/2026 (detalhe completo no WORK_LOG.md). As 3
+// telas escolhidas entre as opções mostradas: Feed em carrossel
+// clássico, Amigos em abas, Chat como lista de conversas. O backend
+// (11 ações + chats_listar/amigos_pessoas_disponiveis) já bloqueia
+// conta de criança em tudo — aqui não tem lógica extra pra esconder o
+// menu dela: a tela abre normal, a primeira chamada volta com erro, e
+// o erro aparece, do mesmo jeito que "Conectores pessoais" já faz.
+//
+// Data que o MySQL devolve ("2026-10-26 10:03:00") não tem T nem fuso
+// — um só lugar sabe disso.
+function polarisSqlParaData(sqlDatetime) {
+  return new Date(String(sqlDatetime || "").replace(" ", "T"));
+}
+function polarisQuando(sqlDatetime) {
+  const d = polarisSqlParaData(sqlDatetime);
+  if (isNaN(d.getTime())) return "";
+  const hoje = new Date();
+  const mesmoDia = d.toDateString() === hoje.toDateString();
+  return mesmoDia
+    ? d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+}
+// Sem acento, pra busca não exigir que a pessoa digite "João" certinho.
+function polarisSemAcento(s) {
+  return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+// midia_url do post/story vira <video> ou <img> dependendo da extensão
+// real do arquivo salvo (polaris_rede_social_salvar_midia só grava
+// jpg/png/gif/webp/mp4/webm/mov/ogv) — sem mimetype junto da URL, a
+// extensão é o único jeito barato de saber qual tag usar.
+function polarisEhVideoUrl(url) {
+  return /\.(mp4|webm|mov|ogv)(\?|$)/i.test(String(url || ""));
+}
+// Avatar com a inicial do nome — a mesma pessoa sempre cai na mesma cor,
+// sorteada pela soma dos códigos do nome (não pelo slug: nome é o que a
+// tela mostra, e duas pessoas com o mesmo primeiro nome já diferem por
+// aqui mesmo se os slugs forem parecidos).
+const POLARIS_CORES_AVATAR = ["#4FC3F7", "#8FB3AA", "#D9BC8C", "#8354E8", "#B39DDB", "#7FD8FF", "#E38B84"];
+function polarisCorAvatar(nome) {
+  const s = String(nome || "?");
+  let soma = 0;
+  for (let i = 0; i < s.length; i++) soma += s.charCodeAt(i);
+  return POLARIS_CORES_AVATAR[soma % POLARIS_CORES_AVATAR.length];
+}
+function AvatarPessoa({ nome, tamanho = 38 }) {
+  const inicial = String(nome || "?").trim().charAt(0).toUpperCase() || "?";
+  return (
+    <div style={{
+      flex: "none", width: tamanho, height: tamanho, borderRadius: "999px",
+      background: polarisCorAvatar(nome), color: "#12151A", fontWeight: 700,
+      display: "grid", placeItems: "center", fontSize: Math.round(tamanho * 0.42),
+    }}>{inicial}</div>
+  );
+}
+const IconCoracao = ({ color = "currentColor", cheio = false }) => (
+  <svg width={ICONE.sm} height={ICONE.sm} viewBox="0 0 24 24"><path d="M12 20.3 4.6 13c-2-2-2-5 0-6.9 1.9-1.8 4.9-1.6 6.6.4l.8.9.8-.9c1.7-2 4.7-2.2 6.6-.4 2 1.9 2 4.9 0 6.9L12 20.3Z" fill={cheio ? color : "none"} stroke={color} strokeWidth="2" strokeLinejoin="round"/></svg>
+);
+const IconComentarioPeq = ({ color = "currentColor" }) => (
+  <svg width={ICONE.sm} height={ICONE.sm} viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4V5Z" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round"/></svg>
+);
+const IconEnviarMsg = ({ color = "currentColor" }) => (
+  <svg width={ICONE.sm} height={ICONE.sm} viewBox="0 0 24 24"><path d="M4 20 20 12 4 4l2 8-2 8Z" fill={color}/></svg>
+);
+const IconVoltarSeta = ({ color = "currentColor" }) => (
+  <svg width={ICONE.sm} height={ICONE.sm} viewBox="0 0 24 24"><path d="M15 5 7 12l8 7" fill="none" stroke={color} strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/></svg>
+);
+const IconAnexar = ({ color = "currentColor" }) => (
+  <svg width={ICONE.sm} height={ICONE.sm} viewBox="0 0 24 24"><path d="M8 12.5 15 5.5a3.5 3.5 0 0 1 5 5L10.5 20a5 5 0 0 1-7-7L12 4.5" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+);
+// post/story usa a mesma mídia nos dois lugares que a desenham (o card
+// do feed e o visualizador de story) — um componente só, pra extensão
+// virar <video> ou <img> do mesmo jeito nos dois.
+function MidiaPublicacao({ url, T, altura }) {
+  if (!url) return null;
+  const estilo = { width: "100%", maxHeight: altura, borderRadius: T.raio.md, display: "block", background: T.input };
+  return polarisEhVideoUrl(url)
+    ? <video src={url} controls style={estilo} onError={(e) => { e.target.style.display = "none"; }} />
+    : <img src={url} alt="" style={estilo} onError={(e) => { e.target.style.display = "none"; }} />;
+}
+
+// Menu de "⋯" reusado em post, comentário, amigo e mensagem — pedido do
+// dono em 26/10 (bloquear, denunciar, apagar, desfazer amizade): cada
+// item ganhou um botão de overflow em vez de quatro ações soltas
+// competindo por espaço na mesma linha.
+function MenuAcoes({ T, itens }) {
+  const [aberto, setAberto] = useState(false);
+  if (!itens || itens.length === 0) return null;
+  return (
+    <div style={{ position: "relative", flex: "none" }}>
+      <button type="button" onClick={() => setAberto((v) => !v)} aria-label="Mais opções"
+        style={{ background: "none", border: "none", color: T.muted3, cursor: "pointer", padding: 2, display: "grid", placeItems: "center" }}>
+        <IconMais color={T.muted3} />
+      </button>
+      {aberto && (
+        <>
+          <div onClick={() => setAberto(false)} style={{ position: "fixed", inset: 0, zIndex: 39 }} />
+          <div style={{ position: "absolute", top: "100%", right: 0, zIndex: 40, background: T.panel, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: 4, minWidth: 180, boxShadow: "0 6px 20px rgba(0,0,0,0.35)" }}>
+            {itens.map((it, i) => (
+              <button key={i} type="button" onClick={() => { setAberto(false); it.onClick(); }}
+                style={{ width: "100%", textAlign: "left", background: "none", border: "none", padding: "9px 10px", borderRadius: T.raio.sm, cursor: "pointer", color: it.cor || T.text, fontSize: T.tam.xs }}>
+                {it.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// Formulário de denúncia — mesmo componente pra publicação, comentário,
+// mensagem e pessoa; só tipoAlvo/alvoId mudam. Pedido do dono: guardar a
+// denúncia de forma confiável, SEM painel de moderação ainda (isso fica
+// pra quando a Central Master estiver pronta).
+function DenunciarForm({ T, token, tipoAlvo, alvoId, onFechar, onEnviada }) {
+  const [motivo, setMotivo] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState("");
+  const enviar = () => {
+    if (!motivo.trim()) { setErro("Diga o motivo da denúncia."); return; }
+    setEnviando(true);
+    setErro("");
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "denunciar_conteudo", tipo_alvo: tipoAlvo, alvo_id: alvoId, motivo: motivo.trim() }),
+    })
+      .then((r) => polarisJson(r))
+      .then((data) => {
+        if (!data.ok) { setErro(data.erro || "Não consegui enviar a denúncia."); return; }
+        onEnviada && onEnviada();
+      })
+      .catch((e) => setErro(e.message || "Falha ao falar com o servidor."))
+      .finally(() => setEnviando(false));
+  };
+  return (
+    <div style={{ border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: T.esp.sm, background: T.panelAlt, marginTop: 6 }}>
+      <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={2} placeholder="Por que você está denunciando isso?"
+        style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "8px", color: T.text, fontSize: T.tam.xs, outline: "none", fontFamily: "inherit", resize: "vertical", marginBottom: 6 }} />
+      {erro && <div style={{ color: T.error, fontSize: T.tam.xs, marginBottom: 6 }}>{erro}</div>}
+      <div style={{ display: "flex", gap: 6 }}>
+        <button type="button" onClick={enviar} disabled={enviando} style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), flex: 1, cursor: "pointer" }}>
+          {enviando ? "…" : "Enviar denúncia"}
+        </button>
+        <button type="button" onClick={onFechar} style={{ flex: 1, background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, color: T.muted3, fontSize: T.tam.xs, cursor: "pointer" }}>
+          Cancelar
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function FeedView({ T, token }) {
+  const [feed, setFeed] = useState(null);
+  const [erro, setErro] = useState("");
+  const [textoNovo, setTextoNovo] = useState("");
+  const [midiaArquivo, setMidiaArquivo] = useState(null); // {previewUrl, ehVideo, nome} ou null
+  const [publicando, setPublicando] = useState(false);
+  const [mostrarComposer, setMostrarComposer] = useState(false);
+  const [curtindoId, setCurtindoId] = useState(null);
+  const [comentarioAberto, setComentarioAberto] = useState(null);
+  const [textoComentario, setTextoComentario] = useState("");
+  const [enviandoComentario, setEnviandoComentario] = useState(false);
+  const [storyAberta, setStoryAberta] = useState(null);
+  const midiaInputRef = useRef(null);
+
+  // Mesmo padrão de aceitarArquivoImagem (chat) e enviarArquivoPessoal
+  // (Meus arquivos): FileReader -> data URI, com o mesmo teto de 10MB
+  // que o servidor aplica (polaris_rede_social_salvar_midia) — falhar
+  // aqui na hora é melhor que mandar 10MB pela rede só pra descobrir.
+  const escolherMidia = (file) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
+      setErro("Só é possível anexar foto ou vídeo.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setErro("Arquivo muito grande (máximo 10MB).");
+      return;
+    }
+    setErro("");
+    const ehVideo = file.type.startsWith("video/");
+    const reader = new FileReader();
+    reader.onload = () => setMidiaArquivo({ previewUrl: reader.result, ehVideo, nome: file.name });
+    reader.readAsDataURL(file);
+  };
+
+  const carregar = () => {
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "feed_listar" }),
+    })
+      .then((r) => polarisJson(r))
+      .then((data) => {
+        if (!data.ok) { setErro(data.erro || "Não consegui carregar o feed."); setFeed([]); return; }
+        setFeed(data.feed || []);
+      })
+      .catch((e) => { setErro(e.message || "Falha ao falar com o servidor."); setFeed([]); });
+  };
+  useEffect(() => { carregar(); }, [token]);
+
+  const publicar = (comoStory) => {
+    const texto = textoNovo.trim();
+    if (!texto && !midiaArquivo) { setErro("Escreva algo ou anexe uma foto/vídeo."); return; }
+    setPublicando(true);
+    setErro("");
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: comoStory ? "story_criar" : "post_criar", texto, midia_base64: midiaArquivo ? midiaArquivo.previewUrl : undefined }),
+    })
+      .then((r) => polarisJson(r))
+      .then((data) => {
+        if (!data.ok) { setErro(data.erro || "Não consegui publicar."); return; }
+        setTextoNovo(""); setMidiaArquivo(null); setMostrarComposer(false);
+        carregar();
+      })
+      .catch((e) => setErro(e.message || "Falha ao falar com o servidor."))
+      .finally(() => setPublicando(false));
+  };
+
+  const alternarCurtida = (publicacaoId) => {
+    setCurtindoId(publicacaoId);
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "curtida_alternar", publicacao_id: publicacaoId }),
+    })
+      .then((r) => polarisJson(r))
+      .then((data) => {
+        if (!data.ok) { setErro(data.erro || "Não consegui curtir."); return; }
+        setFeed((atual) => atual.map((p) => p.publicacao_id === publicacaoId ? { ...p, eu_curti: data.curtido, curtidas_total: data.curtidas_total } : p));
+      })
+      .catch((e) => setErro(e.message || "Falha ao falar com o servidor."))
+      .finally(() => setCurtindoId(null));
+  };
+
+  const comentar = (publicacaoId) => {
+    const texto = textoComentario.trim();
+    if (!texto) return;
+    setEnviandoComentario(true);
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "comentario_criar", publicacao_id: publicacaoId, texto }),
+    })
+      .then((r) => polarisJson(r))
+      .then((data) => {
+        if (!data.ok) { setErro(data.erro || "Não consegui comentar."); return; }
+        setTextoComentario(""); setComentarioAberto(null);
+        carregar(); // o autor do comentário é quem leu de verdade — mais simples recarregar que montar na mão
+      })
+      .catch((e) => setErro(e.message || "Falha ao falar com o servidor."))
+      .finally(() => setEnviandoComentario(false));
+  };
+
+  const apagarPost = (publicacaoId) => {
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "post_apagar", publicacao_id: publicacaoId }),
+    })
+      .then((r) => polarisJson(r))
+      .then((data) => { if (!data.ok) { setErro(data.erro || "Não consegui apagar."); return; } carregar(); })
+      .catch((e) => setErro(e.message || "Falha ao falar com o servidor."));
+  };
+
+  const apagarComentario = (comentarioId) => {
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "comentario_apagar", comentario_id: comentarioId }),
+    })
+      .then((r) => polarisJson(r))
+      .then((data) => { if (!data.ok) { setErro(data.erro || "Não consegui apagar o comentário."); return; } carregar(); })
+      .catch((e) => setErro(e.message || "Falha ao falar com o servidor."));
+  };
+
+  // {tipo: "publicacao"|"comentario", id} de quem está com o formulário
+  // de denúncia aberto — null = nenhum.
+  const [denunciando, setDenunciando] = useState(null);
+
+  const posts = (feed || []).filter((p) => p.tipo === "post");
+  // Stories: um avatar por AUTOR (não por story), a mais recente dele —
+  // exatamente o que a bolha do carrossel representa.
+  const storiesPorAutor = {};
+  (feed || []).filter((p) => p.tipo === "story").forEach((s) => {
+    if (!storiesPorAutor[s.autor_slug] || s.criado_em > storiesPorAutor[s.autor_slug].criado_em) storiesPorAutor[s.autor_slug] = s;
+  });
+  const stories = Object.values(storiesPorAutor);
+
+  return (
+    <div>
+      {erro && <div style={{ color: T.error, fontSize: T.tam.sm, marginBottom: T.esp.sm }}>{erro}</div>}
+
+      {stories.length > 0 && (
+        <div style={{ display: "flex", gap: T.esp.md, overflowX: "auto", paddingBottom: T.esp.sm, marginBottom: T.esp.sm }}>
+          {stories.map((s) => (
+            <button key={s.publicacao_id} type="button" onClick={() => setStoryAberta(s)}
+              style={{ background: "none", border: "none", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, flex: "none", width: 60 }}>
+              <div style={{ padding: 2.5, borderRadius: "999px", background: `conic-gradient(${T.accent}, ${T.premium}, ${T.accent2}, ${T.accent})` }}>
+                <AvatarPessoa nome={s.autor_nome} tamanho={52} />
+              </div>
+              <span style={{ fontSize: T.tam.xs, color: T.muted3, maxWidth: 60, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.autor_nome}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {storyAberta && (
+        <div style={{ border: `1px solid ${T.border}`, borderRadius: T.raio.lg, padding: T.esp.md, marginBottom: T.esp.md, background: T.panelAlt }}>
+          <div style={{ display: "flex", alignItems: "center", gap: T.esp.sm, marginBottom: T.esp.sm }}>
+            <AvatarPessoa nome={storyAberta.autor_nome} tamanho={30} />
+            <span style={{ fontWeight: 600, fontSize: T.tam.sm }}>{storyAberta.autor_nome}</span>
+            <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, marginLeft: "auto" }}>{polarisQuando(storyAberta.criado_em)}</span>
+            <button type="button" onClick={() => setStoryAberta(null)} style={{ background: "none", border: "none", color: T.muted, cursor: "pointer", fontSize: T.tam.md, padding: "0 0 0 6px" }}>✕</button>
+          </div>
+          {storyAberta.texto && <p style={{ margin: 0, fontSize: T.tam.sm, lineHeight: 1.5 }}>{storyAberta.texto}</p>}
+          {storyAberta.midia_url && (
+            <div style={{ marginTop: T.esp.sm }}>
+              <MidiaPublicacao url={storyAberta.midia_url} T={T} altura={420} />
+            </div>
+          )}
+        </div>
+      )}
+
+      <button type="button" onClick={() => setMostrarComposer((v) => !v)}
+        style={{ width: "100%", background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px", color: T.accentTexto, fontSize: T.tam.sm, cursor: "pointer", marginBottom: T.esp.sm }}>
+        {mostrarComposer ? "Fechar" : "+ Publicar algo"}
+      </button>
+
+      {mostrarComposer && (
+        <div style={{ border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: T.esp.sm, marginBottom: T.esp.md, background: T.panelAlt }}>
+          <textarea value={textoNovo} onChange={(e) => setTextoNovo(e.target.value)} rows={3} placeholder="O que você quer contar?"
+            style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "9px 10px", color: T.text, fontSize: T.tam.sm, outline: "none", resize: "vertical", fontFamily: "inherit", marginBottom: T.esp.xs }} />
+          <input ref={midiaInputRef} type="file" accept="image/*,video/*" style={{ display: "none" }}
+            onChange={(e) => { escolherMidia(e.target.files[0]); e.target.value = ""; }} />
+          {!midiaArquivo && (
+            <button type="button" onClick={() => midiaInputRef.current && midiaInputRef.current.click()}
+              style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.muted3, fontSize: T.tam.xs, cursor: "pointer", marginBottom: T.esp.sm }}>
+              <IconAnexar color={T.muted3} /> Anexar foto ou vídeo
+            </button>
+          )}
+          {midiaArquivo && (
+            <div style={{ position: "relative", marginBottom: T.esp.sm, display: "inline-block" }}>
+              {midiaArquivo.ehVideo
+                ? <video src={midiaArquivo.previewUrl} style={{ maxWidth: "100%", maxHeight: 160, borderRadius: T.raio.sm, display: "block" }} muted />
+                : <img src={midiaArquivo.previewUrl} alt="" style={{ maxWidth: "100%", maxHeight: 160, borderRadius: T.raio.sm, display: "block" }} />}
+              <button type="button" onClick={() => setMidiaArquivo(null)} aria-label="Remover anexo"
+                style={{ position: "absolute", top: 6, right: 6, width: 24, height: 24, borderRadius: "999px", background: "rgba(18,21,26,0.75)", border: "none", color: "#F3F1EC", cursor: "pointer", display: "grid", placeItems: "center" }}>✕</button>
+            </div>
+          )}
+          <div style={{ display: "flex", gap: T.esp.sm }}>
+            <button type="button" onClick={() => publicar(false)} disabled={publicando} style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), flex: 1, cursor: "pointer" }}>
+              {publicando ? "…" : "Publicar"}
+            </button>
+            <button type="button" onClick={() => publicar(true)} disabled={publicando}
+              style={{ flex: 1, background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 14px", color: T.muted3, fontSize: T.tam.xs, cursor: "pointer" }}>
+              {publicando ? "…" : "Postar como story (24h)"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {feed === null && <div style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "20px 0" }}>Carregando…</div>}
+      {feed !== null && posts.length === 0 && (
+        <div style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "20px 0" }}>
+          Nada no feed ainda. Publique algo ou adicione amigos pra ver as publicações deles aqui.
+        </div>
+      )}
+
+      <div style={{ display: "flex", flexDirection: "column", gap: T.esp.md }}>
+        {posts.map((p) => (
+          <div key={p.publicacao_id} style={{ border: `1px solid ${T.border}`, borderRadius: T.raio.lg, padding: T.esp.md }}>
+            <div style={{ display: "flex", alignItems: "center", gap: T.esp.sm, marginBottom: T.esp.sm }}>
+              <AvatarPessoa nome={p.autor_nome} tamanho={36} />
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontWeight: 600, fontSize: T.tam.sm }}>{p.autor_nome}</div>
+                <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted }}>{polarisQuando(p.criado_em)}</div>
+              </div>
+              <MenuAcoes T={T} itens={p.eu_sou_autor
+                ? [{ label: "Apagar publicação", cor: T.errorSoft, onClick: () => apagarPost(p.publicacao_id) }]
+                : [{ label: "Denunciar publicação", cor: T.errorSoft, onClick: () => setDenunciando({ tipo: "publicacao", id: p.publicacao_id }) }]} />
+            </div>
+            {denunciando && denunciando.tipo === "publicacao" && denunciando.id === p.publicacao_id && (
+              <DenunciarForm T={T} token={token} tipoAlvo="publicacao" alvoId={p.publicacao_id}
+                onFechar={() => setDenunciando(null)} onEnviada={() => { setDenunciando(null); setErro(""); }} />
+            )}
+            {p.texto && <p style={{ margin: "0 0 10px", fontSize: T.tam.sm, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{p.texto}</p>}
+            {p.midia_url && <div style={{ marginBottom: 10 }}><MidiaPublicacao url={p.midia_url} T={T} altura={420} /></div>}
+            <div style={{ display: "flex", gap: T.esp.xs }}>
+              <button type="button" onClick={() => alternarCurtida(p.publicacao_id)} disabled={curtindoId === p.publicacao_id}
+                style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 28, padding: "0 10px", borderRadius: "999px", border: `1px solid ${p.eu_curti ? T.error : T.border2}`, background: p.eu_curti ? "rgba(193,68,60,0.1)" : T.panel, color: p.eu_curti ? T.errorSoft : T.muted3, fontSize: T.tam.xs, cursor: "pointer" }}>
+                <IconCoracao color={p.eu_curti ? T.errorSoft : T.muted3} cheio={p.eu_curti} /> {p.curtidas_total}
+              </button>
+              <button type="button" onClick={() => setComentarioAberto(comentarioAberto === p.publicacao_id ? null : p.publicacao_id)}
+                style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 28, padding: "0 10px", borderRadius: "999px", border: `1px solid ${T.border2}`, background: T.panel, color: T.muted3, fontSize: T.tam.xs, cursor: "pointer" }}>
+                <IconComentarioPeq color={T.muted3} /> {(p.comentarios || []).length}
+              </button>
+            </div>
+
+            {(p.comentarios || []).length > 0 && (
+              <div style={{ marginTop: T.esp.sm, display: "flex", flexDirection: "column", gap: 6 }}>
+                {p.comentarios.map((c, i) => (
+                  <div key={i}>
+                    <div style={{ fontSize: T.tam.xs, display: "flex", gap: 4 }}>
+                      <span style={{ flex: 1 }}>
+                        <span style={{ fontWeight: 600, color: T.text }}>{c.autor_nome}</span>{" "}
+                        <span style={{ color: T.muted3 }}>{c.texto}</span>
+                      </span>
+                      {c.eu_sou_autor
+                        ? <button type="button" onClick={() => apagarComentario(c.id)} aria-label="Apagar comentário" style={{ background: "none", border: "none", color: T.muted3, cursor: "pointer", padding: 0, fontSize: T.tam.xs }}>✕</button>
+                        : <button type="button" onClick={() => setDenunciando({ tipo: "comentario", id: c.id })} style={{ background: "none", border: "none", color: T.muted3, cursor: "pointer", padding: 0, fontSize: T.tam.xs, textDecoration: "underline" }}>denunciar</button>}
+                    </div>
+                    {denunciando && denunciando.tipo === "comentario" && denunciando.id === c.id && (
+                      <DenunciarForm T={T} token={token} tipoAlvo="comentario" alvoId={String(c.id)}
+                        onFechar={() => setDenunciando(null)} onEnviada={() => { setDenunciando(null); setErro(""); }} />
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {comentarioAberto === p.publicacao_id && (
+              <div style={{ display: "flex", gap: T.esp.xs, marginTop: T.esp.sm }}>
+                <input value={textoComentario} onChange={(e) => setTextoComentario(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") comentar(p.publicacao_id); }}
+                  autoFocus placeholder="Escreva um comentário…"
+                  style={{ flex: 1, minWidth: 0, minHeight: 34, background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "0 10px", color: T.text, fontSize: T.tam.xs, outline: "none" }} />
+                <button type="button" onClick={() => comentar(p.publicacao_id)} disabled={enviandoComentario || !textoComentario.trim()}
+                  style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), minHeight: 34, minWidth: 34, padding: 0, display: "grid", placeItems: "center" }}>
+                  <IconEnviarMsg color={T.onAccent} />
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function AmigosView({ T, token }) {
+  const [aba, setAba] = useState("amigos");
+  const [aceitos, setAceitos] = useState(null);
+  const [recebidos, setRecebidos] = useState(null);
+  const [enviados, setEnviados] = useState(null);
+  const [disponiveis, setDisponiveis] = useState(null);
+  const [bloqueados, setBloqueados] = useState(null);
+  const [buscaAdicionar, setBuscaAdicionar] = useState("");
+  const [erro, setErro] = useState("");
+  const [agindoSlug, setAgindoSlug] = useState(null);
+  const [denunciandoSlug, setDenunciandoSlug] = useState(null);
+
+  const carregar = () => {
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "amigos_listar" }) })
+      .then((r) => polarisJson(r))
+      .then((data) => {
+        if (!data.ok) { setErro(data.erro || "Não consegui carregar seus amigos."); return; }
+        setAceitos(data.aceitos || []); setRecebidos(data.pendentes_recebidos || []); setEnviados(data.pendentes_enviados || []);
+      })
+      .catch((e) => setErro(e.message || "Falha ao falar com o servidor."));
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "amigos_pessoas_disponiveis" }) })
+      .then((r) => polarisJson(r))
+      .then((data) => { if (data.ok) setDisponiveis(data.pessoas || []); })
+      .catch(() => {});
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "usuario_bloqueados_listar" }) })
+      .then((r) => polarisJson(r))
+      .then((data) => { if (data.ok) setBloqueados(data.bloqueados || []); })
+      .catch(() => {});
+  };
+  useEffect(() => { carregar(); }, [token]);
+
+  const chamar = (acao, corpoExtra, slugAgindo) => {
+    setAgindoSlug(slugAgindo);
+    setErro("");
+    return fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao, ...corpoExtra }) })
+      .then((r) => polarisJson(r))
+      .then((data) => {
+        if (!data.ok) { setErro(data.erro || "Não consegui fazer isso agora."); return; }
+        carregar();
+      })
+      .catch((e) => setErro(e.message || "Falha ao falar com o servidor."))
+      .finally(() => setAgindoSlug(null));
+  };
+
+  const abas = [
+    { key: "amigos", nome: "Amigos", total: aceitos ? aceitos.length : null },
+    { key: "recebidos", nome: "Recebidos", total: recebidos ? recebidos.length : null },
+    { key: "enviados", nome: "Enviados", total: enviados ? enviados.length : null },
+    { key: "adicionar", nome: "Adicionar", total: null },
+    { key: "bloqueados", nome: "Bloqueados", total: bloqueados ? bloqueados.length : null },
+  ];
+
+  const disponiveisFiltrados = (disponiveis || []).filter((p) => !buscaAdicionar || polarisSemAcento(p.nome).includes(polarisSemAcento(buscaAdicionar)));
+
+  return (
+    <div>
+      <div style={{ display: "flex", borderBottom: `1px solid ${T.border}`, marginBottom: T.esp.md, gap: 2 }}>
+        {abas.map((a) => (
+          <button key={a.key} type="button" onClick={() => setAba(a.key)} className="polaris-mono"
+            style={{ flex: 1, textAlign: "center", padding: "10px 4px", fontSize: T.tam.xs, fontWeight: 600, background: "none", cursor: "pointer",
+              color: aba === a.key ? T.accentTexto : T.muted3, border: "none", borderBottom: `2px solid ${aba === a.key ? T.accent : "transparent"}` }}>
+            {a.nome}{a.total !== null ? ` · ${a.total}` : ""}
+          </button>
+        ))}
+      </div>
+
+      {erro && <div style={{ color: T.error, fontSize: T.tam.sm, marginBottom: T.esp.sm }}>{erro}</div>}
+
+      {aba === "amigos" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          {aceitos && aceitos.length === 0 && <div style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "20px 0" }}>Nenhum amigo ainda — veja a aba "Adicionar".</div>}
+          {(aceitos || []).map((p) => (
+            <div key={p.slug}>
+              <div style={{ display: "flex", alignItems: "center", gap: T.esp.sm, padding: "9px 4px", borderBottom: denunciandoSlug === p.slug ? "none" : `1px solid ${T.borderSoft}` }}>
+                <AvatarPessoa nome={p.nome} />
+                <div style={{ fontWeight: 600, fontSize: T.tam.sm, flex: 1 }}>{p.nome}</div>
+                <MenuAcoes T={T} itens={[
+                  { label: "Desfazer amizade", onClick: () => chamar("amigo_desfazer", { amigo_slug: p.slug }, p.slug) },
+                  { label: "Bloquear", cor: T.errorSoft, onClick: () => chamar("usuario_bloquear", { bloqueado_slug: p.slug }, p.slug) },
+                  { label: "Denunciar pessoa", cor: T.errorSoft, onClick: () => setDenunciandoSlug(p.slug) },
+                ]} />
+              </div>
+              {denunciandoSlug === p.slug && (
+                <DenunciarForm T={T} token={token} tipoAlvo="pessoa" alvoId={p.slug}
+                  onFechar={() => setDenunciandoSlug(null)} onEnviada={() => setDenunciandoSlug(null)} />
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {aba === "recebidos" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: T.esp.sm }}>
+          {recebidos && recebidos.length === 0 && <div style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "20px 0" }}>Nenhum pedido esperando resposta.</div>}
+          {(recebidos || []).map((p) => (
+            <div key={p.slug} style={{ border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: T.esp.sm }}>
+              <div style={{ display: "flex", alignItems: "center", gap: T.esp.sm, marginBottom: T.esp.xs }}>
+                <AvatarPessoa nome={p.nome} />
+                <div style={{ fontWeight: 600, fontSize: T.tam.sm }}>{p.nome}</div>
+              </div>
+              <div style={{ display: "flex", gap: T.esp.xs }}>
+                <button type="button" disabled={agindoSlug === p.slug} onClick={() => chamar("amigo_aceitar", { solicitante_slug: p.slug }, p.slug)}
+                  style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), flex: 1, cursor: "pointer" }}>Aceitar</button>
+                <button type="button" disabled={agindoSlug === p.slug} onClick={() => chamar("amigo_recusar", { solicitante_slug: p.slug }, p.slug)}
+                  style={{ flex: 1, background: "none", border: `1px solid rgba(193,68,60,0.45)`, borderRadius: T.raio.sm, color: T.errorSoft, fontSize: T.tam.xs, cursor: "pointer" }}>Recusar</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {aba === "enviados" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          {enviados && enviados.length === 0 && <div style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "20px 0" }}>Nenhum pedido enviado esperando resposta.</div>}
+          {(enviados || []).map((p) => (
+            <div key={p.slug} style={{ display: "flex", alignItems: "center", gap: T.esp.sm, padding: "9px 4px", borderBottom: `1px solid ${T.borderSoft}` }}>
+              <AvatarPessoa nome={p.nome} />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 600, fontSize: T.tam.sm }}>{p.nome}</div>
+                <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.warn }}>aguardando resposta</div>
+              </div>
+              <button type="button" disabled={agindoSlug === p.slug} onClick={() => chamar("amigo_cancelar", { destinatario_slug: p.slug }, p.slug)}
+                style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.muted3, fontSize: T.tam.xs, cursor: "pointer" }}>
+                {agindoSlug === p.slug ? "…" : "Cancelar"}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {aba === "adicionar" && (
+        <div>
+          <input value={buscaAdicionar} onChange={(e) => setBuscaAdicionar(e.target.value)} placeholder="Buscar pelo nome"
+            style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "9px 12px", color: T.text, fontSize: T.tam.sm, outline: "none", marginBottom: T.esp.md }} />
+          {disponiveis === null && <div style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "20px 0" }}>Carregando…</div>}
+          {disponiveis !== null && disponiveisFiltrados.length === 0 && <div style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "20px 0" }}>Ninguém encontrado.</div>}
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            {disponiveisFiltrados.map((p) => (
+              <div key={p.slug}>
+                <div style={{ display: "flex", alignItems: "center", gap: T.esp.sm, padding: "9px 4px", borderBottom: denunciandoSlug === p.slug ? "none" : `1px solid ${T.borderSoft}` }}>
+                  <AvatarPessoa nome={p.nome} />
+                  <div style={{ fontWeight: 600, fontSize: T.tam.sm, flex: 1 }}>{p.nome}</div>
+                  {p.relacao === "amigo" && <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.success }}>já são amigos</span>}
+                  {p.relacao === "pendente_enviado" && (
+                    <button type="button" disabled={agindoSlug === p.slug} onClick={() => chamar("amigo_cancelar", { destinatario_slug: p.slug }, p.slug)}
+                      style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.muted3, fontSize: T.tam.xs, cursor: "pointer" }}>
+                      {agindoSlug === p.slug ? "…" : "Cancelar pedido"}
+                    </button>
+                  )}
+                  {p.relacao === "pendente_recebido" && (
+                    <button type="button" disabled={agindoSlug === p.slug} onClick={() => chamar("amigo_aceitar", { solicitante_slug: p.slug }, p.slug)}
+                      style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), cursor: "pointer" }}>Aceitar</button>
+                  )}
+                  {p.relacao === "nenhuma" && (
+                    <button type="button" disabled={agindoSlug === p.slug} onClick={() => chamar("amigo_solicitar", { destinatario_slug: p.slug }, p.slug)}
+                      style={{ background: "none", border: `1px solid ${T.accent}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.accentTexto, fontSize: T.tam.xs, cursor: "pointer" }}>
+                      {agindoSlug === p.slug ? "…" : "Adicionar"}
+                    </button>
+                  )}
+                  <MenuAcoes T={T} itens={[
+                    { label: "Bloquear", cor: T.errorSoft, onClick: () => chamar("usuario_bloquear", { bloqueado_slug: p.slug }, p.slug) },
+                    { label: "Denunciar pessoa", cor: T.errorSoft, onClick: () => setDenunciandoSlug(p.slug) },
+                  ]} />
+                </div>
+                {denunciandoSlug === p.slug && (
+                  <DenunciarForm T={T} token={token} tipoAlvo="pessoa" alvoId={p.slug}
+                    onFechar={() => setDenunciandoSlug(null)} onEnviada={() => setDenunciandoSlug(null)} />
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {aba === "bloqueados" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          {bloqueados && bloqueados.length === 0 && <div style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "20px 0" }}>Você não bloqueou ninguém.</div>}
+          {(bloqueados || []).map((p) => (
+            <div key={p.slug} style={{ display: "flex", alignItems: "center", gap: T.esp.sm, padding: "9px 4px", borderBottom: `1px solid ${T.borderSoft}` }}>
+              <AvatarPessoa nome={p.nome} />
+              <div style={{ fontWeight: 600, fontSize: T.tam.sm, flex: 1 }}>{p.nome}</div>
+              <button type="button" disabled={agindoSlug === p.slug} onClick={() => chamar("usuario_desbloquear", { bloqueado_slug: p.slug }, p.slug)}
+                style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.muted3, fontSize: T.tam.xs, cursor: "pointer" }}>
+                {agindoSlug === p.slug ? "…" : "Desbloquear"}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ChatPrivadoThread({ T, token, comQuem, nomeContato, onVoltar }) {
+  const [mensagens, setMensagens] = useState(null);
+  const [erro, setErro] = useState("");
+  const [texto, setTexto] = useState("");
+  const [enviando, setEnviando] = useState(false);
+
+  const carregar = () => {
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "chat_privado_historico", com_slug: comQuem }) })
+      .then((r) => polarisJson(r))
+      .then((data) => {
+        if (!data.ok) { setErro(data.erro || "Não consegui abrir essa conversa."); return; }
+        setMensagens(data.mensagens || []);
+      })
+      .catch((e) => setErro(e.message || "Falha ao falar com o servidor."));
+  };
+  useEffect(() => { carregar(); }, [token, comQuem]);
+
+  const enviar = () => {
+    const t = texto.trim();
+    if (!t) return;
+    setEnviando(true);
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "chat_privado_mandar_mensagem", destinatario_slug: comQuem, texto: t }) })
+      .then((r) => polarisJson(r))
+      .then((data) => {
+        if (!data.ok) { setErro(data.erro || "Não consegui mandar a mensagem."); return; }
+        setTexto("");
+        carregar();
+      })
+      .catch((e) => setErro(e.message || "Falha ao falar com o servidor."))
+      .finally(() => setEnviando(false));
+  };
+
+  const apagarMensagem = (mensagemId) => {
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "mensagem_apagar", mensagem_id: mensagemId }) })
+      .then((r) => polarisJson(r))
+      .then((data) => { if (!data.ok) { setErro(data.erro || "Não consegui apagar."); return; } carregar(); })
+      .catch((e) => setErro(e.message || "Falha ao falar com o servidor."));
+  };
+
+  const [denunciandoMsg, setDenunciandoMsg] = useState(null);
+
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", gap: T.esp.sm, marginBottom: T.esp.md }}>
+        <button type="button" onClick={onVoltar} aria-label="Voltar pra lista de conversas"
+          style={{ background: "none", border: "none", color: T.muted3, cursor: "pointer", padding: 0, display: "grid", placeItems: "center" }}>
+          <IconVoltarSeta color={T.muted3} />
+        </button>
+        <AvatarPessoa nome={nomeContato} tamanho={30} />
+        <div style={{ fontWeight: 600, fontSize: T.tam.sm }}>{nomeContato}</div>
+      </div>
+
+      {erro && <div style={{ color: T.error, fontSize: T.tam.sm, marginBottom: T.esp.sm }}>{erro}</div>}
+      {mensagens === null && <div style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "20px 0" }}>Carregando…</div>}
+      {mensagens !== null && mensagens.length === 0 && (
+        <div style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "20px 0" }}>Nenhuma mensagem ainda — comece a conversa.</div>
+      )}
+
+      <div style={{ display: "flex", flexDirection: "column", gap: T.esp.sm, marginBottom: T.esp.md }}>
+        {(mensagens || []).map((m) => {
+          const ehUsuario = m.autor_slug !== comQuem; // só tem 2 pessoas no fio: quem não é "comQuem" sou eu
+          return (
+            <div key={m.id} style={{ display: "flex", flexDirection: "column", alignItems: ehUsuario ? "flex-end" : "flex-start", maxWidth: "100%" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 2, flexDirection: ehUsuario ? "row" : "row-reverse" }}>
+                <div style={{ ...estiloBalao(T, ehUsuario, { compacto: true }), whiteSpace: "pre-wrap", fontStyle: m.apagada ? "italic" : "normal", opacity: m.apagada ? 0.7 : 1 }}>{m.texto}</div>
+                {!m.apagada && (
+                  <MenuAcoes T={T} itens={ehUsuario
+                    ? [{ label: "Apagar mensagem", cor: T.errorSoft, onClick: () => apagarMensagem(m.id) }]
+                    : [{ label: "Denunciar mensagem", cor: T.errorSoft, onClick: () => setDenunciandoMsg(m.id) }]} />
+                )}
+              </div>
+              <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, marginTop: 3 }}>{polarisQuando(m.criado_em)}</span>
+              {denunciandoMsg === m.id && (
+                <div style={{ width: "100%", maxWidth: 280 }}>
+                  <DenunciarForm T={T} token={token} tipoAlvo="mensagem" alvoId={String(m.id)}
+                    onFechar={() => setDenunciandoMsg(null)} onEnviada={() => setDenunciandoMsg(null)} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div style={{ display: "flex", gap: T.esp.xs, position: "sticky", bottom: 0, background: T.panel, paddingTop: T.esp.xs }}>
+        <input value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") enviar(); }}
+          placeholder="Escreva uma mensagem…"
+          style={{ flex: 1, minWidth: 0, minHeight: ALVO, background: T.input, border: `1px solid ${T.border2}`, borderRadius: "999px", padding: "0 14px", color: T.text, fontSize: T.tam.sm, outline: "none" }} />
+        <button type="button" onClick={enviar} disabled={enviando || !texto.trim()} aria-label="Enviar"
+          style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), minHeight: ALVO, minWidth: ALVO, borderRadius: "999px", padding: 0, display: "grid", placeItems: "center" }}>
+          <IconEnviarMsg color={T.onAccent} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ChatPrivadoView({ T, token }) {
+  const [chats, setChats] = useState(null);
+  const [erro, setErro] = useState("");
+  const [abrindo, setAbrindo] = useState(null); // {slug, nome} ou null = lista
+  const [mostrarNovaConversa, setMostrarNovaConversa] = useState(false);
+  const [amigosParaNovaConversa, setAmigosParaNovaConversa] = useState(null);
+
+  const carregar = () => {
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "chats_listar" }) })
+      .then((r) => polarisJson(r))
+      .then((data) => {
+        if (!data.ok) { setErro(data.erro || "Não consegui carregar suas conversas."); return; }
+        setChats(data.chats || []);
+      })
+      .catch((e) => setErro(e.message || "Falha ao falar com o servidor."));
+  };
+  useEffect(() => { carregar(); }, [token]);
+
+  const abrirPickerNovaConversa = () => {
+    setMostrarNovaConversa(true);
+    if (amigosParaNovaConversa !== null) return;
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "amigos_listar" }) })
+      .then((r) => polarisJson(r))
+      .then((data) => setAmigosParaNovaConversa(data.ok ? (data.aceitos || []) : []))
+      .catch(() => setAmigosParaNovaConversa([]));
+  };
+
+  if (abrindo) {
+    return (
+      <ChatPrivadoThread T={T} token={token} comQuem={abrindo.slug} nomeContato={abrindo.nome}
+        onVoltar={() => { setAbrindo(null); carregar(); }} />
+    );
+  }
+
+  return (
+    <div>
+      <button type="button" onClick={abrirPickerNovaConversa}
+        style={{ width: "100%", background: "none", border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px", color: T.accentTexto, fontSize: T.tam.sm, cursor: "pointer", marginBottom: T.esp.md }}>
+        + Nova conversa
+      </button>
+
+      {mostrarNovaConversa && (
+        <div style={{ border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: T.esp.sm, marginBottom: T.esp.md, background: T.panelAlt }}>
+          <div style={{ display: "flex", alignItems: "center", marginBottom: T.esp.xs }}>
+            <span style={{ fontSize: T.tam.xs, color: T.muted }}>Com quem você quer falar?</span>
+            <button type="button" onClick={() => setMostrarNovaConversa(false)} style={{ marginLeft: "auto", background: "none", border: "none", color: T.muted, cursor: "pointer" }}>✕</button>
+          </div>
+          {amigosParaNovaConversa === null && <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "10px 0" }}>Carregando…</div>}
+          {amigosParaNovaConversa !== null && amigosParaNovaConversa.length === 0 && (
+            <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "10px 0" }}>Você ainda não tem amigos — veja a aba Amigos.</div>
+          )}
+          {(amigosParaNovaConversa || []).map((p) => (
+            <button key={p.slug} type="button" onClick={() => { setMostrarNovaConversa(false); setAbrindo({ slug: p.slug, nome: p.nome }); }}
+              style={{ display: "flex", alignItems: "center", gap: T.esp.sm, width: "100%", background: "none", border: "none", padding: "8px 4px", cursor: "pointer", textAlign: "left" }}>
+              <AvatarPessoa nome={p.nome} tamanho={30} />
+              <span style={{ fontSize: T.tam.sm, color: T.text }}>{p.nome}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {erro && <div style={{ color: T.error, fontSize: T.tam.sm, marginBottom: T.esp.sm }}>{erro}</div>}
+      {chats === null && <div style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "20px 0" }}>Carregando…</div>}
+      {chats !== null && chats.length === 0 && (
+        <div style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "20px 0" }}>Nenhuma conversa ainda. Toque em "+ Nova conversa" pra começar.</div>
+      )}
+
+      <div style={{ display: "flex", flexDirection: "column" }}>
+        {(chats || []).map((c) => (
+          <button key={c.slug} type="button" onClick={() => setAbrindo({ slug: c.slug, nome: c.nome })}
+            style={{ display: "flex", alignItems: "center", gap: T.esp.sm, width: "100%", background: c.nao_lidas > 0 ? "rgba(79,195,247,0.08)" : "none", border: "none", borderRadius: T.raio.md, padding: "10px 6px", cursor: "pointer", textAlign: "left" }}>
+            <AvatarPessoa nome={c.nome} tamanho={44} />
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ fontWeight: c.nao_lidas > 0 ? 700 : 600, fontSize: T.tam.sm, color: T.text }}>{c.nome}</div>
+              <div style={{ fontSize: T.tam.xs, color: c.nao_lidas > 0 ? T.text : T.muted3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 2, fontStyle: c.ultima_apagada ? "italic" : "normal" }}>
+                {c.ultima_de_mim && !c.ultima_apagada ? "Você: " : ""}{c.ultima_mensagem}
+              </div>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6, flex: "none" }}>
+              <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted }}>{polarisQuando(c.criado_em)}</span>
+              {c.nao_lidas > 0 && (
+                <span style={{ minWidth: 18, height: 18, padding: "0 5px", borderRadius: "999px", background: T.accent, color: T.onAccent, fontSize: T.tam.xs, fontWeight: 700, display: "grid", placeItems: "center" }}>{c.nao_lidas}</span>
+              )}
+            </div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // --- Parte 2: botões Iniciar/Pausar/Concluir na tela de tarefa da
 // própria pessoa. O backend não expõe um "status atual" separado dos 3
 // endpoints de ação — o estado local aqui reflete as respostas de cada
@@ -5198,6 +6036,11 @@ function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocati
     { key: "saldo", nome: "Saldo", desc: "Seu plano, seu gasto, seus pontos e sua evolução", Icon: IconCusto, apenasAdmin: false },
     { key: "operacao", nome: "Operação", desc: "O que você está fazendo agora e o que você guarda", Icon: IconGrupoOperacao, apenasAdmin: false },
     { key: "ajuda", nome: "Ajuda", desc: "Falar com gente de verdade e pedir o que falta", Icon: IconGrupoAjuda, apenasAdmin: false },
+    // Rede social (feed/stories, amigos, chat privado) — pedido do dono,
+    // 25/10/2026. Conta de criança não some do menu (mesmo padrão de
+    // "Conectores pessoais"): a tela abre e o backend bloqueia na
+    // primeira chamada, o erro aparece normal.
+    { key: "comunidade", nome: "Comunidade", desc: "Feed, amigos e conversa com quem você já conhece", Icon: IconGrupoComunidade, apenasAdmin: false },
     { key: "ajustes", nome: "Ajustes", desc: "Acesso, proteção, tema e manutenção do aparelho", Icon: IconGrupoAjustes, apenasAdmin: false },
     { key: "negocio", nome: "Negócio", desc: "Financeiro e dados operacionais", Icon: IconFinanceiro, apenasAdmin: true },
     { key: "pessoas", nome: "Pessoas", desc: "Usuários, permissões e perfis secretos", Icon: IconMultiusuario, apenasAdmin: true },
@@ -6018,6 +6861,9 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
     { grupo: "nucleo", Icon: IconVoz, nome: "Voz", detalhe: "Reconhecimento de voz + palavra de ativação \"Polaris\"", acao: abrirSeletorVoz, acaoLabel: "Escolher voz" },
     { grupo: "nucleo", Icon: IconMemoria, nome: "Memória", detalhe: "Histórico entre sessões, criptografado (AES-256)", acao: abrirHistorico, acaoLabel: "Ver histórico" },
     { grupo: "nucleo", Icon: IconMemoria, nome: "Conversas", detalhe: "Suas conversas anteriores, organizadas por assunto — busca por palavra-chave e continue de onde parou", acao: () => setVista("conversas"), acaoLabel: "Ver conversas" },
+    { grupo: "comunidade", Icon: IconFeed, nome: "Feed", detalhe: "Publicações e stories de 24h de quem você é amigo", acao: () => setVista("feed"), acaoLabel: "Ver feed" },
+    { grupo: "comunidade", Icon: IconMultiusuario, nome: "Amigos", detalhe: "Pedidos recebidos e enviados, e gente nova pra adicionar", acao: () => setVista("amigos"), acaoLabel: "Ver amigos" },
+    { grupo: "comunidade", Icon: IconChatPrivado, nome: "Chat privado", detalhe: "Conversa direta com cada amigo, separada do chat com o Polaris", acao: () => setVista("chatprivado"), acaoLabel: "Ver chat" },
     { grupo: "saldo", Icon: IconFinanceiro, nome: "Recompensas", detalhe: "Seus pontos, seu código de indicação e o resgate por saldo extra", acao: () => setVista("recompensas"), acaoLabel: "Abrir" },
     { grupo: "operacao", Icon: IconFinanceiro, nome: "Minha tarefa", detalhe: "Inicia, pausa e conclui a tarefa que você está fazendo agora", acao: () => setVista("minhatarefa"), acaoLabel: "Abrir" },
     { grupo: "nucleo", Icon: IconMultiusuario, nome: "Sobre mim", detalhe: "Opcional e privado — só você e o seu Polaris veem isso, ninguém mais", acao: abrirSobreMim, acaoLabel: "Editar" },
@@ -6127,7 +6973,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
 
   // --- Selo "NOVO" — marca o que foi lançado nessa leva de melhorias,
   // some sozinho depois que a pessoa clica no item pela primeira vez. ---
-  const ITENS_NOVOS = ["Meu Perfil", "Meus contatos", "Blog", "Painel", "Leads capturados", "Mensagem pra todos", "Caixa de feedback", "Notificações", "Uso & créditos", "Agente sênior", "Modelo de IA", "Falar com o admin", "Polaris Shield", "Conversas", "Minha tarefa", "Painel de tarefas", "Dashboard Executivo", "Publicar nas redes sociais", "Vendas por plataforma", "Conectores de risco (Governed Executor)", "Aparência", "Diagnóstico"];
+  const ITENS_NOVOS = ["Meu Perfil", "Meus contatos", "Blog", "Painel", "Leads capturados", "Mensagem pra todos", "Caixa de feedback", "Notificações", "Uso & créditos", "Agente sênior", "Modelo de IA", "Falar com o admin", "Polaris Shield", "Conversas", "Minha tarefa", "Painel de tarefas", "Dashboard Executivo", "Publicar nas redes sociais", "Vendas por plataforma", "Conectores de risco (Governed Executor)", "Aparência", "Diagnóstico", "Feed", "Amigos", "Chat privado"];
   const [itensVistos, setItensVistos] = useState(() => {
     try { return new Set(JSON.parse(localStorage.getItem("polaris_itens_vistos") || "[]")); } catch (e) { return new Set(); }
   });
@@ -6227,6 +7073,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
     { grupo: "Saldo", apenasAdmin: false, ursao: "Seu plano, quanto você gastou hoje, os pontos que você juntou e a sua evolução. Quatro números, todos seus — nada aqui é de outra pessoa.", ursinho: "E se eu indicar alguém, aparece aqui?" },
     { grupo: "Operação", apenasAdmin: false, ursao: "O que você está fazendo agora e o que você guarda comigo: a tarefa aberta e os seus arquivos. Arquivo também sobe pelo \"+\" ali do lado da caixa de texto.", ursinho: "Meus arquivos ficam só comigo mesmo?" },
     { grupo: "Ajuda", apenasAdmin: false, ursao: "Quando precisar de gente de verdade: suporte pra problema técnico, falar direto com o admin pra pedir ou reclamar, e sugerir um livro pro acervo.", ursinho: "E qual eu uso se a tela não abrir?" },
+    { grupo: "Comunidade", apenasAdmin: false, ursao: "Feed com stories de 24h, seus amigos (pedidos recebidos, enviados e gente nova pra adicionar) e um chat privado com cada um deles, separado da nossa conversa.", ursinho: "Esse chat é só entre a gente que já é amigo, então?" },
     { grupo: "Ajustes", apenasAdmin: false, ursao: "Como você entra e como o app se comporta: biometria pra destravar com o dedo, segurança da sua conta, o tema (são sete) e a limpeza de cache do aparelho.", ursinho: "Dá pra deixar claro de dia e escuro de noite?" },
     { grupo: "Negócio", apenasAdmin: true, ursao: "Aqui fica o financeiro (editável direto na tela) e o blog público — onde você publica novidades pra fora.", ursinho: "Só quem é admin mexe aqui, né?" },
     { grupo: "Pessoas", apenasAdmin: true, ursao: "Aqui você gerencia quem tem acesso — aprova pedidos, gera acesso direto pra vender ao vivo, manda mensagem pra todos de uma vez.", ursinho: "E dá pra falar com todo mundo de uma vez só daqui?" },
@@ -7398,6 +8245,15 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
         )}
         {vista === "minhatarefa" && (
           <MinhaTarefaView T={T} token={token} />
+        )}
+        {vista === "feed" && (
+          <FeedView T={T} token={token} />
+        )}
+        {vista === "amigos" && (
+          <AmigosView T={T} token={token} />
+        )}
+        {vista === "chatprivado" && (
+          <ChatPrivadoView T={T} token={token} />
         )}
         {vista === "tarefasadmin" && (
           <TarefasAdminView T={T} token={token} />
