@@ -8260,6 +8260,7 @@ if ($currentUserIsCrianca && in_array($acaoSolicitada, [
     'chat_privado_mandar_mensagem', 'chat_privado_historico', 'chats_listar',
     'usuario_bloquear', 'usuario_desbloquear', 'usuario_bloqueados_listar', 'denunciar_conteudo',
     'post_apagar', 'comentario_apagar', 'mensagem_apagar',
+    'notificacoes_sociais_listar', 'notificacoes_sociais_marcar_lida',
 ], true)) {
     echo json_encode(['ok' => false, 'erro' => 'Rede social não está disponível nessa conta.']);
     exit;
@@ -8306,6 +8307,53 @@ function polaris_rede_social_salvar_midia($dataUri, $slugAutor) {
     $nomeArquivo = 'midia-' . $slugAutor . '-' . uniqid('', true) . '.' . $extensao;
     if (!@file_put_contents(MIDIAS_SOCIAIS_DIR . '/' . $nomeArquivo, $bytes)) return null;
     return 'https://' . $_SERVER['HTTP_HOST'] . '/midias-sociais/' . $nomeArquivo;
+}
+
+// Só pra exibição ("Foto visualizada" x "Vídeo visualizado") — guardado
+// à parte porque midia_url é zerada quando a visualização única é
+// consumida, e nessa hora a extensão da URL já não existe mais pra
+// reconsultar.
+function polaris_rede_social_midia_tipo($url) {
+    return preg_match('/\.(mp4|webm|mov|ogv)(\?|$)/i', (string) $url) ? 'video' : 'foto';
+}
+
+// Apaga o arquivo físico de uma mídia da rede social a partir da URL
+// pública salva — chamado tanto quando a visualização única é
+// consumida quanto quando mensagem_apagar remove uma mídia que ainda
+// não tinha sido vista. basename() já evita qualquer "../"; o regex é
+// uma segunda trava, barata, contra apagar algo que não bateu com o
+// padrão que polaris_rede_social_salvar_midia gera.
+function polaris_rede_social_apagar_arquivo_midia($url) {
+    if (!$url) return;
+    $nome = basename((string) $url);
+    if (!preg_match('/^midia-[a-z0-9._-]+\.(jpg|png|gif|webp|mp4|webm|mov|ogv)$/i', $nome)) return;
+    @unlink(MIDIAS_SOCIAIS_DIR . '/' . $nome);
+}
+
+// A linha de preview da lista de conversas (chats_listar) nunca
+// consome visualização única — só abrir o FIO (chat_privado_historico)
+// consome, igual o WhatsApp só consome quando a pessoa toca na mídia,
+// não quando só vê "📷 Foto" na lista. Por isso aqui é tudo leitura,
+// sem UPDATE nenhum.
+function polaris_rede_social_preview_mensagem($m) {
+    if (!empty($m['apagada'])) return 'Mensagem apagada';
+    if (!empty($m['texto'])) return $m['texto'];
+    if (empty($m['midia_url']) && empty($m['midia_tipo'])) return '';
+    $rotulo = $m['midia_tipo'] === 'video' ? '🎥 Vídeo' : '📷 Foto';
+    if (empty($m['midia_url'])) return $rotulo . ' visualizada'; // visualização única já consumida
+    return !empty($m['visualizacao_unica']) ? $rotulo . ' · visualização única' : $rotulo;
+}
+
+// Notificação de verdade (pedido do dono, 26/10/2026) — insere uma
+// linha em notificacoes_sociais. Nunca guarda texto da mensagem/
+// comentário/post: o alvo_id é só o endereço (publicacao_id ou
+// chat_id), quem quer o conteúdo chama feed_listar/chat_privado_
+// historico — inclusive pra visualização única, que assim nunca é
+// revelada pela notificação em si.
+function polaris_rede_social_notificar($pdo, $destinatarioSlug, $tipo, $atorSlug, $alvoId = null) {
+    if ($destinatarioSlug === $atorSlug) return; // ninguém se notifica a si mesmo
+    $pdo->prepare('INSERT INTO notificacoes_sociais (destinatario_slug, tipo, ator_slug, alvo_id) VALUES (:dest, :tipo, :ator, :alvo)')
+        ->execute(['dest' => $destinatarioSlug, 'tipo' => $tipo, 'ator' => $atorSlug, 'alvo' => $alvoId]);
 }
 
 // Id do chat determinístico pelos dois slugs em ordem alfabética — não
@@ -8527,6 +8575,9 @@ if ($acaoSolicitada === 'curtida_alternar') {
         $pdoCurtir->prepare('INSERT INTO curtidas (publicacao_id, autor_slug) VALUES (:id, :slug)')
             ->execute(['id' => $idPostCurtir, 'slug' => $currentUserSlug]);
         $curtidoAgora = true;
+        // Só ao curtir, nunca ao descurtir — descurtida não é um evento
+        // que o autor precisa saber.
+        polaris_rede_social_notificar($pdoCurtir, $autorPostCurtir, 'curtida', $currentUserSlug, $idPostCurtir);
     }
     $stmtTotalCurtir = $pdoCurtir->prepare('SELECT COUNT(*) FROM curtidas WHERE publicacao_id = ?');
     $stmtTotalCurtir->execute([$idPostCurtir]);
@@ -8561,7 +8612,13 @@ if ($acaoSolicitada === 'comentario_criar') {
     }
     $pdoComentar->prepare('INSERT INTO comentarios (publicacao_id, autor_slug, texto) VALUES (:id, :slug, :texto)')
         ->execute(['id' => $idPostComentar, 'slug' => $currentUserSlug, 'texto' => $textoComentario]);
-    echo json_encode(['ok' => true, 'comentario_id' => (int) $pdoComentar->lastInsertId()]);
+    // lastInsertId() tem que ser lido ANTES de notificar(): notificar()
+    // faz outro INSERT (em notificacoes_sociais) na MESMA conexão PDO,
+    // e lastInsertId() depois disso devolveria o id da notificação, não
+    // do comentário.
+    $idNovoComentario = (int) $pdoComentar->lastInsertId();
+    polaris_rede_social_notificar($pdoComentar, $autorPostComentar, 'comentario', $currentUserSlug, $idPostComentar);
+    echo json_encode(['ok' => true, 'comentario_id' => $idNovoComentario]);
     exit;
 }
 
@@ -8598,6 +8655,9 @@ if ($acaoSolicitada === 'amigo_solicitar') {
     $idReversaAmigo = $stmtReversaAmigo->fetchColumn();
     if ($idReversaAmigo) {
         $pdoAmigo->prepare("UPDATE amizades SET status = 'aceita', respondido_em = NOW() WHERE id = :id")->execute(['id' => $idReversaAmigo]);
+        // Meu pedido aceitou o pedido pendente do OUTRO — pra ele, isso é
+        // "meu pedido foi aceito", não "recebi um pedido novo".
+        polaris_rede_social_notificar($pdoAmigo, $destinatarioAmigo, 'pedido_aceito', $currentUserSlug);
         echo json_encode(['ok' => true, 'status' => 'aceita', 'mensagem' => 'Vocês já tinham pedido um ao outro — virou amizade na hora.']);
         exit;
     }
@@ -8624,13 +8684,15 @@ if ($acaoSolicitada === 'amigo_solicitar') {
         $pdoAmigo->prepare('INSERT INTO amizades (solicitante_slug, destinatario_slug) VALUES (:eu, :dest)')
             ->execute(['eu' => $currentUserSlug, 'dest' => $destinatarioAmigo]);
     }
+    polaris_rede_social_notificar($pdoAmigo, $destinatarioAmigo, 'pedido_amizade', $currentUserSlug);
     echo json_encode(['ok' => true, 'status' => 'pendente']);
     exit;
 }
 
 if ($acaoSolicitada === 'amigo_aceitar') {
     $solicitanteAceitar = trim((string) ($body['solicitante_slug'] ?? ''));
-    $stmtAceitar = polaris_db()->prepare(
+    $pdoAceitar = polaris_db();
+    $stmtAceitar = $pdoAceitar->prepare(
         "UPDATE amizades SET status = 'aceita', respondido_em = NOW()
          WHERE solicitante_slug = :sol AND destinatario_slug = :eu AND status = 'pendente'"
     );
@@ -8639,6 +8701,7 @@ if ($acaoSolicitada === 'amigo_aceitar') {
         echo json_encode(['ok' => false, 'erro' => 'Não há pedido pendente dessa pessoa.']);
         exit;
     }
+    polaris_rede_social_notificar($pdoAceitar, $solicitanteAceitar, 'pedido_aceito', $currentUserSlug);
     echo json_encode(['ok' => true]);
     exit;
 }
@@ -8765,11 +8828,17 @@ if ($acaoSolicitada === 'amigos_pessoas_disponiveis') {
     exit;
 }
 
+// Pedido do dono, 26/10/2026: mídia no chat (reusa polaris_rede_social_
+// salvar_midia, a mesma função do post/story — mesma lista branca de
+// extensão, mesma pasta, mesmo teto de 10MB) e visualização única
+// (estilo WhatsApp). visualizacao_unica só pega se vier mídia de
+// verdade — marcar a flag numa mensagem só de texto não tem o que
+// "consumir" depois, então a flag é descartada nesse caso.
 if ($acaoSolicitada === 'chat_privado_mandar_mensagem') {
     $destinatarioChat = trim((string) ($body['destinatario_slug'] ?? ''));
     $textoChat = trim((string) ($body['texto'] ?? ''));
-    if ($destinatarioChat === '' || $textoChat === '') {
-        echo json_encode(['ok' => false, 'erro' => 'Informe o destinatário e o texto.']);
+    if ($destinatarioChat === '') {
+        echo json_encode(['ok' => false, 'erro' => 'Informe o destinatário.']);
         exit;
     }
     $pdoChat = polaris_db();
@@ -8777,10 +8846,35 @@ if ($acaoSolicitada === 'chat_privado_mandar_mensagem') {
         echo json_encode(['ok' => false, 'erro' => 'O chat privado é só entre amigos.']);
         exit;
     }
+    $midiaUrlChat = null;
+    $midiaTipoChat = null;
+    if (!empty($body['midia_base64'])) {
+        $midiaUrlChat = polaris_rede_social_salvar_midia($body['midia_base64'], $currentUserSlug);
+        if ($midiaUrlChat === null) {
+            echo json_encode(['ok' => false, 'erro' => 'Arquivo inválido ou maior que 10MB — use foto ou vídeo.']);
+            exit;
+        }
+        $midiaTipoChat = polaris_rede_social_midia_tipo($midiaUrlChat);
+    }
+    if ($textoChat === '' && $midiaUrlChat === null) {
+        echo json_encode(['ok' => false, 'erro' => 'Escreva algo ou anexe uma foto/vídeo.']);
+        exit;
+    }
+    $visualizacaoUnicaChat = $midiaUrlChat !== null && !empty($body['visualizacao_unica']);
     $chatIdMandar = polaris_chat_privado_id($currentUserSlug, $destinatarioChat);
-    $pdoChat->prepare('INSERT INTO mensagens_privadas (chat_id, autor_slug, texto) VALUES (:chat, :slug, :texto)')
-        ->execute(['chat' => $chatIdMandar, 'slug' => $currentUserSlug, 'texto' => $textoChat]);
-    echo json_encode(['ok' => true, 'chat_id' => $chatIdMandar, 'mensagem_id' => (int) $pdoChat->lastInsertId()]);
+    $pdoChat->prepare(
+        'INSERT INTO mensagens_privadas (chat_id, autor_slug, texto, midia_url, midia_tipo, visualizacao_unica)
+         VALUES (:chat, :slug, :texto, :midia, :tipo, :unica)'
+    )->execute([
+        'chat' => $chatIdMandar, 'slug' => $currentUserSlug, 'texto' => $textoChat,
+        'midia' => $midiaUrlChat, 'tipo' => $midiaTipoChat, 'unica' => $visualizacaoUnicaChat ? 1 : 0,
+    ]);
+    // Mesmo cuidado de comentario_criar: ler o id ANTES de notificar(),
+    // que insere em notificacoes_sociais na mesma conexão e clobberaria
+    // o lastInsertId() da mensagem.
+    $idNovaMensagem = (int) $pdoChat->lastInsertId();
+    polaris_rede_social_notificar($pdoChat, $destinatarioChat, 'mensagem', $currentUserSlug, $chatIdMandar);
+    echo json_encode(['ok' => true, 'chat_id' => $chatIdMandar, 'mensagem_id' => $idNovaMensagem]);
     exit;
 }
 
@@ -8806,16 +8900,60 @@ if ($acaoSolicitada === 'chat_privado_historico') {
     )->execute(['chat' => $chatIdHist, 'outro' => $comQuemChat]);
 
     $stmtHistChat = $pdoHistChat->prepare(
-        'SELECT id, autor_slug, texto, criado_em, lida_em FROM mensagens_privadas WHERE chat_id = :chat ORDER BY criado_em ASC, id ASC LIMIT 500'
+        'SELECT id, autor_slug, texto, midia_url, midia_tipo, visualizacao_unica, midia_consumida_em, apagada, criado_em, lida_em
+         FROM mensagens_privadas WHERE chat_id = :chat ORDER BY criado_em ASC, id ASC LIMIT 500'
     );
     $stmtHistChat->execute(['chat' => $chatIdHist]);
-    // texto === '' só é possível via mensagem_apagar — chat_privado_
-    // mandar_mensagem já recusa texto vazio na hora de enviar.
-    $mensagensHist = array_map(function ($m) {
-        $m['apagada'] = $m['texto'] === '';
-        if ($m['apagada']) $m['texto'] = 'Mensagem apagada';
-        return $m;
-    }, $stmtHistChat->fetchAll());
+    $linhasHist = $stmtHistChat->fetchAll();
+
+    // Visualização única consome bem aqui, na hora em que o
+    // DESTINATÁRIO busca o histórico — a própria leitura consome, igual
+    // a leitura já marca "lida" duas linhas acima. Quem MANDOU nunca vê
+    // o conteúdo de novo, mesmo antes do destinatário abrir pela
+    // primeira vez: o remetente nunca é tratado como destinatário desta
+    // mídia, só como "ela já foi vista ou não".
+    $mensagensHist = [];
+    foreach ($linhasHist as $m) {
+        $ehDestinatario = $m['autor_slug'] !== $currentUserSlug;
+        $saida = [
+            'id' => (int) $m['id'],
+            'autor_slug' => $m['autor_slug'],
+            'texto' => $m['texto'],
+            'criado_em' => $m['criado_em'],
+            'lida_em' => $m['lida_em'],
+            'apagada' => (bool) $m['apagada'],
+        ];
+        if ($saida['apagada']) {
+            $saida['texto'] = 'Mensagem apagada';
+            $mensagensHist[] = $saida;
+            continue;
+        }
+        if ((int) $m['visualizacao_unica'] === 1) {
+            // A checagem é pela FLAG, não por midia_url !== null: depois
+            // de consumida, midia_url já virou NULL no banco (de
+            // propósito — é o que faz o arquivo poder ser apagado), mas
+            // midia_tipo/visualizacao_unica têm que continuar aparecendo
+            // pros dois lados, senão "visualizada: true" desaparece da
+            // resposta em vez de aparecer.
+            $saida['midia_tipo'] = $m['midia_tipo'];
+            $saida['midia_visualizacao_unica'] = true;
+            $jaConsumidaHist = $m['midia_consumida_em'] !== null;
+            if ($ehDestinatario && !$jaConsumidaHist) {
+                // primeira (e única) vez que o destinatário vê — consome agora
+                $saida['midia_url'] = $m['midia_url'];
+                polaris_rede_social_apagar_arquivo_midia($m['midia_url']);
+                $pdoHistChat->prepare('UPDATE mensagens_privadas SET midia_consumida_em = NOW(), midia_url = NULL WHERE id = :id')
+                    ->execute(['id' => $m['id']]);
+                $saida['midia_visualizada'] = false; // era a primeira vez — o remetente ainda não sabia
+            } else {
+                $saida['midia_visualizada'] = $jaConsumidaHist;
+            }
+        } elseif ($m['midia_url'] !== null) {
+            $saida['midia_url'] = $m['midia_url'];
+            $saida['midia_tipo'] = $m['midia_tipo'];
+        }
+        $mensagensHist[] = $saida;
+    }
     echo json_encode(['ok' => true, 'chat_id' => $chatIdHist, 'mensagens' => $mensagensHist]);
     exit;
 }
@@ -8831,7 +8969,8 @@ if ($acaoSolicitada === 'chats_listar') {
     $nomesChats = polaris_rede_social_nomes();
 
     $stmtUltima = $pdoChats->prepare(
-        'SELECT autor_slug, texto, criado_em FROM mensagens_privadas WHERE chat_id = :chat ORDER BY criado_em DESC, id DESC LIMIT 1'
+        'SELECT autor_slug, texto, midia_url, midia_tipo, visualizacao_unica, apagada, criado_em
+         FROM mensagens_privadas WHERE chat_id = :chat ORDER BY criado_em DESC, id DESC LIMIT 1'
     );
     $stmtNaoLidas = $pdoChats->prepare(
         "SELECT COUNT(*) FROM mensagens_privadas WHERE chat_id = :chat AND autor_slug = :amigo AND lida_em IS NULL"
@@ -8846,15 +8985,11 @@ if ($acaoSolicitada === 'chats_listar') {
 
         $stmtNaoLidas->execute(['chat' => $chatIdListar, 'amigo' => $amigoChat]);
 
-        // texto === '' só acontece por mensagem_apagar (ver a ação): quem
-        // manda nunca consegue enviar vazio, chat_privado_mandar_mensagem
-        // já recusa isso. Então '' é sinal seguro de "foi apagada",
-        // sem precisar de coluna nova.
         $resultadoChats[] = [
             'slug' => $amigoChat,
             'nome' => $nomesChats[$amigoChat] ?? $amigoChat,
-            'ultima_mensagem' => $ultimaMsg['texto'] !== '' ? $ultimaMsg['texto'] : 'Mensagem apagada',
-            'ultima_apagada' => $ultimaMsg['texto'] === '',
+            'ultima_mensagem' => polaris_rede_social_preview_mensagem($ultimaMsg),
+            'ultima_apagada' => (bool) $ultimaMsg['apagada'],
             'ultima_de_mim' => $ultimaMsg['autor_slug'] === $currentUserSlug,
             'criado_em' => $ultimaMsg['criado_em'],
             'nao_lidas' => (int) $stmtNaoLidas->fetchColumn(),
@@ -8982,25 +9117,37 @@ if ($acaoSolicitada === 'comentario_apagar') {
     exit;
 }
 
-// Mensagem é SOFT delete (esvazia o texto, NÃO apaga a linha) — decisão
-// ao contrário de post/comentário, e de propósito: chats_listar mostra
-// "a última mensagem" e conta "não lidas" olhando linhas de
+// Mensagem é SOFT delete (esvazia texto/mídia, NÃO apaga a linha) —
+// decisão ao contrário de post/comentário, e de propósito: chats_listar
+// mostra "a última mensagem" e conta "não lidas" olhando linhas de
 // mensagens_privadas. Apagar a linha faria a conversa parecer ter tido
 // menos trocas do que teve (o OUTRO lado perderia o contexto de uma
 // resposta que ele já tinha lido), e descontar do contador uma mensagem
 // que a pessoa nunca marcou como lida seria inventar leitura que não
-// aconteceu. Esvaziar o texto é o sinal de "apagada" que
-// chat_privado_historico e chats_listar já sabem converter pra
-// "Mensagem apagada" — texto vazio nunca acontece por outro caminho,
-// porque chat_privado_mandar_mensagem recusa mandar mensagem vazia.
+// aconteceu.
+//
+// O sinal de "apagada" é a coluna 'apagada' (26/10/2026) — ANTES disto
+// era texto === '', mas aquele sentinel parou de ser seguro no dia em
+// que uma mensagem passou a poder ser só mídia, sem legenda: texto
+// vazio virou um estado legítimo que não é "apagada" nenhuma.
+//
+// Se a mensagem ainda tinha uma mídia não consumida (visualização
+// única que ninguém abriu, ou mídia normal), o arquivo físico também
+// é apagado aqui — não tem por que sobreviver a uma mensagem que não
+// existe mais pra ninguém reabrir.
 if ($acaoSolicitada === 'mensagem_apagar') {
     $idApagarMsg = (int) ($body['mensagem_id'] ?? 0);
-    $stmtApagarMsg = polaris_db()->prepare("UPDATE mensagens_privadas SET texto = '' WHERE id = :id AND autor_slug = :eu");
-    $stmtApagarMsg->execute(['id' => $idApagarMsg, 'eu' => $currentUserSlug]);
-    if ($stmtApagarMsg->rowCount() === 0) {
+    $pdoApagarMsg = polaris_db();
+    $stmtAchaMsg = $pdoApagarMsg->prepare('SELECT midia_url FROM mensagens_privadas WHERE id = :id AND autor_slug = :eu');
+    $stmtAchaMsg->execute(['id' => $idApagarMsg, 'eu' => $currentUserSlug]);
+    $linhaMsg = $stmtAchaMsg->fetch();
+    if ($linhaMsg === false) {
         echo json_encode(['ok' => false, 'erro' => 'Mensagem não encontrada, ou não é sua.']);
         exit;
     }
+    $pdoApagarMsg->prepare("UPDATE mensagens_privadas SET apagada = 1, texto = '', midia_url = NULL WHERE id = :id AND autor_slug = :eu")
+        ->execute(['id' => $idApagarMsg, 'eu' => $currentUserSlug]);
+    polaris_rede_social_apagar_arquivo_midia($linhaMsg['midia_url']);
     echo json_encode(['ok' => true]);
     exit;
 }
@@ -9026,6 +9173,54 @@ if ($acaoSolicitada === 'amigo_desfazer') {
     if ($stmtDesfazer->rowCount() === 0) {
         echo json_encode(['ok' => false, 'erro' => 'Vocês não são amigos.']);
         exit;
+    }
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// Notificação de verdade (pedido do dono, 26/10/2026) — lista as mais
+// recentes (lidas e não lidas, teto de 50) com a contagem de não lidas
+// à parte, pra tela mostrar o número sem ter que contar ela mesma.
+// Nunca devolve texto de mensagem/comentário/post, só o endereço
+// (alvo_id) — quem quer o conteúdo chama feed_listar/chat_privado_
+// historico, e é aí, não aqui, que visualização única é consumida.
+if ($acaoSolicitada === 'notificacoes_sociais_listar') {
+    $pdoNotifListar = polaris_db();
+    $nomesNotif = polaris_rede_social_nomes();
+    $stmtNotif = $pdoNotifListar->prepare(
+        'SELECT id, tipo, ator_slug, alvo_id, criado_em, lida_em FROM notificacoes_sociais
+         WHERE destinatario_slug = :eu ORDER BY criado_em DESC, id DESC LIMIT 50'
+    );
+    $stmtNotif->execute(['eu' => $currentUserSlug]);
+    $notificacoes = array_map(
+        fn($n) => [
+            'id' => (int) $n['id'],
+            'tipo' => $n['tipo'],
+            'ator_slug' => $n['ator_slug'],
+            'ator_nome' => $nomesNotif[$n['ator_slug']] ?? $n['ator_slug'],
+            'alvo_id' => $n['alvo_id'],
+            'criado_em' => $n['criado_em'],
+            'lida' => $n['lida_em'] !== null,
+        ],
+        $stmtNotif->fetchAll()
+    );
+    $stmtNaoLidasNotif = $pdoNotifListar->prepare('SELECT COUNT(*) FROM notificacoes_sociais WHERE destinatario_slug = :eu AND lida_em IS NULL');
+    $stmtNaoLidasNotif->execute(['eu' => $currentUserSlug]);
+    echo json_encode(['ok' => true, 'notificacoes' => $notificacoes, 'nao_lidas' => (int) $stmtNaoLidasNotif->fetchColumn()]);
+    exit;
+}
+
+// Com notificacao_id: marca só aquela. Sem: marca todas as não lidas
+// da pessoa — "marcar tudo como lido", de uma vez.
+if ($acaoSolicitada === 'notificacoes_sociais_marcar_lida') {
+    $idMarcarNotif = $body['notificacao_id'] ?? null;
+    $pdoMarcarNotif = polaris_db();
+    if ($idMarcarNotif !== null) {
+        $pdoMarcarNotif->prepare('UPDATE notificacoes_sociais SET lida_em = NOW() WHERE id = :id AND destinatario_slug = :eu AND lida_em IS NULL')
+            ->execute(['id' => (int) $idMarcarNotif, 'eu' => $currentUserSlug]);
+    } else {
+        $pdoMarcarNotif->prepare('UPDATE notificacoes_sociais SET lida_em = NOW() WHERE destinatario_slug = :eu AND lida_em IS NULL')
+            ->execute(['eu' => $currentUserSlug]);
     }
     echo json_encode(['ok' => true]);
     exit;
