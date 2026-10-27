@@ -2570,6 +2570,10 @@ if (($body['acao'] ?? '') === 'atualizar_localizacao') {
 }
 
 if (($body['acao'] ?? '') === 'ver_localizacoes') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['localizacoes' => []]);
+        exit;
+    }
     $todasLocalizacoes = [];
     if (file_exists(LOCATION_FILE)) {
         $todasLocalizacoes = polaris_json_ler(LOCATION_FILE);
@@ -2589,8 +2593,6 @@ if (($body['acao'] ?? '') === 'ver_localizacoes') {
             $ehResponsavel = ($infoUsuario['responsavel'] ?? '') === $currentUserSlug;
             if (!$currentUserIsMasterAdmin && !$ehResponsavel) continue;
             $criancasVistas++;
-        } elseif (!$currentUserIsAdmin) {
-            continue;
         }
 
         $resultado[] = [
