@@ -306,11 +306,39 @@ CREATE TABLE IF NOT EXISTS mensagens_privadas (
 -- Os ALTER abaixo são o que de fato aplica as colunas novas num banco
 -- que já tinha a tabela (produção incluída); em banco novo, viram
 -- no-op porque o CREATE já criou tudo com elas.
-ALTER TABLE mensagens_privadas ADD COLUMN IF NOT EXISTS midia_url VARCHAR(500) DEFAULT NULL;
-ALTER TABLE mensagens_privadas ADD COLUMN IF NOT EXISTS midia_tipo ENUM('foto','video') DEFAULT NULL;
-ALTER TABLE mensagens_privadas ADD COLUMN IF NOT EXISTS visualizacao_unica BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE mensagens_privadas ADD COLUMN IF NOT EXISTS midia_consumida_em DATETIME DEFAULT NULL;
-ALTER TABLE mensagens_privadas ADD COLUMN IF NOT EXISTS apagada BOOLEAN NOT NULL DEFAULT FALSE;
+-- 'ADD COLUMN IF NOT EXISTS' só existe no MariaDB; o MySQL 8 (usado no CI)
+-- recusa a sintaxe e derrubava o schema inteiro. A checagem abaixo faz a
+-- mesma coisa nos dois bancos: só altera se a coluna ainda não existe.
+SET @sql = (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE mensagens_privadas ADD COLUMN midia_url VARCHAR(500) DEFAULT NULL',
+    'DO 0')
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mensagens_privadas' AND COLUMN_NAME = 'midia_url');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @sql = (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE mensagens_privadas ADD COLUMN midia_tipo ENUM(''foto'',''video'') DEFAULT NULL',
+    'DO 0')
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mensagens_privadas' AND COLUMN_NAME = 'midia_tipo');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @sql = (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE mensagens_privadas ADD COLUMN visualizacao_unica BOOLEAN NOT NULL DEFAULT FALSE',
+    'DO 0')
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mensagens_privadas' AND COLUMN_NAME = 'visualizacao_unica');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @sql = (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE mensagens_privadas ADD COLUMN midia_consumida_em DATETIME DEFAULT NULL',
+    'DO 0')
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mensagens_privadas' AND COLUMN_NAME = 'midia_consumida_em');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @sql = (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE mensagens_privadas ADD COLUMN apagada BOOLEAN NOT NULL DEFAULT FALSE',
+    'DO 0')
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mensagens_privadas' AND COLUMN_NAME = 'apagada');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 -- Notificações de verdade pra rede social — pedido do dono, 26/10/2026.
 -- Tabela própria, não o NOTIFICACOES_FILE (JSON) que o resto do
