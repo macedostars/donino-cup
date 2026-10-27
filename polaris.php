@@ -2579,17 +2579,32 @@ if (($body['acao'] ?? '') === 'ver_localizacoes') {
         $todasLocalizacoes = polaris_json_ler(LOCATION_FILE);
     }
     $resultado = [];
+    $criancasVistas = 0;
     foreach (polaris_todos_usuarios() as $infoUsuario) {
         $slug = $infoUsuario['slug'];
-        if (isset($todasLocalizacoes[$slug])) {
-            $resultado[] = [
-                'slug' => $slug,
-                'nome' => $infoUsuario['nome'] ?? $slug,
-                'lat' => $todasLocalizacoes[$slug]['lat'],
-                'lng' => $todasLocalizacoes[$slug]['lng'],
-                'ts' => $todasLocalizacoes[$slug]['ts'],
-            ];
+        if (!isset($todasLocalizacoes[$slug])) continue;
+
+        // R2: a posição de uma conta infantil só chega ao responsável dela e ao
+        // master. Admin comum vê os adultos, nunca as crianças (a não ser as
+        // das quais ele mesmo é responsável). Mesma regra do Live Location
+        // (menor só para o responsável). O gate 'admin' da ação continua
+        // barrando quem não é admin antes de chegar aqui.
+        if (!empty($infoUsuario['crianca'])) {
+            $ehResponsavel = ($infoUsuario['responsavel'] ?? '') === $currentUserSlug;
+            if (!$currentUserIsMasterAdmin && !$ehResponsavel) continue;
+            $criancasVistas++;
         }
+
+        $resultado[] = [
+            'slug' => $slug,
+            'nome' => $infoUsuario['nome'] ?? $slug,
+            'lat' => $todasLocalizacoes[$slug]['lat'],
+            'lng' => $todasLocalizacoes[$slug]['lng'],
+            'ts' => $todasLocalizacoes[$slug]['ts'],
+        ];
+    }
+    if ($criancasVistas > 0) {
+        polaris_registrar_auditoria($currentUserSlug, 'ver_localizacao_crianca', "Viu a posição de {$criancasVistas} conta(s) infantil(is).");
     }
     echo json_encode(['localizacoes' => $resultado]);
     exit;
