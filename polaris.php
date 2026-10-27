@@ -557,6 +557,11 @@ function polaris_todos_usuarios() {
                 'nome' => $pc['nome'],
                 'admin' => false,
                 'plano' => $pc['plano'] ?? 'free', // quem entra pelo cadastro público começa no Free
+                // As áreas liberadas também, como no login da própria
+                // pessoa. Sem elas, quem entrou por cadastro e tem a área
+                // de chamadas via todo mundo no diretório de chamadas, e
+                // ninguém via a pessoa (B1).
+                'areas' => $pc['areas'] ?? [],
             ];
             // Só fixa 'limite' se a pessoa tiver um valor MANUAL específico
             // no registro — sem isso, deixa em aberto pra
@@ -1154,6 +1159,9 @@ $ACOES_NIVEL_MINIMO = [
     'postar_rede_social' => 'admin',
     'ver_vendas_plataforma' => 'admin',
     'salvar_dashboard_dados' => 'admin',
+    // A leitura também: eram os custos e o roadmap internos do projeto
+    // saindo para qualquer conta logada, com a tela sendo só de admin (R8).
+    'ver_dashboard_dados' => 'admin',
     'dashboard_executivo' => 'admin',
     'ver_leads' => 'admin',
     'ver_quem_esta_online' => 'admin',
@@ -1219,6 +1227,7 @@ $ACOES_NIVEL_MINIMO = [
     'master_excluir_conta' => 'master',
     'master_manutencao_limpar_arquivados' => 'master',
     'master_listar_certidoes' => 'master',
+    'ver_alertas_seguranca' => 'master',
 ];
 // Guarda o padrão do código separado, ANTES de aplicar as reclassificações
 // da tela — a tela mostra "padrão" e "atual" lado a lado, e a validação de
@@ -1945,6 +1954,19 @@ function polaris_salvar_notificacoes($dados) {
     return polaris_json_escrever(NOTIFICACOES_FILE, array_slice($dados, -$limite));
 }
 
+// --- Alerta de segurança fora do sino. Pedido do dono em 20/10/2026: o
+// "Possível ataque de força bruta" sai do sino de TODAS as contas, a do
+// Master inclusive. No sino ele mostra fragilidade do produto para quem
+// assina, e o texto carrega o IP de quem tentou (dado pessoal de
+// terceiro). O cartão continua sendo gravado do mesmo jeito; quem lê é
+// ver_alertas_seguranca, só do Master, para a Central. O título cobre os
+// cartões antigos, gravados antes de existir a marca 'origem' (65fd92f):
+// eram eles que ainda chegavam a todo mundo. ---
+function polaris_eh_alerta_seguranca($n) {
+    return strpos((string) ($n['origem'] ?? ''), 'bruteforce:') === 0
+        || ($n['titulo'] ?? '') === 'Possível ataque de força bruta';
+}
+
 // --- Detecção de força bruta no login: registra toda tentativa de token
 // inválido por IP. Se um mesmo IP errar demais num intervalo curto, gera
 // um alerta automático no mural de notificações (tipo urgente), com o IP
@@ -2581,7 +2603,24 @@ if (($body['acao'] ?? '') === 'ver_precadastros') {
         echo json_encode(['precadastros' => []]);
         exit;
     }
-    $todos = polaris_ler_precadastros();
+    // Senha só para o master (R1). O 'token' do cadastro É a senha que a
+    // pessoa escolheu, e a tela mostrava a de cada um a qualquer admin;
+    // quem tem a senha entra como a pessoa. Um admin comum aprova,
+    // rejeita, revoga e restaura sem nunca ver a senha de ninguém — só o
+    // master vê, porque é quem cria os acessos e é quem a Justiça cobra
+    // numa eventual investigação. Fora a senha, só sai o que a tela usa,
+    // pela lista de campos: um campo novo no cadastro não vaza sozinho.
+    $camposPc = array_flip(['slug', 'nome', 'email', 'status', 'plano', 'ts', 'termo_aceito_em', 'termo_versao', 'areas']);
+    $todos = array_map(function ($pc) use ($camposPc, $currentUserIsMasterAdmin) {
+        $linha = array_intersect_key($pc, $camposPc);
+        if ($currentUserIsMasterAdmin) { $linha['senha'] = $pc['token'] ?? ''; }
+        return $linha;
+    }, polaris_ler_precadastros());
+    if ($currentUserIsMasterAdmin) {
+        // Quem viu a senha de alguém fica registrado — é o rastro que a
+        // Justiça pediria numa investigação.
+        polaris_registrar_auditoria($currentUserSlug, 'ver_precadastros_com_senha', 'Abriu a lista de pré-cadastros com as senhas visíveis.');
+    }
     echo json_encode(['precadastros' => array_reverse($todos)]);
     exit;
 }
@@ -2846,26 +2885,35 @@ if (($body['acao'] ?? '') === 'admin_criar_acesso_direto') {
     exit;
 }
 
-// --- Modo "aprovar_precadastro": libera o token de verdade E manda o
-// token por e-mail nesse exato momento (é quando o acesso passa a
-// funcionar de verdade, faz mais sentido do que mandar no cadastro). ---
+// --- As quatro ações sobre um pré-cadastro acham a pessoa pelo slug (R1).
+// Antes achavam pela senha, e por isso a tela mostrava a senha de cada um
+// a qualquer admin. O slug é único por construção (o cadastro e o acesso
+// direto numeram); se mesmo assim houver dois iguais, ninguém é escolhido
+// no escuro. ---
+function polaris_indice_precadastro_por_slug(array $todos, $slug) {
+    $slug = (string) $slug;
+    if ($slug === '') return null;
+    $achados = array_keys(array_filter($todos, fn($pc) => ($pc['slug'] ?? '') === $slug));
+    return count($achados) === 1 ? $achados[0] : null;
+}
+
+// --- Modo "aprovar_precadastro": libera o acesso e avisa a pessoa por
+// e-mail nesse exato momento (é quando o acesso passa a funcionar de
+// verdade). O e-mail não leva a senha: quem está pendente escolheu a
+// própria senha no cadastro e entra com o e-mail e ela. ---
 if (($body['acao'] ?? '') === 'aprovar_precadastro') {
     if (!$currentUserIsAdmin) {
         echo json_encode(['ok' => false, 'erro' => 'Só o admin pode aprovar.']);
         exit;
     }
     $todos = polaris_ler_precadastros();
-    $achou = false;
+    $iAprov = polaris_indice_precadastro_por_slug($todos, $body['slug'] ?? '');
+    $achou = $iAprov !== null;
     $pcAprovado = null;
-    foreach ($todos as &$pc) {
-        if ($pc['token'] === ($body['token'] ?? '')) {
-            $pc['status'] = 'aprovado';
-            $achou = true;
-            $pcAprovado = $pc;
-            break;
-        }
+    if ($achou) {
+        $todos[$iAprov]['status'] = 'aprovado';
+        $pcAprovado = $todos[$iAprov];
     }
-    unset($pc);
     if ($achou) {
         polaris_salvar_precadastros($todos);
         polaris_registrar_auditoria($currentUserSlug, 'aprovar_precadastro', "Aprovou acesso de {$pcAprovado['nome']} ({$pcAprovado['email']})");
@@ -2874,7 +2922,7 @@ if (($body['acao'] ?? '') === 'aprovar_precadastro') {
     $emailEnviadoAprov = false;
     if ($achou && $pcAprovado) {
         $assuntoAprov = 'Seu acesso ao Polaris foi liberado';
-        $corpoAprov = "Oi, {$pcAprovado['nome']}!\n\nSeu acesso ao Polaris já está liberado. Usa esse token pra entrar:\n\n{$pcAprovado['token']}\n\nQualquer dúvida, é só chamar.";
+        $corpoAprov = "Oi, {$pcAprovado['nome']}!\n\nSeu acesso ao Polaris já está liberado. Entre com o seu e-mail e a senha que você escolheu no cadastro.\n\nQualquer dúvida, é só chamar.";
         $resultadoEnvioAprov = polaris_gmail_enviar($currentUserSlug, $pcAprovado['email'], $assuntoAprov, $corpoAprov);
         $emailEnviadoAprov = !empty($resultadoEnvioAprov['ok']);
     }
@@ -2889,9 +2937,12 @@ if (($body['acao'] ?? '') === 'rejeitar_precadastro') {
         exit;
     }
     $todos = polaris_ler_precadastros();
-    $todos = array_values(array_filter($todos, fn($pc) => $pc['token'] !== ($body['token'] ?? '')));
-    polaris_salvar_precadastros($todos);
-    echo json_encode(['ok' => true]);
+    $iRej = polaris_indice_precadastro_por_slug($todos, $body['slug'] ?? '');
+    if ($iRej !== null) {
+        array_splice($todos, $iRej, 1);
+        polaris_salvar_precadastros($todos);
+    }
+    echo json_encode(['ok' => $iRej !== null]);
     exit;
 }
 
@@ -2904,17 +2955,13 @@ if (($body['acao'] ?? '') === 'revogar_precadastro') {
         exit;
     }
     $todos = polaris_ler_precadastros();
-    $achouRev = false;
+    $iRev = polaris_indice_precadastro_por_slug($todos, $body['slug'] ?? '');
+    $achouRev = $iRev !== null;
     $pcRevogado = null;
-    foreach ($todos as &$pc) {
-        if ($pc['token'] === ($body['token'] ?? '')) {
-            $pc['status'] = 'revogado';
-            $achouRev = true;
-            $pcRevogado = $pc;
-            break;
-        }
+    if ($achouRev) {
+        $todos[$iRev]['status'] = 'revogado';
+        $pcRevogado = $todos[$iRev];
     }
-    unset($pc);
     if ($achouRev) {
         polaris_salvar_precadastros($todos);
         polaris_registrar_auditoria($currentUserSlug, 'revogar_precadastro', "Revogou acesso de {$pcRevogado['nome']} ({$pcRevogado['email']})");
@@ -2931,16 +2978,12 @@ if (($body['acao'] ?? '') === 'restaurar_precadastro') {
         exit;
     }
     $todos = polaris_ler_precadastros();
-    $achouRest = false;
-    foreach ($todos as &$pc) {
-        if ($pc['token'] === ($body['token'] ?? '')) {
-            $pc['status'] = 'aprovado';
-            $achouRest = true;
-            break;
-        }
+    $iRest = polaris_indice_precadastro_por_slug($todos, $body['slug'] ?? '');
+    $achouRest = $iRest !== null;
+    if ($achouRest) {
+        $todos[$iRest]['status'] = 'aprovado';
+        polaris_salvar_precadastros($todos);
     }
-    unset($pc);
-    if ($achouRest) polaris_salvar_precadastros($todos);
     echo json_encode(['ok' => $achouRest]);
     exit;
 }
@@ -3562,9 +3605,28 @@ if (($body['acao'] ?? '') === 'salvar_dashboard_dados') {
         echo json_encode(['ok' => false, 'erro' => 'Só o admin edita esses dados.']);
         exit;
     }
+    // Só lista de linhas entra (B2). O is_array do PHP aceita objeto
+    // também: custos gravados como {"linha": ...} faziam a tela do
+    // Financeiro chamar .reduce num objeto, e o React apagava o app
+    // inteiro. Recusar aqui, com o motivo, é melhor que guardar e quebrar
+    // a tela de todo admin que abrir depois.
+    foreach (['custos', 'roadmap'] as $campoDash) {
+        if (!array_key_exists($campoDash, $body)) continue;
+        $listaDash = $body[$campoDash];
+        if (!is_array($listaDash) || !array_is_list($listaDash)) {
+            echo json_encode(['ok' => false, 'erro' => "'{$campoDash}' tem de ser uma lista de linhas."]);
+            exit;
+        }
+        foreach ($listaDash as $linhaDash) {
+            if (!is_array($linhaDash) || ($linhaDash !== [] && array_is_list($linhaDash))) {
+                echo json_encode(['ok' => false, 'erro' => "Cada linha de '{$campoDash}' tem de ser um objeto com os campos dela."]);
+                exit;
+            }
+        }
+    }
     $dadosAtuais = polaris_ler_dashboard_dados();
-    if (isset($body['custos']) && is_array($body['custos'])) $dadosAtuais['custos'] = $body['custos'];
-    if (isset($body['roadmap']) && is_array($body['roadmap'])) $dadosAtuais['roadmap'] = $body['roadmap'];
+    if (array_key_exists('custos', $body)) $dadosAtuais['custos'] = $body['custos'];
+    if (array_key_exists('roadmap', $body)) $dadosAtuais['roadmap'] = $body['roadmap'];
     polaris_salvar_dashboard_dados($dadosAtuais);
     echo json_encode(['ok' => true]);
     exit;
@@ -4454,6 +4516,9 @@ if (($body['acao'] ?? '') === 'ver_notificacoes') {
     if (!$currentUserIsMasterAdmin) {
         $todasNotif = array_values(array_filter($todasNotif, fn($n) => empty($n['somente_master'])));
     }
+    // Alerta de segurança não vai para o sino de ninguém, o Master
+    // inclusive: ele lê pela Central (ver_alertas_seguranca, logo abaixo).
+    $todasNotif = array_values(array_filter($todasNotif, fn($n) => !polaris_eh_alerta_seguranca($n)));
     $comLeitura = array_map(function ($n) use ($currentUserSlug) {
         $n['lida'] = in_array($currentUserSlug, $n['lida_por'] ?? []);
         unset($n['lida_por']); // não expõe quem mais leu, só se EU li
@@ -4461,6 +4526,21 @@ if (($body['acao'] ?? '') === 'ver_notificacoes') {
     }, $todasNotif);
     $naoLidas = count(array_filter($comLeitura, fn($n) => !$n['lida']));
     echo json_encode(['notificacoes' => $comLeitura, 'nao_lidas' => $naoLidas]);
+    exit;
+}
+
+// --- Alertas de segurança: o que saiu do sino. Só leitura, só o Master
+// (o registro $ACOES_NIVEL_MINIMO já recusa os outros; a checagem aqui
+// repete de propósito, como nas outras ações do Master). ---
+if ($currentUserIsMasterAdmin && ($body['acao'] ?? '') === 'ver_alertas_seguranca') {
+    $alertasSeg = array_values(array_filter(array_reverse(polaris_ler_notificacoes()), 'polaris_eh_alerta_seguranca'));
+    echo json_encode(['ok' => true, 'alertas' => array_map(fn($n) => [
+        'id' => $n['id'] ?? '',
+        'titulo' => $n['titulo'] ?? '',
+        'mensagem' => $n['mensagem'] ?? '',
+        'origem' => $n['origem'] ?? null,
+        'ts' => $n['ts'] ?? 0,
+    ], $alertasSeg)]);
     exit;
 }
 
