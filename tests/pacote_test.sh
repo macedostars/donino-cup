@@ -48,6 +48,26 @@ fi
 check "e diz qual arquivo faltou" "sim" \
   "$(grep -q "estado.php" "$TMP/quebrado.log" && echo sim || echo nao)"
 
+echo ""
+echo "=== Os agentes no pacote ==="
+check "o guia dos agentes vai junto (só de leitura)" "sim" \
+  "$([ -f "$TMP/pacote/pacote/LEIA-AGENTES.md" ] && echo sim || echo nao)"
+check "o roteiro tem a seção dos agentes e os passos de conferência" "sim" \
+  "$(grep -q '^## 3b. Os agentes' "$TMP/pacote/pacote/LEIA-COMO-SUBIR-E-TESTAR.md" && grep -q 'Os agentes aparecem, todos pausados' "$TMP/pacote/pacote/LEIA-COMO-SUBIR-E-TESTAR.md" && echo sim || echo nao)"
+check "o roteiro diz que todos nascem pausados" "sim" \
+  "$(grep -q 'Todos nascem PAUSADOS' "$TMP/pacote/pacote/LEIA-COMO-SUBIR-E-TESTAR.md" && echo sim || echo nao)"
+check "o roteiro avisa que nada foi testado contra serviço real" "sim" \
+  "$(grep -q 'Os agentes contra servicos reais' "$TMP/pacote/pacote/LEIA-COMO-SUBIR-E-TESTAR.md" && echo sim || echo nao)"
+# O roteiro cita constantes do config; se citar uma que o exemplo não descreve, o montador recusa.
+sed "s/'POLARIS_AGENDA_FUSO',/'POLARIS_AGENDA_FUSO', 'POLARIS_CONSTANTE_QUE_NAO_EXISTE',/" "$ROOT_DIR/ferramentas/montar-pacote.js" > "$TMP/montador-agentes.js"
+if POLARIS_RAIZ="$ROOT_DIR" node "$TMP/montador-agentes.js" v-agentes "$TMP/agentes" > "$TMP/agentes.log" 2>&1; then
+  check "montador recusa roteiro que cita constante sem descrição no exemplo" "recusa" "aceitou"
+else
+  check "montador recusa roteiro que cita constante sem descrição no exemplo" "recusa" "recusa"
+fi
+check "e diz qual constante" "sim" \
+  "$(grep -q 'POLARIS_CONSTANTE_QUE_NAO_EXISTE' "$TMP/agentes.log" && echo sim || echo nao)"
+
 # --- Instala o pacote como o servidor recebe, nas duas profundidades ----
 # A diferença que importa: só entra no docroot o que o pacote leva. Nada
 # de copiar o repositório inteiro, que é o que escondeu o defeito.
