@@ -119,7 +119,13 @@ echo "  (usos hoje: ${USOS})"
 # agente" e os parâmetros do pedido (JSON — o dado que o Master está
 # aprovando). Saíram do mono: o texto explicativo, as mensagens de erro e
 # de sucesso, o campo de motivo, os botões e o "Carregando…".
-check "no máximo 494 usos" "sim" "$([ "$USOS" -le 494 ] && echo sim || echo nao)"
+#
+# 494 -> 495 em 28/10/2026, pela aba Alertas de segurança. Dois usos, os
+# dois dado: o carimbo de hora de cada alerta e o IP de quem tentou entrar
+# (identificador, o caso mais literal da régua). O texto explicativo, a
+# mensagem do alerta e as etiquetas "força bruta" e "reincidente" ficaram
+# na fonte de texto. (493 -> 495: o teto anterior tinha folga de 1.)
+check "no máximo 495 usos" "sim" "$([ "$USOS" -le 495 ] && echo sim || echo nao)"
 
 echo ""
 echo "=== E o que É dado continua em monoespaçada ==="

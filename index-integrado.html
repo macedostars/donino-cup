@@ -14336,6 +14336,91 @@ function GovernedExecutorView({ T, token }) {
   );
 }
 
+// --- Alertas de segurança (Central Master) ---
+// Desde 20/10/2026 o aviso de força bruta não aparece mais no sino de
+// ninguém (a mensagem traz o IP de quem tentou, que é dado de terceiro).
+// A ação ver_alertas_seguranca existia para o dono lê-los e nenhuma tela a
+// chamava: o alerta sumia do sino e não aparecia em lugar nenhum. Só o
+// Master chega aqui.
+// O IP vem em "origem" ("bruteforce:<ip>"). Os cartões gravados antes
+// dessa marca não têm origem; neles o IP é lido da própria mensagem.
+function ipDoAlerta(alerta) {
+  const origem = String((alerta && alerta.origem) || "");
+  if (origem.indexOf("bruteforce:") === 0 && origem.length > 11) return origem.slice(11);
+  const achado = String((alerta && alerta.mensagem) || "").match(/\b\d{1,3}(?:\.\d{1,3}){3}\b/);
+  return achado ? achado[0] : "desconhecido";
+}
+function resumirAlertasSeguranca(alertas) {
+  const porIp = {};
+  (alertas || []).forEach((a) => { const ip = ipDoAlerta(a); porIp[ip] = (porIp[ip] || 0) + 1; });
+  return { total: (alertas || []).length, ips: Object.keys(porIp).length, porIp };
+}
+function AlertasSegurancaView({ T, token }) {
+  const [alertas, setAlertas] = useState(null);
+  const [erro, setErro] = useState("");
+  const [carregando, setCarregando] = useState(false);
+
+  const carregar = async () => {
+    setCarregando(true);
+    setErro("");
+    try {
+      const resp = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify({ acao: "ver_alertas_seguranca" }),
+      });
+      const data = await polarisJson(resp);
+      if (data.ok) setAlertas(data.alertas || []);
+      else { setAlertas([]); setErro(data.erro || data.error || "Não consegui carregar os alertas."); }
+    } catch (e) {
+      setAlertas([]);
+      setErro(e && e.message ? e.message : "Falha ao falar com o servidor.");
+    }
+    setCarregando(false);
+  };
+  useEffect(() => { carregar(); }, [token]);
+
+  const resumo = resumirAlertasSeguranca(alertas || []);
+  return (
+    <div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.md, lineHeight: 1.7 }}>
+        Tentativas de entrada com token inválido, vindas de um mesmo IP em pouco tempo. Elas não aparecem mais no sino de ninguém: o aviso é lido só aqui, só pelo Master. O IP já fica bloqueado por um período quando o alerta é gerado.
+      </div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.md }}>{erro}</div>}
+      {alertas === null && <div style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "16px 0" }}>Carregando…</div>}
+      {alertas && alertas.length === 0 && !erro && (
+        <div style={{ color: T.faint, fontSize: T.tam.xs, padding: "8px 0" }}>Nenhum alerta de segurança. É isso que você quer ver.</div>
+      )}
+      {alertas && alertas.length > 0 && (
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: T.esp.sm, marginBottom: T.esp.md, flexWrap: "wrap" }}>
+          <div style={{ fontSize: T.tam.sm, color: T.text }}>{resumo.total} {resumo.total === 1 ? "alerta" : "alertas"} de {resumo.ips} {resumo.ips === 1 ? "IP" : "IPs"}</div>
+          <button onClick={carregar} disabled={carregando} style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "5px 11px", color: T.muted, fontSize: T.tam.xs, cursor: carregando ? "default" : "pointer" }}>
+            {carregando ? "Atualizando…" : "Atualizar"}
+          </button>
+        </div>
+      )}
+      {(alertas || []).map((a) => {
+        const ip = ipDoAlerta(a);
+        const reincidencias = resumo.porIp[ip] || 0;
+        return (
+          <div key={a.id || a.ts} style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px", marginBottom: T.esp.sm }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: T.esp.sm, marginBottom: T.esp.xs }}>
+              <div style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text }}>{a.titulo || "Alerta de segurança"}</div>
+              <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, flexShrink: 0 }}>{a.ts ? new Date(a.ts * 1000).toLocaleString("pt-BR") : "—"}</span>
+            </div>
+            <div style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.6, marginBottom: T.esp.sm }}>{a.mensagem}</div>
+            <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center" }}>
+              <span style={{ fontSize: T.tam.xs, color: T.error, border: `1px solid ${T.error}`, borderRadius: T.raio.pill, padding: "1px 9px" }}>força bruta</span>
+              <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, border: `1px solid ${T.border2}`, borderRadius: T.raio.pill, padding: "1px 9px" }}>IP {ip}</span>
+              {reincidencias > 1 && <span style={{ fontSize: T.tam.xs, color: T.warn, border: `1px solid ${T.warn}`, borderRadius: T.raio.pill, padding: "1px 9px" }}>reincidente · {reincidencias} alertas</span>}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 const CENTRAL_MASTER_ABAS = [
   { key: "diagnostico", nome: "Diagnóstico", Icon: IconVisao, Comp: DiagnosticoView },
   { key: "dashboardExecutivo", nome: "Dashboard Executivo", Icon: IconFinanceiro, Comp: DashboardExecutivoView },
@@ -14349,6 +14434,7 @@ const CENTRAL_MASTER_ABAS = [
   { key: "auditoria", nome: "Auditoria", Icon: IconMemoria, Comp: AuditoriaView },
   { key: "gestaoperfissecretos", nome: "Perfil Secreto", Icon: IconPerfilSecreto, Comp: GestaoPerfisSecretosView },
   { key: "governedExecutor", nome: "Governed Executor", Icon: IconCadeado, Comp: GovernedExecutorView },
+  { key: "alertasSeguranca", nome: "Alertas de segurança", Icon: IconCadeado, Comp: AlertasSegurancaView },
 ];
 
 function CentralMasterView({ token, onSair }) {
