@@ -43,15 +43,10 @@ chamada_tocar
 #     se alguém esquecer de tirar.
 chamada_token_agora
 
-#  2. FERRAMENTAS SEM TELA — o backend existe e funciona, mas só dá pra
-#     chamar por fora (curl, outro cliente). Nenhuma tem botão.
-enviar_discord
-enviar_email
-enviar_telegram
-escrever_planilha
-ler_planilha
-ver_biblioteca
-ver_steam_perfil
+#  2. FERRAMENTAS — as sete que moravam aqui (enviar e-mail, Discord e
+#     Telegram, ler e escrever planilha, biblioteca e Steam) ganharam a
+#     tela Ferramentas do app e saíram da lista. Seção mantida só para o
+#     histórico: se uma ferramenta nova nascer sem tela, entra aqui.
 
 #  3. POLARIS BANK E POLARIS MART — backend pronto, telas pendentes.
 #     Os quatro itens pedidos em 16/09 eram de arquitetura: tabela de
