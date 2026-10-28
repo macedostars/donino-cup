@@ -62,11 +62,11 @@ ver_steam_perfil
 #
 #     meu_extrato        -> a tela "Onde foi meu dinheiro": lista ENTRADA,
 #                           SAIDA e CUSTO com saldo depois de cada linha.
+#                           (O admin já a usa na Central: Extrato por pessoa.)
 #     mart_catalogo      -> a vitrine do Mart, com preço em dólar e real e o
 #                           saldo da pessoa no topo.
 #     mart_comprar       -> o botão "Pagar com Saldo Polaris Bank", que
 #                           precisa de confirmação explícita: é dinheiro.
 #     mart_salvar_produto-> o cadastro de produto, no painel do admin
 #                           (ganhou tela na Central: Mart · Catálogo).
-meu_extrato
 mart_comprar

@@ -14548,6 +14548,118 @@ function MartCatalogoView({ T, token }) {
   );
 }
 
+// --- Extrato por pessoa (Central Master) ---
+// O livro-caixa do Polaris Bank (meu_extrato) já aceita o admin pedindo o de
+// outra pessoa e já sabe conferir a própria integridade; faltava a tela. Cada
+// leitura do extrato de outra pessoa fica na auditoria. A conferência confere
+// duas coisas separadas: se a cadeia de selos está intacta (alguém editou o
+// arquivo?) e se o último saldo do extrato bate com a carteira (algum
+// lançamento se perdeu?).
+function descreverConferencia(c) {
+  if (!c) return null;
+  const selo = c.selo_ok !== false;
+  const saldo = c.saldo_ok !== false;
+  const problemas = [];
+  if (!selo) problemas.push("A cadeia de selos quebra na linha " + c.quebra_na_linha + ". Alguém alterou o livro depois de gravado.");
+  if (!saldo) problemas.push("O saldo do extrato (US$ " + Number(c.saldo_extrato || 0).toFixed(2) + ") não bate com a carteira (US$ " + Number(c.saldo_carteira || 0).toFixed(2) + ").");
+  return { ok: selo && saldo, linhas: c.linhas || 0, problemas };
+}
+function ExtratoPessoaView({ T, token }) {
+  const [contas, setContas] = useState(null);
+  const [slug, setSlug] = useState("");
+  const [extrato, setExtrato] = useState(null);
+  const [conferencia, setConferencia] = useState(null);
+  const [erro, setErro] = useState("");
+  const [carregando, setCarregando] = useState(false);
+
+  const chamar = async (corpo) => {
+    const resp = await fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify(corpo),
+    });
+    return polarisJson(resp);
+  };
+  useEffect(() => {
+    chamar({ acao: "master_listar_contas" })
+      .then((data) => { if (data.ok) setContas((data.contas || []).filter((c) => c.slug && c.slug !== "?")); else { setContas([]); setErro(data.erro || "Não consegui listar as contas."); } })
+      .catch((e) => { setContas([]); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); });
+  }, [token]);
+
+  const abrir = async (alvo, conferir) => {
+    if (!alvo) return;
+    setCarregando(true); setErro("");
+    try {
+      const data = await chamar({ acao: "meu_extrato", usuario_id: alvo, limite: 100, conferir: !!conferir });
+      if (data.ok) { setExtrato(data); setConferencia(conferir ? data.conferencia || null : null); }
+      else { setExtrato(null); setErro(data.erro || data.error || "Não consegui abrir o extrato."); }
+    } catch (e) {
+      setExtrato(null);
+      setErro(e && e.message ? e.message : "Falha ao falar com o servidor.");
+    }
+    setCarregando(false);
+  };
+  const escolher = (e) => { setSlug(e.target.value); setConferencia(null); setExtrato(null); if (e.target.value) abrir(e.target.value, false); };
+
+  const conf = descreverConferencia(conferencia);
+  const rotuloTipo = { ENTRADA: "Entrada", SAIDA: "Saída", CUSTO: "Custo de IA" };
+  return (
+    <div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.md, lineHeight: 1.7 }}>
+        O livro-caixa de qualquer pessoa: entradas, saídas e custos, cada um com o saldo depois dele. Abrir o extrato de outra pessoa fica registrado na Auditoria.
+      </div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.md }}>{erro}</div>}
+      <label htmlFor="extrato-pessoa" style={{ fontSize: T.tam.xs, color: T.muted, display: "block", marginBottom: T.esp.xs }}>Pessoa</label>
+      <select id="extrato-pessoa" value={slug} onChange={escolher} disabled={!contas} style={{ background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "9px 11px", color: T.text, fontSize: T.tam.sm, minWidth: 240, maxWidth: "100%", marginBottom: T.esp.md }}>
+        <option value="">{contas ? "Escolha uma pessoa" : "Carregando…"}</option>
+        {(contas || []).map((c) => <option key={c.slug + c.origem} value={c.slug}>{c.nome} ({c.slug})</option>)}
+      </select>
+      {carregando && <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "8px 0" }}>Abrindo…</div>}
+      {extrato && (
+        <div>
+          <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px", marginBottom: T.esp.md, display: "flex", justifyContent: "space-between", alignItems: "center", gap: T.esp.md, flexWrap: "wrap" }}>
+            <div>
+              <div style={{ fontSize: T.tam.xs, color: T.muted }}>Saldo de {extrato.usuario_id}</div>
+              <div className="polaris-titulo-premium" style={{ fontSize: T.tam.xl, fontVariantNumeric: "tabular-nums", lineHeight: 1.1 }}>US$ {Number(extrato.saldo_usd).toFixed(2)}</div>
+            </div>
+            <button onClick={() => abrir(slug, true)} disabled={carregando} style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "8px 14px", color: T.text, fontSize: T.tam.sm, cursor: carregando ? "default" : "pointer" }}>Conferir integridade do livro</button>
+          </div>
+          {conf && (
+            <div role={conf.ok ? "status" : "alert"} style={{ border: `1px solid ${conf.ok ? T.successDot : T.error}`, borderRadius: T.raio.md, padding: "10px 14px", marginBottom: T.esp.md, color: conf.ok ? T.successDot : T.error, fontSize: T.tam.sm }}>
+              <div style={{ fontWeight: 600 }}>{conf.ok ? "Livro íntegro" : "Livro com problema"} · {conf.linhas} linhas lidas</div>
+              {conf.problemas.map((p, i) => <div key={i} style={{ marginTop: T.esp.xs, fontSize: T.tam.xs }}>{p}</div>)}
+              {conf.ok && <div style={{ marginTop: T.esp.xs, fontSize: T.tam.xs, color: T.muted }}>A cadeia de selos está intacta e o saldo do extrato bate com a carteira.</div>}
+            </div>
+          )}
+          {extrato.linhas.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs, padding: "8px 0" }}>Nenhum lançamento para esta pessoa.</div>}
+          {extrato.linhas.length > 0 && (
+            <div style={{ overflowX: "auto", border: `1px solid ${T.border}`, borderRadius: T.raio.md }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: T.tam.sm }}>
+                <thead><tr style={{ color: T.muted, fontSize: T.tam.xs, textAlign: "left" }}>
+                  <th scope="col" style={{ padding: "8px 10px" }}>Quando</th><th scope="col" style={{ padding: "8px 10px" }}>Tipo</th><th scope="col" style={{ padding: "8px 10px" }}>Descrição</th>
+                  <th scope="col" style={{ padding: "8px 10px", textAlign: "right" }}>Valor</th><th scope="col" style={{ padding: "8px 10px", textAlign: "right" }}>Saldo depois</th><th scope="col" style={{ padding: "8px 10px" }}>Selo</th>
+                </tr></thead>
+                <tbody>
+                  {extrato.linhas.map((l) => (
+                    <tr key={l.id} style={{ borderTop: `1px solid ${T.borderSoft}` }}>
+                      <td style={{ padding: "8px 10px", whiteSpace: "nowrap" }}><span className="polaris-mono">{l.ts ? new Date(l.ts * 1000).toLocaleString("pt-BR") : l.criado_em}</span></td>
+                      <td style={{ padding: "8px 10px", whiteSpace: "nowrap", color: l.tipo === "ENTRADA" ? T.successDot : l.tipo === "SAIDA" ? T.error : T.muted }}>{rotuloTipo[l.tipo] || l.tipo}{l.status && l.status !== "APROVADO" ? " · " + String(l.status).toLowerCase() : ""}</td>
+                      <td style={{ padding: "8px 10px", minWidth: 180 }}>{l.descricao}</td>
+                      <td style={{ padding: "8px 10px", textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{l.tipo === "ENTRADA" ? "+" : "−"}US$ {Number(l.valor_usd).toFixed(2)}<div style={{ color: T.muted, fontSize: T.tam.xs }}>R$ {Number(l.valor_brl).toFixed(2)}</div></td>
+                      <td style={{ padding: "8px 10px", textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{l.afeta_saldo && l.saldo_depois_usd != null ? "US$ " + Number(l.saldo_depois_usd).toFixed(2) : "—"}</td>
+                      <td style={{ padding: "8px 10px", color: T.muted }}>{l.selo}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const CENTRAL_MASTER_ABAS = [
   { key: "diagnostico", nome: "Diagnóstico", Icon: IconVisao, Comp: DiagnosticoView },
   { key: "dashboardExecutivo", nome: "Dashboard Executivo", Icon: IconFinanceiro, Comp: DashboardExecutivoView },
@@ -14563,6 +14675,7 @@ const CENTRAL_MASTER_ABAS = [
   { key: "governedExecutor", nome: "Governed Executor", Icon: IconCadeado, Comp: GovernedExecutorView },
   { key: "alertasSeguranca", nome: "Alertas de segurança", Icon: IconCadeado, Comp: AlertasSegurancaView },
   { key: "martCatalogo", nome: "Mart · Catálogo", Icon: IconFinanceiro, Comp: MartCatalogoView },
+  { key: "extratoPessoa", nome: "Extrato por pessoa", Icon: IconFinanceiro, Comp: ExtratoPessoaView },
 ];
 
 function CentralMasterView({ token, onSair }) {
