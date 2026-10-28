@@ -131,10 +131,9 @@ const CONTEUDO = [
   ['cookies.css',                      'cookies.css',                      'raiz do site'],
   ['cookies.js',                       'cookies.js',                       'raiz do site'],
   ['.htaccess',                        'htaccess.txt',                     'raiz E 3.0, renomeado'],
-  // O guia dos agentes: o que cada um precisa no config, como ligar o cron e o que NAO foi validado.
-  // So de leitura: o Apache nega .md, entao nao ha o que subir; serve para quem monta o config.php.
-  ['LEIA-AGENTES.md',                  'LEIA-AGENTES.md',                  'so de leitura (guia dos agentes) — nao precisa subir'],
 ];
+// O guia dos agentes (LEIA-AGENTES.md) NAO vai no pacote: nenhum .md sai no zip (regra que nasceu de uma
+// chave que vazou num .md servido pelo Apache; tests/openwa_test.sh a guarda). Ele e entregue AO LADO do zip.
 
 // --- O que NÃO vai (pesado demais) e portanto tem que já estar lá ---
 // Vira checklist no LEIA. Declarar aqui é uma decisão consciente; não
@@ -703,7 +702,8 @@ leia.push('');
 leia.push(CONSTANTES_DOS_AGENTES.map((c) => `\`${c}\``).join(', ') + '.');
 leia.push('');
 leia.push('O guia completo (o que cada agente le, os limites e o que NAO foi validado) esta em');
-leia.push('`LEIA-AGENTES.md`, junto deste arquivo. Dois cuidados antes de ligar qualquer coisa:');
+leia.push('`LEIA-AGENTES.md`, que vem AO LADO do zip e nao dentro dele (nenhum .md sai no pacote, de');
+leia.push('proposito). Dois cuidados antes de ligar qualquer coisa:');
 leia.push('');
 leia.push('- `polaris-secrets/` tem que estar **fora** de `public_html`. E la que ficam os PDFs do');
 leia.push('  financeiro, o livro de lancamentos, as anotacoes de reunioes e o briefing da agenda.');

@@ -50,8 +50,10 @@ check "e diz qual arquivo faltou" "sim" \
 
 echo ""
 echo "=== Os agentes no pacote ==="
-check "o guia dos agentes vai junto (só de leitura)" "sim" \
+check "o guia dos agentes NÃO vai dentro do pacote (nenhum .md sai no zip)" "nao" \
   "$([ -f "$TMP/pacote/pacote/LEIA-AGENTES.md" ] && echo sim || echo nao)"
+check "mas o roteiro diz onde ele está (ao lado do zip)" "sim" \
+  "$(grep -q 'AO LADO do zip' "$TMP/pacote/pacote/LEIA-COMO-SUBIR-E-TESTAR.md" && echo sim || echo nao)"
 check "o roteiro tem a seção dos agentes e os passos de conferência" "sim" \
   "$(grep -q '^## 3b. Os agentes' "$TMP/pacote/pacote/LEIA-COMO-SUBIR-E-TESTAR.md" && grep -q 'Os agentes aparecem, todos pausados' "$TMP/pacote/pacote/LEIA-COMO-SUBIR-E-TESTAR.md" && echo sim || echo nao)"
 check "o roteiro diz que todos nascem pausados" "sim" \
