@@ -337,6 +337,7 @@ const TELAS_DO_PAINEL = {
   versiculo:             ["Núcleo",   "Versículo do dia"],
   sugerirlivro:          ["Ajuda",    "Sugerir livro"],
   pedidoslivros:         ["Pessoas",  "Pedidos de livros"],
+  ferramentas:           ["Operação", "Ferramentas"],
   meusarquivos:          ["Operação", "Meus arquivos"],
   ranking:               ["Saldo",    "Meu desempenho"],
   meuplano:              ["Saldo",    "Meu plano"],
@@ -7159,6 +7160,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
     { grupo: "nucleo", Icon: IconVisao, nome: "Visão", detalhe: "Envie uma foto para o Polaris analisar" },
     { grupo: "nucleo", Icon: IconMemoria, nome: "Versículo do dia", detalhe: "Um versículo bíblico por dia (tradução ACF, domínio público)", acao: abrirVersiculo, acaoLabel: "Ver hoje" },
     { grupo: "ajuda", Icon: IconMultiusuario, nome: "Sugerir livro", detalhe: "Pede pro admin liberar um livro pro Polaris poder discutir com você", acao: abrirSugerirLivro, acaoLabel: "Sugerir" },
+    { grupo: "operacao", Icon: IconConector, nome: "Ferramentas", detalhe: "Enviar e-mail, Discord ou Telegram, ler e escrever na sua planilha, biblioteca e perfil da Steam", acao: () => setVista("ferramentas"), acaoLabel: "Abrir" },
     { grupo: "operacao", Icon: IconBaixar, nome: "Meus arquivos", detalhe: "Livros e vídeos que você já possui — sobe o próprio arquivo, só você acessa", acao: abrirMeusArquivos, acaoLabel: "Gerenciar" },
     { grupo: "ajustes", Icon: IconPerfilSecreto, nome: "Polaris Shield", detalhe: "Limpeza de cache e arquivos temporários — só no app Android nativo instalado", acao: () => { if (window.AndroidNative && window.AndroidNative.abrirLimpeza) { window.AndroidNative.abrirLimpeza(); } else { alert("Esse recurso só funciona no app Android nativo instalado, não no navegador."); } }, acaoLabel: "Abrir" },
     { grupo: "saldo", Icon: IconFinanceiro, nome: "Meu desempenho", detalhe: "Registra sua evolução em qualquer projeto (mapa, canal, conteúdo) — com data automática", acao: abrirRanking, acaoLabel: "Ver/Adicionar" },
@@ -7992,6 +7994,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
         {vista === "monitoramento" && <MonitoramentoView T={T} token={token} />}
         {vista === "extrato" && <ExtratoView T={T} token={token} />}
         {vista === "mart" && <MartView T={T} token={token} />}
+        {vista === "ferramentas" && <FerramentasView T={T} token={token} />}
         {vista === "recompensas" && <RecompensasView T={T} token={token} souAdmin={souAdmin} />}
         {vista === "cobrancas" && <CobrancasView T={T} token={token} />}
         {vista === "aparencia" && <AparenciaView T={T} tema={tema} modo={modo} setTema={setTema} setModo={setModo} />}
@@ -11786,6 +11789,218 @@ function MartView({ T, token }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// --- Ferramentas (app): enviar mensagem, planilha, biblioteca e Steam ---
+// Sete ações do backend (enviar_email, enviar_discord, enviar_telegram,
+// ler_planilha, escrever_planilha, ver_biblioteca, ver_steam_perfil) só se
+// alcançavam por curl ou pela conversa. Cada uma depende de um conector que a
+// pessoa liga em "+" → Conectores; a tela pergunta quais estão ligados
+// (ver_meus_conectores, que devolve só QUAIS, nunca as credenciais) e diz o
+// que falta em vez de deixar o envio falhar.
+// Duas dessas ações têm efeito fora do Polaris e/ou apagam dado: mandar
+// mensagem só acontece no botão "Enviar", e escrever na planilha exige marcar
+// que o conteúdo atual das células será substituído.
+function parsearValoresPlanilha(texto) {
+  return String(texto || "").split(/\r?\n/).filter((l) => l.trim() !== "").map((l) => l.split(/;|\t/).map((c) => c.trim()));
+}
+function larguraBarraHoras(horas, maximo) {
+  const h = Number(horas) || 0, m = Number(maximo) || 0;
+  return m > 0 && h > 0 ? Math.max(2, Math.min(100, Math.round((h / m) * 100))) : 0;
+}
+const CANAIS_ENVIO = {
+  email: { nome: "E-mail", conector: "gmail", acao: "enviar_email" },
+  discord: { nome: "Discord", conector: "discord", acao: "enviar_discord" },
+  telegram: { nome: "Telegram", conector: "telegram", acao: "enviar_telegram" },
+};
+function FerramentasView({ T, token }) {
+  const [aba, setAba] = useState("enviar");
+  const [conectores, setConectores] = useState(null); // { plataforma: true } ou null enquanto carrega / se falhar
+  const [canal, setCanal] = useState("email");
+  const [email, setEmail] = useState({ para: "", assunto: "", corpo: "" });
+  const [mensagem, setMensagem] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [intervaloLer, setIntervaloLer] = useState("A1:E20");
+  const [valores, setValores] = useState(null);
+  const [intervaloEsc, setIntervaloEsc] = useState("A1");
+  const [textoEsc, setTextoEsc] = useState("");
+  const [cienteEsc, setCienteEsc] = useState(false);
+  const [livros, setLivros] = useState(null);
+  const [steam, setSteam] = useState(null);
+  const [aviso, setAviso] = useState(null); // { ok, texto }
+  const [ocupado, setOcupado] = useState(false);
+
+  const chamar = async (corpo) => {
+    const resp = await fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify(corpo),
+    });
+    return polarisJson(resp);
+  };
+  const falha = (e) => setAviso({ ok: false, texto: e && e.message ? e.message : "Falha ao falar com o servidor." });
+  useEffect(() => {
+    chamar({ acao: "ver_meus_conectores" })
+      .then((d) => setConectores(d && d.conectores && typeof d.conectores === "object" ? d.conectores : {}))
+      .catch(() => setConectores(null));
+  }, [token]);
+  const ligado = (chave) => conectores === null || !!conectores[chave]; // sem resposta: deixa tentar, o servidor decide
+
+  const trocarAba = (a) => { setAba(a); setAviso(null); };
+  const enviar = async (ev) => {
+    ev.preventDefault();
+    const c = CANAIS_ENVIO[canal];
+    const corpo = canal === "email" ? { acao: c.acao, para: email.para.trim(), assunto: email.assunto.trim() || "(sem assunto)", corpo: email.corpo } : { acao: c.acao, mensagem };
+    setEnviando(true); setAviso(null);
+    try {
+      const d = await chamar(corpo);
+      if (d.ok) {
+        setAviso({ ok: true, texto: canal === "email" ? "E-mail enviado para " + email.para.trim() + "." : "Mensagem enviada ao " + c.nome + "." });
+        if (canal === "email") setEmail({ para: email.para, assunto: "", corpo: "" }); else setMensagem("");
+      } else setAviso({ ok: false, texto: d.erro || d.error || "Não consegui enviar." });
+    } catch (e) { falha(e); }
+    setEnviando(false);
+  };
+  const lerPlanilha = async (ev) => {
+    ev.preventDefault();
+    setOcupado(true); setAviso(null);
+    try {
+      const d = await chamar({ acao: "ler_planilha", intervalo: intervaloLer.trim() });
+      if (d.ok) setValores(d.valores || []);
+      else { setValores(null); setAviso({ ok: false, texto: d.erro || d.error || "Não consegui ler a planilha." }); }
+    } catch (e) { setValores(null); falha(e); }
+    setOcupado(false);
+  };
+  const escreverPlanilha = async (ev) => {
+    ev.preventDefault();
+    const linhas = parsearValoresPlanilha(textoEsc);
+    if (!linhas.length) { setAviso({ ok: false, texto: "Escreva ao menos uma linha de valores." }); return; }
+    if (!cienteEsc) { setAviso({ ok: false, texto: "Marque que entendeu que o conteúdo atual das células será substituído." }); return; }
+    setOcupado(true); setAviso(null);
+    try {
+      const d = await chamar({ acao: "escrever_planilha", intervalo: intervaloEsc.trim(), valores: linhas });
+      if (d.ok) { setAviso({ ok: true, texto: "Planilha atualizada: " + linhas.length + (linhas.length === 1 ? " linha escrita" : " linhas escritas") + " a partir de " + intervaloEsc.trim() + "." }); setTextoEsc(""); setCienteEsc(false); }
+      else setAviso({ ok: false, texto: d.erro || d.error || "Não consegui escrever na planilha." });
+    } catch (e) { falha(e); }
+    setOcupado(false);
+  };
+  const carregarBiblioteca = async () => {
+    setOcupado(true); setAviso(null);
+    try { const d = await chamar({ acao: "ver_biblioteca" }); setLivros(Array.isArray(d.livros) ? d.livros : []); }
+    catch (e) { setLivros(null); falha(e); }
+    setOcupado(false);
+  };
+  const carregarSteam = async () => {
+    setOcupado(true); setAviso(null);
+    try {
+      const d = await chamar({ acao: "ver_steam_perfil" });
+      if (d.ok) setSteam(d); else { setSteam(null); setAviso({ ok: false, texto: d.erro || d.error || "Não consegui abrir o perfil da Steam." }); }
+    } catch (e) { setSteam(null); falha(e); }
+    setOcupado(false);
+  };
+  useEffect(() => { if (aba === "biblioteca" && livros === null) carregarBiblioteca(); if (aba === "steam" && steam === null && ligado("steam")) carregarSteam(); }, [aba, conectores]);
+
+  const abas = [["enviar", "Enviar"], ["planilha", "Planilha"], ["biblioteca", "Biblioteca"], ["steam", "Steam"]];
+  const entrada = { width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "9px 11px", color: T.text, fontSize: T.tam.sm, outline: "none", fontFamily: "inherit" };
+  const rotulo = { fontSize: T.tam.xs, color: T.muted, display: "block", marginBottom: T.esp.xs };
+  const faltaConectar = (nome) => <div role="status" style={{ border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "10px 12px", color: T.muted, fontSize: T.tam.sm, lineHeight: 1.6 }}>Conecta o {nome} primeiro em "+" → Conectores.</div>;
+  const caixaAviso = aviso && <div role={aviso.ok ? "status" : "alert"} style={{ border: `1px solid ${aviso.ok ? T.successDot : T.error}`, borderRadius: T.raio.md, padding: "10px 12px", color: aviso.ok ? T.successDot : T.error, fontSize: T.tam.sm, marginTop: T.esp.md, lineHeight: 1.6 }}>{aviso.texto}</div>;
+  const c = CANAIS_ENVIO[canal];
+  const maxHoras = steam && steam.top_jogos && steam.top_jogos.length ? Number(steam.top_jogos[0].horas) : 0;
+  return (
+    <div>
+      <div role="tablist" aria-label="Ferramentas" style={{ display: "flex", gap: T.esp.xs, flexWrap: "wrap", marginBottom: T.esp.md }}>
+        {abas.map(([k, nome]) => (
+          <button key={k} role="tab" aria-selected={aba === k} onClick={() => trocarAba(k)} style={{ background: aba === k ? T.bubble || T.panelAlt : "none", border: `1px solid ${aba === k ? T.accent : T.border2}`, borderRadius: T.raio.pill, padding: "6px 14px", color: aba === k ? T.accentTexto : T.muted, fontSize: T.tam.sm, cursor: "pointer" }}>{nome}</button>
+        ))}
+      </div>
+
+      {aba === "enviar" && (
+        <div>
+          <div role="group" aria-label="Canal" style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", marginBottom: T.esp.md }}>
+            {Object.keys(CANAIS_ENVIO).map((k) => (
+              <button key={k} aria-pressed={canal === k} onClick={() => { setCanal(k); setAviso(null); }} style={{ background: "none", border: `1px solid ${canal === k ? T.accent : T.border2}`, borderRadius: T.raio.pill, padding: "5px 13px", color: canal === k ? T.accentTexto : T.muted, fontSize: T.tam.sm, cursor: "pointer" }}>{CANAIS_ENVIO[k].nome}</button>
+            ))}
+          </div>
+          {!ligado(c.conector) ? faltaConectar(c.nome) : (
+            <form onSubmit={enviar} noValidate style={{ display: "flex", flexDirection: "column", gap: T.esp.md }}>
+              {canal === "email" ? (
+                <>
+                  <div><label htmlFor="env-para" style={rotulo}>Para</label><input id="env-para" type="email" inputMode="email" autoComplete="off" placeholder="nome@exemplo.com" value={email.para} onChange={(e) => setEmail({ ...email, para: e.target.value })} style={entrada} /></div>
+                  <div><label htmlFor="env-assunto" style={rotulo}>Assunto</label><input id="env-assunto" placeholder="(sem assunto)" value={email.assunto} onChange={(e) => setEmail({ ...email, assunto: e.target.value })} style={entrada} /></div>
+                  <div><label htmlFor="env-corpo" style={rotulo}>Mensagem</label><textarea id="env-corpo" rows={5} value={email.corpo} onChange={(e) => setEmail({ ...email, corpo: e.target.value })} style={{ ...entrada, resize: "vertical" }} /></div>
+                </>
+              ) : (
+                <div><label htmlFor="env-msg" style={rotulo}>Mensagem para o {c.nome}</label><textarea id="env-msg" rows={5} value={mensagem} onChange={(e) => setMensagem(e.target.value)} style={{ ...entrada, resize: "vertical" }} /></div>
+              )}
+              <button type="submit" disabled={enviando} style={{ ...estiloBotaoPrincipal(T), opacity: enviando ? 0.6 : 1, cursor: enviando ? "default" : "pointer" }}>{enviando ? "Enviando…" : "Enviar"}</button>
+            </form>
+          )}
+          {caixaAviso}
+        </div>
+      )}
+
+      {aba === "planilha" && (!ligado("google_sheets") ? faltaConectar("Google Sheets") : (
+        <div>
+          <form onSubmit={lerPlanilha} noValidate style={{ display: "flex", gap: T.esp.sm, alignItems: "flex-end", flexWrap: "wrap", marginBottom: T.esp.md }}>
+            <div style={{ flex: 1, minWidth: 160 }}><label htmlFor="pl-ler" style={rotulo}>Intervalo para ler</label><input id="pl-ler" value={intervaloLer} onChange={(e) => setIntervaloLer(e.target.value)} placeholder="A1:E20" style={entrada} /></div>
+            <button type="submit" disabled={ocupado} style={{ ...estiloBotaoPrincipal(T), opacity: ocupado ? 0.6 : 1 }}>Ler planilha</button>
+          </form>
+          {valores && valores.length === 0 && <div style={{ color: T.muted, fontSize: T.tam.sm, marginBottom: T.esp.md }}>Esse intervalo está vazio.</div>}
+          {valores && valores.length > 0 && (
+            <div style={{ overflowX: "auto", border: `1px solid ${T.border}`, borderRadius: T.raio.md, marginBottom: T.esp.md }}>
+              <table style={{ borderCollapse: "collapse", width: "100%", fontSize: T.tam.sm }}>
+                <tbody>{valores.map((l, i) => <tr key={i} style={{ borderTop: i ? `1px solid ${T.borderSoft}` : "none", background: i === 0 ? T.panelAlt : "transparent", fontWeight: i === 0 ? 600 : 400 }}>{l.map((cel, j) => <td key={j} style={{ padding: "7px 10px", whiteSpace: "nowrap" }}>{String(cel)}</td>)}</tr>)}</tbody>
+              </table>
+            </div>
+          )}
+          <form onSubmit={escreverPlanilha} noValidate style={{ display: "flex", flexDirection: "column", gap: T.esp.md, borderTop: `1px solid ${T.border}`, paddingTop: T.esp.md }}>
+            <div><label htmlFor="pl-esc" style={rotulo}>Escrever a partir de</label><input id="pl-esc" value={intervaloEsc} onChange={(e) => setIntervaloEsc(e.target.value)} placeholder="A1" style={entrada} /></div>
+            <div><label htmlFor="pl-val" style={rotulo}>Valores</label><textarea id="pl-val" rows={4} value={textoEsc} onChange={(e) => setTextoEsc(e.target.value)} placeholder="Uma linha por linha da planilha, células separadas por ponto e vírgula" style={{ ...entrada, resize: "vertical" }} /></div>
+            <label style={{ display: "flex", gap: T.esp.sm, alignItems: "flex-start", fontSize: T.tam.sm, color: T.text }}><input type="checkbox" checked={cienteEsc} onChange={(e) => setCienteEsc(e.target.checked)} style={{ marginTop: 3 }} /><span>Entendo que o conteúdo atual dessas células será substituído.</span></label>
+            <button type="submit" disabled={ocupado} style={{ background: "none", border: `1px solid ${T.accent}`, borderRadius: T.raio.md, padding: "10px 14px", color: T.accentTexto, fontSize: T.tam.sm, fontWeight: 600, cursor: ocupado ? "default" : "pointer", opacity: ocupado ? 0.6 : 1 }}>Escrever na planilha</button>
+          </form>
+          {caixaAviso}
+        </div>
+      ))}
+
+      {aba === "biblioteca" && (
+        <div>
+          {livros === null && !aviso && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+          {livros && livros.length === 0 && <div style={{ color: T.muted, fontSize: T.tam.sm, lineHeight: 1.6 }}>A biblioteca está vazia. Livros aprovados aparecem aqui; você pode sugerir um título em "Sugerir livro".</div>}
+          {livros && livros.length > 0 && (
+            <div>
+              <div style={{ fontSize: T.tam.xs, color: T.accentTexto, marginBottom: T.esp.sm }}>{livros.length} {livros.length === 1 ? "livro" : "livros"} na biblioteca</div>
+              {livros.map((l, i) => <div key={i} style={{ background: T.panelAlt, border: `1px solid ${T.borderSoft}`, borderRadius: T.raio.md, padding: "10px 12px", marginBottom: T.esp.sm, fontSize: T.tam.sm, overflowWrap: "anywhere" }}>{l}</div>)}
+            </div>
+          )}
+          {caixaAviso}
+        </div>
+      )}
+
+      {aba === "steam" && (!ligado("steam") ? faltaConectar("Steam") : (
+        <div>
+          {steam === null && !aviso && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+          {steam && (
+            <div>
+              <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.lg, padding: "12px 14px", marginBottom: T.esp.md }}>
+                <div style={{ fontSize: T.tam.md, fontWeight: 600 }}>{(steam.perfil && steam.perfil.personaname) || "Perfil da Steam"}</div>
+                <div style={{ fontSize: T.tam.xs, color: T.muted }}>{steam.total_jogos} {steam.total_jogos === 1 ? "jogo" : "jogos"} na conta</div>
+              </div>
+              {(steam.top_jogos || []).length === 0 && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Nenhum jogo com horas registradas.</div>}
+              {(steam.top_jogos || []).map((j, i) => (
+                <div key={i} style={{ marginBottom: T.esp.sm }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, fontSize: T.tam.sm }}><span style={{ overflowWrap: "anywhere" }}>{j.nome}</span><span style={{ fontVariantNumeric: "tabular-nums", color: T.muted, flexShrink: 0 }}>{Number(j.horas).toFixed(1)} h</span></div>
+                  <div style={{ height: 6, background: T.borderSoft, borderRadius: T.raio.pill, overflow: "hidden", marginTop: T.esp.xs }}><div style={{ width: larguraBarraHoras(j.horas, maxHoras) + "%", height: "100%", background: T.accent }} /></div>
+                </div>
+              ))}
+            </div>
+          )}
+          {caixaAviso}
+        </div>
+      ))}
     </div>
   );
 }
