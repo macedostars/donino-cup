@@ -92,6 +92,9 @@ define('ALLOWED_ORIGIN', 'https://starspolaris.com');
 // mensagens recebidas é conferido (X-Hub-Signature-256). Sem ele, o webhook
 // recusa tudo (falha segura) e o agente de WhatsApp não recebe nada.
 // define('WHATSAPP_APP_SECRET', 'COLE_O_SEGREDO_DO_APP_DA_META');
+// Resposta do WhatsApp (envio das respostas aprovadas): só mexa se for passar por um proxy.
+// O padrão é a Graph API da Meta. Fora do laço local exige https (o token vai no cabeçalho).
+// define('WHATSAPP_API_BASE', 'https://graph.facebook.com/v21.0');
 // Opcional: acrescenta palavras e domínios às regras de triagem
 // (categorias: financeiro, clientes, fornecedores, licitacoes, marketplaces, pessoal, spam).
 // define('POLARIS_TRIAGEM_REGRAS', ['financeiro' => ['palavras' => ['seu termo'], 'dominios' => ['seubanco.com.br']]]);

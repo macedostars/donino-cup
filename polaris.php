@@ -1234,16 +1234,21 @@ $ACOES_NIVEL_MINIMO = [
     'ver_alertas_seguranca' => 'master',
     'moderacao_listar' => 'master',
     'moderacao_decidir' => 'master',
-    'agentes_listar' => 'master',
+    'agentes_listar' => 'admin',
     'agentes_salvar' => 'master',
     'agentes_status' => 'master',
-    'agentes_log' => 'master',
+    'agentes_log' => 'admin',
     'agentes_registrar_execucao' => 'master',
     'agentes_executar' => 'master',
     'agentes_executar_vencidos' => 'master',
-    'triagem_listar' => 'master',
-    'vigia_ver' => 'master',
-    'piloto_ver' => 'master',
+    'triagem_listar' => 'admin',
+    'vigia_ver' => 'admin',
+    'piloto_ver' => 'admin',
+    'agentes_atividade' => 'admin',
+    'aprovacoes_listar' => 'admin',
+    'aprovacao_decidir' => 'admin',
+    'agentes_permissoes_ver' => 'master',
+    'agentes_permissoes_salvar' => 'master',
 ];
 // Guarda o padrão do código separado, ANTES de aplicar as reclassificações
 // da tela — a tela mostra "padrão" e "atual" lado a lado, e a validação de
@@ -9940,6 +9945,11 @@ function polaris_agente_exec_whatsapp_triagem() {
                     'recebido_em' => $m['recebido_em'], 'triado_em' => date('c'),
                     'rascunho' => $rasc === null ? null : ['texto' => $rasc, 'status' => 'pendente', 'gerado_por' => 'modelo-fixo']];
     }
+    // Cada rascunho vira um PEDIDO na fila de aprovação (idempotente por mensagem de origem).
+    foreach ($itens as $k => $it) {
+        if ($it['rascunho'] === null) continue;
+        $itens[$k]['rascunho']['aprovacao_id'] = polaris_aprovacao_pedir('whatsapp-triagem', 'comunicacao', 'whatsapp', $it['de'], $it['nome'], '', $it['rascunho']['texto'], $it['origem_id']);
+    }
     // Primeiro guarda a triagem; só então marca como processada. Se algo cair no meio,
     // a mensagem continua na fila e o guardar ignora a que já entrou.
     polaris_triagem_guardar('whatsapp', $itens);
@@ -10130,6 +10140,121 @@ function polaris_agente_exec_piloto_do_dia() {
     return ['ok' => true, 'resumo' => "Piloto de " . date('d/m', time()) . ": {$s['triagem']['total']} na triagem ({$s['triagem']['urgentes']} urgentes), {$s['pedidos']['mart']['qtd']} pedido(s) no Mart, " . count($s['estoque']['baixos']) . " item(ns) com estoque baixo, " . count($s['servicos']['com_problema']) . " serviço(s) com problema. {$sem} seção(ões) sem fonte."];
 }
 
+// ---------- Permissões: quem vê e quem aprova, por pessoa e por departamento ----------
+// O Master vê e aprova tudo. Um admin só vê os departamentos que o Master liberou
+// para ele, e só aprova se tiver "pode aprovar". Sem entrada: sem acesso.
+if (!defined('AGENTES_PERMISSOES_FILE')) define('AGENTES_PERMISSOES_FILE', POLARIS_SECRETS_DIR . '/agentes-permissoes.json');
+const AGENTES_SEM_PERMISSAO = 'Você não tem permissão para os agentes. Peça ao Master.';
+function polaris_agentes_acesso($slug, $ehMaster) {
+    $todas = array_keys(AGENTES_DEPARTAMENTOS);
+    if ($ehMaster) return ['master' => true, 'deps' => $todas, 'aprovar' => true];
+    [, $perm] = polaris_json_transacao(AGENTES_PERMISSOES_FILE, function ($p) { return [null, $p]; }, []);
+    $p = is_array($perm) ? ($perm[$slug] ?? null) : null;
+    $deps = is_array($p) ? array_values(array_intersect($todas, (array) ($p['departamentos'] ?? []))) : [];
+    return ['master' => false, 'deps' => $deps, 'aprovar' => is_array($p) && !empty($p['pode_aprovar']) && $deps !== []];
+}
+// Departamento de cada fonte da caixa de triagem (o agente que a produz).
+const TRIAGEM_DEPARTAMENTO_DO_CANAL = ['email' => 'comunicacao', 'whatsapp' => 'comunicacao'];
+
+// ---------- Fila de aprovações: nada sai para o mundo sem um humano aprovar ----------
+// O agente PEDE; quem tem permissão APROVA. O destino fica gravado no pedido e NÃO vem
+// do navegador na hora de aprovar (o cliente só pode ajustar o TEXTO): trocar o destinatário
+// depois da aprovação é o buraco que o Governed Executor já tinha fechado.
+if (!defined('APROVACOES_AGENTES_FILE')) define('APROVACOES_AGENTES_FILE', POLARIS_SECRETS_DIR . '/aprovacoes-agentes.json');
+const APROVACAO_TEXTO_MAX = 1500;
+const APROVACAO_ENVIOS_POR_HORA = 30;
+const APROVACAO_ITENS_MAX = 500;
+function polaris_aprovacao_mascarar($canal, $destino) {
+    $d = (string) $destino;
+    if ($canal === 'email') { $p = explode('@', $d, 2); return (mb_substr($p[0], 0, 2)) . '***@' . ($p[1] ?? ''); }
+    return strlen($d) > 6 ? substr($d, 0, 4) . str_repeat('*', strlen($d) - 8) . substr($d, -4) : '***';
+}
+// Cria o pedido (idempotente por agente + origem). Devolve o id.
+function polaris_aprovacao_pedir($agente, $departamento, $canal, $destino, $nome, $assunto, $texto, $origemId) {
+    $id = substr(sha1($agente . '|' . $origemId), 0, 12);
+    polaris_json_transacao(APROVACOES_AGENTES_FILE, function ($todas) use ($id, $agente, $departamento, $canal, $destino, $nome, $assunto, $texto, $origemId) {
+        $todas = is_array($todas) ? $todas : [];
+        if (isset($todas[$id])) return [null, null];
+        $todas[$id] = ['id' => $id, 'agente' => $agente, 'departamento' => $departamento, 'canal' => $canal, 'destino' => $destino, 'nome' => $nome,
+                       'assunto' => $assunto, 'texto' => $texto, 'texto_original' => $texto, 'origem_id' => $origemId, 'status' => 'pendente',
+                       'criado_em' => date('c'), 'decidido_por' => null, 'decidido_em' => null, 'motivo' => '', 'resultado' => ''];
+        if (count($todas) > APROVACAO_ITENS_MAX) $todas = array_slice($todas, -APROVACAO_ITENS_MAX, null, true);
+        return [$todas, null];
+    }, null);
+    return $id;
+}
+// O envio de verdade. Um só lugar sai para o mundo, e só é chamado depois de aprovado.
+function polaris_agentes_enviar($canal, $destino, $assunto, $texto) {
+    if ($canal === 'whatsapp') {
+        polaris_vigia_carregar_conectores();
+        $r = polaris_conector_whatsapp_enviar($destino, $texto);
+        return [!empty($r['ok']), !empty($r['ok']) ? 'Enviado pelo WhatsApp.' : (string) ($r['erro'] ?? 'O WhatsApp recusou o envio.')];
+    }
+    if ($canal === 'email') {
+        $dono = polaris_agentes_dono();
+        if ($dono === '') return [false, 'Defina POLARIS_AGENTES_DONO no config.php (o slug de quem tem o Gmail conectado).'];
+        $r = polaris_gmail_enviar($dono, $destino, $assunto, $texto);
+        return [!empty($r['ok']), !empty($r['ok']) ? (!empty($r['simulado']) ? 'Enviado em modo TESTE (simulado, nada saiu).' : 'Enviado pelo Gmail.') : (string) ($r['erro'] ?? 'O Gmail recusou o envio.')];
+    }
+    return [false, 'Canal desconhecido.'];
+}
+// Espelha a decisão no rascunho da caixa de triagem (o que a tela mostra).
+function polaris_triagem_atualizar_rascunho($origemId, $status, $texto) {
+    polaris_json_transacao(CAIXA_TRIAGEM_FILE, function ($c) use ($origemId, $status, $texto) {
+        if (!is_array($c)) return [null, null];
+        $mudou = false;
+        foreach ($c['itens'] ?? [] as $i => $it) {
+            if (($it['origem_id'] ?? '') === $origemId && !empty($it['rascunho'])) { $c['itens'][$i]['rascunho']['status'] = $status; $c['itens'][$i]['rascunho']['texto'] = $texto; $mudou = true; }
+        }
+        return [$mudou ? $c : null, null];
+    }, null);
+}
+// Decide um pedido: [ok, erro, status]. Aprovar envia; recusar encerra. 'enviando' é a trava
+// contra duplo clique (nada de duas mensagens iguais para o cliente).
+function polaris_aprovacao_decidir($id, $aprovar, $textoNovo, $motivo, $quem) {
+    $item = null; $erro = null; $texto = null;
+    polaris_json_transacao(APROVACOES_AGENTES_FILE, function ($todas) use ($id, $aprovar, $textoNovo, $quem, &$item, &$erro, &$texto) {
+        if (!is_array($todas) || !isset($todas[$id])) { $erro = 'Pedido não encontrado.'; return [null, null]; }
+        $it = $todas[$id];
+        if (!in_array($it['status'], ['pendente', 'falhou'], true)) { $erro = $it['status'] === 'enviando' ? 'Este pedido já está sendo enviado.' : 'Este pedido já foi decidido.'; return [null, null]; }
+        if ($aprovar) {
+            $t = $textoNovo !== null ? trim((string) $textoNovo) : $it['texto'];
+            if ($t === '' || mb_strlen($t) > APROVACAO_TEXTO_MAX) { $erro = 'O texto tem que ter de 1 a ' . APROVACAO_TEXTO_MAX . ' caracteres.'; return [null, null]; }
+            $limite = time() - 3600; $enviadas = 0;
+            foreach ($todas as $o) if (($o['agente'] ?? '') === $it['agente'] && ($o['status'] ?? '') === 'enviada' && strtotime($o['decidido_em'] ?? '') >= $limite) $enviadas++;
+            if ($enviadas >= APROVACAO_ENVIOS_POR_HORA) { $erro = 'Limite de ' . APROVACAO_ENVIOS_POR_HORA . ' envios por hora deste agente atingido.'; return [null, null]; }
+            $todas[$id]['texto'] = $t; $texto = $t;
+            $todas[$id]['status'] = 'enviando';
+        }
+        $todas[$id]['decidido_por'] = $quem; $todas[$id]['decidido_em'] = date('c');
+        $item = $todas[$id];
+        return [$todas, null];
+    }, null);
+    if ($erro !== null) return [false, $erro, null];
+    if (!$item) return [false, 'Pedido não encontrado.', null];
+    if (!$aprovar) {
+        polaris_json_transacao(APROVACOES_AGENTES_FILE, function ($todas) use ($id, $motivo) { $todas[$id]['status'] = 'recusada'; $todas[$id]['motivo'] = mb_substr((string) $motivo, 0, 300); return [$todas, null]; }, null);
+        polaris_triagem_atualizar_rascunho($item['origem_id'], 'recusada', $item['texto']);
+        return [true, null, 'recusada'];
+    }
+    try { [$ok, $detalhe] = polaris_agentes_enviar($item['canal'], $item['destino'], $item['assunto'], $texto); }
+    catch (\Throwable $e) { polaris_log_error("aprovacao {$id}: " . $e->getMessage()); [$ok, $detalhe] = [false, 'Falha inesperada no envio (veja o log de erros do servidor).']; }
+    $final = $ok ? 'enviada' : 'falhou';
+    polaris_json_transacao(APROVACOES_AGENTES_FILE, function ($todas) use ($id, $final, $detalhe) { $todas[$id]['status'] = $final; $todas[$id]['resultado'] = mb_substr((string) $detalhe, 0, 300); $todas[$id]['decidido_em'] = date('c'); return [$todas, null]; }, null);
+    polaris_triagem_atualizar_rascunho($item['origem_id'], $final === 'enviada' ? 'enviada' : 'pendente', $texto);
+    polaris_agente_registrar_atividade($item['agente'], $ok ? 'info' : 'erro', "Aprovação {$id} ({$item['canal']} para " . polaris_aprovacao_mascarar($item['canal'], $item['destino']) . "): " . ($ok ? 'enviada' : 'falhou: ' . $detalhe) . " — por {$quem}");
+    return [true, $ok ? null : $detalhe, $final];
+}
+// Linha no log do agente sem mexer no "última execução".
+function polaris_agente_registrar_atividade($id, $nivel, $texto) {
+    polaris_json_transacao(AGENTES_FILE, function ($todos) use ($id, $nivel, $texto) {
+        if (!is_array($todos) || !isset($todos[$id])) return [null, null];
+        $todos[$id]['log'][] = ['em' => date('c'), 'nivel' => $nivel, 'texto' => $texto];
+        $todos[$id]['log'] = array_slice($todos[$id]['log'], -AGENTES_LOG_MAX);
+        return [$todos, null];
+    }, null);
+}
+
 // ---------- Motor: quem está vencido roda ----------
 function polaris_agentes_executores() {
     return ['email-triagem' => 'polaris_agente_exec_email_triagem', 'whatsapp-triagem' => 'polaris_agente_exec_whatsapp_triagem',
@@ -10180,9 +10305,12 @@ function polaris_agentes_executar_vencidos() {
 }
 
 if ($acaoSolicitada === 'agentes_listar') {
-    $todos = polaris_agentes_carregar();
+    $acesso = polaris_agentes_acesso($currentUserSlug, $currentUserIsMasterAdmin);
+    if (!$acesso['deps']) { echo json_encode(['ok' => false, 'erro' => AGENTES_SEM_PERMISSAO]); exit; }
+    $todos = array_filter(polaris_agentes_carregar(), fn($a) => in_array($a['departamento'] ?? '', $acesso['deps'], true));
     $deps = [];
     foreach (AGENTES_DEPARTAMENTOS as $chave => $nome) {
+        if (!in_array($chave, $acesso['deps'], true)) continue;
         $deps[$chave] = ['chave' => $chave, 'nome' => $nome, 'total' => 0, 'ativos' => 0, 'proativos' => 0, 'sob_demanda' => 0, 'planejados' => 0, 'pausados' => 0, 'com_erro' => 0];
     }
     $resumo = ['total' => 0, 'ativos' => 0, 'planejados' => 0, 'pausados' => 0, 'com_erro' => 0];
@@ -10197,7 +10325,8 @@ if ($acaoSolicitada === 'agentes_listar') {
         if ($a['status'] === 'erro') { $deps[$d]['com_erro']++; $resumo['com_erro']++; }
     }
     echo json_encode(['ok' => true, 'agentes' => array_values(array_map('polaris_agentes_publico', $todos)),
-                      'departamentos' => array_values($deps), 'resumo' => $resumo]);
+                      'departamentos' => array_values($deps), 'resumo' => $resumo,
+                      'acesso' => ['master' => $acesso['master'], 'pode_aprovar' => $acesso['aprovar']]]);
     exit;
 }
 
@@ -10277,8 +10406,12 @@ if ($acaoSolicitada === 'agentes_status') {
 if ($acaoSolicitada === 'agentes_log') {
     $id = trim((string) ($body['id'] ?? ''));
     $limite = max(1, min(AGENTES_LOG_MAX, (int) ($body['limite'] ?? 20)));
+    $depsPermitidos = polaris_agentes_acesso($currentUserSlug, $currentUserIsMasterAdmin)['deps'];
+    // Sem nenhuma permissão a resposta sai antes de tocar no arquivo: tentativa recusada não grava nada.
+    if (!$depsPermitidos) { echo json_encode(['ok' => false, 'erro' => AGENTES_SEM_PERMISSAO]); exit; }
     $todos = polaris_agentes_carregar();
     if (!isset($todos[$id])) { echo json_encode(['ok' => false, 'erro' => 'Agente não encontrado.']); exit; }
+    if (!in_array($todos[$id]['departamento'], $depsPermitidos, true)) { echo json_encode(['ok' => false, 'erro' => AGENTES_SEM_PERMISSAO]); exit; }
     echo json_encode(['ok' => true, 'id' => $id, 'log' => array_reverse(array_slice($todos[$id]['log'] ?? [], -$limite))]);
     exit;
 }
@@ -10317,6 +10450,7 @@ if ($acaoSolicitada === 'agentes_executar_vencidos') {
 }
 
 if ($acaoSolicitada === 'vigia_ver') {
+    if (!in_array('producao', polaris_agentes_acesso($currentUserSlug, $currentUserIsMasterAdmin)['deps'], true)) { echo json_encode(['ok' => false, 'erro' => AGENTES_SEM_PERMISSAO]); exit; }
     [, $est] = polaris_json_transacao(VIGIA_SERVICOS_FILE, function ($e) { return [null, $e]; }, []);
     $est = is_array($est) ? $est : [];
     $lista = [];
@@ -10326,13 +10460,100 @@ if ($acaoSolicitada === 'vigia_ver') {
 }
 
 if ($acaoSolicitada === 'piloto_ver') {
+    if (!in_array('producao', polaris_agentes_acesso($currentUserSlug, $currentUserIsMasterAdmin)['deps'], true)) { echo json_encode(['ok' => false, 'erro' => AGENTES_SEM_PERMISSAO]); exit; }
     [, $h] = polaris_json_transacao(PILOTO_DO_DIA_FILE, function ($x) { return [null, $x]; }, []);
     $h = is_array($h) ? $h : [];
     echo json_encode(['ok' => true, 'ultimo' => $h[0] ?? null, 'datas' => array_column($h, 'data')]);
     exit;
 }
 
+if ($acaoSolicitada === 'agentes_permissoes_ver') {
+    [, $perm] = polaris_json_transacao(AGENTES_PERMISSOES_FILE, function ($p) { return [null, $p]; }, []);
+    $perm = is_array($perm) ? $perm : [];
+    $admins = [];
+    foreach (polaris_todos_usuarios() as $u) {
+        if (empty($u['admin']) || !empty($u['master_admin'])) continue;
+        $admins[] = ['slug' => $u['slug'], 'nome' => $u['nome'] ?? $u['slug'], 'departamentos' => array_values((array) ($perm[$u['slug']]['departamentos'] ?? [])), 'pode_aprovar' => !empty($perm[$u['slug']]['pode_aprovar'])];
+    }
+    echo json_encode(['ok' => true, 'admins' => $admins, 'departamentos' => AGENTES_DEPARTAMENTOS]);
+    exit;
+}
+
+if ($acaoSolicitada === 'agentes_permissoes_salvar') {
+    $slug = trim((string) ($body['slug'] ?? ''));
+    $deps = is_array($body['departamentos'] ?? null) ? array_values(array_unique(array_map('strval', $body['departamentos']))) : [];
+    $ehAdminComum = false;
+    foreach (polaris_todos_usuarios() as $u) if (($u['slug'] ?? '') === $slug && !empty($u['admin']) && empty($u['master_admin'])) $ehAdminComum = true;
+    if (!$ehAdminComum) { echo json_encode(['ok' => false, 'erro' => 'Só dá para liberar agentes a um admin (o Master já vê tudo).']); exit; }
+    foreach ($deps as $d) if (!isset(AGENTES_DEPARTAMENTOS[$d])) { echo json_encode(['ok' => false, 'erro' => 'Departamento inválido.']); exit; }
+    $aprovar = ($body['pode_aprovar'] ?? false) === true;
+    if ($aprovar && !$deps) { echo json_encode(['ok' => false, 'erro' => 'Para aprovar, libere ao menos um departamento.']); exit; }
+    polaris_json_transacao(AGENTES_PERMISSOES_FILE, function ($p) use ($slug, $deps, $aprovar) {
+        $p = is_array($p) ? $p : [];
+        if ($deps) $p[$slug] = ['departamentos' => $deps, 'pode_aprovar' => $aprovar]; else unset($p[$slug]);
+        return [$p, null];
+    }, null);
+    polaris_registrar_auditoria($currentUserSlug, 'agentes_permissoes_salvar', "{$slug}: " . ($deps ? implode(',', $deps) . ($aprovar ? ' (pode aprovar)' : ' (só ver)') : 'sem acesso'));
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if ($acaoSolicitada === 'aprovacoes_listar') {
+    $acessoA = polaris_agentes_acesso($currentUserSlug, $currentUserIsMasterAdmin);
+    if (!$acessoA['deps']) { echo json_encode(['ok' => false, 'erro' => AGENTES_SEM_PERMISSAO]); exit; }
+    $st = (string) ($body['status'] ?? 'pendente');
+    [, $todas] = polaris_json_transacao(APROVACOES_AGENTES_FILE, function ($t) { return [null, $t]; }, []);
+    $lista = array_values(array_filter(is_array($todas) ? $todas : [], fn($a) => in_array($a['departamento'], $acessoA['deps'], true)
+        && ($st === 'todas' || ($st === 'pendente' ? in_array($a['status'], ['pendente', 'falhou', 'enviando'], true) : $a['status'] === $st))));
+    usort($lista, fn($a, $b) => strcmp($b['criado_em'], $a['criado_em']));
+    $lista = array_map(function ($a) { $a['destino_mascarado'] = polaris_aprovacao_mascarar($a['canal'], $a['destino']); return $a; }, array_slice($lista, 0, 100));
+    echo json_encode(['ok' => true, 'aprovacoes' => $lista, 'pode_aprovar' => $acessoA['aprovar']]);
+    exit;
+}
+
+if ($acaoSolicitada === 'aprovacao_decidir') {
+    $acessoD = polaris_agentes_acesso($currentUserSlug, $currentUserIsMasterAdmin);
+    $id = trim((string) ($body['id'] ?? ''));
+    $decisao = (string) ($body['decisao'] ?? '');
+    if (!in_array($decisao, ['aprovar', 'recusar'], true)) { echo json_encode(['ok' => false, 'erro' => "Decisão tem que ser 'aprovar' ou 'recusar'."]); exit; }
+    [, $todasD] = polaris_json_transacao(APROVACOES_AGENTES_FILE, function ($t) { return [null, $t]; }, []);
+    $pedido = is_array($todasD) ? ($todasD[$id] ?? null) : null;
+    if (!$pedido) { echo json_encode(['ok' => false, 'erro' => 'Pedido não encontrado.']); exit; }
+    if (!$acessoD['aprovar'] || !in_array($pedido['departamento'], $acessoD['deps'], true)) { echo json_encode(['ok' => false, 'erro' => 'Você não tem permissão para aprovar neste departamento.']); exit; }
+    $textoNovo = array_key_exists('texto', $body) ? (string) $body['texto'] : null;
+    [$ok, $erroD, $statusD] = polaris_aprovacao_decidir($id, $decisao === 'aprovar', $textoNovo, (string) ($body['motivo'] ?? ''), $currentUserSlug);
+    polaris_registrar_auditoria($currentUserSlug, 'agentes_aprovacao', "#{$id} {$pedido['agente']} ({$pedido['canal']} para " . polaris_aprovacao_mascarar($pedido['canal'], $pedido['destino']) . "): " . ($statusD ?? 'recusado pelo sistema') . ($erroD && $statusD === 'falhou' ? " ({$erroD})" : ''));
+    if ($statusD === null) { echo json_encode(['ok' => false, 'erro' => $erroD]); exit; }
+    echo json_encode(['ok' => $statusD !== 'falhou', 'status' => $statusD, 'erro' => $statusD === 'falhou' ? $erroD : null]);
+    exit;
+}
+
+// Linha do tempo do que os agentes fizeram: execuções e log de cada agente + pedidos de
+// aprovação (criados e decididos), do mais recente para o mais antigo.
+if ($acaoSolicitada === 'agentes_atividade') {
+    $acessoL = polaris_agentes_acesso($currentUserSlug, $currentUserIsMasterAdmin);
+    if (!$acessoL['deps']) { echo json_encode(['ok' => false, 'erro' => AGENTES_SEM_PERMISSAO]); exit; }
+    $filtro = trim((string) ($body['agente'] ?? ''));
+    $limite = max(1, min(200, (int) ($body['limite'] ?? 50)));
+    $ev = [];
+    foreach (polaris_agentes_carregar() as $id => $a) {
+        if (!in_array($a['departamento'], $acessoL['deps'], true) || ($filtro !== '' && $id !== $filtro)) continue;
+        foreach ($a['log'] ?? [] as $l) $ev[] = ['em' => $l['em'], 'agente' => $id, 'nome' => $a['nome'], 'nivel' => $l['nivel'], 'texto' => $l['texto']];
+    }
+    [, $todasL] = polaris_json_transacao(APROVACOES_AGENTES_FILE, function ($t) { return [null, $t]; }, []);
+    foreach (is_array($todasL) ? $todasL : [] as $ap) {
+        if (!in_array($ap['departamento'], $acessoL['deps'], true) || ($filtro !== '' && $ap['agente'] !== $filtro)) continue;
+        $dest = polaris_aprovacao_mascarar($ap['canal'], $ap['destino']);
+        $ev[] = ['em' => $ap['criado_em'], 'agente' => $ap['agente'], 'nome' => $ap['agente'], 'nivel' => 'info', 'texto' => "Pedido {$ap['id']}: rascunho para {$dest} aguardando aprovação"];
+    }
+    usort($ev, fn($x, $y) => strcmp($y['em'], $x['em']));
+    echo json_encode(['ok' => true, 'eventos' => array_slice($ev, 0, $limite)]);
+    exit;
+}
+
 if ($acaoSolicitada === 'triagem_listar') {
+    $acessoT = polaris_agentes_acesso($currentUserSlug, $currentUserIsMasterAdmin);
+    if (!in_array('comunicacao', $acessoT['deps'], true)) { echo json_encode(['ok' => false, 'erro' => AGENTES_SEM_PERMISSAO]); exit; }
     $canal = (string) ($body['canal'] ?? '');
     $cat = (string) ($body['categoria'] ?? '');
     $limite = max(1, min(200, (int) ($body['limite'] ?? 50)));

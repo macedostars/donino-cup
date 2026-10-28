@@ -29,10 +29,16 @@ dep() { php_json 'foreach ($d["departamentos"] ?? [] as $x) if ($x["chave"]===$a
 LISTA() { pg TOKEN_MASTER '{"acao":"agentes_listar"}'; }
 
 echo "=== Só o Master ==="
+# Escrever e registrar execução continuam só do Master. Ler o painel é do admin
+# com permissão (sem permissão: mensagem própria); usuário comum nunca.
 for quem in TOKEN_ADMIN TOKEN_COMUM; do
-  for acao in agentes_listar agentes_salvar agentes_status agentes_log agentes_registrar_execucao; do
+  for acao in agentes_salvar agentes_status agentes_registrar_execucao; do
     check "$quem: $acao é recusado" "Restrito ao Master Admin." "$(pg $quem "{\"acao\":\"$acao\",\"id\":\"email-triagem\"}" | campo erro)"
   done
+done
+for acao in agentes_listar agentes_log; do
+  check "admin sem permissão: $acao é recusado" "Você não tem permissão para os agentes. Peça ao Master." "$(pg TOKEN_ADMIN "{\"acao\":\"$acao\",\"id\":\"email-triagem\"}" | campo erro)"
+  check "comum: $acao é recusado" "Só o admin pode fazer isso." "$(pg TOKEN_COMUM "{\"acao\":\"$acao\",\"id\":\"email-triagem\"}" | campo erro)"
 done
 check "nada foi criado pelas tentativas" "nao" "$([ -f "$SEGREDOS/agentes.json" ] && echo sim || echo nao)"
 
@@ -231,7 +237,7 @@ for par in "erroId|O id do agente usa letras minúsculas, números e hífen (2 a
            "erroProVoz|Agente proativo roda sozinho: use intervalo, diário ou evento." "erroSobInt|Agente sob demanda é chamado por voz ou comando: use o gatilho de voz."; do
   chave="${par%%|*}"; texto="${par#*|}"
   check "tela: $chave diz o que o servidor diria" "$texto" "$(msg "$chave")"
-  check "servidor: a mesma frase existe no polaris.php ($chave)" "1" "$(grep -cF "$texto" "$RAIZ/polaris.php")"
+  check "servidor: a mesma frase existe no polaris.php ($chave)" "sim" "$(grep -cF "$texto" "$RAIZ/polaris.php" | awk '{print ($1>=1) ? "sim" : "nao"}')"
 done
 check "tela: tipo inventado"                  "Tipo tem que ser 'proativo' ou 'sob_demanda'." "$(msg erroTipo)"
 check "tela: sem gatilho"                     "Gatilho inválido: use intervalo, evento, diário ou voz." "$(msg erroSemGatilho)"

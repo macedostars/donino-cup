@@ -18,7 +18,7 @@ check "a caixa chama triagem_listar"             "1" "$(echo "$CAIXA" | grep -c 
 check "o painel chama agentes_executar"          "1" "$(echo "$VIEW" | grep -c 'acao: "agentes_executar"')"
 check "a caixa está dentro do painel de agentes" "1" "$(echo "$VIEW" | grep -c '<CaixaTriagem ')"
 check "Rodar agora só aparece com executor"      "1" "$(echo "$VIEW" | grep 'Rodar agora' | grep -c 'a.implementado &&')"
-check "rodar de novo recarrega a caixa"          "1" "$(echo "$VIEW" | grep -c 'setVersaoCaixa((v) =>')"
+check "rodar de novo recarrega a caixa"          "1" "$(echo "$VIEW" | grep -c '^    setVersaoCaixa((v) => v + 1);')"
 check "a caixa lê o erro do servidor (não engole)" "1" "$(echo "$CAIXA" | grep -c '.then(polarisJson)')"
 check "o rascunho diz que NÃO foi enviado"       "1" "$(echo "$CAIXA" | grep -c 'Rascunho aguardando aprovação · não enviado')"
 check "o que a regra não soube vem como 'A confirmar'" "1" "$(echo "$CAIXA" | grep -c 'A confirmar')"

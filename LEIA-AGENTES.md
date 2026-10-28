@@ -61,10 +61,37 @@ Roda só quem está **Ativo** (ou com erro, que tenta de novo no próximo interv
 e passou do intervalo. Há trava contra execução dupla (10 min). Rodar à mão:
 botão **Rodar agora** no painel.
 
+## Fila de aprovações e permissões
+
+Nenhum agente envia nada sozinho. O que um agente quer mandar (hoje: o rascunho
+de resposta do WhatsApp) vira um **pedido** na fila, e só sai quando uma pessoa
+com permissão aprova.
+
+- **Destino do pedido é do pedido.** A tela só ajusta o TEXTO (1 a 1500 caracteres).
+  Destino e canal nunca vêm do navegador: mesmo que alguém mande outro número na
+  requisição, o envio usa o que foi gravado.
+- **Dois passos.** "Aprovar e enviar" abre a confirmação "Confirmar envio para
+  5511*****0001"; só o segundo clique envia.
+- **Sem envio duplo.** O pedido passa por "enviando" antes de sair; um segundo
+  pedido de aprovação do mesmo item é recusado. Se o envio falha, fica "falhou"
+  com o motivo e dá para tentar de novo.
+- **Limite por hora** por agente (`APROVACAO_ENVIOS_POR_HORA`, 30): trava um agente
+  que se descontrole.
+- **Permissões** (só o Master mexe): por admin, quais departamentos ele vê e se
+  pode aprovar. Admin sem liberação não vê agente nenhum; o Master vê e aprova tudo.
+  Pode aprovar exige ao menos um departamento.
+- **Auditoria.** Cada decisão e cada execução entra na linha do tempo "Atividade
+  dos agentes" e no log de auditoria, com telefone e e-mail mascarados; token e
+  segredo nunca aparecem.
+- E-mail: o envio aprovado sai pelo Gmail do dono (`POLARIS_AGENTES_DONO`); no
+  modo TESTE da Central é só simulado.
+- Enviar WhatsApp usa `WHATSAPP_API_BASE` se estiver definido (precisa ser https
+  fora do ambiente local).
+
 ## Regras que não mudam
 
 - E-mail e WhatsApp são conteúdo de terceiros: a triagem é por regras, sem IA.
-- O agente de WhatsApp **nunca envia**: o rascunho nasce "pendente".
+- O agente de WhatsApp **nunca envia**: o rascunho nasce "pendente" e vira um pedido na fila de aprovações.
 - O leitor de e-mail só lê (`BODY.PEEK`; nenhum STORE/EXPUNGE).
 
 ## O que NÃO foi validado
@@ -72,3 +99,5 @@ botão **Rodar agora** no painel.
 - IMAP contra o **Gmail real** (testado contra um servidor IMAP falso).
 - Webhook com um **número real** da Meta (testado com payloads no formato documentado).
 - **Vigia contra a loja, as câmeras, o Make.com e o Bling reais** (testado contra serviços falsos).
+- **Aprovar e enviar pela tela, com Meta e Gmail reais** (testado contra uma API falsa da Meta e o modo TESTE do Gmail).
+- As telas foram vistas só no Chromium.

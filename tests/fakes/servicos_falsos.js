@@ -5,7 +5,7 @@
 //
 // Uso: node servicos_falsos.js <porta> <estado.json> <log.txt>
 //   estado: { woo: 200|500|401, cameras: [true,false,...] | null (=derrubado, 503),
-//             make: 200, bling: 401 }
+//             make: 200, bling: 401, meta: 200|400 (resposta do envio de WhatsApp) }
 const http = require('http');
 const fs = require('fs');
 const [porta, arqEstado, arqLog] = process.argv.slice(2);
@@ -15,6 +15,19 @@ http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   fs.appendFileSync(arqLog, `${req.method} ${u.pathname}\n`);
   const e = estado();
+  // WhatsApp Cloud API (Meta): POST /v21.0/<phone_id>/messages. Grava o corpo e o cabeçalho
+  // de autorização para o teste conferir DESTINO, TEXTO e que o token vai no lugar certo.
+  if (req.method === 'POST' && /^\/v21\.0\/[^/]+\/messages$/.test(u.pathname)) {
+    let corpo = '';
+    req.on('data', (d) => { corpo += d; });
+    req.on('end', () => {
+      fs.appendFileSync(arqLog, `META_ENVIO auth=${req.headers.authorization || '-'} corpo=${corpo}\n`);
+      const meta = e.meta === undefined ? 200 : e.meta;
+      if (meta !== 200) return json(res, meta, { error: { message: 'recusado de teste' } });
+      json(res, 200, { messaging_product: 'whatsapp', messages: [{ id: 'wamid.OUT' + Date.now() }] });
+    });
+    return;
+  }
   if (u.pathname === '/wp-json/wc/v3/products') return json(res, e.woo, e.woo === 200 ? [] : { message: 'erro de teste' });
   if (u.pathname === '/wp-json/wc/v3/orders') {
     if (e.woo !== 200) return json(res, e.woo, { message: 'erro de teste' });
