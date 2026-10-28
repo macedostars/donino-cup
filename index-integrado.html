@@ -138,6 +138,30 @@
      Sem esta linha o cabeçalho fica atrás do relógio. */
   .polaris-topo-seguro { padding-top: env(safe-area-inset-top, 0px); }
 
+  /* Central Master: barra lateral de 236px no computador; no celular ela
+     vira uma faixa rolável no topo e o conteúdo ocupa a largura toda. Com
+     os 236px fixos sobravam ~130px para as abas, e Mart, Extrato e
+     Moderação viravam uma palavra por linha. A cor segue inline (tema). */
+  .polaris-central { display: flex; min-height: 100vh; }
+  .polaris-central-nav {
+    width: 236px; flex-shrink: 0; padding: 22px 12px;
+    display: flex; flex-direction: column;
+    border-style: solid; border-width: 0 1px 0 0;
+  }
+  .polaris-central-marca { padding: 0 10px 18px; }
+  .polaris-central-main { flex: 1; min-width: 0; padding: 26px 32px; overflow-y: auto; }
+  @media (max-width: 760px) {
+    .polaris-central { flex-direction: column; }
+    .polaris-central-nav {
+      width: auto; flex-direction: row; align-items: center;
+      overflow-x: auto; padding: 8px 12px;
+      border-width: 0 0 1px 0;
+    }
+    .polaris-central-nav > * { white-space: nowrap; flex-shrink: 0; }
+    .polaris-central-marca { display: none; }
+    .polaris-central-main { padding: 18px 16px; }
+  }
+
   /* Alvo de toque: 44px é o mínimo que o dedo acerta sem erro. Vale
      pra botão de verdade — selo e etiqueta continuam pequenos, que
      ninguém toca neles. */
@@ -16479,18 +16503,24 @@ function CentralMasterView({ token, onSair }) {
   const abaAtual = CENTRAL_MASTER_ABAS.find((a) => a.key === abaAtiva) || CENTRAL_MASTER_ABAS[0];
   const CompAtual = abaAtual.Comp;
   const propsExtra = abaAtiva === "controleSistema" ? { onStatusKillSwitchMudou: () => {} } : {};
+  // No celular a barra é uma faixa rolável: leva a aba ativa para a vista,
+  // senão a pessoa troca de aba e não vê qual está aberta.
+  useEffect(() => {
+    const ativa = document.querySelector(".polaris-central-nav [aria-current='page']");
+    if (ativa && ativa.scrollIntoView) ativa.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [abaAtiva]);
 
   return (
-    <div style={{ minHeight: "100vh", display: "flex", background: T.bg, color: T.text }}>
-      <nav style={{ width: 236, flexShrink: 0, borderRight: `1px solid ${T.border}`, padding: "22px 12px", display: "flex", flexDirection: "column", gap: T.esp.xs }}>
-        <div style={{ padding: "0 10px 18px" }}>
+    <div className="polaris-central" style={{ background: T.bg, color: T.text }}>
+      <nav className="polaris-central-nav" style={{ borderColor: T.border, gap: T.esp.xs }}>
+        <div className="polaris-central-marca">
           <div className="polaris-titulo-premium" style={{ fontSize: T.tam.lg, fontWeight: 700, letterSpacing: "0.04em" }}>CENTRAL MASTER</div>
           <div className="polaris-mono" style={{ fontSize: T.tam.xs, letterSpacing: "0.18em", color: T.muted, textTransform: "uppercase", marginTop: T.esp.xs }}>StarsPolaris{versaoServidorMaster ? ` · ${versaoServidorMaster.versao}` : ""}</div>
         </div>
         {CENTRAL_MASTER_ABAS.map((a) => {
           const ativa = a.key === abaAtiva;
           return (
-            <button key={a.key} onClick={() => setAbaAtiva(a.key)} className="polaris-mono" style={{
+            <button key={a.key} onClick={() => setAbaAtiva(a.key)} aria-current={ativa ? "page" : undefined} className="polaris-mono" style={{
               display: "flex", alignItems: "center", gap: T.esp.sm, padding: "11px 12px", borderRadius: T.raio.md,
               border: "none", cursor: "pointer", fontSize: T.tam.sm, textAlign: "left",
               background: ativa ? "rgba(184,147,90,0.14)" : "transparent",
@@ -16506,7 +16536,7 @@ function CentralMasterView({ token, onSair }) {
           ‹ Sair
         </button>
       </nav>
-      <main style={{ flex: 1, minWidth: 0, padding: "26px 32px", overflowY: "auto" }}>
+      <main className="polaris-central-main">
         <div style={{ maxWidth: 960 }}>
           <div className="polaris-mono" style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", marginBottom: T.esp.md }}>{abaAtual.nome}</div>
           <CompAtual T={T} token={token} {...propsExtra} />
