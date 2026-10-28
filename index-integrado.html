@@ -15249,6 +15249,282 @@ function ModeracaoSocialView({ T, token }) {
   );
 }
 
+// --- Agentes (Central Master): registro dos agentes proativos e sob demanda ---
+// Proativo roda sozinho (gatilho de intervalo, horário ou evento); sob demanda
+// é chamado por voz ou comando. O painel mostra os dois por departamento.
+// Quem não tem executor aparece como "Planejado": nunca "Ativo" por enfeite.
+const AGENTES_VISUAL = {
+  marketing:   { nome: "Marketing",        urso: "mascote/urso-mini-filhote1.png" },
+  conteudo:    { nome: "Conteúdo",         urso: "mascote/urso-mini-filhote2.png" },
+  financeiro:  { nome: "Financeiro",       urso: "mascote/urso-mini-pai.png" },
+  vendas:      { nome: "Vendas",           urso: "mascote/urso-real-suporte.png" },
+  comunicacao: { nome: "Comunicação",      urso: "mascote/urso-mini-mae.png" },
+  producao:    { nome: "Produção/Técnica", urso: "mascote/urso-real-seguranca.png" },
+};
+const AGENTES_STATUS_ROTULO = { planejado: "Planejado", ativo: "Ativo", pausado: "Pausado", erro: "Com erro" };
+function textoGatilhoAgente(g) {
+  if (!g) return "—";
+  if (g.tipo === "intervalo") {
+    const m = Number(g.intervalo_min) || 0;
+    if (m >= 60 && m % 60 === 0) return m === 60 ? "a cada 1 hora" : "a cada " + (m / 60) + " h";
+    return "a cada " + m + " min";
+  }
+  if (g.tipo === "diario") return "todo dia às " + g.hora;
+  if (g.tipo === "evento") return "quando: " + g.evento;
+  if (g.tipo === "voz") return g.frase ? "por voz: “" + g.frase + "”" : "por voz ou comando";
+  return "—";
+}
+function tempoRelativoAgente(iso, agoraMs) {
+  const t = Date.parse(iso);
+  if (isNaN(t)) return "";
+  const s = Math.max(0, Math.round((agoraMs - t) / 1000));
+  if (s < 60) return "há instantes";
+  if (s < 3600) return "há " + Math.floor(s / 60) + " min";
+  if (s < 86400) return "há " + Math.floor(s / 3600) + " h";
+  return "há " + Math.floor(s / 86400) + " d";
+}
+// Mesma regra do servidor (agentes_salvar): o servidor é quem manda.
+function validarAgenteForm(f) {
+  const erros = {};
+  f = f || {};
+  if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(String(f.id || ""))) erros.id = "O id do agente usa letras minúsculas, números e hífen (2 a 40 caracteres).";
+  const nome = String(f.nome || "").trim();
+  if (!nome || nome.length > 80) erros.nome = "Dê um nome ao agente (até 80 caracteres).";
+  if (!AGENTES_VISUAL[f.departamento]) erros.departamento = "Departamento inválido.";
+  const tipo = f.tipo === "proativo" || f.tipo === "sob_demanda" ? f.tipo : "";
+  if (!tipo) erros.tipo = "Tipo tem que ser 'proativo' ou 'sob_demanda'.";
+  let gatilho = null;
+  const gt = f.gatilhoTipo;
+  if (gt === "intervalo") {
+    const m = parseInt(String(f.intervalo || "").trim(), 10);
+    if (!(m >= 1 && m <= 1440)) erros.gatilho = "O intervalo tem que ficar entre 1 e 1440 minutos.";
+    else gatilho = { tipo: "intervalo", intervalo_min: m };
+  } else if (gt === "diario") {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(f.hora || ""))) erros.gatilho = "A hora do gatilho diário tem que ser HH:MM.";
+    else gatilho = { tipo: "diario", hora: f.hora };
+  } else if (gt === "evento") {
+    const ev = String(f.evento || "").trim();
+    if (!ev) erros.gatilho = "Diga qual evento dispara o agente.";
+    else if (ev.length > 80) erros.gatilho = "O texto do gatilho passa de 80 caracteres.";
+    else gatilho = { tipo: "evento", evento: ev };
+  } else if (gt === "voz") {
+    const fr = String(f.frase || "").trim();
+    if (fr.length > 80) erros.gatilho = "O texto do gatilho passa de 80 caracteres.";
+    else gatilho = { tipo: "voz", frase: fr };
+  } else erros.gatilho = "Gatilho inválido: use intervalo, evento, diário ou voz.";
+  if (tipo && gatilho && (tipo === "proativo") === (gatilho.tipo === "voz")) {
+    erros.gatilho = tipo === "proativo" ? "Agente proativo roda sozinho: use intervalo, diário ou evento." : "Agente sob demanda é chamado por voz ou comando: use o gatilho de voz.";
+    gatilho = null;
+  }
+  return { erros, gatilho };
+}
+const AGENTE_FORM_VAZIO = { id: "", nome: "", departamento: "comunicacao", tipo: "proativo", gatilhoTipo: "intervalo", intervalo: "15", hora: "08:00", evento: "", frase: "", descricao: "" };
+function AgentesView({ T, token }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [depFiltro, setDepFiltro] = useState("todos");
+  const [tipoFiltro, setTipoFiltro] = useState("todos");
+  const [logAberto, setLogAberto] = useState(null);
+  const [logs, setLogs] = useState({});
+  const [form, setForm] = useState(null);
+  const [editando, setEditando] = useState(false);
+  const [errosForm, setErrosForm] = useState({});
+  const [salvando, setSalvando] = useState(false);
+  const [trocando, setTrocando] = useState(null);
+  const [imgOff, setImgOff] = useState({});
+
+  const chamar = async (corpo) => {
+    const resp = await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify(corpo) });
+    return polarisJson(resp);
+  };
+  const carregar = async () => {
+    try {
+      const data = await chamar({ acao: "agentes_listar" });
+      if (data.ok) { setDados(data); setErro(""); }
+      else { setDados(null); setErro(data.erro || data.error || "Não consegui carregar os agentes."); }
+    } catch (e) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+  };
+  useEffect(() => { carregar(); }, [token]);
+
+  const trocarStatus = async (a, status) => {
+    setTrocando(a.id); setErro(""); setAviso("");
+    try {
+      const data = await chamar({ acao: "agentes_status", id: a.id, status });
+      if (data.ok) setAviso(a.nome + ": " + AGENTES_STATUS_ROTULO[status].toLowerCase() + ".");
+      else setErro(data.erro || data.error || "Não consegui mudar o status.");
+    } catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+    setTrocando(null);
+    carregar();
+  };
+  const alternarLog = async (a) => {
+    if (logAberto === a.id) { setLogAberto(null); return; }
+    setLogAberto(a.id);
+    try {
+      const data = await chamar({ acao: "agentes_log", id: a.id, limite: 20 });
+      if (data.ok) setLogs((l) => ({ ...l, [a.id]: data.log }));
+      else setErro(data.erro || data.error || "Não consegui ler o log.");
+    } catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+  };
+  const abrirForm = (a) => {
+    setAviso(""); setErro(""); setErrosForm({});
+    if (!a) { setForm({ ...AGENTE_FORM_VAZIO }); setEditando(false); return; }
+    const g = a.gatilho || {};
+    setForm({ id: a.id, nome: a.nome, departamento: a.departamento, tipo: a.tipo, gatilhoTipo: g.tipo || "intervalo",
+      intervalo: String(g.intervalo_min || "15"), hora: g.hora || "08:00", evento: g.evento || "", frase: g.frase || "", descricao: a.descricao || "" });
+    setEditando(true);
+  };
+  const campo = (k) => (e) => {
+    const v = e.target.value;
+    setForm((f) => {
+      const novo = { ...f, [k]: v };
+      if (k === "tipo") novo.gatilhoTipo = v === "sob_demanda" ? "voz" : "intervalo";
+      return novo;
+    });
+  };
+  const salvar = async (e) => {
+    e.preventDefault();
+    if (salvando) return;
+    const { erros, gatilho } = validarAgenteForm(form);
+    setErrosForm(erros);
+    if (Object.keys(erros).length) return;
+    setSalvando(true); setErro(""); setAviso("");
+    try {
+      const data = await chamar({ acao: "agentes_salvar", id: form.id, nome: form.nome.trim(), departamento: form.departamento, tipo: form.tipo, gatilho, descricao: form.descricao.trim() });
+      if (data.ok) { setAviso("Agente " + (editando ? "atualizado" : "cadastrado") + "."); setForm(null); await carregar(); }
+      else setErro(data.erro || data.error || "Não consegui salvar o agente.");
+    } catch (e2) { setErro(e2 && e2.message ? e2.message : "Falha ao falar com o servidor."); }
+    setSalvando(false);
+  };
+
+  const agora = Date.now();
+  const entrada = { width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "8px 10px", color: T.text, fontSize: T.tam.sm };
+  const rotulo = { display: "block", fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.xs };
+  const msgCampo = (m) => m ? <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginTop: T.esp.xs }}>{m}</div> : null;
+  const corStatus = { planejado: T.faint, ativo: T.successDot, pausado: T.warn, erro: T.error };
+  const chip = (ativo) => ({ background: "none", border: `1px solid ${ativo ? T.accent : T.border2}`, borderRadius: T.raio.pill, padding: "5px 13px", color: ativo ? T.accentTexto : T.muted, fontSize: T.tam.sm, cursor: "pointer" });
+  const botaoFino = { background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.text, fontSize: T.tam.xs, cursor: "pointer" };
+  const lista = dados ? dados.agentes.filter((a) => (depFiltro === "todos" || a.departamento === depFiltro) && (tipoFiltro === "todos" || a.tipo === tipoFiltro)) : [];
+  const deps = Object.keys(AGENTES_VISUAL).filter((d) => lista.some((a) => a.departamento === d));
+
+  return (
+    <div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.md, lineHeight: 1.7 }}>
+        Agentes <strong style={{ color: T.text }}>proativos</strong> rodam sozinhos (de tempos em tempos, num horário ou quando algo acontece); os <strong style={{ color: T.text }}>sob demanda</strong> você chama por voz ou comando. Quem ainda não tem executor aparece como Planejado e não pode ser ativado. Ação externa (enviar, pagar, publicar) sempre espera a sua aprovação.
+      </div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.md }}>{erro}</div>}
+      {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginBottom: T.esp.md }}>{aviso}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "12px 0" }}>Carregando…</div>}
+      {dados && (
+        <>
+          <div style={{ display: "flex", gap: T.esp.md, flexWrap: "wrap", alignItems: "baseline", marginBottom: T.esp.md }}>
+            <span style={{ fontSize: T.tam.lg, fontWeight: 700, color: T.text }}>{dados.resumo.total} agentes</span>
+            <span style={{ fontSize: T.tam.sm, color: T.successDot }}>{dados.resumo.ativos} {dados.resumo.ativos === 1 ? "ativo" : "ativos"}</span>
+            <span style={{ fontSize: T.tam.sm, color: T.muted }}>{dados.resumo.planejados} {dados.resumo.planejados === 1 ? "planejado" : "planejados"}</span>
+            <span style={{ fontSize: T.tam.sm, color: dados.resumo.com_erro > 0 ? T.error : T.muted }}>{dados.resumo.com_erro} com erro</span>
+          </div>
+          <div role="group" aria-label="Filtrar por departamento" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: T.esp.sm, marginBottom: T.esp.md }}>
+            {dados.departamentos.map((d) => {
+              const v = AGENTES_VISUAL[d.chave] || {};
+              const sel = depFiltro === d.chave;
+              return (
+                <button key={d.chave} onClick={() => setDepFiltro(sel ? "todos" : d.chave)} aria-pressed={sel} style={{ textAlign: "left", background: T.panelAlt, border: `1px solid ${sel ? T.accent : T.border}`, borderRadius: T.raio.md, padding: "12px 14px", cursor: "pointer", color: T.text, display: "flex", gap: T.esp.sm, alignItems: "center" }}>
+                  {v.urso && !imgOff[d.chave] && <img src={v.urso} alt="" loading="lazy" onError={() => setImgOff((o) => ({ ...o, [d.chave]: true }))} style={{ width: 40, height: 40, borderRadius: "50%", objectFit: "cover", objectPosition: "top", flexShrink: 0, border: `1px solid ${T.border}` }} />}
+                  <span style={{ minWidth: 0 }}>
+                    <span style={{ display: "block", fontSize: T.tam.sm, fontWeight: 600 }}>{d.nome}</span>
+                    <span style={{ display: "block", fontSize: T.tam.lg, fontWeight: 700, color: T.accentTexto }}>{d.total}</span>
+                    <span style={{ display: "block", fontSize: T.tam.xs, color: T.muted }}>{d.proativos} proativos · {d.sob_demanda} sob demanda</span>
+                    <span style={{ display: "block", fontSize: T.tam.xs, color: d.com_erro > 0 ? T.error : d.ativos > 0 ? T.successDot : T.faint }}>{d.com_erro > 0 ? d.com_erro + " com erro" : d.ativos + " ativos · " + d.planejados + " planejados"}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div role="group" aria-label="Filtrar por tipo" style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", marginBottom: T.esp.md, alignItems: "center" }}>
+            {[["todos", "Todos"], ["proativo", "Proativos"], ["sob_demanda", "Sob demanda"]].map(([k, n]) => (
+              <button key={k} onClick={() => setTipoFiltro(k)} aria-pressed={tipoFiltro === k} style={chip(tipoFiltro === k)}>{n}</button>
+            ))}
+            <span style={{ flex: 1 }} />
+            <button onClick={() => abrirForm(null)} style={estiloBotaoPrincipal(T, { pequeno: true })}>Novo agente</button>
+          </div>
+          {form && (
+            <form onSubmit={salvar} noValidate style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "14px 16px", marginBottom: T.esp.md }}>
+              <div style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, marginBottom: T.esp.sm }}>{editando ? "Editar agente" : "Novo agente"}</div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: T.esp.md }}>
+                <div><label htmlFor="agente-id" style={rotulo}>Id (minúsculas e hífen)</label><input id="agente-id" value={form.id} onChange={campo("id")} readOnly={editando} style={entrada} />{msgCampo(errosForm.id)}</div>
+                <div><label htmlFor="agente-nome" style={rotulo}>Nome</label><input id="agente-nome" value={form.nome} onChange={campo("nome")} style={entrada} />{msgCampo(errosForm.nome)}</div>
+                <div><label htmlFor="agente-dep" style={rotulo}>Departamento</label>
+                  <select id="agente-dep" value={form.departamento} onChange={campo("departamento")} style={entrada}>{Object.keys(AGENTES_VISUAL).map((k) => <option key={k} value={k}>{AGENTES_VISUAL[k].nome}</option>)}</select></div>
+                <div><label htmlFor="agente-tipo" style={rotulo}>Tipo</label>
+                  <select id="agente-tipo" value={form.tipo} onChange={campo("tipo")} style={entrada}><option value="proativo">Proativo (roda sozinho)</option><option value="sob_demanda">Sob demanda (voz ou comando)</option></select></div>
+                <div><label htmlFor="agente-gat" style={rotulo}>Gatilho</label>
+                  <select id="agente-gat" value={form.gatilhoTipo} onChange={campo("gatilhoTipo")} style={entrada}>
+                    {form.tipo === "sob_demanda" ? <option value="voz">Voz ou comando</option> : <><option value="intervalo">A cada N minutos</option><option value="diario">Todo dia, num horário</option><option value="evento">Quando acontecer algo</option></>}
+                  </select></div>
+                <div>
+                  {form.gatilhoTipo === "intervalo" && <><label htmlFor="agente-intervalo" style={rotulo}>Minutos entre execuções</label><input id="agente-intervalo" inputMode="numeric" value={form.intervalo} onChange={campo("intervalo")} style={entrada} /></>}
+                  {form.gatilhoTipo === "diario" && <><label htmlFor="agente-hora" style={rotulo}>Horário (HH:MM)</label><input id="agente-hora" value={form.hora} onChange={campo("hora")} style={entrada} /></>}
+                  {form.gatilhoTipo === "evento" && <><label htmlFor="agente-evento" style={rotulo}>Qual evento</label><input id="agente-evento" value={form.evento} onChange={campo("evento")} style={entrada} /></>}
+                  {form.gatilhoTipo === "voz" && <><label htmlFor="agente-frase" style={rotulo}>Frase que chama o agente</label><input id="agente-frase" value={form.frase} onChange={campo("frase")} style={entrada} /></>}
+                  {msgCampo(errosForm.gatilho)}
+                </div>
+              </div>
+              <div style={{ marginTop: T.esp.md }}><label htmlFor="agente-desc" style={rotulo}>Descrição</label><textarea id="agente-desc" value={form.descricao} onChange={campo("descricao")} rows={2} style={{ ...entrada, resize: "vertical" }} /></div>
+              <div style={{ display: "flex", gap: T.esp.sm, marginTop: T.esp.md, alignItems: "center" }}>
+                <button type="submit" disabled={salvando} style={{ ...estiloBotaoPrincipal(T), cursor: salvando ? "default" : "pointer", opacity: salvando ? 0.6 : 1 }}>{salvando ? "Salvando…" : "Salvar agente"}</button>
+                <button type="button" onClick={() => setForm(null)} style={{ background: "none", border: "none", color: T.faint, fontSize: T.tam.sm, cursor: "pointer" }}>Cancelar</button>
+              </div>
+            </form>
+          )}
+          {lista.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs, padding: "8px 0" }}>Nenhum agente neste filtro.</div>}
+          {deps.map((dk) => (
+            <section key={dk} aria-label={AGENTES_VISUAL[dk].nome} style={{ marginBottom: T.esp.md }}>
+              <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.sm}px` }}>{AGENTES_VISUAL[dk].nome}</div>
+              {lista.filter((a) => a.departamento === dk).map((a) => (
+                <div key={a.id} style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px", marginBottom: T.esp.sm }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, flexWrap: "wrap", alignItems: "baseline" }}>
+                    <span style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text }}>{a.nome}</span>
+                    <span style={{ display: "flex", gap: T.esp.sm, alignItems: "center", flexWrap: "wrap" }}>
+                      <span style={{ fontSize: T.tam.xs, color: a.tipo === "proativo" ? T.accentTexto : T.muted, border: `1px solid ${a.tipo === "proativo" ? T.accent : T.border2}`, borderRadius: T.raio.pill, padding: "2px 9px" }}>{a.tipo === "proativo" ? "Proativo" : "Sob demanda"}</span>
+                      <span style={{ fontSize: T.tam.xs, color: corStatus[a.status] || T.muted, display: "inline-flex", gap: 6, alignItems: "center" }}><span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: corStatus[a.status] || T.muted, display: "inline-block" }} />{AGENTES_STATUS_ROTULO[a.status] || a.status}</span>
+                    </span>
+                  </div>
+                  {a.descricao && <div style={{ fontSize: T.tam.xs, color: T.muted, margin: `${T.esp.xs}px 0`, lineHeight: 1.6 }}>{a.descricao}</div>}
+                  <div style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.7 }}>
+                    Dispara {textoGatilhoAgente(a.gatilho)}
+                    {a.aprovacao === "sempre" ? " · sempre pede a sua aprovação antes de enviar" : ""}
+                  </div>
+                  <div style={{ fontSize: T.tam.xs, color: a.ultima_execucao && a.ultima_execucao.resultado === "erro" ? T.error : T.muted, marginBottom: T.esp.sm }}>
+                    {a.ultima_execucao ? "Última execução " + tempoRelativoAgente(a.ultima_execucao.em, agora) + ": " + a.ultima_execucao.resumo : "Nunca rodou."}
+                  </div>
+                  <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center" }}>
+                    {a.implementado
+                      ? (a.status === "ativo"
+                        ? <button onClick={() => trocarStatus(a, "pausado")} disabled={trocando === a.id} style={botaoFino}>Pausar</button>
+                        : <button onClick={() => trocarStatus(a, "ativo")} disabled={trocando === a.id} style={botaoFino}>Ativar</button>)
+                      : <span style={{ fontSize: T.tam.xs, color: T.faint }}>Sem executor ainda</span>}
+                    <button onClick={() => alternarLog(a)} aria-expanded={logAberto === a.id} style={botaoFino}>{logAberto === a.id ? "Esconder log" : "Ver log"}</button>
+                    <button onClick={() => abrirForm(a)} style={botaoFino}>Editar</button>
+                  </div>
+                  {logAberto === a.id && (
+                    <div style={{ marginTop: T.esp.sm, background: T.bg, border: `1px solid ${T.borderSoft}`, borderRadius: T.raio.sm, padding: "8px 10px" }}>
+                      {(logs[a.id] || []).length === 0
+                        ? <div style={{ fontSize: T.tam.xs, color: T.faint }}>Sem registros ainda.</div>
+                        : (logs[a.id] || []).map((l, i) => (
+                          <div key={i} style={{ fontSize: T.tam.xs, color: l.nivel === "erro" ? T.error : T.muted, lineHeight: 1.7, overflowWrap: "anywhere" }}>{new Date(l.em).toLocaleString("pt-BR")} · {l.texto}</div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </section>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
 const CENTRAL_MASTER_ABAS = [
   { key: "diagnostico", nome: "Diagnóstico", Icon: IconVisao, Comp: DiagnosticoView },
   { key: "dashboardExecutivo", nome: "Dashboard Executivo", Icon: IconFinanceiro, Comp: DashboardExecutivoView },
@@ -15266,6 +15542,7 @@ const CENTRAL_MASTER_ABAS = [
   { key: "martCatalogo", nome: "Mart · Catálogo", Icon: IconFinanceiro, Comp: MartCatalogoView },
   { key: "extratoPessoa", nome: "Extrato por pessoa", Icon: IconFinanceiro, Comp: ExtratoPessoaView },
   { key: "moderacaoSocial", nome: "Moderação da rede social", Icon: IconMultiusuario, Comp: ModeracaoSocialView },
+  { key: "agentes", nome: "Agentes", Icon: IconEngrenagem, Comp: AgentesView },
 ];
 
 function CentralMasterView({ token, onSair }) {
