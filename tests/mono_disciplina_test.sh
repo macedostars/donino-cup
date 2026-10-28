@@ -130,7 +130,11 @@ echo "  (usos hoje: ${USOS})"
 # do produto, que é o identificador que a pessoa digita e que o servidor usa
 # como chave. Preço, estoque, situação, rótulos e mensagens ficaram na fonte
 # de texto.
-check "no máximo 496 usos" "sim" "$([ "$USOS" -le 496 ] && echo sim || echo nao)"
+#
+# 496 -> 497 em 28/10/2026, pela aba Extrato por pessoa. Um uso, e é dado: o
+# carimbo de hora de cada lançamento. Valores, tipo, saldo e selo ficaram na
+# fonte de texto, em tabela com números tabulares.
+check "no máximo 497 usos" "sim" "$([ "$USOS" -le 497 ] && echo sim || echo nao)"
 
 echo ""
 echo "=== E o que É dado continua em monoespaçada ==="

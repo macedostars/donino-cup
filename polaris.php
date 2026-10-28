@@ -6681,6 +6681,14 @@ if (($body['acao'] ?? '') === 'meu_extrato') {
     $deQuem = $currentUserSlug;
     if ($dono && !empty($body['usuario_id'])) $deQuem = (string) $body['usuario_id'];
 
+    // Ler o livro-caixa de OUTRA pessoa é leitura de dado financeiro alheio:
+    // fica na auditoria, com quem leu e de quem (a pessoa lendo o próprio
+    // extrato não precisa deixar rastro).
+    if ($deQuem !== $currentUserSlug) {
+        polaris_registrar_auditoria($currentUserSlug, 'ver_extrato_de_pessoa',
+            "abriu o extrato de {$deQuem}" . (!empty($body['conferir']) ? ' com conferência de integridade' : ''));
+    }
+
     $limite = max(1, min(500, (int) ($body['limite'] ?? 50)));
     $filtros = ['usuario_id' => $deQuem, 'limite' => $limite];
     // 'apenas' deixa a tela pedir só o que ela mostra: movimento de carteira
