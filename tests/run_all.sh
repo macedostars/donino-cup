@@ -104,6 +104,7 @@ rodar "Alerta de segurança"          tests/alerta_seguranca_test.sh
 rodar "Chamadas e OpenWA"            tests/chamadas_openwa_test.sh
 rodar "Diretório de chamadas"        tests/chamadas_diretorio_test.sh
 rodar "Senha de pré-cadastro só para o master" tests/precadastros_senha_test.sh
+rodar "Login do monólito no VMS" tests/vms_login_test.sh
 rodar "Posição de criança só para responsável e master" tests/localizacao_criancas_test.sh
 rodar "Ciclo real da ponte OpenWA"   tests/openwa_ciclo_test.sh
 rodar "Moderação das contas infantis" tests/moderacao_infantil_test.sh
