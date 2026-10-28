@@ -151,6 +151,8 @@ rodar "Fila de aprovações e permissões" tests/agentes_aprovacao_test.sh
 rodar "Aprovações e permissões na Central" tests/agentes_aprovacao_tela_test.sh
 rodar "Rascunho no meu estilo" tests/agentes_estilo_test.sh
 rodar "Responder no meu estilo na Central" tests/agentes_estilo_tela_test.sh
+rodar "Arquivador de comprovantes" tests/agentes_comprovantes_test.sh
+rodar "Comprovantes na Central" tests/agentes_comprovantes_tela_test.sh
 
 echo ""
 echo "================= RESUMO ================="

@@ -15682,6 +15682,76 @@ function EstiloAgentes({ T, token, versao }) {
     </section>
   );
 }
+// Comprovantes arquivados pelo agente (PDFs da caixa de entrada, por mês e tipo). Só lista e baixa.
+function ComprovantesFinanceiro({ T, token, versao }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  const [categoria, setCategoria] = useState("");
+  const [mes, setMes] = useState("");
+  const [baixando, setBaixando] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "comprovantes_listar", categoria, mes, limite: 50 }) })
+      .then(polarisJson)
+      .then((d) => { if (!vivo) return; if (d.ok) { setDados(d); setErro(""); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar os comprovantes."); } })
+      .catch((e) => { if (vivo) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); } });
+    return () => { vivo = false; };
+  }, [token, categoria, mes, versao]);
+  const baixar = async (it) => {
+    if (baixando) return;
+    setBaixando(it.id); setErro("");
+    try {
+      const resp = await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "comprovante_baixar", id: it.id }) });
+      const d = await polarisJson(resp);
+      if (!d.ok) { setErro(d.erro || d.error || "Não consegui baixar o comprovante."); }
+      else {
+        const bin = atob(d.conteudo_base64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+        const a = document.createElement("a");
+        a.href = url; a.download = d.nome; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      }
+    } catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+    setBaixando(null);
+  };
+  const chip = (ativo) => ({ background: "none", border: `1px solid ${ativo ? T.accent : T.border2}`, borderRadius: T.raio.pill, padding: "4px 11px", color: ativo ? T.accentTexto : T.muted, fontSize: T.tam.xs, cursor: "pointer" });
+  const tamanho = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB");
+  return (
+    <section aria-label="Comprovantes arquivados" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Comprovantes arquivados</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>PDFs que chegaram na caixa de entrada, guardados por mês e tipo (boleto, comprovante, nota fiscal). O agente só lê o e-mail: não apaga, não move e não marca nada. Rode "Rodar agora" no agente para arquivar os novos.</div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.sm, overflowWrap: "anywhere" }}>{erro}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && (
+        <>
+          <div role="group" aria-label="Filtrar comprovantes por tipo" style={{ display: "flex", gap: T.esp.xs, flexWrap: "wrap", marginBottom: T.esp.sm }}>
+            <button onClick={() => setCategoria("")} aria-pressed={categoria === ""} style={chip(categoria === "")}>Todos</button>
+            {Object.keys(dados.categorias).map((k) => <button key={k} onClick={() => setCategoria(k)} aria-pressed={categoria === k} style={chip(categoria === k)}>{dados.categorias[k]} · {dados.contagem[k] || 0}</button>)}
+          </div>
+          {dados.meses.length > 1 && (
+            <div role="group" aria-label="Filtrar comprovantes por mês" style={{ display: "flex", gap: T.esp.xs, flexWrap: "wrap", marginBottom: T.esp.sm }}>
+              <button onClick={() => setMes("")} aria-pressed={mes === ""} style={chip(mes === "")}>Todos os meses</button>
+              {dados.meses.map((m) => <button key={m} onClick={() => setMes(m)} aria-pressed={mes === m} style={chip(mes === m)}>{m}</button>)}
+            </div>
+          )}
+          {dados.itens.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs }}>{categoria || mes ? "Nada neste filtro." : "Nenhum comprovante arquivado ainda."}</div>}
+          {dados.itens.map((it) => (
+            <div key={it.id} style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px 14px", marginBottom: T.esp.sm, display: "flex", justifyContent: "space-between", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center" }}>
+              <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+                <div style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, overflowWrap: "anywhere" }}>{it.nome}</div>
+                <div style={{ fontSize: T.tam.xs, color: T.muted, overflowWrap: "anywhere" }}>{dados.categorias[it.categoria] || it.categoria} · {it.mes} · {tamanho(it.tamanho)}</div>
+                <div style={{ fontSize: T.tam.xs, color: T.faint, overflowWrap: "anywhere" }}>{it.de}{it.assunto ? " — " + it.assunto : ""}</div>
+              </div>
+              <button onClick={() => baixar(it)} disabled={baixando === it.id} aria-label={"Baixar " + it.nome} style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.text, fontSize: T.tam.xs, cursor: baixando === it.id ? "default" : "pointer", opacity: baixando === it.id ? 0.6 : 1 }}>{baixando === it.id ? "Baixando…" : "Baixar PDF"}</button>
+            </div>
+          ))}
+        </>
+      )}
+    </section>
+  );
+}
 function AgentesView({ T, token }) {
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState("");
@@ -15702,6 +15772,7 @@ function AgentesView({ T, token }) {
   const veDepartamento = (k) => !!dados && dados.departamentos.some((d) => d.chave === k);
   const veProducao = veDepartamento("producao");
   const veComunicacao = veDepartamento("comunicacao");
+  const veFinanceiro = veDepartamento("financeiro");
 
   const chamar = async (corpo) => {
     const resp = await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify(corpo) });
@@ -15911,6 +15982,7 @@ function AgentesView({ T, token }) {
           ))}
           {veComunicacao && <EstiloAgentes T={T} token={token} versao={versaoCaixa} />}
           {veComunicacao && <CaixaTriagem T={T} token={token} versao={versaoCaixa} onMudou={() => setVersaoCaixa((v) => v + 1)} />}
+          {veFinanceiro && <ComprovantesFinanceiro T={T} token={token} versao={versaoCaixa} />}
           <AtividadeAgentes T={T} token={token} versao={versaoCaixa} />
           {dados.acesso && dados.acesso.master && <PermissoesAgentes T={T} token={token} onMudou={() => setVersaoCaixa((v) => v + 1)} />}
         </>

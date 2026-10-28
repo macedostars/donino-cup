@@ -40,6 +40,16 @@ function tratar(sock, linha) {
       const uids = msgs.filter((x) => todos || !x.seen).map((x) => x.uid);
       return sock.write(`* SEARCH ${uids.join(' ')}\r\n${tag} OK SEARCH completed\r\n`);
     }
+    if (sub.toUpperCase() === 'FETCH' && /RFC822\.SIZE/.test(r.join(' '))) {
+      const lista = r[0].split(',').map((n) => parseInt(n, 10));
+      const linhas = lista.map((u, i) => { const x = msgs.find((y) => y.uid === u); return x ? `* ${i + 1} FETCH (UID ${u} RFC822.SIZE ${x.size || (x.raw ? x.raw.length : 1000)})\r\n` : ''; }).join('');
+      return sock.write(`${linhas}${tag} OK FETCH completed\r\n`);
+    }
+    if (sub.toUpperCase() === 'FETCH' && /BODY\.PEEK\[\]/.test(r.join(' '))) {
+      const x = msgs.find((y) => y.uid === parseInt(r[0], 10));
+      if (!x || !x.raw) return sock.write(`${tag} NO no such message\r\n`);
+      return sock.write(`* 1 FETCH (UID ${x.uid} BODY[] ${literal(x.raw)})\r\n${tag} OK FETCH completed\r\n`);
+    }
     if (sub.toUpperCase() === 'FETCH') {
       const uid = parseInt(r[0], 10);
       const x = msgs.find((y) => y.uid === uid);

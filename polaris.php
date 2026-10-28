@@ -1252,6 +1252,8 @@ $ACOES_NIVEL_MINIMO = [
     'rascunho_estilo_gerar' => 'admin',
     'estilo_ver' => 'admin',
     'estilo_esquecer' => 'master',
+    'comprovantes_listar' => 'admin',
+    'comprovante_baixar' => 'admin',
 ];
 // Guarda o padrão do código separado, ANTES de aplicar as reclassificações
 // da tela — a tela mostra "padrão" e "atual" lado a lado, e a validação de
@@ -9613,7 +9615,7 @@ const AGENTES_STATUS = ['planejado', 'ativo', 'pausado', 'erro'];
 const AGENTES_LOG_MAX = 50;
 // Ids dos agentes que já têm executor de verdade. Cada etapa de entrega
 // acrescenta o seu aqui; quem não está na lista fica "planejado".
-const AGENTES_COM_EXECUTOR = ['email-triagem', 'whatsapp-triagem', 'vigia-servicos', 'piloto-do-dia', 'rascunho-estilo'];
+const AGENTES_COM_EXECUTOR = ['email-triagem', 'whatsapp-triagem', 'vigia-servicos', 'piloto-do-dia', 'rascunho-estilo', 'arquivador-comprovantes'];
 function polaris_agentes_catalogo() {
     $a = function ($id, $nome, $dep, $tipo, $gatilho, $desc, $aprov = 'externas') {
         return ['id' => $id, 'nome' => $nome, 'departamento' => $dep, 'tipo' => $tipo, 'gatilho' => $gatilho,
@@ -10402,11 +10404,183 @@ function polaris_aprovacao_trocar_texto($id, $texto) {
     return $ok;
 }
 
+// ---------- Arquivador de comprovantes (etapa 5) ----------
+// Pega os PDFs que chegaram na caixa de entrada e guarda nas pastas do financeiro, por mês e
+// tipo. Só LÊ o e-mail (BODY.PEEK) e só grava dentro da pasta do financeiro: o caminho do
+// arquivo é montado aqui (mês, tipo, hash, nome saneado), nunca vem do e-mail nem do navegador.
+// O anexo é conteúdo de terceiros: só entra o que COMEÇA com %PDF-, e nada é aberto nem executado.
+if (!defined('FINANCEIRO_DIR')) define('FINANCEIRO_DIR', POLARIS_SECRETS_DIR . '/financeiro');
+if (!defined('COMPROVANTES_INDICE_FILE')) define('COMPROVANTES_INDICE_FILE', POLARIS_SECRETS_DIR . '/comprovantes-financeiro.json');
+const COMPROVANTES_CATEGORIAS = ['boleto' => 'Boletos', 'comprovante' => 'Comprovantes de pagamento', 'nota-fiscal' => 'Notas fiscais', 'outros' => 'Outros'];
+const COMPROVANTE_PDF_MAX = 8388608;      // 8 MB por PDF
+const COMPROVANTES_MENSAGENS_POR_RODADA = 50;
+const COMPROVANTES_POR_RODADA = 40;
+const COMPROVANTES_VISTOS_MAX = 2000;
+function polaris_comprovante_categoria($nomeArquivo, $assunto) {
+    $t = polaris_triagem_normalizar($nomeArquivo . ' ' . $assunto);
+    foreach (['nota-fiscal' => ['nota fiscal', 'nfe', 'nf-e', 'danfe', 'nfs', 'nota_fiscal', 'nota-fiscal'],
+              'boleto' => ['boleto', 'linha digitavel', 'vencimento', 'fatura'],
+              'comprovante' => ['comprovante', 'pix', 'transferencia', 'pagamento efetuado', 'recibo', 'ted', 'doc ']] as $cat => $palavras)
+        foreach ($palavras as $w) if (strpos($t, $w) !== false) return $cat;
+    return 'outros';
+}
+function polaris_comprovante_nome_seguro($nome) {
+    $n = basename(str_replace('\\', '/', (string) $nome));
+    $n = preg_replace('/\.pdf$/i', '', $n);
+    $n = preg_replace('/[^A-Za-z0-9._-]+/', '_', iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $n) ?: $n);
+    $n = trim(preg_replace('/\.{2,}/', '.', $n), '._-');
+    return mb_substr($n === '' ? 'documento' : $n, 0, 80) . '.pdf';
+}
+// Cabeçalhos de uma parte MIME: [chave minúscula => valor desdobrado], e o corpo.
+function polaris_mime_partir($raw) {
+    $raw = (string) $raw;
+    $pos = preg_match('/\r?\n\r?\n/', $raw, $m, PREG_OFFSET_CAPTURE) ? $m[0][1] : strlen($raw);
+    $cab = substr($raw, 0, $pos);
+    $corpo = substr($raw, $pos + (isset($m[0]) ? strlen($m[0][0]) : 0));
+    $h = [];
+    foreach (explode("\n", preg_replace('/\r?\n[ \t]+/', ' ', $cab)) as $l) if (preg_match('/^([A-Za-z0-9-]+):\s*(.*)$/', rtrim($l, "\r"), $x)) $h[strtolower($x[1])] = $x[2];
+    return [$h, $corpo];
+}
+function polaris_mime_param($valor, $nome) {
+    if (preg_match('/(?:^|;)\s*' . preg_quote($nome, '/') . '\*\s*=\s*[^\']*\'[^\']*\'([^;]*)/i', $valor, $m)) return rawurldecode(trim($m[1], '" '));
+    if (preg_match('/(?:^|;)\s*' . preg_quote($nome, '/') . '\s*=\s*("([^"]*)"|[^;]*)/i', $valor, $m)) return polaris_imap_decodificar_cabecalho(trim($m[2] !== '' ? $m[2] : trim($m[1], '" ')));
+    return '';
+}
+// Percorre a mensagem e devolve os PDFs: [['nome' => ..., 'dados' => bytes]]. Limites de profundidade e de partes.
+function polaris_mime_pdfs($raw, $nivel = 0, &$partes = 0) {
+    if ($nivel > 5 || $partes > 60) return [];
+    $partes++;
+    [$h, $corpo] = polaris_mime_partir($raw);
+    $tipo = strtolower(trim(explode(';', $h['content-type'] ?? 'text/plain')[0]));
+    if (strpos($tipo, 'multipart/') === 0) {
+        $b = polaris_mime_param($h['content-type'] ?? '', 'boundary');
+        if ($b === '') return [];
+        $out = [];
+        foreach (preg_split('/\r?\n--' . preg_quote($b, '/') . '(?:--)?[ \t]*\r?\n?/', "\n" . $corpo) as $i => $p) {
+            if ($i === 0 || trim($p) === '') continue;
+            foreach (polaris_mime_pdfs($p, $nivel + 1, $partes) as $a) $out[] = $a;
+        }
+        return $out;
+    }
+    $nome = polaris_mime_param($h['content-disposition'] ?? '', 'filename') ?: polaris_mime_param($h['content-type'] ?? '', 'name');
+    $ehPdf = $tipo === 'application/pdf' || (in_array($tipo, ['application/octet-stream', 'application/x-pdf'], true) && preg_match('/\.pdf$/i', $nome));
+    if (!$ehPdf) return [];
+    $cod = strtolower(trim($h['content-transfer-encoding'] ?? '7bit'));
+    $dados = $cod === 'base64' ? base64_decode(preg_replace('/\s+/', '', $corpo), true) : ($cod === 'quoted-printable' ? quoted_printable_decode($corpo) : $corpo);
+    if (!is_string($dados) || strncmp($dados, '%PDF-', 5) !== 0 || strlen($dados) > COMPROVANTE_PDF_MAX) return [];
+    return [['nome' => $nome !== '' ? $nome : 'documento.pdf', 'dados' => $dados]];
+}
+// Lê as mensagens recentes da caixa de entrada SEM marcar nada e devolve as que têm PDF.
+function polaris_imap_buscar_pdfs($email, $senha, $limite, array $jaVistos) {
+    $host = defined('POLARIS_IMAP_HOST') ? POLARIS_IMAP_HOST : 'imap.gmail.com';
+    $porta = defined('POLARIS_IMAP_PORT') ? (int) POLARIS_IMAP_PORT : 993;
+    $ssl = defined('POLARIS_IMAP_SSL') ? (bool) POLARIS_IMAP_SSL : true;
+    $con = @stream_socket_client(($ssl ? 'ssl://' : 'tcp://') . $host . ':' . $porta, $en, $es, 10);
+    if (!$con) return ['ok' => false, 'erro' => "Não conectou em {$host}:{$porta}.", 'mensagens' => []];
+    stream_set_timeout($con, 30);
+    $n = 0;
+    $cmd = function ($c) use ($con, &$n) { $n++; $tag = 'A' . $n; fwrite($con, $tag . ' ' . $c . "\r\n"); return polaris_imap_ler_resposta($con, $tag); };
+    fgets($con, 8192);
+    [$okLogin] = $cmd('LOGIN ' . polaris_imap_aspas($email) . ' ' . polaris_imap_aspas(str_replace(' ', '', $senha)));
+    if (!$okLogin) { @fclose($con); return ['ok' => false, 'erro' => 'O IMAP recusou o login (a senha de app pode ter mudado ou expirado).', 'mensagens' => []]; }
+    [$okSel] = $cmd('EXAMINE INBOX');
+    if (!$okSel) { @fclose($con); return ['ok' => false, 'erro' => 'Não consegui abrir a caixa de entrada.', 'mensagens' => []]; }
+    [, $busca] = $cmd('UID SEARCH ALL');
+    $uids = [];
+    if (preg_match('/^\* SEARCH ([\d ]+)\r?$/m', $busca, $m)) $uids = array_map('intval', preg_split('/\s+/', trim($m[1])));
+    $uids = array_slice($uids, -max(1, (int) $limite));
+    // Tamanho antes de baixar: não puxa mensagem gigante.
+    $tamanhos = [];
+    if ($uids) {
+        [, $rt] = $cmd('UID FETCH ' . implode(',', $uids) . ' (RFC822.SIZE)');
+        if (preg_match_all('/UID (\d+) RFC822\.SIZE (\d+)|RFC822\.SIZE (\d+) UID (\d+)/', $rt, $ms, PREG_SET_ORDER)) foreach ($ms as $x) $tamanhos[(int) ($x[1] !== '' ? $x[1] : $x[4])] = (int) ($x[2] !== '' ? $x[2] : $x[3]);
+    }
+    $mensagens = [];
+    foreach ($uids as $uid) {
+        if (isset($tamanhos[$uid]) && $tamanhos[$uid] > COMPROVANTE_PDF_MAX * 2) continue;
+        // Primeiro só o Message-ID (poucos bytes): o que já foi visto não é baixado de novo.
+        [$okH, $rH] = $cmd("UID FETCH {$uid} (BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])");
+        if (!$okH || !preg_match('/\{(\d+)\}\r?\n/', $rH, $mh, PREG_OFFSET_CAPTURE)) continue;
+        [$hh] = polaris_mime_partir(substr($rH, $mh[0][1] + strlen($mh[0][0]), (int) $mh[1][0]));
+        $mid = trim($hh['message-id'] ?? '') ?: 'uid:' . $uid;
+        if (in_array($mid, $jaVistos, true)) continue;
+        [$ok, $r] = $cmd("UID FETCH {$uid} (BODY.PEEK[])");
+        if (!$ok || !preg_match('/\{(\d+)\}\r?\n/', $r, $mm, PREG_OFFSET_CAPTURE)) continue;
+        $raw = substr($r, $mm[0][1] + strlen($mm[0][0]), (int) $mm[1][0]);
+        [$h] = polaris_mime_partir($raw);
+        $mensagens[] = ['message_id' => $mid, 'de' => polaris_imap_decodificar_cabecalho($h['from'] ?? ''), 'assunto' => polaris_imap_decodificar_cabecalho($h['subject'] ?? ''),
+                        'data' => $h['date'] ?? '', 'pdfs' => polaris_mime_pdfs($raw)];
+    }
+    $cmd('LOGOUT');
+    @fclose($con);
+    return ['ok' => true, 'erro' => null, 'mensagens' => $mensagens];
+}
+function polaris_comprovantes_ler() {
+    [, $d] = polaris_json_transacao(COMPROVANTES_INDICE_FILE, function ($x) { return [null, $x]; }, []);
+    $d = is_array($d) ? $d : [];
+    return $d + ['itens' => [], 'vistos' => []];
+}
+// Grava o PDF e o índice. [novo?]. Duplicata (mesmo conteúdo) não grava de novo.
+function polaris_comprovante_guardar(array $msg, array $pdf) {
+    $sha = sha1($pdf['dados']);
+    $id = substr($sha, 0, 12);
+    if (isset(polaris_comprovantes_ler()['itens'][$id])) return false;
+    $ts = strtotime($msg['data']) ?: time();
+    $mes = date('Y-m', $ts);
+    $nome = polaris_comprovante_nome_seguro($pdf['nome']);
+    $cat = polaris_comprovante_categoria($pdf['nome'], $msg['assunto']);
+    $rel = "{$mes}/{$cat}/{$id}-{$nome}";
+    $dir = FINANCEIRO_DIR . "/{$mes}/{$cat}";
+    if (!is_dir($dir) && !@mkdir($dir, 0750, true)) return false;
+    $arq = FINANCEIRO_DIR . '/' . $rel;
+    if (@file_put_contents($arq, $pdf['dados'], LOCK_EX) === false) return false;
+    @chmod($arq, 0640);
+    polaris_json_transacao(COMPROVANTES_INDICE_FILE, function ($d) use ($id, $msg, $nome, $cat, $mes, $rel, $pdf, $ts) {
+        $d = is_array($d) ? $d : [];
+        $d += ['itens' => [], 'vistos' => []];
+        $d['itens'][$id] = ['id' => $id, 'nome' => $nome, 'categoria' => $cat, 'mes' => $mes, 'arquivo' => $rel, 'tamanho' => strlen($pdf['dados']),
+                            'de' => mb_substr($msg['de'], 0, 120), 'assunto' => mb_substr($msg['assunto'], 0, 160), 'recebido_em' => date('c', $ts), 'arquivado_em' => date('c')];
+        return [$d, null];
+    }, null);
+    return true;
+}
+function polaris_agente_exec_arquivador_comprovantes() {
+    $dono = polaris_agentes_dono();
+    if ($dono === '') return ['ok' => false, 'resumo' => 'Defina POLARIS_AGENTES_DONO no config.php (o slug de quem tem o Gmail conectado).'];
+    $cred = polaris_ler_conectores_pessoais()[$dono]['gmail'] ?? null;
+    if (!$cred || empty($cred['email']) || empty($cred['app_password'])) return ['ok' => false, 'resumo' => "Gmail não conectado para {$dono} (Conectores → Gmail)."];
+    $r = polaris_imap_buscar_pdfs($cred['email'], $cred['app_password'], COMPROVANTES_MENSAGENS_POR_RODADA, polaris_comprovantes_ler()['vistos']);
+    if (!$r['ok']) return ['ok' => false, 'resumo' => $r['erro']];
+    $novos = 0; $repetidos = 0; $lidas = 0; $limite = false; $porCat = [];
+    $vistosAgora = [];
+    foreach ($r['mensagens'] as $m) {
+        $lidas++;
+        $todosGuardados = true;
+        foreach ($m['pdfs'] as $pdf) {
+            if ($novos >= COMPROVANTES_POR_RODADA) { $limite = true; $todosGuardados = false; break; }
+            if (polaris_comprovante_guardar($m, $pdf)) { $novos++; $c = polaris_comprovante_categoria($pdf['nome'], $m['assunto']); $porCat[$c] = ($porCat[$c] ?? 0) + 1; }
+            else $repetidos++;
+        }
+        // Só "vê" a mensagem quando todos os PDFs dela foram tratados (a que ficou pela metade volta na próxima rodada).
+        if ($todosGuardados) $vistosAgora[] = $m['message_id'];
+    }
+    polaris_json_transacao(COMPROVANTES_INDICE_FILE, function ($d) use ($vistosAgora) {
+        $d = is_array($d) ? $d : [];
+        $d += ['itens' => [], 'vistos' => []];
+        $d['vistos'] = array_slice(array_values(array_unique(array_merge($d['vistos'], $vistosAgora))), -COMPROVANTES_VISTOS_MAX);
+        return [$d, null];
+    }, null);
+    if ($novos === 0 && $repetidos === 0) return ['ok' => true, 'resumo' => 'Nenhum PDF novo na caixa de entrada.'];
+    $partes = [];
+    foreach ($porCat as $c => $q) $partes[] = $q . ' ' . mb_strtolower(COMPROVANTES_CATEGORIAS[$c]);
+    return ['ok' => true, 'resumo' => "{$novos} PDF(s) arquivado(s)" . ($partes ? ' (' . implode(', ', $partes) . ')' : '') . ($repetidos ? ", {$repetidos} já estavam arquivados" : '') . ($limite ? '. Há mais: rode de novo.' : '.')];
+}
+
 // ---------- Motor: quem está vencido roda ----------
 function polaris_agentes_executores() {
     return ['email-triagem' => 'polaris_agente_exec_email_triagem', 'whatsapp-triagem' => 'polaris_agente_exec_whatsapp_triagem',
             'vigia-servicos' => 'polaris_agente_exec_vigia_servicos', 'piloto-do-dia' => 'polaris_agente_exec_piloto_do_dia',
-            'rascunho-estilo' => 'polaris_agente_exec_rascunho_estilo'];
+            'rascunho-estilo' => 'polaris_agente_exec_rascunho_estilo', 'arquivador-comprovantes' => 'polaris_agente_exec_arquivador_comprovantes'];
 }
 // Vencido = ativo (ou com erro: tenta de novo no próximo intervalo), proativo, e passou o
 // intervalo (ou o horário diário) desde a última TENTATIVA. 30 s de folga: o cron roda por minuto.
@@ -10626,6 +10800,35 @@ if ($acaoSolicitada === 'estilo_esquecer') {
     }, null);
     polaris_registrar_auditoria($currentUserSlug, 'estilo_esquecer', "{$n} exemplo(s) de estilo apagado(s)");
     echo json_encode(['ok' => true, 'apagados' => $n]);
+    exit;
+}
+
+if ($acaoSolicitada === 'comprovantes_listar') {
+    $acessoC = polaris_agentes_acesso($currentUserSlug, $currentUserIsMasterAdmin);
+    if (!in_array('financeiro', $acessoC['deps'], true)) { echo json_encode(['ok' => false, 'erro' => AGENTES_SEM_PERMISSAO]); exit; }
+    $cat = (string) ($body['categoria'] ?? '');
+    $mes = (string) ($body['mes'] ?? '');
+    $limite = max(1, min(200, (int) ($body['limite'] ?? 50)));
+    $todos = array_values(polaris_comprovantes_ler()['itens']);
+    usort($todos, fn($a, $b) => strcmp($b['recebido_em'], $a['recebido_em']));
+    $meses = array_values(array_unique(array_column($todos, 'mes')));
+    $contagem = [];
+    foreach ($todos as $it) $contagem[$it['categoria']] = ($contagem[$it['categoria']] ?? 0) + 1;
+    $itens = array_values(array_filter($todos, fn($it) => ($cat === '' || $it['categoria'] === $cat) && ($mes === '' || $it['mes'] === $mes)));
+    echo json_encode(['ok' => true, 'itens' => array_map(fn($it) => array_diff_key($it, ['arquivo' => 1]), array_slice($itens, 0, $limite)),
+                      'contagem' => $contagem, 'meses' => $meses, 'categorias' => COMPROVANTES_CATEGORIAS]);
+    exit;
+}
+if ($acaoSolicitada === 'comprovante_baixar') {
+    $acessoC = polaris_agentes_acesso($currentUserSlug, $currentUserIsMasterAdmin);
+    if (!in_array('financeiro', $acessoC['deps'], true)) { echo json_encode(['ok' => false, 'erro' => AGENTES_SEM_PERMISSAO]); exit; }
+    // O caminho sai do ÍNDICE (montado pelo servidor ao arquivar), nunca do que o navegador mandou.
+    $it = polaris_comprovantes_ler()['itens'][(string) ($body['id'] ?? '')] ?? null;
+    $base = realpath(FINANCEIRO_DIR);
+    $arq = $it && $base ? realpath(FINANCEIRO_DIR . '/' . $it['arquivo']) : false;
+    if (!$it || !$arq || strpos($arq, $base . DIRECTORY_SEPARATOR) !== 0 || !is_file($arq)) { echo json_encode(['ok' => false, 'erro' => 'Comprovante não encontrado.']); exit; }
+    polaris_registrar_auditoria($currentUserSlug, 'comprovante_baixar', "comprovante {$it['id']} ({$it['categoria']}, {$it['mes']})");
+    echo json_encode(['ok' => true, 'nome' => $it['nome'], 'conteudo_base64' => base64_encode(file_get_contents($arq))]);
     exit;
 }
 
