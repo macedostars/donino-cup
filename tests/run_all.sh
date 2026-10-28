@@ -155,6 +155,8 @@ rodar "Arquivador de comprovantes" tests/agentes_comprovantes_test.sh
 rodar "Comprovantes na Central" tests/agentes_comprovantes_tela_test.sh
 rodar "Livro de lançamentos e fechamento mensal" tests/agentes_fechamento_test.sh
 rodar "Fechamento mensal na Central" tests/agentes_fechamento_tela_test.sh
+rodar "Analisador de ganchos e funil" tests/agentes_funil_test.sh
+rodar "Ganchos e funil na Central" tests/agentes_funil_tela_test.sh
 
 echo ""
 echo "================= RESUMO ================="
