@@ -132,6 +132,8 @@ const CONTEUDO = [
   ['cookies.js',                       'cookies.js',                       'raiz do site'],
   ['.htaccess',                        'htaccess.txt',                     'raiz E 3.0, renomeado'],
 ];
+// O guia dos agentes (LEIA-AGENTES.md) NAO vai no pacote: nenhum .md sai no zip (regra que nasceu de uma
+// chave que vazou num .md servido pelo Apache; tests/openwa_test.sh a guarda). Ele e entregue AO LADO do zip.
 
 // --- O que NÃO vai (pesado demais) e portanto tem que já estar lá ---
 // Vira checklist no LEIA. Declarar aqui é uma decisão consciente; não
@@ -490,6 +492,22 @@ for (const [origem, dentroDoPacote] of CONTEUDO) {
   }
 })();
 
+// As constantes que o LEIA manda preencher para ligar os agentes. A lista do roteiro e escrita a mao;
+// esta conferencia garante que ela nao cita constante que o exemplo de config nao descreve.
+const CONSTANTES_DOS_AGENTES = [
+  'POLARIS_AGENTES_DONO', 'POLARIS_IMAP_HOST', 'POLARIS_IMAP_PORT', 'POLARIS_IMAP_SSL', 'POLARIS_IMAP_PASTA_ENVIADOS',
+  'WHATSAPP_APP_SECRET', 'WHATSAPP_API_BASE', 'POLARIS_TRIAGEM_REGRAS', 'POLARIS_VIGIA_SERVICOS',
+  'POLARIS_AGENTES_LLM_BASE', 'POLARIS_RADAR_CONCORRENTES', 'POLARIS_AGENDA_ICS_URL', 'POLARIS_AGENDA_FUSO',
+];
+(function conferirConstantesDosAgentes() {
+  const caminhoExemplo = path.join(RAIZ, EXEMPLO_CONFIG);
+  if (!fs.existsSync(caminhoExemplo)) return;
+  const exemplo = fs.readFileSync(caminhoExemplo, 'utf8');
+  for (const c of CONSTANTES_DOS_AGENTES) {
+    if (!exemplo.includes(`'${c}'`)) erros.push(`o roteiro dos agentes manda preencher ${c}, mas ${EXEMPLO_CONFIG} nao a descreve`);
+  }
+})();
+
 if (erros.length) {
   console.error('MONTAGEM RECUSADA:\n  ' + erros.join('\n  '));
   process.exit(1);
@@ -671,6 +689,27 @@ leia.push('e o erro nao aparece no upload — aparece na cara do usuario.');
 leia.push('');
 for (const d of declarados) leia.push(`- [ ] \`${d}\``);
 leia.push('');
+leia.push('## 3b. Os agentes (novo neste pacote)');
+leia.push('');
+leia.push('O pacote traz o painel **Central → Agentes** e 11 agentes. **Todos nascem PAUSADOS** e');
+leia.push('nenhum envia mensagem sozinho: tudo que sairia para fora (WhatsApp, e-mail) passa pela');
+leia.push('fila de **Aprovacoes**, que so quem tem permissao aprova. Ligar um agente e uma decisao sua,');
+leia.push('um de cada vez, depois de preencher o que ele pede no `config.php`.');
+leia.push('');
+leia.push('Constantes novas do `config.php` (todas opcionais; sem elas o agente diz o que falta, em vez de');
+leia.push('falhar em silencio). Estao todas descritas no `config.php.example`:');
+leia.push('');
+leia.push(CONSTANTES_DOS_AGENTES.map((c) => `\`${c}\``).join(', ') + '.');
+leia.push('');
+leia.push('O guia completo (o que cada agente le, os limites e o que NAO foi validado) esta em');
+leia.push('`LEIA-AGENTES.md`, que vem AO LADO do zip e nao dentro dele (nenhum .md sai no pacote, de');
+leia.push('proposito). Dois cuidados antes de ligar qualquer coisa:');
+leia.push('');
+leia.push('- `polaris-secrets/` tem que estar **fora** de `public_html`. E la que ficam os PDFs do');
+leia.push('  financeiro, o livro de lancamentos, as anotacoes de reunioes e o briefing da agenda.');
+leia.push('- Nada foi testado contra Gmail, WhatsApp/Meta, Google Agenda ou Anthropic reais (so contra');
+leia.push('  servidores falsos). Ligue um agente por vez e acompanhe o log dele no painel.');
+leia.push('');
 leia.push('## 4. Conferencia, um teste por vez');
 leia.push('');
 leia.push('Cada item e uma coisa so, com um resultado observavel. Se um falhar,');
@@ -692,6 +731,10 @@ const passos = [
   ['O atalho do master', 'Abra `SEU-SITE/master/`.', 'Redireciona. Antes deste pacote dava 404 nesta linha do projeto.'],
   ['O nucleo nao trava', 'Entre e abra a Chamada com o Polaris.', 'A capa de abertura sai sozinha. Se o video nao carregar, ela sai em 8 segundos assim mesmo — o que nao pode e a capa ficar para sempre.'],
   ['Nada estourou na largura', 'Abra o app no celular, retrato.', 'Nenhuma barra de rolagem horizontal, e da pra acertar todos os botoes com o dedo.'],
+  ['Os agentes aparecem, todos pausados', 'Entre com o token MASTER, abra a Central (`SEU-SITE/index.html?master=1`) e va em Agentes.', 'Aparecem 11 agentes em 6 departamentos, todos com status "Pausado" (nenhum "Ativo" por conta propria) e nenhum com erro. Os cartoes do Piloto do dia e do Vigia ficam no topo.'],
+  ['Um agente roda sem enviar nada', 'Em Agentes, no cartao do Piloto do dia, clique em "Rodar agora".', 'O resumo das ultimas 24 h aparece em segundos. Nada foi enviado a ninguem: nenhum agente envia mensagem sem passar pela fila de Aprovacoes.'],
+  ['A permissao por departamento vale', 'Com um admin que NAO e Master e ainda sem liberacao, abra Agentes.', 'Recusa com "Voce nao tem permissao para os agentes. Peca ao Master." Depois de liberar um departamento em Permissoes (so o Master mexe), aparecem so os agentes daquele departamento.'],
+  ['A pasta de dados dos agentes nao e publica', 'No gerenciador de arquivos, confira onde esta `polaris-secrets/`.', 'Fora de `public_html`. Nenhum dos arquivos de la (financeiro/, financeiro-lancamentos.json, reunioes.json, agenda-briefing.json, caixa-triagem.json) pode abrir por URL.'],
 ];
 passos.forEach(([titulo, comoTestar, oQueEsperar], i) => {
   leia.push(`### ${i + 1}. ${titulo}`);
@@ -708,6 +751,9 @@ leia.push('  pacote, de proposito. Chave de Mercado Pago, senha de app do Gmail 
 leia.push('  afins se escrevem direto nele, no servidor.');
 leia.push('- **O primeiro pagamento de verdade.** Nada aqui prova que a cobranca');
 leia.push('  fecha ponta a ponta; so uma compra real prova.');
+leia.push('- **Os agentes contra servicos reais.** Gmail (leitura IMAP), WhatsApp/Meta, Google Agenda e a');
+leia.push('  IA da Anthropic so foram exercitados contra servidores falsos; a qualidade dos textos que a');
+leia.push('  IA gera (rascunhos, resumos de reuniao) nao foi avaliada. Veja `LEIA-AGENTES.md`.');
 leia.push('- **Os servicos Node** (Live Location e Jogos). Eles nao sobem por');
 leia.push('  cPanel — rodam a parte e tem roteiro proprio, no LEIA-LIVE-LOCATION.md.');
 leia.push('');
