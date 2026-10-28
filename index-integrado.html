@@ -5668,30 +5668,39 @@ function GestaoAdminsView({ T, token }) {
     setCriando(false);
   };
 
+  // Renovar, revogar e restaurar falavam com o servidor e engoliam a
+  // resposta: se o servidor recusava (token sem permissão, admin que não
+  // existe mais) ou estava fora do ar, a lista recarregava igual e a
+  // pessoa achava que tinha dado certo. Agora a recusa aparece na tela.
+  const executarAcao = async (corpo, mensagemPadrao) => {
+    try {
+      const resp = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify(corpo),
+      });
+      const data = await polarisJson(resp);
+      if (!data.ok) { setErro(data.erro || mensagemPadrao); return false; }
+      setErro("");
+      return true;
+    } catch (e) {
+      setErro(e && e.message ? e.message : "Falha ao falar com o servidor.");
+      return false;
+    }
+  };
+
   const renovar = async (slug) => {
     const dias = prompt("Renovar por quantos dias?", "90");
     if (!dias) return;
     setProcessando(slug);
-    try {
-      await fetch(POLARIS_API_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ acao: "master_renovar_admin", slug, validade_dias: Number(dias) || 90 }),
-      });
-    } catch (e) {}
+    await executarAcao({ acao: "master_renovar_admin", slug, validade_dias: Number(dias) || 90 }, "Não consegui renovar esse admin.");
     setProcessando(null);
     carregar();
   };
 
   const revogar = async (slug) => {
     setProcessando(slug);
-    try {
-      await fetch(POLARIS_API_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ acao: "master_revogar_admin", slug }),
-      });
-    } catch (e) {}
+    await executarAcao({ acao: "master_revogar_admin", slug }, "Não consegui revogar esse admin.");
     setConfirmandoRevogar(null);
     setProcessando(null);
     carregar();
@@ -5701,13 +5710,7 @@ function GestaoAdminsView({ T, token }) {
   // um token novo. Reverte exatamente o que revogar() fez.
   const restaurar = async (slug) => {
     setProcessando(slug);
-    try {
-      await fetch(POLARIS_API_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ acao: "master_restaurar_admin", slug }),
-      });
-    } catch (e) {}
+    await executarAcao({ acao: "master_restaurar_admin", slug }, "Não consegui restaurar esse admin.");
     setProcessando(null);
     carregar();
   };
@@ -6131,16 +6134,24 @@ function GestaoPerfisSecretosView({ T, token }) {
 
   const apagar = async (slug) => {
     setProcessando(slug);
+    // Antes a resposta era descartada: perfil que o servidor se recusou a
+    // apagar sumia da tela do mesmo jeito que o apagado de verdade.
+    let apagou = false;
     try {
-      await fetch(POLARIS_API_URL, {
+      const resp = await fetch(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "apagar_perfil_secreto", slug }),
       });
-    } catch (e) {}
+      const data = await polarisJson(resp);
+      if (data.ok) { apagou = true; setErro(""); }
+      else setErro(data.erro || "Não consegui apagar esse perfil.");
+    } catch (e) {
+      setErro(e && e.message ? e.message : "Falha ao falar com o servidor.");
+    }
     setConfirmandoApagar(null);
     setProcessando(null);
-    if (perfilAberto === slug) { setPerfilAberto(null); setConteudoAberto(null); }
+    if (apagou && perfilAberto === slug) { setPerfilAberto(null); setConteudoAberto(null); }
     carregar();
   };
 

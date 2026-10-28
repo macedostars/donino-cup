@@ -68,6 +68,7 @@ rodar "Painel de Ações do Master"    tests/painel_acoes_test.sh
 rodar "Reclassificar Ações"           tests/niveis_acao_test.sh
 rodar "Exclusão de conta"                tests/exclusao_conta_test.sh
 rodar "Gestão de Perfis Secretos"       tests/perfis_secretos_test.sh
+rodar "Erro engolido em Admins e Perfil Secreto" tests/erro_engolido_test.sh
 rodar "Contrato tela <-> backend"      tests/tela_backend_test.sh
 rodar "Busca de comando e Guia"        tests/busca_guia_test.sh
 rodar "Concorrência no caminho de dinheiro" tests/concorrencia_dinheiro_test.sh
