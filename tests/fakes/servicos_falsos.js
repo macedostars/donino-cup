@@ -1,0 +1,29 @@
+// Serviços FALSOS para os testes do vigia e do piloto do dia: uma loja
+// WooCommerce, o servidor de câmeras (Stars Polaris/VMS), e dois endpoints
+// simples para Make.com e Bling. O estado vem de um arquivo JSON relido a cada
+// pedido, então o teste liga e desliga serviços sem reiniciar nada.
+//
+// Uso: node servicos_falsos.js <porta> <estado.json> <log.txt>
+//   estado: { woo: 200|500|401, cameras: [true,false,...] | null (=derrubado, 503),
+//             make: 200, bling: 401 }
+const http = require('http');
+const fs = require('fs');
+const [porta, arqEstado, arqLog] = process.argv.slice(2);
+const estado = () => JSON.parse(fs.readFileSync(arqEstado, 'utf8'));
+const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x');
+  fs.appendFileSync(arqLog, `${req.method} ${u.pathname}\n`);
+  const e = estado();
+  if (u.pathname === '/wp-json/wc/v3/products') return json(res, e.woo, e.woo === 200 ? [] : { message: 'erro de teste' });
+  if (u.pathname === '/wp-json/wc/v3/orders') {
+    if (e.woo !== 200) return json(res, e.woo, { message: 'erro de teste' });
+    const h = (hrs) => new Date(Date.now() - hrs * 3600e3).toISOString();
+    return json(res, 200, (e.pedidos_woo || []).map((p, i) => ({ id: 100 + i, number: String(100 + i), status: p.status, total: '99.90', currency: 'BRL', date_created: h(p.horas), billing: { email: 'c@x.com' } })));
+  }
+  if (u.pathname === '/auth/login' && req.method === 'POST') return e.cameras === null ? json(res, 503, {}) : json(res, 200, { token: 'token-falso' });
+  if (u.pathname === '/cameras') return e.cameras === null ? json(res, 503, {}) : json(res, 200, e.cameras.map((a, i) => ({ id: i + 1, active: a })));
+  if (u.pathname === '/make') return json(res, e.make, { ok: true });
+  if (u.pathname === '/bling') return json(res, e.bling, { ok: true });
+  json(res, 404, {});
+}).listen(parseInt(porta, 10), '127.0.0.1', () => console.log('pronto'));

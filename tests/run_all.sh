@@ -144,6 +144,9 @@ rodar "Registro de agentes" tests/agentes_registro_test.sh
 rodar "Agente de e-mail: triagem" tests/agentes_triagem_email_test.sh
 rodar "Agente de WhatsApp: triagem" tests/agentes_triagem_whatsapp_test.sh
 rodar "Caixa de triagem na Central" tests/agentes_triagem_tela_test.sh
+rodar "Vigia de serviços e Piloto do dia" tests/agentes_piloto_vigia_test.sh
+rodar "Piloto do dia com banco" tests/agentes_piloto_db_test.sh
+rodar "Piloto e Vigia na Central" tests/agentes_piloto_vigia_tela_test.sh
 
 echo ""
 echo "================= RESUMO ================="

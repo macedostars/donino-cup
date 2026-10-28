@@ -1242,6 +1242,8 @@ $ACOES_NIVEL_MINIMO = [
     'agentes_executar' => 'master',
     'agentes_executar_vencidos' => 'master',
     'triagem_listar' => 'master',
+    'vigia_ver' => 'master',
+    'piloto_ver' => 'master',
 ];
 // Guarda o padrão do código separado, ANTES de aplicar as reclassificações
 // da tela — a tela mostra "padrão" e "atual" lado a lado, e a validação de
@@ -9603,7 +9605,7 @@ const AGENTES_STATUS = ['planejado', 'ativo', 'pausado', 'erro'];
 const AGENTES_LOG_MAX = 50;
 // Ids dos agentes que já têm executor de verdade. Cada etapa de entrega
 // acrescenta o seu aqui; quem não está na lista fica "planejado".
-const AGENTES_COM_EXECUTOR = ['email-triagem', 'whatsapp-triagem'];
+const AGENTES_COM_EXECUTOR = ['email-triagem', 'whatsapp-triagem', 'vigia-servicos', 'piloto-do-dia'];
 function polaris_agentes_catalogo() {
     $a = function ($id, $nome, $dep, $tipo, $gatilho, $desc, $aprov = 'externas') {
         return ['id' => $id, 'nome' => $nome, 'departamento' => $dep, 'tipo' => $tipo, 'gatilho' => $gatilho,
@@ -9951,9 +9953,187 @@ function polaris_agente_exec_whatsapp_triagem() {
     return ['ok' => true, 'resumo' => count($itens) . ' mensagens novas: ' . polaris_triagem_resumo_categorias($itens) . ". {$comRasc} rascunho(s) aguardando aprovação."];
 }
 
+// ---------- Aviso ao Master (mural de notificações, só para Master) ----------
+function polaris_agentes_notificar_master($titulo, $mensagem, $tipo, $origem) {
+    $todas = polaris_ler_notificacoes();
+    $todas[] = ['id' => uniqid(), 'titulo' => $titulo, 'mensagem' => $mensagem, 'tipo' => $tipo,
+                'somente_master' => true, 'origem' => $origem, 'ts' => time(), 'lida_por' => []];
+    polaris_salvar_notificacoes($todas);
+}
+
+// ---------- Vigia de serviços (etapa 3) ----------
+// Sonda cada serviço e avisa o Master QUANDO MUDA o estado (caiu / voltou), não a
+// cada checagem. Só anuncia depois de 2 falhas seguidas (uma falha solta é rede).
+// Make.com e Bling NÃO têm integração no código: entram por URL em
+// POLARIS_VIGIA_SERVICOS; sem ela aparecem "não configurado", nunca "no ar".
+if (!defined('VIGIA_SERVICOS_FILE')) define('VIGIA_SERVICOS_FILE', POLARIS_SECRETS_DIR . '/vigia-servicos.json');
+const VIGIA_NOMES = ['woocommerce' => 'Loja WooCommerce', 'cftv' => 'Câmeras/CFTV', 'make' => 'Make.com', 'bling' => 'Bling'];
+const VIGIA_FALHAS_PARA_AVISAR = 2;
+function polaris_vigia_carregar_conectores() {
+    if (!function_exists('polaris_woo_get')) {
+        if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+        require_once __DIR__ . '/conectores.php';
+    }
+}
+function polaris_vigia_sondar_http($url, array $aceita) {
+    $t0 = microtime(true);
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 8, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_USERAGENT => 'Polaris-Vigia/1.0']);
+    $r = curl_exec($ch);
+    $http = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $erro = curl_error($ch);
+    curl_close($ch);
+    $ms = (int) round((microtime(true) - $t0) * 1000);
+    if ($r === false) return ['estado' => 'fora', 'detalhe' => 'Sem resposta: ' . ($erro !== '' ? $erro : 'falha de conexão'), 'ms' => $ms];
+    if (in_array($http, $aceita, true)) return ['estado' => 'ok', 'detalhe' => "Respondeu HTTP {$http}", 'ms' => $ms];
+    return ['estado' => 'fora', 'detalhe' => "Respondeu HTTP {$http}", 'ms' => $ms];
+}
+// Devolve ['estado' => ok|degradado|fora|nao_configurado, 'detalhe' => texto, 'ms' => int]
+function polaris_vigia_sondar($id) {
+    $t0 = microtime(true);
+    $ms = fn() => (int) round((microtime(true) - $t0) * 1000);
+    if ($id === 'woocommerce') {
+        polaris_vigia_carregar_conectores();
+        if (!polaris_woo_configurado()) return ['estado' => 'nao_configurado', 'detalhe' => 'WOO_URL e as chaves não estão no config.php.', 'ms' => 0];
+        $r = polaris_woo_get('products', ['per_page' => 1]);
+        return $r['ok'] ? ['estado' => 'ok', 'detalhe' => 'A loja respondeu.', 'ms' => $ms()] : ['estado' => 'fora', 'detalhe' => (string) $r['erro'], 'ms' => $ms()];
+    }
+    if ($id === 'cftv') {
+        if (!polaris_stars_polaris_configurado()) return ['estado' => 'nao_configurado', 'detalhe' => 'STARS_POLARIS_API_URL e as credenciais não estão no config.php.', 'ms' => 0];
+        $r = polaris_stars_polaris_chamar('/cameras');
+        if (!$r['ok']) return ['estado' => 'fora', 'detalhe' => (string) $r['erro'], 'ms' => $ms()];
+        $cams = is_array($r['dados']) ? $r['dados'] : [];
+        $ativas = count(array_filter($cams, fn($c) => !empty($c['active'])));
+        if (count($cams) > 0 && $ativas < count($cams)) return ['estado' => 'degradado', 'detalhe' => "{$ativas} de " . count($cams) . ' câmeras ativas.', 'ms' => $ms()];
+        return ['estado' => 'ok', 'detalhe' => count($cams) === 0 ? 'O servidor respondeu (nenhuma câmera cadastrada).' : "{$ativas} de " . count($cams) . ' câmeras ativas.', 'ms' => $ms()];
+    }
+    $cfg = (defined('POLARIS_VIGIA_SERVICOS') && is_array(POLARIS_VIGIA_SERVICOS)) ? (POLARIS_VIGIA_SERVICOS[$id] ?? null) : null;
+    if (!is_array($cfg) || empty($cfg['url']) || !preg_match('#^https?://#i', (string) $cfg['url'])) {
+        return ['estado' => 'nao_configurado', 'detalhe' => "Sem integração: informe a URL em POLARIS_VIGIA_SERVICOS['{$id}']['url'] no config.php.", 'ms' => 0];
+    }
+    $aceita = array_map('intval', (array) ($cfg['aceita'] ?? [200, 204, 401, 403]));
+    return polaris_vigia_sondar_http($cfg['url'], $aceita);
+}
+function polaris_agente_exec_vigia_servicos() {
+    $achados = [];
+    foreach (array_keys(VIGIA_NOMES) as $id) {
+        try { $s = polaris_vigia_sondar($id); }
+        catch (\Throwable $e) { polaris_log_error("vigia {$id}: " . $e->getMessage()); $s = ['estado' => 'fora', 'detalhe' => 'A checagem falhou por dentro do Polaris (veja o log de erros).', 'ms' => 0]; }
+        $achados[$id] = $s;
+    }
+    $avisos = [];
+    polaris_json_transacao(VIGIA_SERVICOS_FILE, function ($est) use ($achados, &$avisos) {
+        $est = is_array($est) ? $est : [];
+        $agora = date('c');
+        foreach ($achados as $id => $s) {
+            $a = $est[$id] ?? ['estado' => 'desconhecido', 'desde' => $agora, 'falhas' => 0, 'anunciado' => 'ok'];
+            if (($a['estado'] ?? '') !== $s['estado']) $a['desde'] = $agora;
+            $a['estado'] = $s['estado']; $a['detalhe'] = $s['detalhe']; $a['ms'] = $s['ms']; $a['ultima_checagem'] = $agora;
+            if ($s['estado'] === 'fora' || $s['estado'] === 'degradado') {
+                $a['falhas'] = ($a['falhas'] ?? 0) + 1;
+                if ($a['falhas'] >= VIGIA_FALHAS_PARA_AVISAR && ($a['anunciado'] ?? 'ok') !== $s['estado']) {
+                    $a['anunciado'] = $s['estado'];
+                    $avisos[] = [$s['estado'] === 'fora' ? 'Serviço fora do ar: ' . VIGIA_NOMES[$id] : 'Serviço com problema: ' . VIGIA_NOMES[$id], $s['detalhe'], 'urgente', 'vigia:' . $id . ':' . $s['estado']];
+                }
+            } else {
+                if ($s['estado'] === 'ok' && in_array($a['anunciado'] ?? 'ok', ['fora', 'degradado'], true)) {
+                    $avisos[] = ['Serviço de volta: ' . VIGIA_NOMES[$id], $s['detalhe'], 'info', 'vigia:' . $id . ':ok'];
+                }
+                $a['falhas'] = 0; $a['anunciado'] = $s['estado'] === 'ok' ? 'ok' : ($a['anunciado'] ?? 'ok');
+            }
+            $est[$id] = $a;
+        }
+        return [$est, null];
+    }, null);
+    foreach ($avisos as [$t, $m, $tipo, $origem]) polaris_agentes_notificar_master($t, $m, $tipo, $origem);
+    $c = array_count_values(array_column($achados, 'estado'));
+    $partes = [];
+    foreach (['ok' => 'no ar', 'degradado' => 'com problema', 'fora' => 'fora do ar', 'nao_configurado' => 'sem integração'] as $k => $rot) if (!empty($c[$k])) $partes[] = $c[$k] . ' ' . $rot;
+    $fora = array_keys(array_filter($achados, fn($s) => in_array($s['estado'], ['fora', 'degradado'], true)));
+    return ['ok' => true, 'resumo' => implode(', ', $partes) . ($fora ? '. Atenção: ' . implode(', ', array_map(fn($i) => VIGIA_NOMES[$i], $fora)) . '.' : '.') . ($avisos ? ' ' . count($avisos) . ' aviso(s) enviado(s) ao Master.' : '')];
+}
+
+// ---------- Piloto do dia (etapa 3) ----------
+// Resumo diário a partir do que EXISTE no sistema. Seção sem fonte aparece como
+// "indisponível" ou "não configurado", com o motivo, nunca como zero fingido.
+if (!defined('PILOTO_DO_DIA_FILE')) define('PILOTO_DO_DIA_FILE', POLARIS_SECRETS_DIR . '/piloto-do-dia.json');
+const PILOTO_HISTORICO_MAX = 14;
+const PILOTO_ESTOQUE_BAIXO = 3;
+function polaris_piloto_montar($agoraTs) {
+    $desde = $agoraTs - 86400;
+    $s = [];
+    // Triagem das últimas 24 h
+    [, $caixa] = polaris_json_transacao(CAIXA_TRIAGEM_FILE, function ($c) { return [null, $c]; }, []);
+    $itens = array_values(array_filter(is_array($caixa) ? ($caixa['itens'] ?? []) : [], fn($i) => strtotime($i['triado_em'] ?? '') >= $desde));
+    $porCat = [];
+    foreach ($itens as $i) $porCat[$i['categoria']] = ($porCat[$i['categoria']] ?? 0) + 1;
+    $s['triagem'] = ['estado' => 'ok', 'total' => count($itens), 'urgentes' => count(array_filter($itens, fn($i) => !empty($i['urgente']))),
+                     'a_confirmar' => count(array_filter($itens, fn($i) => !empty($i['incerto']))), 'por_categoria' => $porCat,
+                     'rascunhos_pendentes' => count(array_filter($itens, fn($i) => ($i['rascunho']['status'] ?? '') === 'pendente'))];
+    // Serviços com problema agora
+    [, $est] = polaris_json_transacao(VIGIA_SERVICOS_FILE, function ($e) { return [null, $e]; }, []);
+    $prob = [];
+    foreach (is_array($est) ? $est : [] as $id => $a) if (in_array($a['estado'] ?? '', ['fora', 'degradado'], true)) $prob[] = ['id' => $id, 'nome' => VIGIA_NOMES[$id] ?? $id, 'estado' => $a['estado'], 'detalhe' => $a['detalhe'] ?? ''];
+    $s['servicos'] = ['estado' => is_array($est) && $est ? 'ok' : 'sem_dados', 'com_problema' => $prob];
+    // Pedidos: Mart (arquivo) e WooCommerce (se configurado)
+    $mart = ['qtd' => 0, 'total_usd' => 0.0];
+    foreach (polaris_json_ler(PEDIDOS_FILE) ?: [] as $p) if (($p['ts'] ?? 0) >= $desde) { $mart['qtd']++; $mart['total_usd'] += (float) ($p['total_usd'] ?? 0); }
+    $woo = ['estado' => 'nao_configurado', 'detalhe' => 'WooCommerce não configurado.'];
+    try {
+        polaris_vigia_carregar_conectores();
+        if (polaris_woo_configurado()) {
+            $r = polaris_woo_pedidos(50, 'any');
+            if ($r['ok']) {
+                $recentes = array_filter($r['dados'], fn($o) => strtotime((string) ($o['data'] ?? '')) >= $desde);
+                $woo = ['estado' => 'ok', 'qtd' => count($recentes), 'aguardando' => count(array_filter($recentes, fn($o) => in_array($o['status'], ['pending', 'on-hold', 'processing'], true)))];
+            } else $woo = ['estado' => 'indisponivel', 'detalhe' => (string) $r['erro']];
+        }
+    } catch (\Throwable $e) { $woo = ['estado' => 'indisponivel', 'detalhe' => 'Falha ao consultar a loja.']; }
+    $s['pedidos'] = ['estado' => 'ok', 'mart' => ['qtd' => $mart['qtd'], 'total_usd' => round($mart['total_usd'], 2)], 'woocommerce' => $woo];
+    // Estoque baixo (Mart, produtos internos ativos)
+    $baixos = [];
+    foreach (polaris_json_ler(PRODUTOS_FILE) ?: [] as $id => $p) {
+        if (($p['tipo'] ?? 'interno') === 'interno' && ($p['ativo'] ?? true) && (int) ($p['estoque'] ?? 0) <= PILOTO_ESTOQUE_BAIXO) $baixos[] = ['id' => $id, 'nome' => $p['nome'] ?? $id, 'estoque' => (int) ($p['estoque'] ?? 0)];
+    }
+    $s['estoque'] = ['estado' => 'ok', 'limite' => PILOTO_ESTOQUE_BAIXO, 'baixos' => $baixos];
+    // Pendências no banco: tarefas em andamento e denúncias
+    try {
+        $pdo = polaris_db();
+        $tarefas = (int) $pdo->query("SELECT COUNT(*) FROM task_tracking WHERE status = 'iniciada'")->fetchColumn();
+        $den = (int) $pdo->query("SELECT COUNT(*) FROM denuncias WHERE status = 'pendente'")->fetchColumn();
+        $s['pendencias'] = ['estado' => 'ok', 'tarefas_em_andamento' => $tarefas, 'denuncias_pendentes' => $den];
+    } catch (\Throwable $e) {
+        $s['pendencias'] = ['estado' => 'indisponivel', 'detalhe' => 'O banco de dados não respondeu: tarefas e denúncias ficam de fora.'];
+    }
+    $s['producao_prazos'] = ['estado' => 'nao_configurado', 'detalhe' => 'Sem fonte de produção e prazos ligada (Bling e Make.com não estão integrados).'];
+    // Texto curto, o que o Master lê primeiro
+    $l = [];
+    $t = $s['triagem'];
+    $l[] = $t['total'] === 0 ? 'Triagem: nada novo nas últimas 24 h.' : "Triagem: {$t['total']} novos nas últimas 24 h" . ($t['urgentes'] ? ", {$t['urgentes']} urgente(s)" : '') . ($t['a_confirmar'] ? ", {$t['a_confirmar']} a confirmar" : '') . ($t['rascunhos_pendentes'] ? ", {$t['rascunhos_pendentes']} rascunho(s) aguardando aprovação" : '') . '.';
+    $l[] = $prob ? 'Serviços com problema: ' . implode(', ', array_column($prob, 'nome')) . '.' : ($s['servicos']['estado'] === 'ok' ? 'Serviços: nenhum com problema.' : 'Serviços: o vigia ainda não rodou.');
+    $pm = $s['pedidos']['mart'];
+    $l[] = "Pedidos: {$pm['qtd']} no Mart (US$ " . number_format($pm['total_usd'], 2, ',', '.') . ')' . ($woo['estado'] === 'ok' ? ", {$woo['qtd']} na loja ({$woo['aguardando']} aguardando)" : ($woo['estado'] === 'indisponivel' ? ', loja indisponível' : ', loja não configurada')) . '.';
+    $l[] = $baixos ? 'Estoque baixo: ' . implode(', ', array_map(fn($b) => "{$b['nome']} ({$b['estoque']})", $baixos)) . '.' : 'Estoque: nenhum item interno abaixo do limite.';
+    $l[] = $s['pendencias']['estado'] === 'ok' ? "Pendências: {$s['pendencias']['tarefas_em_andamento']} tarefa(s) em andamento, {$s['pendencias']['denuncias_pendentes']} denúncia(s) a moderar." : 'Pendências: indisponíveis (banco fora).';
+    $l[] = 'Produção e prazos: sem fonte ligada ainda.';
+    return ['em' => date('c', $agoraTs), 'data' => date('Y-m-d', $agoraTs), 'secoes' => $s, 'texto' => implode("\n", $l)];
+}
+function polaris_agente_exec_piloto_do_dia() {
+    $b = polaris_piloto_montar(time());
+    polaris_json_transacao(PILOTO_DO_DIA_FILE, function ($h) use ($b) {
+        $h = is_array($h) ? $h : [];
+        array_unshift($h, $b);
+        return [array_slice($h, 0, PILOTO_HISTORICO_MAX), null];
+    }, null);
+    $s = $b['secoes'];
+    $sem = count(array_filter($s, fn($x) => in_array($x['estado'], ['indisponivel', 'nao_configurado'], true)));
+    return ['ok' => true, 'resumo' => "Piloto de " . date('d/m', time()) . ": {$s['triagem']['total']} na triagem ({$s['triagem']['urgentes']} urgentes), {$s['pedidos']['mart']['qtd']} pedido(s) no Mart, " . count($s['estoque']['baixos']) . " item(ns) com estoque baixo, " . count($s['servicos']['com_problema']) . " serviço(s) com problema. {$sem} seção(ões) sem fonte."];
+}
+
 // ---------- Motor: quem está vencido roda ----------
 function polaris_agentes_executores() {
-    return ['email-triagem' => 'polaris_agente_exec_email_triagem', 'whatsapp-triagem' => 'polaris_agente_exec_whatsapp_triagem'];
+    return ['email-triagem' => 'polaris_agente_exec_email_triagem', 'whatsapp-triagem' => 'polaris_agente_exec_whatsapp_triagem',
+            'vigia-servicos' => 'polaris_agente_exec_vigia_servicos', 'piloto-do-dia' => 'polaris_agente_exec_piloto_do_dia'];
 }
 // Vencido = ativo (ou com erro: tenta de novo no próximo intervalo), proativo, e passou o
 // intervalo (ou o horário diário) desde a última TENTATIVA. 30 s de folga: o cron roda por minuto.
@@ -10003,9 +10183,9 @@ if ($acaoSolicitada === 'agentes_listar') {
     $todos = polaris_agentes_carregar();
     $deps = [];
     foreach (AGENTES_DEPARTAMENTOS as $chave => $nome) {
-        $deps[$chave] = ['chave' => $chave, 'nome' => $nome, 'total' => 0, 'ativos' => 0, 'proativos' => 0, 'sob_demanda' => 0, 'planejados' => 0, 'com_erro' => 0];
+        $deps[$chave] = ['chave' => $chave, 'nome' => $nome, 'total' => 0, 'ativos' => 0, 'proativos' => 0, 'sob_demanda' => 0, 'planejados' => 0, 'pausados' => 0, 'com_erro' => 0];
     }
-    $resumo = ['total' => 0, 'ativos' => 0, 'planejados' => 0, 'com_erro' => 0];
+    $resumo = ['total' => 0, 'ativos' => 0, 'planejados' => 0, 'pausados' => 0, 'com_erro' => 0];
     foreach ($todos as $a) {
         $d = $a['departamento'] ?? '';
         if (!isset($deps[$d])) continue;
@@ -10013,6 +10193,7 @@ if ($acaoSolicitada === 'agentes_listar') {
         $deps[$d][$a['tipo'] === 'proativo' ? 'proativos' : 'sob_demanda']++;
         if ($a['status'] === 'ativo') { $deps[$d]['ativos']++; $resumo['ativos']++; }
         if ($a['status'] === 'planejado') { $deps[$d]['planejados']++; $resumo['planejados']++; }
+        if ($a['status'] === 'pausado') { $deps[$d]['pausados']++; $resumo['pausados']++; }
         if ($a['status'] === 'erro') { $deps[$d]['com_erro']++; $resumo['com_erro']++; }
     }
     echo json_encode(['ok' => true, 'agentes' => array_values(array_map('polaris_agentes_publico', $todos)),
@@ -10132,6 +10313,22 @@ if ($acaoSolicitada === 'agentes_executar') {
 if ($acaoSolicitada === 'agentes_executar_vencidos') {
     $rodadas = polaris_agentes_executar_vencidos();
     echo json_encode(['ok' => true, 'rodadas' => $rodadas]);
+    exit;
+}
+
+if ($acaoSolicitada === 'vigia_ver') {
+    [, $est] = polaris_json_transacao(VIGIA_SERVICOS_FILE, function ($e) { return [null, $e]; }, []);
+    $est = is_array($est) ? $est : [];
+    $lista = [];
+    foreach (VIGIA_NOMES as $id => $nome) $lista[] = ['id' => $id, 'nome' => $nome] + ($est[$id] ?? ['estado' => 'sem_dados', 'detalhe' => 'O vigia ainda não rodou.']);
+    echo json_encode(['ok' => true, 'servicos' => $lista]);
+    exit;
+}
+
+if ($acaoSolicitada === 'piloto_ver') {
+    [, $h] = polaris_json_transacao(PILOTO_DO_DIA_FILE, function ($x) { return [null, $x]; }, []);
+    $h = is_array($h) ? $h : [];
+    echo json_encode(['ok' => true, 'ultimo' => $h[0] ?? null, 'datas' => array_column($h, 'data')]);
     exit;
 }
 
