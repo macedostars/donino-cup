@@ -1232,6 +1232,8 @@ $ACOES_NIVEL_MINIMO = [
     'master_manutencao_limpar_arquivados' => 'master',
     'master_listar_certidoes' => 'master',
     'ver_alertas_seguranca' => 'master',
+    'moderacao_listar' => 'master',
+    'moderacao_decidir' => 'master',
 ];
 // Guarda o padrão do código separado, ANTES de aplicar as reclassificações
 // da tela — a tela mostra "padrão" e "atual" lado a lado, e a validação de
@@ -9498,6 +9500,130 @@ if ($acaoSolicitada === 'denunciar_conteudo') {
         'INSERT INTO denuncias (denunciante_slug, tipo_alvo, alvo_id, motivo) VALUES (:eu, :tipo, :alvo, :motivo)'
     )->execute(['eu' => $currentUserSlug, 'tipo' => $tipoAlvoDenuncia, 'alvo' => $alvoIdDenuncia, 'motivo' => $motivoDenuncia]);
     echo json_encode(['ok' => true]);
+    exit;
+}
+
+// --- MODERAÇÃO DA REDE SOCIAL (Central Master) ---
+// denunciar_conteudo guardava a denúncia e nada a lia: o painel ficou "pra
+// quando a Central Master estiver pronta". Estas duas ações são esse painel.
+// Só Master (ver $ACOES_NIVEL_MINIMO).
+//
+// O QUE ELA MOSTRA E O QUE NÃO MOSTRA
+// - Publicação e comentário: o texto denunciado, para o Master poder julgar.
+// - Mensagem privada: NUNCA o conteúdo. Conversa de duas pessoas não é
+//   lida pelo painel; o Master decide pelo motivo de quem denunciou e vê só
+//   quem escreveu e se ainda existe.
+// - Pessoa: só o slug.
+//
+// O QUE ELA FAZ
+// - 'remover' apaga de verdade a publicação (com as curtidas e comentários,
+//   por FK) ou o comentário. Mensagem e pessoa não se removem por aqui:
+//   para elas só se marca como analisada.
+// - 'manter' marca como analisada e o conteúdo fica.
+// Nos dois casos TODAS as denúncias pendentes sobre o mesmo alvo se
+// encerram juntas (senão a fila guardava denúncia de coisa que não existe
+// mais), e a decisão, o motivo e quem decidiu ficam na auditoria.
+if ($acaoSolicitada === 'moderacao_listar') {
+    $statusModeracao = $body['status'] ?? 'pendente';
+    if (!in_array($statusModeracao, ['pendente', 'analisada', 'todas'], true)) $statusModeracao = 'pendente';
+    $limiteModeracao = max(1, min(200, (int) ($body['limite'] ?? 100)));
+    $pdoModeracao = polaris_db();
+    $sqlModeracao = 'SELECT d.id, d.denunciante_slug, d.tipo_alvo, d.alvo_id, d.motivo, d.criado_em, d.status,
+                            (SELECT COUNT(*) FROM denuncias x WHERE x.tipo_alvo = d.tipo_alvo AND x.alvo_id = d.alvo_id) AS total_no_alvo
+                     FROM denuncias d'
+        . ($statusModeracao === 'todas' ? '' : ' WHERE d.status = :st')
+        . ' ORDER BY d.criado_em DESC, d.id DESC LIMIT ' . $limiteModeracao;
+    $stModeracao = $pdoModeracao->prepare($sqlModeracao);
+    $stModeracao->execute($statusModeracao === 'todas' ? [] : ['st' => $statusModeracao]);
+    $itensModeracao = [];
+    foreach ($stModeracao->fetchAll(PDO::FETCH_ASSOC) as $d) {
+        $alvoModeracao = ['existe' => false];
+        if ($d['tipo_alvo'] === 'publicacao') {
+            $q = $pdoModeracao->prepare('SELECT autor_slug, tipo, texto, midia_url, criado_em FROM publicacoes WHERE publicacao_id = :id');
+            $q->execute(['id' => $d['alvo_id']]);
+            $r = $q->fetch(PDO::FETCH_ASSOC);
+            if ($r) $alvoModeracao = ['existe' => true, 'autor_slug' => $r['autor_slug'], 'tipo' => $r['tipo'],
+                'texto' => mb_substr((string) $r['texto'], 0, 500), 'tem_midia' => !empty($r['midia_url']), 'criado_em' => $r['criado_em']];
+        } elseif ($d['tipo_alvo'] === 'comentario') {
+            $q = $pdoModeracao->prepare('SELECT autor_slug, texto, publicacao_id, criado_em FROM comentarios WHERE id = :id');
+            $q->execute(['id' => (int) $d['alvo_id']]);
+            $r = $q->fetch(PDO::FETCH_ASSOC);
+            if ($r) $alvoModeracao = ['existe' => true, 'autor_slug' => $r['autor_slug'], 'texto' => mb_substr((string) $r['texto'], 0, 500),
+                'publicacao_id' => $r['publicacao_id'], 'criado_em' => $r['criado_em']];
+        } elseif ($d['tipo_alvo'] === 'mensagem') {
+            $q = $pdoModeracao->prepare('SELECT autor_slug, apagada FROM mensagens_privadas WHERE id = :id');
+            $q->execute(['id' => (int) $d['alvo_id']]);
+            $r = $q->fetch(PDO::FETCH_ASSOC);
+            if ($r) $alvoModeracao = ['existe' => empty($r['apagada']), 'autor_slug' => $r['autor_slug'], 'conteudo_oculto' => true];
+        } elseif ($d['tipo_alvo'] === 'pessoa') {
+            $alvoModeracao = ['existe' => true, 'autor_slug' => $d['alvo_id']];
+        }
+        $itensModeracao[] = [
+            'id' => (int) $d['id'], 'denunciante_slug' => $d['denunciante_slug'], 'tipo_alvo' => $d['tipo_alvo'],
+            'alvo_id' => $d['alvo_id'], 'motivo' => $d['motivo'], 'criado_em' => $d['criado_em'], 'status' => $d['status'],
+            'total_no_alvo' => (int) $d['total_no_alvo'], 'alvo' => $alvoModeracao,
+        ];
+    }
+    $pendentesModeracao = (int) $pdoModeracao->query("SELECT COUNT(*) FROM denuncias WHERE status = 'pendente'")->fetchColumn();
+    echo json_encode(['ok' => true, 'denuncias' => $itensModeracao, 'pendentes' => $pendentesModeracao]);
+    exit;
+}
+
+if ($acaoSolicitada === 'moderacao_decidir') {
+    $idDenuncia = (int) ($body['id'] ?? 0);
+    $decisaoModeracao = $body['decisao'] ?? '';
+    $motivoModeracao = trim((string) ($body['motivo'] ?? ''));
+    if ($idDenuncia <= 0 || !in_array($decisaoModeracao, ['remover', 'manter'], true)) {
+        echo json_encode(['ok' => false, 'erro' => 'Denúncia ou decisão inválidas.']);
+        exit;
+    }
+    if (mb_strlen($motivoModeracao) < 3) {
+        echo json_encode(['ok' => false, 'erro' => 'Diga o motivo da decisão — ele fica no registro.']);
+        exit;
+    }
+    $pdoDecidir = polaris_db();
+    $qDenuncia = $pdoDecidir->prepare('SELECT id, tipo_alvo, alvo_id, status FROM denuncias WHERE id = :id');
+    $qDenuncia->execute(['id' => $idDenuncia]);
+    $denuncia = $qDenuncia->fetch(PDO::FETCH_ASSOC);
+    if (!$denuncia) {
+        echo json_encode(['ok' => false, 'erro' => 'Denúncia não encontrada.']);
+        exit;
+    }
+    if ($denuncia['status'] !== 'pendente') {
+        echo json_encode(['ok' => false, 'erro' => 'Esta denúncia já foi analisada.']);
+        exit;
+    }
+    if ($decisaoModeracao === 'remover' && !in_array($denuncia['tipo_alvo'], ['publicacao', 'comentario'], true)) {
+        echo json_encode(['ok' => false, 'erro' => 'Por aqui só se remove publicação ou comentário. Para mensagem ou pessoa, marque como analisada.']);
+        exit;
+    }
+    $removido = false;
+    $pdoDecidir->beginTransaction();
+    try {
+        if ($decisaoModeracao === 'remover') {
+            if ($denuncia['tipo_alvo'] === 'publicacao') {
+                $qRem = $pdoDecidir->prepare('DELETE FROM publicacoes WHERE publicacao_id = :id');
+                $qRem->execute(['id' => $denuncia['alvo_id']]);
+            } else {
+                $qRem = $pdoDecidir->prepare('DELETE FROM comentarios WHERE id = :id');
+                $qRem->execute(['id' => (int) $denuncia['alvo_id']]);
+            }
+            $removido = $qRem->rowCount() > 0;
+        }
+        $qEncerra = $pdoDecidir->prepare("UPDATE denuncias SET status = 'analisada' WHERE tipo_alvo = :t AND alvo_id = :a AND status = 'pendente'");
+        $qEncerra->execute(['t' => $denuncia['tipo_alvo'], 'a' => $denuncia['alvo_id']]);
+        $encerradas = $qEncerra->rowCount();
+        $pdoDecidir->commit();
+    } catch (\Throwable $eModeracao) {
+        $pdoDecidir->rollBack();
+        polaris_log_error('moderacao_decidir: ' . $eModeracao->getMessage());
+        echo json_encode(['ok' => false, 'erro' => 'Não consegui registrar a decisão.']);
+        exit;
+    }
+    polaris_registrar_auditoria($currentUserSlug, 'moderacao_decidir',
+        "denúncia #{$idDenuncia} ({$denuncia['tipo_alvo']} {$denuncia['alvo_id']}): " . ($decisaoModeracao === 'remover' ? ($removido ? 'REMOVIDO' : 'remoção pedida, o conteúdo já não existia') : 'mantido')
+        . ". {$encerradas} denúncia(s) encerrada(s). Motivo: {$motivoModeracao}");
+    echo json_encode(['ok' => true, 'removido' => $removido, 'encerradas' => $encerradas]);
     exit;
 }
 
