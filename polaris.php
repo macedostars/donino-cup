@@ -1254,6 +1254,11 @@ $ACOES_NIVEL_MINIMO = [
     'estilo_esquecer' => 'master',
     'comprovantes_listar' => 'admin',
     'comprovante_baixar' => 'admin',
+    'lancamentos_listar' => 'admin',
+    'lancamento_salvar' => 'admin',
+    'lancamento_remover' => 'admin',
+    'fechamento_ver' => 'admin',
+    'fechamento_fechar' => 'admin',
 ];
 // Guarda o padrão do código separado, ANTES de aplicar as reclassificações
 // da tela — a tela mostra "padrão" e "atual" lado a lado, e a validação de
@@ -9615,7 +9620,7 @@ const AGENTES_STATUS = ['planejado', 'ativo', 'pausado', 'erro'];
 const AGENTES_LOG_MAX = 50;
 // Ids dos agentes que já têm executor de verdade. Cada etapa de entrega
 // acrescenta o seu aqui; quem não está na lista fica "planejado".
-const AGENTES_COM_EXECUTOR = ['email-triagem', 'whatsapp-triagem', 'vigia-servicos', 'piloto-do-dia', 'rascunho-estilo', 'arquivador-comprovantes'];
+const AGENTES_COM_EXECUTOR = ['email-triagem', 'whatsapp-triagem', 'vigia-servicos', 'piloto-do-dia', 'rascunho-estilo', 'arquivador-comprovantes', 'fechamento-mensal'];
 function polaris_agentes_catalogo() {
     $a = function ($id, $nome, $dep, $tipo, $gatilho, $desc, $aprov = 'externas') {
         return ['id' => $id, 'nome' => $nome, 'departamento' => $dep, 'tipo' => $tipo, 'gatilho' => $gatilho,
@@ -10576,11 +10581,112 @@ function polaris_agente_exec_arquivador_comprovantes() {
     return ['ok' => true, 'resumo' => "{$novos} PDF(s) arquivado(s)" . ($partes ? ' (' . implode(', ', $partes) . ')' : '') . ($repetidos ? ", {$repetidos} já estavam arquivados" : '') . ($limite ? '. Há mais: rode de novo.' : '.')];
 }
 
+// ---------- Livro de lançamentos e fechamento mensal (etapa 5, parte 2) ----------
+// Dinheiro SEMPRE em centavos inteiros (nunca float). O total de pagamento por peça é calculado
+// aqui (quantidade × valor unitário): o navegador não manda total. Lançamento removido não some:
+// fica marcado (quem, quando, por quê) e sai das contas, para a auditoria continuar inteira.
+if (!defined('LANCAMENTOS_FILE')) define('LANCAMENTOS_FILE', POLARIS_SECRETS_DIR . '/financeiro-lancamentos.json');
+if (!defined('FECHAMENTOS_FILE')) define('FECHAMENTOS_FILE', POLARIS_SECRETS_DIR . '/fechamentos-mensais.json');
+const LANCAMENTO_TIPOS = ['venda' => 'Venda', 'custo' => 'Custo', 'pagamento_peca' => 'Pagamento por peça'];
+const LANCAMENTO_VALOR_MAX = 1000000000;   // R$ 10.000.000,00
+const LANCAMENTO_QTD_MAX = 1000000;
+const LANCAMENTOS_MAX = 20000;
+// "12,50", "1.234,56", "R$ 99", 12.5 → centavos. null se não for dinheiro.
+function polaris_financeiro_centavos($v) {
+    if (is_int($v)) return $v * 100;
+    if (is_float($v)) $v = rtrim(rtrim(number_format($v, 2, '.', ''), '0'), '.');
+    $t = trim(preg_replace('/^R\$\s*/u', '', trim((string) $v)));
+    if ($t === '') return null;
+    if (strpos($t, ',') !== false) $t = str_replace(',', '.', str_replace('.', '', $t));
+    elseif (preg_match('/^\d{1,3}(\.\d{3})+$/', $t)) $t = str_replace('.', '', $t);
+    if (!preg_match('/^(\d{1,12})(?:\.(\d{1,2}))?$/', $t, $m)) return null;
+    return (int) $m[1] * 100 + (int) str_pad($m[2] ?? '0', 2, '0');
+}
+function polaris_financeiro_brl($centavos) {
+    return 'R$ ' . number_format($centavos / 100, 2, ',', '.');
+}
+// Valida e monta um lançamento. [lancamento|null, erro|null]
+function polaris_lancamento_montar(array $b, $quem) {
+    $tipo = (string) ($b['tipo'] ?? '');
+    if (!isset(LANCAMENTO_TIPOS[$tipo])) return [null, "Tipo tem que ser 'venda', 'custo' ou 'pagamento_peca'."];
+    $data = (string) ($b['data'] ?? '');
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $data, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1]) || (int) $m[1] < 2020 || strtotime($data) > strtotime('+1 year'))
+        return [null, 'A data tem que ser válida, no formato AAAA-MM-DD.'];
+    $l = ['id' => bin2hex(random_bytes(6)), 'tipo' => $tipo, 'data' => $data, 'mes' => substr($data, 0, 7), 'criado_por' => $quem, 'criado_em' => date('c'), 'removido_por' => null];
+    if ($tipo === 'pagamento_peca') {
+        $peca = trim((string) ($b['peca'] ?? ''));
+        if ($peca === '' || mb_strlen($peca) > 60) return [null, 'Diga qual é a peça (até 60 caracteres).'];
+        $qtd = $b['quantidade'] ?? null;
+        if (!is_numeric($qtd) || (int) $qtd != $qtd || (int) $qtd < 1 || (int) $qtd > LANCAMENTO_QTD_MAX) return [null, 'A quantidade tem que ser um número inteiro de 1 a ' . LANCAMENTO_QTD_MAX . '.'];
+        $unit = polaris_financeiro_centavos($b['valor_unitario'] ?? '');
+        if ($unit === null || $unit < 1) return [null, 'Informe o valor por peça, maior que zero (ex.: 2,50).'];
+        $total = $unit * (int) $qtd;
+        if ($total > LANCAMENTO_VALOR_MAX) return [null, 'O total passa de R$ 10.000.000,00: confira a quantidade e o valor por peça.'];
+        $pessoa = trim((string) ($b['pessoa'] ?? ''));
+        if (mb_strlen($pessoa) > 60) return [null, 'O nome de quem recebeu tem até 60 caracteres.'];
+        return [$l + ['peca' => $peca, 'quantidade' => (int) $qtd, 'valor_unitario_centavos' => $unit, 'pessoa' => $pessoa, 'descricao' => "{$qtd} × {$peca}", 'valor_centavos' => $total], null];
+    }
+    $desc = trim((string) ($b['descricao'] ?? ''));
+    if ($desc === '' || mb_strlen($desc) > 120) return [null, 'Dê uma descrição (até 120 caracteres).'];
+    $val = polaris_financeiro_centavos($b['valor'] ?? '');
+    if ($val === null || $val < 1) return [null, 'Informe o valor, maior que zero (ex.: 1.234,56).'];
+    if ($val > LANCAMENTO_VALOR_MAX) return [null, 'O valor passa de R$ 10.000.000,00: confira.'];
+    $cat = trim((string) ($b['categoria'] ?? ''));
+    if (mb_strlen($cat) > 40) return [null, 'A categoria tem até 40 caracteres.'];
+    return [$l + ['descricao' => $desc, 'categoria' => $tipo === 'custo' ? ($cat !== '' ? $cat : 'Geral') : '', 'valor_centavos' => $val], null];
+}
+function polaris_lancamentos_ler() {
+    [, $d] = polaris_json_transacao(LANCAMENTOS_FILE, function ($x) { return [null, $x]; }, []);
+    return is_array($d) ? $d : [];
+}
+// Conta do mês, só com lançamentos ativos. Devolve centavos (inteiros) e os detalhes.
+function polaris_fechamento_calcular($mes) {
+    $r = ['mes' => $mes, 'vendas_centavos' => 0, 'custos_centavos' => 0, 'pecas_centavos' => 0, 'lancamentos' => 0, 'custos_por_categoria' => [], 'pecas_por_peca' => [], 'pecas_por_pessoa' => []];
+    foreach (polaris_lancamentos_ler() as $l) {
+        if (($l['mes'] ?? '') !== $mes || !empty($l['removido_por'])) continue;
+        $r['lancamentos']++;
+        $v = (int) $l['valor_centavos'];
+        if ($l['tipo'] === 'venda') $r['vendas_centavos'] += $v;
+        elseif ($l['tipo'] === 'custo') { $r['custos_centavos'] += $v; $c = $l['categoria'] ?: 'Geral'; $r['custos_por_categoria'][$c] = ($r['custos_por_categoria'][$c] ?? 0) + $v; }
+        else {
+            $r['pecas_centavos'] += $v;
+            $pc = $l['peca']; $r['pecas_por_peca'][$pc] = ['quantidade' => ($r['pecas_por_peca'][$pc]['quantidade'] ?? 0) + (int) $l['quantidade'], 'valor_centavos' => ($r['pecas_por_peca'][$pc]['valor_centavos'] ?? 0) + $v];
+            $pe = $l['pessoa'] !== '' ? $l['pessoa'] : '(sem nome)'; $r['pecas_por_pessoa'][$pe] = ($r['pecas_por_pessoa'][$pe] ?? 0) + $v;
+        }
+    }
+    $r['resultado_centavos'] = $r['vendas_centavos'] - $r['custos_centavos'] - $r['pecas_centavos'];
+    ksort($r['custos_por_categoria']); ksort($r['pecas_por_peca']); ksort($r['pecas_por_pessoa']);
+    return $r;
+}
+function polaris_fechamentos_ler() {
+    [, $d] = polaris_json_transacao(FECHAMENTOS_FILE, function ($x) { return [null, $x]; }, []);
+    return is_array($d) ? $d : [];
+}
+// Guarda a foto do mês. Fechar de novo o mesmo mês substitui a foto (e registra quem).
+function polaris_fechamento_fechar($mes, $quem) {
+    $calc = polaris_fechamento_calcular($mes);
+    $calc['fechado_por'] = $quem; $calc['fechado_em'] = date('c');
+    polaris_json_transacao(FECHAMENTOS_FILE, function ($d) use ($mes, $calc) { $d = is_array($d) ? $d : []; $d[$mes] = $calc; return [$d, null]; }, null);
+    return $calc;
+}
+function polaris_fechamento_resumo_texto(array $c) {
+    return "Fechamento de {$c['mes']}: vendas " . polaris_financeiro_brl($c['vendas_centavos']) . ', custos ' . polaris_financeiro_brl($c['custos_centavos'])
+        . ', pagamentos por peça ' . polaris_financeiro_brl($c['pecas_centavos']) . ', resultado ' . polaris_financeiro_brl($c['resultado_centavos']) . " ({$c['lancamentos']} lançamento(s)).";
+}
+// "Fecha o mês": fecha o mês ANTERIOR (quem pede no dia 3 quer o que acabou).
+function polaris_agente_exec_fechamento_mensal() {
+    $mes = date('Y-m', strtotime('first day of last month'));
+    // Mês sem nenhum lançamento não vira "fechado": seria uma foto vazia que esconde o esquecimento.
+    if (polaris_fechamento_calcular($mes)['lancamentos'] === 0) return ['ok' => false, 'resumo' => "Fechamento de {$mes}: nenhum lançamento no mês. Lance as vendas, os custos e os pagamentos por peça e rode de novo."];
+    return ['ok' => true, 'resumo' => polaris_fechamento_resumo_texto(polaris_fechamento_fechar($mes, 'agente fechamento-mensal'))];
+}
+
 // ---------- Motor: quem está vencido roda ----------
 function polaris_agentes_executores() {
     return ['email-triagem' => 'polaris_agente_exec_email_triagem', 'whatsapp-triagem' => 'polaris_agente_exec_whatsapp_triagem',
             'vigia-servicos' => 'polaris_agente_exec_vigia_servicos', 'piloto-do-dia' => 'polaris_agente_exec_piloto_do_dia',
-            'rascunho-estilo' => 'polaris_agente_exec_rascunho_estilo', 'arquivador-comprovantes' => 'polaris_agente_exec_arquivador_comprovantes'];
+            'rascunho-estilo' => 'polaris_agente_exec_rascunho_estilo', 'arquivador-comprovantes' => 'polaris_agente_exec_arquivador_comprovantes',
+            'fechamento-mensal' => 'polaris_agente_exec_fechamento_mensal'];
 }
 // Vencido = ativo (ou com erro: tenta de novo no próximo intervalo), proativo, e passou o
 // intervalo (ou o horário diário) desde a última TENTATIVA. 30 s de folga: o cron roda por minuto.
@@ -10832,6 +10938,69 @@ if ($acaoSolicitada === 'comprovante_baixar') {
     exit;
 }
 
+if (in_array($acaoSolicitada, ['lancamentos_listar', 'lancamento_salvar', 'lancamento_remover', 'fechamento_ver', 'fechamento_fechar'], true)) {
+    $acessoF = polaris_agentes_acesso($currentUserSlug, $currentUserIsMasterAdmin);
+    if (!in_array('financeiro', $acessoF['deps'], true)) { echo json_encode(['ok' => false, 'erro' => AGENTES_SEM_PERMISSAO]); exit; }
+    $mesF = (string) ($body['mes'] ?? date('Y-m'));
+    if (in_array($acaoSolicitada, ['lancamentos_listar', 'fechamento_ver', 'fechamento_fechar'], true) && !preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $mesF)) { echo json_encode(['ok' => false, 'erro' => 'O mês tem que estar no formato AAAA-MM.']); exit; }
+
+    if ($acaoSolicitada === 'lancamentos_listar') {
+        $todos = array_values(array_filter(polaris_lancamentos_ler(), fn($l) => ($l['mes'] ?? '') === $mesF));
+        usort($todos, fn($a, $b) => strcmp($b['data'] . $b['criado_em'], $a['data'] . $a['criado_em']));
+        echo json_encode(['ok' => true, 'mes' => $mesF, 'lancamentos' => $todos, 'tipos' => LANCAMENTO_TIPOS]);
+        exit;
+    }
+    if ($acaoSolicitada === 'lancamento_salvar') {
+        [$novo, $erroF] = polaris_lancamento_montar($body, $currentUserSlug);
+        if ($erroF !== null) { echo json_encode(['ok' => false, 'erro' => $erroF]); exit; }
+        $cheio = false;
+        polaris_json_transacao(LANCAMENTOS_FILE, function ($d) use ($novo, &$cheio) {
+            $d = is_array($d) ? $d : [];
+            // Dinheiro não se descarta em silêncio: ao encher, recusa.
+            if (count($d) >= LANCAMENTOS_MAX) { $cheio = true; return [null, null]; }
+            $d[$novo['id']] = $novo;
+            return [$d, null];
+        }, null);
+        if ($cheio) { echo json_encode(['ok' => false, 'erro' => 'O livro chegou a ' . LANCAMENTOS_MAX . ' lançamentos. Fale com o suporte para arquivar os antigos.']); exit; }
+        polaris_registrar_auditoria($currentUserSlug, 'lancamento_salvar', "{$novo['tipo']} {$novo['mes']} " . polaris_financeiro_brl($novo['valor_centavos']) . " ({$novo['id']})");
+        echo json_encode(['ok' => true, 'lancamento' => $novo]);
+        exit;
+    }
+    if ($acaoSolicitada === 'lancamento_remover') {
+        $idF = (string) ($body['id'] ?? '');
+        $motivoF = mb_substr(trim((string) ($body['motivo'] ?? '')), 0, 200);
+        $achou = null; $jaRemovido = false;
+        polaris_json_transacao(LANCAMENTOS_FILE, function ($d) use ($idF, $currentUserSlug, $motivoF, &$achou, &$jaRemovido) {
+            if (!is_array($d) || !isset($d[$idF])) return [null, null];
+            if (!empty($d[$idF]['removido_por'])) { $jaRemovido = true; return [null, null]; }
+            $d[$idF]['removido_por'] = $currentUserSlug; $d[$idF]['removido_em'] = date('c'); $d[$idF]['motivo_remocao'] = $motivoF;
+            $achou = $d[$idF];
+            return [$d, null];
+        }, null);
+        if ($jaRemovido) { echo json_encode(['ok' => false, 'erro' => 'Este lançamento já foi removido.']); exit; }
+        if (!$achou) { echo json_encode(['ok' => false, 'erro' => 'Lançamento não encontrado.']); exit; }
+        polaris_registrar_auditoria($currentUserSlug, 'lancamento_remover', "{$achou['tipo']} {$achou['mes']} " . polaris_financeiro_brl($achou['valor_centavos']) . " ({$idF})" . ($motivoF !== '' ? ": {$motivoF}" : ''));
+        echo json_encode(['ok' => true]);
+        exit;
+    }
+    if ($acaoSolicitada === 'fechamento_fechar') {
+        // Fechar um mês é decisão, não digitação: pede a mesma permissão de aprovar.
+        if (!$acessoF['aprovar']) { echo json_encode(['ok' => false, 'erro' => 'Você não tem permissão para aprovar neste departamento.']); exit; }
+        $c = polaris_fechamento_fechar($mesF, $currentUserSlug);
+        polaris_registrar_auditoria($currentUserSlug, 'fechamento_fechar', polaris_fechamento_resumo_texto($c));
+        echo json_encode(['ok' => true, 'fechamento' => $c]);
+        exit;
+    }
+    // fechamento_ver
+    $calc = polaris_fechamento_calcular($mesF);
+    $comp = 0;
+    foreach (polaris_comprovantes_ler()['itens'] as $it) if (($it['mes'] ?? '') === $mesF) $comp++;
+    $foto = polaris_fechamentos_ler()[$mesF] ?? null;
+    $mudou = $foto ? (array_diff_key($foto, ['fechado_por' => 1, 'fechado_em' => 1]) != $calc) : false;
+    echo json_encode(['ok' => true, 'fechamento' => $calc, 'comprovantes_no_mes' => $comp, 'fechado' => $foto ? ['por' => $foto['fechado_por'], 'em' => $foto['fechado_em'], 'resultado_centavos' => $foto['resultado_centavos'], 'mudou_desde' => $mudou] : null,
+                      'pode_fechar' => $acessoF['aprovar']]);
+    exit;
+}
 if ($acaoSolicitada === 'agentes_log') {
     $id = trim((string) ($body['id'] ?? ''));
     $limite = max(1, min(AGENTES_LOG_MAX, (int) ($body['limite'] ?? 20)));

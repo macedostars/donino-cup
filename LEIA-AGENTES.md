@@ -127,8 +127,22 @@ nota-fiscal ou outros, decidido por palavras no nome do arquivo e no assunto).
 - **Ver e baixar:** painel de Agentes → "Comprovantes arquivados" (quem tem o departamento
   Financeiro). O download usa o id do índice, nunca um caminho vindo do navegador, e fica na auditoria.
 - A pasta fica ao lado do `config.php`, **fora** do `public_html`: confira que o servidor não a publica.
-- **Fechamento mensal** (pagamentos por peça, custos, vendas): ainda não implementado, depende de
-  saber onde esses dados moram hoje.
+## Livro de lançamentos e Fechamento mensal
+
+Os dados vivem no próprio Polaris (decisão do dono): venda, custo e pagamento por peça,
+lançados no painel (Financeiro). Arquivos: `financeiro-lancamentos.json` e `fechamentos-mensais.json`.
+
+- **Dinheiro em centavos inteiros**, nunca float. Aceita "1.234,56", "12,5", "R$ 99"; até R$ 10.000.000,00.
+- **Pagamento por peça**: o servidor calcula o total (quantidade × valor por peça); o navegador não manda total.
+- **Remover não apaga**: o lançamento fica na lista, riscado, com quem removeu, quando e por quê, e sai das contas.
+  Quem lançou e quem removeu ficam na auditoria, com o valor.
+- **O livro nunca descarta em silêncio**: ao chegar a 20000 lançamentos, recusa novos.
+- **Fechamento**: vendas − custos − pagamentos por peça, com quebra por categoria, peça e pessoa, e a contagem
+  de comprovantes arquivados no mês. "Fechar este mês" guarda uma foto (exige a permissão de aprovar do
+  Financeiro); lançar ou remover depois é sinalizado ("mudou desde o fechamento") até fechar de novo.
+- **Agente "Fechamento mensal"** (Rodar agora, só o Master): fecha o mês ANTERIOR. Mês sem lançamento não
+  vira "fechado": dá erro explicando, para a falta de lançamentos não passar por mês zerado.
+- Não há importação de planilha, Woo ou Bling: tudo entra por lançamento manual.
 
 ## Regras que não mudam
 
@@ -146,3 +160,4 @@ nota-fiscal ou outros, decidido por palavras no nome do arquivo e no assunto).
 - **A qualidade do texto** e a chamada à **Anthropic de verdade** (testado contra uma API falsa que só confere o que o Polaris manda).
 - A pasta de enviados do **Gmail real** (testado contra um IMAP falso com a pasta `[Gmail]/Sent Mail`).
 - Arquivar a partir do **Gmail real** com anexos reais (testado com e-mails MIME montados à mão contra um IMAP falso).
+- **Contabilidade**: o fechamento é uma soma simples dos lançamentos, não substitui o contador (sem impostos, sem competência, sem conciliação bancária).
