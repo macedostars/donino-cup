@@ -81,7 +81,7 @@ define('POLARIS_USERS', [
 ]);
 PHPCONF
 
-  php -S "127.0.0.1:${porta}" -t "$FIXTURE/public_html" > "$FIXTURE/servidor.log" 2>&1 &
+  php -S "127.0.0.1:${porta}" -d opcache.enable=0 -t "$FIXTURE/public_html" > "$FIXTURE/servidor.log" 2>&1 &
   SERVIDOR_PID=$!
   BASE="http://127.0.0.1:${porta}"
   SEGREDOS="$FIXTURE/polaris-secrets"
@@ -193,7 +193,7 @@ define('POLARIS_USERS', [
 ]);
 PHPCONF
 
-  php -S "127.0.0.1:${porta}" -t "$FIXTURE/public_html" > "$FIXTURE/servidor.log" 2>&1 &
+  php -S "127.0.0.1:${porta}" -d opcache.enable=0 -t "$FIXTURE/public_html" > "$FIXTURE/servidor.log" 2>&1 &
   SERVIDOR_PID=$!
   BASE="http://127.0.0.1:${porta}${prefixo}"
   SEGREDOS="$FIXTURE/polaris-secrets"

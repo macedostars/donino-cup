@@ -138,6 +138,30 @@
      Sem esta linha o cabeçalho fica atrás do relógio. */
   .polaris-topo-seguro { padding-top: env(safe-area-inset-top, 0px); }
 
+  /* Central Master: barra lateral de 236px no computador; no celular ela
+     vira uma faixa rolável no topo e o conteúdo ocupa a largura toda. Com
+     os 236px fixos sobravam ~130px para as abas, e Mart, Extrato e
+     Moderação viravam uma palavra por linha. A cor segue inline (tema). */
+  .polaris-central { display: flex; min-height: 100vh; }
+  .polaris-central-nav {
+    width: 236px; flex-shrink: 0; padding: 22px 12px;
+    display: flex; flex-direction: column;
+    border-style: solid; border-width: 0 1px 0 0;
+  }
+  .polaris-central-marca { padding: 0 10px 18px; }
+  .polaris-central-main { flex: 1; min-width: 0; padding: 26px 32px; overflow-y: auto; }
+  @media (max-width: 760px) {
+    .polaris-central { flex-direction: column; }
+    .polaris-central-nav {
+      width: auto; flex-direction: row; align-items: center;
+      overflow-x: auto; padding: 8px 12px;
+      border-width: 0 0 1px 0;
+    }
+    .polaris-central-nav > * { white-space: nowrap; flex-shrink: 0; }
+    .polaris-central-marca { display: none; }
+    .polaris-central-main { padding: 18px 16px; }
+  }
+
   /* Alvo de toque: 44px é o mínimo que o dedo acerta sem erro. Vale
      pra botão de verdade — selo e etiqueta continuam pequenos, que
      ninguém toca neles. */
@@ -15280,6 +15304,1209 @@ function ModeracaoSocialView({ T, token }) {
   );
 }
 
+// --- Agentes (Central Master): registro dos agentes proativos e sob demanda ---
+// Proativo roda sozinho (gatilho de intervalo, horário ou evento); sob demanda
+// é chamado por voz ou comando. O painel mostra os dois por departamento.
+// Quem não tem executor aparece como "Planejado": nunca "Ativo" por enfeite.
+const AGENTES_VISUAL = {
+  marketing:   { nome: "Marketing",        urso: "mascote/urso-mini-filhote1.png" },
+  conteudo:    { nome: "Conteúdo",         urso: "mascote/urso-mini-filhote2.png" },
+  financeiro:  { nome: "Financeiro",       urso: "mascote/urso-mini-pai.png" },
+  vendas:      { nome: "Vendas",           urso: "mascote/urso-real-suporte.png" },
+  comunicacao: { nome: "Comunicação",      urso: "mascote/urso-mini-mae.png" },
+  producao:    { nome: "Produção/Técnica", urso: "mascote/urso-real-seguranca.png" },
+};
+const AGENTES_STATUS_ROTULO = { planejado: "Planejado", ativo: "Ativo", pausado: "Pausado", erro: "Com erro" };
+function textoGatilhoAgente(g) {
+  if (!g) return "—";
+  if (g.tipo === "intervalo") {
+    const m = Number(g.intervalo_min) || 0;
+    if (m >= 60 && m % 60 === 0) return m === 60 ? "a cada 1 hora" : "a cada " + (m / 60) + " h";
+    return "a cada " + m + " min";
+  }
+  if (g.tipo === "diario") return "todo dia às " + g.hora;
+  if (g.tipo === "evento") return "quando: " + g.evento;
+  if (g.tipo === "voz") return g.frase ? "por voz: “" + g.frase + "”" : "por voz ou comando";
+  return "—";
+}
+function tempoRelativoAgente(iso, agoraMs) {
+  const t = Date.parse(iso);
+  if (isNaN(t)) return "";
+  const s = Math.max(0, Math.round((agoraMs - t) / 1000));
+  if (s < 60) return "há instantes";
+  if (s < 3600) return "há " + Math.floor(s / 60) + " min";
+  if (s < 86400) return "há " + Math.floor(s / 3600) + " h";
+  return "há " + Math.floor(s / 86400) + " d";
+}
+// Mesma regra do servidor (agentes_salvar): o servidor é quem manda.
+function validarAgenteForm(f) {
+  const erros = {};
+  f = f || {};
+  if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(String(f.id || ""))) erros.id = "O id do agente usa letras minúsculas, números e hífen (2 a 40 caracteres).";
+  const nome = String(f.nome || "").trim();
+  if (!nome || nome.length > 80) erros.nome = "Dê um nome ao agente (até 80 caracteres).";
+  if (!AGENTES_VISUAL[f.departamento]) erros.departamento = "Departamento inválido.";
+  const tipo = f.tipo === "proativo" || f.tipo === "sob_demanda" ? f.tipo : "";
+  if (!tipo) erros.tipo = "Tipo tem que ser 'proativo' ou 'sob_demanda'.";
+  let gatilho = null;
+  const gt = f.gatilhoTipo;
+  if (gt === "intervalo") {
+    const m = parseInt(String(f.intervalo || "").trim(), 10);
+    if (!(m >= 1 && m <= 1440)) erros.gatilho = "O intervalo tem que ficar entre 1 e 1440 minutos.";
+    else gatilho = { tipo: "intervalo", intervalo_min: m };
+  } else if (gt === "diario") {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(f.hora || ""))) erros.gatilho = "A hora do gatilho diário tem que ser HH:MM.";
+    else gatilho = { tipo: "diario", hora: f.hora };
+  } else if (gt === "evento") {
+    const ev = String(f.evento || "").trim();
+    if (!ev) erros.gatilho = "Diga qual evento dispara o agente.";
+    else if (ev.length > 80) erros.gatilho = "O texto do gatilho passa de 80 caracteres.";
+    else gatilho = { tipo: "evento", evento: ev };
+  } else if (gt === "voz") {
+    const fr = String(f.frase || "").trim();
+    if (fr.length > 80) erros.gatilho = "O texto do gatilho passa de 80 caracteres.";
+    else gatilho = { tipo: "voz", frase: fr };
+  } else erros.gatilho = "Gatilho inválido: use intervalo, evento, diário ou voz.";
+  if (tipo && gatilho && (tipo === "proativo") === (gatilho.tipo === "voz")) {
+    erros.gatilho = tipo === "proativo" ? "Agente proativo roda sozinho: use intervalo, diário ou evento." : "Agente sob demanda é chamado por voz ou comando: use o gatilho de voz.";
+    gatilho = null;
+  }
+  return { erros, gatilho };
+}
+const AGENTE_FORM_VAZIO = { id: "", nome: "", departamento: "comunicacao", tipo: "proativo", gatilhoTipo: "intervalo", intervalo: "15", hora: "08:00", evento: "", frase: "", descricao: "" };
+// Piloto do dia: o resumo que o Master lê primeiro. Seção sem fonte aparece
+// dita como sem fonte (nunca como zero fingido).
+function PilotoDoDia({ T, token, versao }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  useEffect(() => {
+    let vivo = true;
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "piloto_ver" }) })
+      .then(polarisJson)
+      .then((d) => { if (!vivo) return; if (d.ok) { setDados(d); setErro(""); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar o piloto do dia."); } })
+      .catch((e) => { if (vivo) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); } });
+    return () => { vivo = false; };
+  }, [token, versao]);
+  const u = dados && dados.ultimo;
+  const semFonte = u ? Object.keys(u.secoes).filter((k) => u.secoes[k].estado === "indisponivel" || u.secoes[k].estado === "nao_configurado") : [];
+  return (
+    <section aria-label="Piloto do dia" style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px" }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", marginBottom: T.esp.sm }}>Piloto do dia{u ? " · " + new Date(u.em).toLocaleString("pt-BR") : ""}</div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs }}>{erro}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && !u && <div style={{ color: T.faint, fontSize: T.tam.xs }}>O piloto ainda não rodou. Use "Rodar agora" no agente Piloto do dia.</div>}
+      {u && u.texto.split("\n").map((l, i) => <div key={i} style={{ fontSize: T.tam.sm, color: T.text, lineHeight: 1.7, overflowWrap: "anywhere" }}>{l}</div>)}
+      {u && semFonte.length > 0 && <div style={{ fontSize: T.tam.xs, color: T.warn, marginTop: T.esp.sm }}>{semFonte.length} seção(ões) sem fonte de dados: {semFonte.map((k) => u.secoes[k].detalhe || k).join(" ")}</div>}
+    </section>
+  );
+}
+// Vigia de serviços: o estado de cada serviço monitorado.
+const VIGIA_ESTADO = { ok: ["No ar", "successDot"], degradado: ["Com problema", "warn"], fora: ["Fora do ar", "error"], nao_configurado: ["Sem integração", "faint"], sem_dados: ["Ainda não checado", "faint"] };
+function VigiaServicos({ T, token, versao }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  useEffect(() => {
+    let vivo = true;
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "vigia_ver" }) })
+      .then(polarisJson)
+      .then((d) => { if (!vivo) return; if (d.ok) { setDados(d); setErro(""); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar o vigia."); } })
+      .catch((e) => { if (vivo) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); } });
+    return () => { vivo = false; };
+  }, [token, versao]);
+  return (
+    <section aria-label="Vigia de serviços" style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px" }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", marginBottom: T.esp.sm }}>Vigia de serviços</div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs }}>{erro}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && dados.servicos.map((sv) => {
+        const [rotulo, cor] = VIGIA_ESTADO[sv.estado] || [sv.estado, "muted"];
+        return (
+          <div key={sv.id} style={{ padding: "6px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, alignItems: "baseline" }}>
+              <span style={{ fontSize: T.tam.sm, color: T.text }}>{sv.nome}</span>
+              <span style={{ fontSize: T.tam.xs, color: T[cor], display: "inline-flex", gap: 6, alignItems: "center" }}><span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: T[cor], display: "inline-block" }} />{rotulo}</span>
+            </div>
+            <div style={{ fontSize: T.tam.xs, color: T.muted, overflowWrap: "anywhere" }}>{sv.detalhe}{sv.ultima_checagem ? " · checado " + new Date(sv.ultima_checagem).toLocaleTimeString("pt-BR") : ""}</div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+// Caixa de triagem: o que os agentes de e-mail e de WhatsApp já separaram.
+// O rascunho de resposta mostra "não enviado": quem envia é a fila de aprovação.
+function CaixaTriagem({ T, token, versao, onMudou }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  const [gerando, setGerando] = useState(null);
+  const [retorno, setRetorno] = useState({});
+  const responderNoEstilo = async (it) => {
+    if (gerando) return;
+    setGerando(it.id); setRetorno((r) => ({ ...r, [it.id]: null }));
+    try {
+      const resp = await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "rascunho_estilo_gerar", item_id: it.id }) });
+      const d = await polarisJson(resp);
+      setRetorno((r) => ({ ...r, [it.id]: d.ok ? { ok: true, avisos: d.avisos || [] } : { ok: false, erro: d.erro || d.error || "Não consegui gerar o rascunho." } }));
+      if (d.ok && onMudou) onMudou();
+    } catch (e) { setRetorno((r) => ({ ...r, [it.id]: { ok: false, erro: e && e.message ? e.message : "Falha ao falar com o servidor." } })); }
+    setGerando(null);
+  };
+  const [canal, setCanal] = useState("");
+  const [categoria, setCategoria] = useState("");
+  useEffect(() => {
+    let vivo = true;
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "triagem_listar", canal, categoria, limite: 50 }) })
+      .then(polarisJson)
+      .then((d) => { if (!vivo) return; if (d.ok) { setDados(d); setErro(""); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar a caixa de triagem."); } })
+      .catch((e) => { if (vivo) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); } });
+    return () => { vivo = false; };
+  }, [token, canal, categoria, versao]);
+  const chip = (ativo) => ({ background: "none", border: `1px solid ${ativo ? T.accent : T.border2}`, borderRadius: T.raio.pill, padding: "4px 11px", color: ativo ? T.accentTexto : T.muted, fontSize: T.tam.xs, cursor: "pointer" });
+  return (
+    <section aria-label="Caixa de triagem" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Caixa de triagem</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>E-mails e mensagens de WhatsApp que os agentes já separaram. A separação é por regras (palavras e remetentes), sem IA: o conteúdo é de terceiros. Os rascunhos de resposta ficam aguardando a sua aprovação e nada é enviado daqui.</div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.sm }}>{erro}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && (
+        <>
+          <div role="group" aria-label="Filtrar a caixa de triagem" style={{ display: "flex", gap: T.esp.xs, flexWrap: "wrap", marginBottom: T.esp.sm }}>
+            {[["", "Todos os canais"], ["email", "E-mail"], ["whatsapp", "WhatsApp"]].map(([k, n]) => <button key={k || "todos"} onClick={() => setCanal(k)} aria-pressed={canal === k} style={chip(canal === k)}>{n}</button>)}
+          </div>
+          <div role="group" aria-label="Filtrar por categoria" style={{ display: "flex", gap: T.esp.xs, flexWrap: "wrap", marginBottom: T.esp.md }}>
+            <button onClick={() => setCategoria("")} aria-pressed={categoria === ""} style={chip(categoria === "")}>Todas</button>
+            {Object.keys(dados.categorias).map((k) => <button key={k} onClick={() => setCategoria(k)} aria-pressed={categoria === k} style={chip(categoria === k)}>{dados.categorias[k]} · {dados.contagem[k] || 0}</button>)}
+          </div>
+          {dados.itens.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs }}>Nada triado neste filtro ainda.</div>}
+          {dados.itens.map((it) => (
+            <div key={it.id} style={{ background: T.panelAlt, border: `1px solid ${it.urgente ? T.error : T.border}`, borderRadius: T.raio.md, padding: "10px 14px", marginBottom: T.esp.sm }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, flexWrap: "wrap", alignItems: "baseline" }}>
+                <span style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, overflowWrap: "anywhere" }}>{it.canal === "email" ? "E-mail" : "WhatsApp"} · {it.nome || it.de}</span>
+                <span style={{ display: "flex", gap: T.esp.xs, flexWrap: "wrap", alignItems: "center" }}>
+                  {it.urgente && <span style={{ fontSize: T.tam.xs, color: T.error, border: `1px solid ${T.error}`, borderRadius: T.raio.pill, padding: "1px 8px" }}>Urgente</span>}
+                  {it.incerto && <span style={{ fontSize: T.tam.xs, color: T.warn, border: `1px solid ${T.warn}`, borderRadius: T.raio.pill, padding: "1px 8px" }}>A confirmar</span>}
+                  <span style={{ fontSize: T.tam.xs, color: T.accentTexto, border: `1px solid ${T.accent}`, borderRadius: T.raio.pill, padding: "1px 9px" }}>{dados.categorias[it.categoria] || it.categoria}</span>
+                </span>
+              </div>
+              {it.assunto && <div style={{ fontSize: T.tam.sm, color: T.text, marginTop: T.esp.xs, overflowWrap: "anywhere" }}>{it.assunto}</div>}
+              <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs, lineHeight: 1.6, overflowWrap: "anywhere" }}>{it.trecho || "(sem texto)"}</div>
+              {it.rascunho && (
+                <div style={{ marginTop: T.esp.sm, background: T.bg, border: `1px solid ${T.borderSoft}`, borderRadius: T.raio.sm, padding: "8px 10px" }}>
+                  <div style={{ fontSize: T.tam.xs, color: it.rascunho.status === "enviada" ? T.successDot : T.warn, marginBottom: T.esp.xs }}>{it.rascunho.status === "enviada" ? "Rascunho aprovado · enviado" : it.rascunho.status === "recusada" ? "Rascunho recusado · não enviado" : "Rascunho aguardando aprovação · não enviado"}</div>
+                  <div style={{ fontSize: T.tam.sm, color: T.text, overflowWrap: "anywhere" }}>{it.rascunho.texto}</div>
+                </div>
+              )}
+              {it.categoria !== "spam" && (!it.rascunho || it.rascunho.status === "pendente") && (
+                <div style={{ marginTop: T.esp.sm }}>
+                  <button onClick={() => responderNoEstilo(it)} disabled={gerando === it.id} style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.text, fontSize: T.tam.xs, cursor: gerando === it.id ? "default" : "pointer", opacity: gerando === it.id ? 0.6 : 1 }}>{gerando === it.id ? "Escrevendo…" : it.rascunho && it.rascunho.gerado_por === "estilo" ? "Refazer no meu estilo" : "Responder no meu estilo"}</button>
+                  {retorno[it.id] && retorno[it.id].ok && <div role="status" style={{ fontSize: T.tam.xs, color: T.successDot, marginTop: T.esp.xs }}>Rascunho criado. Ele aguarda a sua aprovação em "Aprovações"; nada foi enviado.</div>}
+                  {retorno[it.id] && retorno[it.id].ok && retorno[it.id].avisos.map((a, i) => <div key={i} role="alert" style={{ fontSize: T.tam.xs, color: T.warn, marginTop: T.esp.xs }}>{a}</div>)}
+                  {retorno[it.id] && !retorno[it.id].ok && <div role="alert" style={{ fontSize: T.tam.xs, color: T.error, marginTop: T.esp.xs, overflowWrap: "anywhere" }}>{retorno[it.id].erro}</div>}
+                </div>
+              )}
+            </div>
+          ))}
+        </>
+      )}
+    </section>
+  );
+}
+// Fila de aprovações: nada sai para o mundo sem um humano aprovar. O destino é do pedido
+// (a tela só ajusta o TEXTO) e o envio pede um segundo passo, com o destinatário escrito.
+const APROVACAO_ROTULO = { pendente: "Aguardando", enviando: "Enviando…", falhou: "Falhou", enviada: "Enviada", recusada: "Recusada" };
+function AprovacoesAgentes({ T, token, versao, onMudou }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [filtro, setFiltro] = useState("pendente");
+  const [textos, setTextos] = useState({});
+  const [motivos, setMotivos] = useState({});
+  const [confirmando, setConfirmando] = useState(null);
+  const [enviando, setEnviando] = useState(null);
+  const chamar = async (corpo) => {
+    const resp = await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify(corpo) });
+    return polarisJson(resp);
+  };
+  const carregar = async () => {
+    try {
+      const d = await chamar({ acao: "aprovacoes_listar", status: filtro });
+      if (d.ok) { setDados(d); setErro(""); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar as aprovações."); }
+    } catch (e) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+  };
+  useEffect(() => { carregar(); }, [token, filtro, versao]);
+  const decidir = async (a, decisao) => {
+    if (enviando) return;
+    setEnviando(a.id); setErro(""); setAviso("");
+    try {
+      const corpo = { acao: "aprovacao_decidir", id: a.id, decisao };
+      if (decisao === "aprovar" && textos[a.id] !== undefined) corpo.texto = textos[a.id];
+      if (decisao === "recusar") corpo.motivo = motivos[a.id] || "";
+      const d = await chamar(corpo);
+      if (d.ok) setAviso(decisao === "aprovar" ? "Enviado para " + a.destino_mascarado + "." : "Pedido recusado. Nada foi enviado.");
+      else setErro(d.erro || d.error || "Não consegui concluir.");
+      setConfirmando(null);
+    } catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+    setEnviando(null);
+    await carregar();
+    if (onMudou) onMudou();
+  };
+  const chip = (ativo) => ({ background: "none", border: `1px solid ${ativo ? T.accent : T.border2}`, borderRadius: T.raio.pill, padding: "4px 11px", color: ativo ? T.accentTexto : T.muted, fontSize: T.tam.xs, cursor: "pointer" });
+  const botaoFino = { background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.text, fontSize: T.tam.xs, cursor: "pointer" };
+  return (
+    <section aria-label="Aprovações" style={{ marginBottom: T.esp.md }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Aprovações{dados && dados.aprovacoes.length ? " · " + dados.aprovacoes.length : ""}</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>Toda mensagem que um agente quer enviar espera aqui. O destinatário vem do pedido e não muda; você pode ajustar o texto. Nada sai sem a sua aprovação.{dados && !dados.pode_aprovar ? " Você pode ver, mas não aprovar." : ""}</div>
+      <div role="group" aria-label="Filtrar aprovações" style={{ display: "flex", gap: T.esp.xs, flexWrap: "wrap", marginBottom: T.esp.sm }}>
+        {[["pendente", "Aguardando"], ["enviada", "Enviadas"], ["recusada", "Recusadas"], ["todas", "Todas"]].map(([k, n]) => <button key={k} onClick={() => setFiltro(k)} aria-pressed={filtro === k} style={chip(filtro === k)}>{n}</button>)}
+      </div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.sm }}>{erro}</div>}
+      {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginBottom: T.esp.sm }}>{aviso}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && dados.aprovacoes.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs }}>{filtro === "pendente" ? "Nenhuma mensagem aguardando aprovação." : "Nada neste filtro."}</div>}
+      {dados && dados.aprovacoes.map((a) => {
+        const aberta = a.status === "pendente" || a.status === "falhou";
+        const texto = textos[a.id] !== undefined ? textos[a.id] : a.texto;
+        return (
+          <div key={a.id} style={{ background: T.panelAlt, border: `1px solid ${a.status === "falhou" ? T.error : T.border}`, borderRadius: T.raio.md, padding: "10px 14px", marginBottom: T.esp.sm }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, flexWrap: "wrap", alignItems: "baseline" }}>
+              <span style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, overflowWrap: "anywhere" }}>{a.canal === "email" ? "E-mail" : "WhatsApp"} para {a.nome || a.destino_mascarado} <span style={{ color: T.muted, fontWeight: 400 }}>({a.destino_mascarado})</span></span>
+              <span style={{ fontSize: T.tam.xs, color: a.status === "enviada" ? T.successDot : a.status === "falhou" ? T.error : T.muted }}>{APROVACAO_ROTULO[a.status] || a.status}{a.decidido_por ? " · " + a.decidido_por : ""}</span>
+            </div>
+            {a.assunto && <div style={{ fontSize: T.tam.sm, color: T.text, marginTop: T.esp.xs, overflowWrap: "anywhere" }}>{a.assunto}</div>}
+            {aberta && dados.pode_aprovar ? (
+              <textarea aria-label={"Texto da mensagem para " + (a.nome || a.destino_mascarado)} value={texto} onChange={(e) => setTextos((t) => ({ ...t, [a.id]: e.target.value }))} rows={3} maxLength={1500} style={{ width: "100%", boxSizing: "border-box", marginTop: T.esp.sm, background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "8px 10px", color: T.text, fontSize: T.tam.sm, resize: "vertical" }} />
+            ) : (
+              <div style={{ fontSize: T.tam.sm, color: T.text, marginTop: T.esp.sm, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{a.texto}</div>
+            )}
+            {a.status === "falhou" && <div role="alert" style={{ fontSize: T.tam.xs, color: T.error, marginTop: T.esp.xs, overflowWrap: "anywhere" }}>{a.resultado || "O envio falhou."} Dá para tentar de novo.</div>}
+            {a.status === "recusada" && a.motivo && <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs }}>Motivo: {a.motivo}</div>}
+            {aberta && dados.pode_aprovar && (
+              <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center", marginTop: T.esp.sm }}>
+                {confirmando === a.id ? (
+                  <>
+                    <button onClick={() => decidir(a, "aprovar")} disabled={enviando === a.id || !texto.trim()} style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), cursor: enviando === a.id ? "default" : "pointer", opacity: enviando === a.id ? 0.6 : 1 }}>{enviando === a.id ? "Enviando…" : "Confirmar envio para " + a.destino_mascarado}</button>
+                    <button onClick={() => setConfirmando(null)} style={{ background: "none", border: "none", color: T.faint, fontSize: T.tam.xs, cursor: "pointer" }}>Voltar</button>
+                  </>
+                ) : (
+                  <>
+                    <button onClick={() => (texto.trim() ? setConfirmando(a.id) : setErro("O texto não pode ficar vazio."))} style={botaoFino}>{a.status === "falhou" ? "Tentar de novo" : "Aprovar e enviar"}</button>
+                    <input value={motivos[a.id] || ""} onChange={(e) => setMotivos((m) => ({ ...m, [a.id]: e.target.value }))} aria-label="Motivo da recusa (opcional)" placeholder="Motivo da recusa (opcional)" style={{ background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 10px", color: T.text, fontSize: T.tam.xs, minWidth: 160 }} />
+                    <button onClick={() => decidir(a, "recusar")} disabled={enviando === a.id} style={{ ...botaoFino, color: T.error, borderColor: T.error }}>Recusar</button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+// Permissões (só o Master): quem vê e quem aprova, por pessoa e por departamento.
+function PermissoesAgentes({ T, token, onMudou }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [edit, setEdit] = useState({});
+  const [salvando, setSalvando] = useState(null);
+  const chamar = async (corpo) => {
+    const resp = await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify(corpo) });
+    return polarisJson(resp);
+  };
+  const carregar = async () => {
+    try {
+      const d = await chamar({ acao: "agentes_permissoes_ver" });
+      if (d.ok) { setDados(d); setErro(""); setEdit({}); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar as permissões."); }
+    } catch (e) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+  };
+  useEffect(() => { carregar(); }, [token]);
+  const atual = (ad) => edit[ad.slug] || { departamentos: ad.departamentos, pode_aprovar: ad.pode_aprovar };
+  const mudar = (ad, parte) => setEdit((e) => ({ ...e, [ad.slug]: { ...atual(ad), ...parte } }));
+  const alternarDep = (ad, k) => { const a = atual(ad); mudar(ad, { departamentos: a.departamentos.includes(k) ? a.departamentos.filter((x) => x !== k) : [...a.departamentos, k] }); };
+  const salvar = async (ad) => {
+    const a = atual(ad);
+    setSalvando(ad.slug); setErro(""); setAviso("");
+    try {
+      const d = await chamar({ acao: "agentes_permissoes_salvar", slug: ad.slug, departamentos: a.departamentos, pode_aprovar: a.pode_aprovar && a.departamentos.length > 0 });
+      if (d.ok) { setAviso("Permissões de " + ad.nome + " salvas."); await carregar(); if (onMudou) onMudou(); } else setErro(d.erro || d.error || "Não consegui salvar.");
+    } catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+    setSalvando(null);
+  };
+  return (
+    <section aria-label="Permissões dos agentes" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Permissões</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>Quem pode ver os agentes de cada departamento e quem pode aprovar o que eles pedem. O Master vê e aprova tudo. Admin sem liberação não vê nada.</div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.sm }}>{erro}</div>}
+      {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginBottom: T.esp.sm }}>{aviso}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && dados.admins.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs }}>Não há admins além do Master.</div>}
+      {dados && dados.admins.map((ad) => {
+        const a = atual(ad);
+        return (
+          <div key={ad.slug} style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px 14px", marginBottom: T.esp.sm }}>
+            <div style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, marginBottom: T.esp.xs }}>{ad.nome} <span style={{ color: T.muted, fontWeight: 400 }}>({ad.slug})</span></div>
+            <div style={{ display: "flex", gap: T.esp.md, flexWrap: "wrap", marginBottom: T.esp.sm }}>
+              {Object.keys(dados.departamentos).map((k) => (
+                <label key={k} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: T.tam.sm, color: T.text }}><input type="checkbox" checked={a.departamentos.includes(k)} onChange={() => alternarDep(ad, k)} /> {dados.departamentos[k]}</label>
+              ))}
+            </div>
+            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: T.tam.sm, color: a.departamentos.length ? T.text : T.faint }}><input type="checkbox" checked={a.pode_aprovar && a.departamentos.length > 0} disabled={a.departamentos.length === 0} onChange={(e) => mudar(ad, { pode_aprovar: e.target.checked })} /> Pode aprovar o que os agentes pedem</label>
+            <div style={{ marginTop: T.esp.sm }}><button onClick={() => salvar(ad)} disabled={salvando === ad.slug} style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), cursor: salvando === ad.slug ? "default" : "pointer", opacity: salvando === ad.slug ? 0.6 : 1 }}>{salvando === ad.slug ? "Salvando…" : "Salvar"}</button></div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+// Linha do tempo: o que cada agente fez, do mais recente para o mais antigo.
+function AtividadeAgentes({ T, token, versao }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  useEffect(() => {
+    let vivo = true;
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "agentes_atividade", limite: 30 }) })
+      .then(polarisJson)
+      .then((d) => { if (!vivo) return; if (d.ok) { setDados(d); setErro(""); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar a atividade."); } })
+      .catch((e) => { if (vivo) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); } });
+    return () => { vivo = false; };
+  }, [token, versao]);
+  return (
+    <section aria-label="Atividade dos agentes" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Atividade dos agentes</div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs }}>{erro}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && dados.eventos.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs }}>Nada registrado ainda.</div>}
+      {dados && dados.eventos.map((e, i) => (
+        <div key={i} style={{ fontSize: T.tam.xs, color: e.nivel === "erro" ? T.error : T.muted, lineHeight: 1.7, overflowWrap: "anywhere", borderBottom: `1px solid ${T.borderSoft}`, padding: "3px 0" }}>{new Date(e.em).toLocaleString("pt-BR")} · <span style={{ color: T.text }}>{e.nome}</span> · {e.texto}</div>
+      ))}
+    </section>
+  );
+}
+// "Meu estilo": o que o agente aprendeu do jeito do dono escrever. O dono vê os exemplos e o Master pode apagar tudo.
+function EstiloAgentes({ T, token, versao }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  const [aberto, setAberto] = useState(false);
+  const [confirmando, setConfirmando] = useState(false);
+  const [aviso, setAviso] = useState("");
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let vivo = true;
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "estilo_ver" }) })
+      .then(polarisJson)
+      .then((d) => { if (!vivo) return; if (d.ok) { setDados(d); setErro(""); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar o estilo."); } })
+      .catch((e) => { if (vivo) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); } });
+    return () => { vivo = false; };
+  }, [token, versao, tick]);
+  const esquecer = async () => {
+    try {
+      const resp = await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "estilo_esquecer" }) });
+      const d = await polarisJson(resp);
+      if (d.ok) { setAviso(d.apagados + " exemplo(s) apagado(s)."); setAberto(false); } else setErro(d.erro || d.error || "Não consegui apagar.");
+    } catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+    setConfirmando(false);
+    setTick((t) => t + 1);
+  };
+  const ROTULO_ORIGEM = { enviados: "dos e-mails enviados", edicao: "das suas edições" };
+  return (
+    <section aria-label="Meu estilo" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Meu estilo</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>O agente "Rascunho de resposta no meu estilo" aprende com os seus e-mails enviados e com o que você ajusta antes de aprovar. Para escrever, a mensagem recebida e alguns exemplos vão para a IA; o resultado sempre cai nas Aprovações.</div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.sm }}>{erro}</div>}
+      {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginBottom: T.esp.sm }}>{aviso}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && (
+        <>
+          <div style={{ fontSize: T.tam.sm, color: T.text }}>{dados.total === 0 ? "Ainda não há exemplos. Rode o agente (Rodar agora) para ler os e-mails enviados." : dados.total + " exemplo(s): " + Object.keys(dados.por_origem).map((k) => dados.por_origem[k] + " " + (ROTULO_ORIGEM[k] || k)).join(", ") + "."}</div>
+          {dados.total > 0 && (
+            <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center", marginTop: T.esp.sm }}>
+              <button onClick={() => setAberto((a) => !a)} aria-expanded={aberto} style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.text, fontSize: T.tam.xs, cursor: "pointer" }}>{aberto ? "Esconder exemplos" : "Ver exemplos"}</button>
+              {dados.pode_esquecer && (confirmando ? (
+                <>
+                  <button onClick={esquecer} style={{ background: "none", border: `1px solid ${T.error}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.error, fontSize: T.tam.xs, cursor: "pointer" }}>Confirmar: apagar os {dados.total} exemplos</button>
+                  <button onClick={() => setConfirmando(false)} style={{ background: "none", border: "none", color: T.faint, fontSize: T.tam.xs, cursor: "pointer" }}>Voltar</button>
+                </>
+              ) : <button onClick={() => setConfirmando(true)} style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.muted, fontSize: T.tam.xs, cursor: "pointer" }}>Esquecer tudo</button>)}
+            </div>
+          )}
+          {aberto && dados.exemplos.map((e, i) => (
+            <div key={i} style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.7, overflowWrap: "anywhere", borderBottom: `1px solid ${T.borderSoft}`, padding: "4px 0", whiteSpace: "pre-wrap" }}><span style={{ color: T.faint }}>{e.canal === "email" ? "E-mail" : "WhatsApp"} · {ROTULO_ORIGEM[e.origem] || e.origem}</span>{"\n"}<span style={{ color: T.text }}>{e.texto}</span></div>
+          ))}
+        </>
+      )}
+    </section>
+  );
+}
+// Comprovantes arquivados pelo agente (PDFs da caixa de entrada, por mês e tipo). Só lista e baixa.
+function ComprovantesFinanceiro({ T, token, versao }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  const [categoria, setCategoria] = useState("");
+  const [mes, setMes] = useState("");
+  const [baixando, setBaixando] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "comprovantes_listar", categoria, mes, limite: 50 }) })
+      .then(polarisJson)
+      .then((d) => { if (!vivo) return; if (d.ok) { setDados(d); setErro(""); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar os comprovantes."); } })
+      .catch((e) => { if (vivo) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); } });
+    return () => { vivo = false; };
+  }, [token, categoria, mes, versao]);
+  const baixar = async (it) => {
+    if (baixando) return;
+    setBaixando(it.id); setErro("");
+    try {
+      const resp = await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "comprovante_baixar", id: it.id }) });
+      const d = await polarisJson(resp);
+      if (!d.ok) { setErro(d.erro || d.error || "Não consegui baixar o comprovante."); }
+      else {
+        const bin = atob(d.conteudo_base64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+        const a = document.createElement("a");
+        a.href = url; a.download = d.nome; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      }
+    } catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+    setBaixando(null);
+  };
+  const chip = (ativo) => ({ background: "none", border: `1px solid ${ativo ? T.accent : T.border2}`, borderRadius: T.raio.pill, padding: "4px 11px", color: ativo ? T.accentTexto : T.muted, fontSize: T.tam.xs, cursor: "pointer" });
+  const tamanho = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB");
+  return (
+    <section aria-label="Comprovantes arquivados" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Comprovantes arquivados</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>PDFs que chegaram na caixa de entrada, guardados por mês e tipo (boleto, comprovante, nota fiscal). O agente só lê o e-mail: não apaga, não move e não marca nada. Rode "Rodar agora" no agente para arquivar os novos.</div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.sm, overflowWrap: "anywhere" }}>{erro}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && (
+        <>
+          <div role="group" aria-label="Filtrar comprovantes por tipo" style={{ display: "flex", gap: T.esp.xs, flexWrap: "wrap", marginBottom: T.esp.sm }}>
+            <button onClick={() => setCategoria("")} aria-pressed={categoria === ""} style={chip(categoria === "")}>Todos</button>
+            {Object.keys(dados.categorias).map((k) => <button key={k} onClick={() => setCategoria(k)} aria-pressed={categoria === k} style={chip(categoria === k)}>{dados.categorias[k]} · {dados.contagem[k] || 0}</button>)}
+          </div>
+          {dados.meses.length > 1 && (
+            <div role="group" aria-label="Filtrar comprovantes por mês" style={{ display: "flex", gap: T.esp.xs, flexWrap: "wrap", marginBottom: T.esp.sm }}>
+              <button onClick={() => setMes("")} aria-pressed={mes === ""} style={chip(mes === "")}>Todos os meses</button>
+              {dados.meses.map((m) => <button key={m} onClick={() => setMes(m)} aria-pressed={mes === m} style={chip(mes === m)}>{m}</button>)}
+            </div>
+          )}
+          {dados.itens.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs }}>{categoria || mes ? "Nada neste filtro." : "Nenhum comprovante arquivado ainda."}</div>}
+          {dados.itens.map((it) => (
+            <div key={it.id} style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px 14px", marginBottom: T.esp.sm, display: "flex", justifyContent: "space-between", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center" }}>
+              <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+                <div style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, overflowWrap: "anywhere" }}>{it.nome}</div>
+                <div style={{ fontSize: T.tam.xs, color: T.muted, overflowWrap: "anywhere" }}>{dados.categorias[it.categoria] || it.categoria} · {it.mes} · {tamanho(it.tamanho)}</div>
+                <div style={{ fontSize: T.tam.xs, color: T.faint, overflowWrap: "anywhere" }}>{it.de}{it.assunto ? " — " + it.assunto : ""}</div>
+              </div>
+              <button onClick={() => baixar(it)} disabled={baixando === it.id} aria-label={"Baixar " + it.nome} style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.text, fontSize: T.tam.xs, cursor: baixando === it.id ? "default" : "pointer", opacity: baixando === it.id ? 0.6 : 1 }}>{baixando === it.id ? "Baixando…" : "Baixar PDF"}</button>
+            </div>
+          ))}
+        </>
+      )}
+    </section>
+  );
+}
+// Dinheiro chega do servidor em centavos inteiros; só aqui vira texto.
+const brlCentavos = (c) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+// Data no fuso do usuário (toISOString usa UTC e muda o dia/mês perto da meia-noite).
+const dataLocalISO = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const LANCAMENTO_ROTULO = { venda: "Venda", custo: "Custo", pagamento_peca: "Pagamento por peça" };
+const LANCAMENTO_FORM_VAZIO = { tipo: "venda", data: "", descricao: "", categoria: "", valor: "", peca: "", quantidade: "", valor_unitario: "", pessoa: "" };
+// Mesmas frases do servidor: quem digita vê o que o servidor diria.
+function validarLancamentoForm(f) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.data)) return "A data tem que ser válida, no formato AAAA-MM-DD.";
+  if (f.tipo === "pagamento_peca") {
+    if (!f.peca.trim() || f.peca.trim().length > 60) return "Diga qual é a peça (até 60 caracteres).";
+    if (!/^\d+$/.test(String(f.quantidade).trim()) || Number(f.quantidade) < 1 || Number(f.quantidade) > 1000000) return "A quantidade tem que ser um número inteiro de 1 a 1000000.";
+    if (!String(f.valor_unitario).trim()) return "Informe o valor por peça, maior que zero (ex.: 2,50).";
+    return "";
+  }
+  if (!f.descricao.trim() || f.descricao.trim().length > 120) return "Dê uma descrição (até 120 caracteres).";
+  if (!String(f.valor).trim()) return "Informe o valor, maior que zero (ex.: 1.234,56).";
+  return "";
+}
+function LancamentoForm({ T, token, mes, onSalvo }) {
+  const hoje = dataLocalISO(new Date());
+  const [f, setF] = useState({ ...LANCAMENTO_FORM_VAZIO, data: mes ? mes + "-01" : hoje });
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  useEffect(() => { setF((x) => ({ ...x, data: mes ? mes + "-01" : hoje })); }, [mes]);
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const campo = { width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "8px 10px", color: T.text, fontSize: T.tam.sm };
+  const rotulo = { fontSize: T.tam.xs, color: T.muted, display: "block", marginBottom: 4 };
+  const enviar = async (e) => {
+    e.preventDefault();
+    if (enviando) return;
+    const v = validarLancamentoForm(f);
+    if (v) { setErro(v); setAviso(""); return; }
+    setEnviando(true); setErro(""); setAviso("");
+    try {
+      const corpo = f.tipo === "pagamento_peca"
+        ? { acao: "lancamento_salvar", tipo: f.tipo, data: f.data, peca: f.peca, quantidade: Number(f.quantidade), valor_unitario: f.valor_unitario, pessoa: f.pessoa }
+        : { acao: "lancamento_salvar", tipo: f.tipo, data: f.data, descricao: f.descricao, categoria: f.categoria, valor: f.valor };
+      const resp = await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify(corpo) });
+      const d = await polarisJson(resp);
+      if (d.ok) { setAviso("Lançado: " + brlCentavos(d.lancamento.valor_centavos) + "."); setF((x) => ({ ...LANCAMENTO_FORM_VAZIO, tipo: x.tipo, data: x.data })); onSalvo(d.lancamento.mes); }
+      else setErro(d.erro || d.error || "Não consegui lançar.");
+    } catch (er) { setErro(er && er.message ? er.message : "Falha ao falar com o servidor."); }
+    setEnviando(false);
+  };
+  return (
+    <form onSubmit={enviar} aria-label="Novo lançamento" style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px", marginTop: T.esp.md }}>
+      <div style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, marginBottom: T.esp.sm }}>Novo lançamento</div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: T.esp.sm }}>
+        <div><label htmlFor="lanc-tipo" style={rotulo}>Tipo</label>
+          <select id="lanc-tipo" value={f.tipo} onChange={set("tipo")} style={campo}>{Object.keys(LANCAMENTO_ROTULO).map((k) => <option key={k} value={k}>{LANCAMENTO_ROTULO[k]}</option>)}</select></div>
+        <div><label htmlFor="lanc-data" style={rotulo}>Data</label><input id="lanc-data" type="date" value={f.data} onChange={set("data")} style={campo} /></div>
+        {f.tipo === "pagamento_peca" ? (
+          <>
+            <div><label htmlFor="lanc-peca" style={rotulo}>Peça</label><input id="lanc-peca" value={f.peca} onChange={set("peca")} maxLength={60} style={campo} /></div>
+            <div><label htmlFor="lanc-qtd" style={rotulo}>Quantidade</label><input id="lanc-qtd" inputMode="numeric" value={f.quantidade} onChange={set("quantidade")} style={campo} /></div>
+            <div><label htmlFor="lanc-unit" style={rotulo}>Valor por peça</label><input id="lanc-unit" inputMode="decimal" placeholder="2,50" value={f.valor_unitario} onChange={set("valor_unitario")} style={campo} /></div>
+            <div><label htmlFor="lanc-pessoa" style={rotulo}>Quem recebeu</label><input id="lanc-pessoa" value={f.pessoa} onChange={set("pessoa")} maxLength={60} style={campo} /></div>
+          </>
+        ) : (
+          <>
+            <div style={{ gridColumn: "span 2" }}><label htmlFor="lanc-desc" style={rotulo}>Descrição</label><input id="lanc-desc" value={f.descricao} onChange={set("descricao")} maxLength={120} style={campo} /></div>
+            {f.tipo === "custo" && <div><label htmlFor="lanc-cat" style={rotulo}>Categoria</label><input id="lanc-cat" placeholder="Geral" value={f.categoria} onChange={set("categoria")} maxLength={40} style={campo} /></div>}
+            <div><label htmlFor="lanc-valor" style={rotulo}>Valor</label><input id="lanc-valor" inputMode="decimal" placeholder="1.234,56" value={f.valor} onChange={set("valor")} style={campo} /></div>
+          </>
+        )}
+      </div>
+      {f.tipo === "pagamento_peca" && <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs }}>O total é calculado pelo servidor: quantidade × valor por peça.</div>}
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginTop: T.esp.sm }}>{erro}</div>}
+      {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginTop: T.esp.sm }}>{aviso}</div>}
+      <div style={{ marginTop: T.esp.sm }}><button type="submit" disabled={enviando} style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), cursor: enviando ? "default" : "pointer", opacity: enviando ? 0.6 : 1 }}>{enviando ? "Lançando…" : "Lançar"}</button></div>
+    </form>
+  );
+}
+// Fechamento do mês: contas, quebra por categoria/peça/pessoa, lançamentos (removidos ficam marcados) e o botão de fechar.
+function FechamentoFinanceiro({ T, token, versao }) {
+  const mesAnterior = (() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return dataLocalISO(d).slice(0, 7); })();
+  const [mes, setMes] = useState(mesAnterior);
+  const [dados, setDados] = useState(null);
+  const [lista, setLista] = useState([]);
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [tick, setTick] = useState(0);
+  const [removendo, setRemovendo] = useState(null);
+  const [motivo, setMotivo] = useState("");
+  const [confirmaFechar, setConfirmaFechar] = useState(false);
+  const chamar = async (corpo) => polarisJson(await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify(corpo) }));
+  useEffect(() => {
+    let vivo = true;
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) { setErro("Escolha um mês."); return () => {}; }
+    Promise.all([chamar({ acao: "fechamento_ver", mes }), chamar({ acao: "lancamentos_listar", mes })])
+      .then(([a, b]) => { if (!vivo) return; if (a.ok && b.ok) { setDados(a); setLista(b.lancamentos); setErro(""); } else { setDados(null); setErro(a.erro || a.error || b.erro || b.error || "Não consegui carregar o fechamento."); } })
+      .catch((e) => { if (vivo) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); } });
+    return () => { vivo = false; };
+  }, [token, mes, versao, tick]);
+  const agir = async (corpo, ok) => {
+    setErro(""); setAviso("");
+    try { const d = await chamar(corpo); if (d.ok) { setAviso(ok); setTick((t) => t + 1); } else setErro(d.erro || d.error || "Não consegui concluir."); }
+    catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+  };
+  const fechar = async () => { setConfirmaFechar(false); await agir({ acao: "fechamento_fechar", mes }, "Mês " + mes + " fechado."); };
+  const remover = async (l) => { setRemovendo(null); await agir({ acao: "lancamento_remover", id: l.id, motivo }, "Lançamento removido (continua na lista, marcado)."); setMotivo(""); };
+  const f = dados && dados.fechamento;
+  const linha = (nome, c, forte) => <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.md, padding: "4px 0", borderBottom: `1px solid ${T.borderSoft}`, fontSize: T.tam.sm, color: T.text, fontWeight: forte ? 700 : 400 }}><span>{nome}</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{brlCentavos(c)}</span></div>;
+  const quebra = (titulo, obj, fmt) => Object.keys(obj).length > 0 && (
+    <div style={{ marginTop: T.esp.md }}>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: 2 }}>{titulo}</div>
+      {Object.keys(obj).map((k) => <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: T.esp.md, fontSize: T.tam.xs, color: T.text, padding: "2px 0", overflowWrap: "anywhere" }}><span>{k}</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{fmt(obj[k])}</span></div>)}
+    </div>
+  );
+  return (
+    <section aria-label="Fechamento mensal" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Fechamento mensal</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>Vendas, custos e pagamentos por peça lançados aqui. Lançamento removido continua na lista, marcado, e sai das contas. O agente "Fechamento mensal" fecha o mês anterior.</div>
+      <div style={{ marginBottom: T.esp.sm }}>
+        <label htmlFor="fech-mes" style={{ fontSize: T.tam.xs, color: T.muted, marginRight: T.esp.sm }}>Mês</label>
+        <input id="fech-mes" type="month" value={mes} onChange={(e) => { setMes(e.target.value); setConfirmaFechar(false); }} style={{ background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 10px", color: T.text, fontSize: T.tam.sm }} />
+      </div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.sm, overflowWrap: "anywhere" }}>{erro}</div>}
+      {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginBottom: T.esp.sm }}>{aviso}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && (
+        <>
+          <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px 14px" }}>
+            {linha("Vendas", f.vendas_centavos)}
+            {linha("Custos", f.custos_centavos)}
+            {linha("Pagamentos por peça", f.pecas_centavos)}
+            {linha(f.resultado_centavos < 0 ? "Resultado (prejuízo)" : "Resultado", f.resultado_centavos, true)}
+            <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs }}>{f.lancamentos} lançamento(s) · {dados.comprovantes_no_mes} comprovante(s) arquivado(s) no mês</div>
+            {quebra("Custos por categoria", f.custos_por_categoria, brlCentavos)}
+            {quebra("Pagamentos por peça", f.pecas_por_peca, (x) => x.quantidade + " peça(s) · " + brlCentavos(x.valor_centavos))}
+            {quebra("Pagamentos por pessoa", f.pecas_por_pessoa, brlCentavos)}
+          </div>
+          <div style={{ marginTop: T.esp.sm, fontSize: T.tam.xs, color: dados.fechado ? T.text : T.muted }}>
+            {dados.fechado ? "Fechado por " + dados.fechado.por + " em " + new Date(dados.fechado.em).toLocaleString("pt-BR") + " (resultado da época: " + brlCentavos(dados.fechado.resultado_centavos) + ")." : "Este mês ainda não foi fechado."}
+            {dados.fechado && dados.fechado.mudou_desde && <span role="alert" style={{ color: T.warn }}> Houve lançamentos ou remoções depois do fechamento: feche de novo para atualizar.</span>}
+          </div>
+          {dados.pode_fechar ? (
+            <div style={{ marginTop: T.esp.sm, display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center" }}>
+              {confirmaFechar ? (
+                <>
+                  <button onClick={fechar} style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), cursor: "pointer" }}>Confirmar: fechar {mes} com resultado de {brlCentavos(f.resultado_centavos)}</button>
+                  <button onClick={() => setConfirmaFechar(false)} style={{ background: "none", border: "none", color: T.faint, fontSize: T.tam.xs, cursor: "pointer" }}>Voltar</button>
+                </>
+              ) : <button onClick={() => setConfirmaFechar(true)} disabled={f.lancamentos === 0} style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: f.lancamentos === 0 ? T.faint : T.text, fontSize: T.tam.xs, cursor: f.lancamentos === 0 ? "default" : "pointer" }}>{dados.fechado ? "Fechar de novo" : "Fechar este mês"}</button>}
+            </div>
+          ) : <div style={{ marginTop: T.esp.xs, fontSize: T.tam.xs, color: T.faint }}>Você pode lançar, mas fechar o mês exige a permissão de aprovar.</div>}
+          <div style={{ marginTop: T.esp.md }}>
+            <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.xs }}>Lançamentos de {mes}</div>
+            {lista.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs }}>Nenhum lançamento neste mês.</div>}
+            {lista.map((l) => (
+              <div key={l.id} style={{ borderBottom: `1px solid ${T.borderSoft}`, padding: "6px 0", opacity: l.removido_por ? 0.6 : 1 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, flexWrap: "wrap", fontSize: T.tam.sm, color: T.text }}>
+                  <span style={{ overflowWrap: "anywhere", textDecoration: l.removido_por ? "line-through" : "none" }}>{l.data.slice(8)}/{l.data.slice(5, 7)} · {LANCAMENTO_ROTULO[l.tipo]} · {l.descricao}{l.pessoa ? " (" + l.pessoa + ")" : ""}{l.categoria ? " [" + l.categoria + "]" : ""}</span>
+                  <span style={{ fontVariantNumeric: "tabular-nums", textDecoration: l.removido_por ? "line-through" : "none" }}>{brlCentavos(l.valor_centavos)}</span>
+                </div>
+                {l.removido_por ? <div style={{ fontSize: T.tam.xs, color: T.muted }}>Removido por {l.removido_por}{l.motivo_remocao ? ": " + l.motivo_remocao : ""}</div> : (
+                  removendo === l.id ? (
+                    <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center", marginTop: T.esp.xs }}>
+                      <input value={motivo} onChange={(e) => setMotivo(e.target.value)} aria-label="Motivo da remoção (opcional)" placeholder="Motivo (opcional)" maxLength={200} style={{ background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 10px", color: T.text, fontSize: T.tam.xs, minWidth: 160 }} />
+                      <button onClick={() => remover(l)} style={{ background: "none", border: `1px solid ${T.error}`, borderRadius: T.raio.sm, padding: "5px 10px", color: T.error, fontSize: T.tam.xs, cursor: "pointer" }}>Confirmar remoção</button>
+                      <button onClick={() => setRemovendo(null)} style={{ background: "none", border: "none", color: T.faint, fontSize: T.tam.xs, cursor: "pointer" }}>Voltar</button>
+                    </div>
+                  ) : <button onClick={() => { setRemovendo(l.id); setMotivo(""); }} aria-label={"Remover lançamento " + l.descricao} style={{ background: "none", border: "none", color: T.muted, fontSize: T.tam.xs, cursor: "pointer", padding: "2px 0", textDecoration: "underline" }}>Remover</button>
+                )}
+              </div>
+            ))}
+          </div>
+          <LancamentoForm T={T} token={token} mes={mes} onSalvo={(m) => { if (m !== mes) setMes(m); setTick((t) => t + 1); }} />
+        </>
+      )}
+    </section>
+  );
+}
+// Analisador de ganchos e funil: o dono cola a tabela, o servidor faz a conta (sem IA).
+const FUNIL_DIAGNOSTICO = { bom: "Atrai e vende", atrai_nao_vende: "Atrai, mas não vende", vende_pouca_gente_clica: "Vende, mas poucos clicam", fraco: "Fraco nos dois", amostra_pequena: "Amostra pequena (não julgado)" };
+const FUNIL_EXEMPLO = "gancho;impressões;cliques;vendas;receita\nFrete grátis hoje;10.000;500;50;4.950,00\nAntes e depois;8.000;160;3;297,00\nDepoimento;12.000;600;12;1.188,00";
+const pctFunil = (x) => (x * 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%";
+function FunilConteudo({ T, token }) {
+  const [csv, setCsv] = useState("");
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const chamar = async (corpo) => polarisJson(await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify(corpo) }));
+  useEffect(() => {
+    let vivo = true;
+    chamar({ acao: "funil_ver" })
+      .then((d) => { if (!vivo) return; if (d.ok) { setDados(d); setErro(""); } else setErro(d.erro || d.error || "Não consegui carregar o funil."); })
+      .catch((e) => { if (vivo) setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); });
+    return () => { vivo = false; };
+  }, [token]);
+  const analisar = async () => {
+    if (enviando) return;
+    if (!csv.trim()) { setErro("Cole a tabela primeiro."); return; }
+    setEnviando(true); setErro("");
+    try {
+      const d = await chamar({ acao: "funil_analisar", csv });
+      if (d.ok) setDados({ ok: true, analise: d.analise, resumo: d.resumo, guardado: { por: "você", em: new Date().toISOString() } });
+      else setErro(d.erro || d.error || "Não consegui analisar.");
+    } catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+    setEnviando(false);
+  };
+  const a = dados && dados.analise;
+  const th = { textAlign: "right", fontWeight: 600, color: T.muted, fontSize: T.tam.xs, padding: "4px 8px", whiteSpace: "nowrap" };
+  const td = { textAlign: "right", fontSize: T.tam.xs, color: T.text, padding: "5px 8px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
+  return (
+    <section aria-label="Analisador de ganchos e funil" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Ganchos e funil</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>Cole uma tabela com as colunas gancho, impressões, cliques e vendas (receita é opcional), separada por ponto e vírgula, vírgula ou tab. A conta é feita pelo servidor, sem IA. Ganchos com poucas impressões ou cliques não são julgados: a taxa deles ainda não é confiável.</div>
+      <label htmlFor="funil-csv" style={{ fontSize: T.tam.xs, color: T.muted, display: "block", marginBottom: 4 }}>Tabela</label>
+      <textarea id="funil-csv" value={csv} onChange={(e) => setCsv(e.target.value)} rows={6} maxLength={100000} placeholder={"gancho;impressões;cliques;vendas\nMeu gancho;10.000;500;50"} style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "8px 10px", color: T.text, fontSize: T.tam.sm, resize: "vertical" }} />
+      <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center", marginTop: T.esp.sm }}>
+        <button onClick={analisar} disabled={enviando} style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), cursor: enviando ? "default" : "pointer", opacity: enviando ? 0.6 : 1 }}>{enviando ? "Analisando…" : "Analisar"}</button>
+        <button onClick={() => setCsv(FUNIL_EXEMPLO)} style={{ background: "none", border: "none", color: T.faint, fontSize: T.tam.xs, cursor: "pointer", textDecoration: "underline" }}>Preencher com um exemplo</button>
+      </div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginTop: T.esp.sm, overflowWrap: "anywhere" }}>{erro}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm, marginTop: T.esp.sm }}>Carregando…</div>}
+      {dados && !a && <div style={{ color: T.faint, fontSize: T.tam.xs, marginTop: T.esp.sm }}>Ainda não há dados de funil guardados.</div>}
+      {a && (
+        <div style={{ marginTop: T.esp.md }}>
+          <div style={{ fontSize: T.tam.sm, color: T.text, lineHeight: 1.6 }}>{dados.resumo}</div>
+          <div style={{ fontSize: T.tam.xs, color: T.faint, margin: `${T.esp.xs}px 0 ${T.esp.sm}px` }}>Última tabela guardada por {dados.guardado.por}, em {new Date(dados.guardado.em).toLocaleString("pt-BR")}. Mínimo para julgar: {a.amostra.impressoes_min} impressões e {a.amostra.cliques_min} cliques.</div>
+          <div style={{ overflowX: "auto", border: `1px solid ${T.border}`, borderRadius: T.raio.md, background: T.panelAlt }}>
+            <table style={{ borderCollapse: "collapse", width: "100%" }}>
+              <thead><tr><th style={{ ...th, textAlign: "left" }}>Gancho</th><th style={th}>Impressões</th><th style={th}>Cliques</th><th style={th}>Taxa de clique</th><th style={th}>Vendas</th><th style={th}>Clique → venda</th><th style={{ ...th, textAlign: "left" }}>Leitura</th></tr></thead>
+              <tbody>
+                {a.ganchos.map((g) => (
+                  <tr key={g.gancho} style={{ borderTop: `1px solid ${T.borderSoft}` }}>
+                    <td style={{ ...td, textAlign: "left", whiteSpace: "normal", overflowWrap: "anywhere", minWidth: 140 }}>{g.gancho}</td>
+                    <td style={td}>{g.impressoes.toLocaleString("pt-BR")}</td><td style={td}>{g.cliques.toLocaleString("pt-BR")}</td><td style={td}>{pctFunil(g.ctr)}</td>
+                    <td style={td}>{g.vendas.toLocaleString("pt-BR")}</td><td style={td}>{pctFunil(g.conv_clique_venda)}</td>
+                    <td style={{ ...td, textAlign: "left", color: g.diagnostico === "bom" ? T.successDot : g.diagnostico === "amostra_pequena" ? T.faint : T.text }}>{FUNIL_DIAGNOSTICO[g.diagnostico]}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+// Radar de concorrentes: o que mudou nas páginas que o dono listou. O texto das páginas é de terceiros e aparece só como texto.
+function RadarConcorrentes({ T, token, versao }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  useEffect(() => {
+    let vivo = true;
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "radar_ver" }) })
+      .then(polarisJson)
+      .then((d) => { if (!vivo) return; if (d.ok) { setDados(d); setErro(""); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar o radar."); } })
+      .catch((e) => { if (vivo) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); } });
+    return () => { vivo = false; };
+  }, [token, versao]);
+  return (
+    <section aria-label="Radar de concorrentes" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Radar de concorrentes</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>O agente lê as páginas listadas no config, compara com a leitura anterior e mostra o que mudou (título, descrição, preços). Rode "Rodar agora" no agente para atualizar. A primeira leitura vira a base. O conteúdo das páginas é de terceiros e só aparece como texto.</div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.sm, overflowWrap: "anywhere" }}>{erro}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && !dados.configurado && <div style={{ color: T.faint, fontSize: T.tam.xs }}>Nenhum concorrente configurado. Liste as páginas em POLARIS_RADAR_CONCORRENTES no config.php.</div>}
+      {dados && dados.concorrentes.map((c) => (
+        <div key={c.nome} style={{ background: T.panelAlt, border: `1px solid ${c.erro ? T.error : T.border}`, borderRadius: T.raio.md, padding: "10px 14px", marginBottom: T.esp.sm }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, flexWrap: "wrap", alignItems: "baseline" }}>
+            <span style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, overflowWrap: "anywhere" }}>{c.nome} <span style={{ color: T.muted, fontWeight: 400 }}>({c.host})</span></span>
+            <span style={{ fontSize: T.tam.xs, color: T.muted }}>{c.verificado_em ? "Lido em " + new Date(c.verificado_em).toLocaleString("pt-BR") : "Ainda não lido"}</span>
+          </div>
+          {c.erro && <div role="alert" style={{ fontSize: T.tam.xs, color: T.error, marginTop: T.esp.xs, overflowWrap: "anywhere" }}>Falha na última leitura: {c.erro}{c.snapshot ? " (mostrando a leitura anterior)" : ""}</div>}
+          {c.snapshot && (
+            <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs, lineHeight: 1.7, overflowWrap: "anywhere" }}>
+              <div>{c.snapshot.titulo || "(sem título)"}</div>
+              {c.snapshot.precos_centavos.length > 0 && <div>Preços na página: {c.snapshot.precos_centavos.map((p) => brlCentavos(p)).join(" · ")}</div>}
+            </div>
+          )}
+          {c.mudancas.length > 0 ? (
+            <div style={{ marginTop: T.esp.sm }}>
+              <div style={{ fontSize: T.tam.xs, color: T.warn, marginBottom: 2 }}>Mudanças detectadas</div>
+              {c.mudancas.slice(0, 3).map((m, i) => (
+                <div key={i} style={{ fontSize: T.tam.xs, color: T.text, lineHeight: 1.7, overflowWrap: "anywhere", borderTop: i ? `1px solid ${T.borderSoft}` : "none", paddingTop: i ? 4 : 0, marginTop: i ? 4 : 0 }}>
+                  <span style={{ color: T.faint }}>{new Date(m.em).toLocaleString("pt-BR")}</span>
+                  {m.itens.map((it, j) => <div key={j}>• {it}</div>)}
+                </div>
+              ))}
+            </div>
+          ) : c.snapshot && <div style={{ fontSize: T.tam.xs, color: T.faint, marginTop: T.esp.xs }}>Nenhuma mudança detectada desde a primeira leitura.</div>}
+        </div>
+      ))}
+    </section>
+  );
+}
+// Briefing de agenda: o que vem por aí nas próximas 48 h. Título, local e descrição vêm de convites (terceiros): só texto.
+function BriefingAgenda({ T, token, versao }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  useEffect(() => {
+    let vivo = true;
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "agenda_ver" }) })
+      .then(polarisJson)
+      .then((d) => { if (!vivo) return; if (d.ok) { setDados(d); setErro(""); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar a agenda."); } })
+      .catch((e) => { if (vivo) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); } });
+    return () => { vivo = false; };
+  }, [token, versao]);
+  const b = dados && dados.briefing;
+  const p = b && b.proximo;
+  const rotulo = { fontSize: T.tam.xs, color: T.muted, marginBottom: 2 };
+  const quando = (x) => (x.dia_todo ? "dia todo" : x.inicio.hora + "–" + x.fim.hora);
+  return (
+    <section aria-label="Briefing de agenda" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Agenda</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>Lida do seu Google Agenda pelo endereço iCal secreto (somente leitura). O agente "Briefing de agenda" atualiza a cada 15 minutos quando está ativo; "Rodar agora" atualiza na hora. Títulos, locais e descrições vêm dos convites e aparecem só como texto.</div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.sm, overflowWrap: "anywhere" }}>{erro}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && !dados.configurado && <div style={{ color: T.faint, fontSize: T.tam.xs }}>Agenda não configurada. Defina POLARIS_AGENDA_ICS_URL no config.php (o endereço secreto em formato iCal).</div>}
+      {dados && dados.configurado && !b && <div style={{ color: T.faint, fontSize: T.tam.xs }}>Ainda não há briefing. Use "Rodar agora" no agente.</div>}
+      {b && (
+        <>
+          {p ? (
+            <div style={{ background: T.panelAlt, border: `1px solid ${T.accent}`, borderRadius: T.raio.md, padding: "12px 14px" }}>
+              <div style={rotulo}>Próximo compromisso · {p.inicio.dia} · em {p.em_minutos < 60 ? p.em_minutos + " min" : Math.floor(p.em_minutos / 60) + " h " + (p.em_minutos % 60) + " min"}</div>
+              <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text, overflowWrap: "anywhere" }}>{p.inicio.hora} · {p.titulo}</div>
+              <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs, lineHeight: 1.7, overflowWrap: "anywhere" }}>
+                {p.duracao_min} min{p.local ? " · " + p.local : ""}{p.participantes > 0 ? " · " + p.participantes + " participante(s)" : ""}{p.organizador ? " · organizado por " + p.organizador : ""}{p.recorrente ? " · recorrente" : ""}
+              </div>
+              {p.descricao && <div style={{ fontSize: T.tam.xs, color: T.text, marginTop: T.esp.sm, lineHeight: 1.6, overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{p.descricao}</div>}
+              {p.mensagens && p.mensagens.length > 0 && (
+                <div style={{ marginTop: T.esp.sm }}>
+                  <div style={rotulo}>Mensagens recentes de quem está no compromisso</div>
+                  {p.mensagens.map((m, i) => <div key={i} style={{ fontSize: T.tam.xs, color: T.text, overflowWrap: "anywhere" }}>• {m.de}: {m.assunto || "(sem assunto)"}</div>)}
+                </div>
+              )}
+            </div>
+          ) : <div style={{ color: T.faint, fontSize: T.tam.sm }}>Nenhum compromisso com horário nas próximas {b.janela_horas} h.</div>}
+          {b.agora.length > 0 && <div style={{ marginTop: T.esp.sm, fontSize: T.tam.sm, color: T.text, overflowWrap: "anywhere" }}><span style={{ color: T.successDot }}>Acontecendo agora:</span> {b.agora.map((x) => x.titulo).join(" · ")}</div>}
+          {b.conflitos.length > 0 && (
+            <div role="alert" style={{ marginTop: T.esp.sm, fontSize: T.tam.xs, color: T.warn, overflowWrap: "anywhere" }}>
+              {b.conflitos.map((c, i) => <div key={i}>Conflito de horário ({c.quando}): {c.a} × {c.b}</div>)}
+            </div>
+          )}
+          {b.lista.length > 0 && (
+            <div style={{ marginTop: T.esp.md }}>
+              <div style={rotulo}>Próximas {b.janela_horas} h · {b.total_na_janela} compromisso(s)</div>
+              {b.lista.map((x, i) => (
+                <div key={i} style={{ display: "flex", gap: T.esp.md, fontSize: T.tam.xs, color: x.emandamento ? T.successDot : T.text, borderBottom: `1px solid ${T.borderSoft}`, padding: "4px 0", overflowWrap: "anywhere" }}>
+                  <span style={{ flex: "0 0 auto", minWidth: 96, fontVariantNumeric: "tabular-nums", color: T.muted }}>{x.inicio.dia} {quando(x)}</span>
+                  <span>{x.titulo}{x.local ? " — " + x.local : ""}{x.emandamento ? " (agora)" : ""}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {b.avisos.map((a, i) => <div key={i} style={{ marginTop: T.esp.xs, fontSize: T.tam.xs, color: T.faint }}>{a}</div>)}
+          <div style={{ marginTop: T.esp.xs, fontSize: T.tam.xs, color: T.faint }}>Atualizado em {new Date(b.gerado_em).toLocaleString("pt-BR")} · fuso {b.fuso}.</div>
+        </>
+      )}
+    </section>
+  );
+}
+// Pós-reunião/ligação: cola as anotações; a IA propõe resumo, decisões e tarefas. É só registro: nada sai do Polaris.
+function PosReuniao({ T, token, versao }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [titulo, setTitulo] = useState("");
+  const [data, setData] = useState(dataLocalISO(new Date()));
+  const [notas, setNotas] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [tick, setTick] = useState(0);
+  const [apagando, setApagando] = useState(null);
+  const chamar = async (corpo) => polarisJson(await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify(corpo) }));
+  useEffect(() => {
+    let vivo = true;
+    chamar({ acao: "reunioes_listar" })
+      .then((d) => { if (!vivo) return; if (d.ok) { setDados(d); setErro(""); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar os registros."); } })
+      .catch((e) => { if (vivo) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); } });
+    return () => { vivo = false; };
+  }, [token, versao, tick]);
+  const registrar = async (e) => {
+    e.preventDefault();
+    if (enviando) return;
+    if (!titulo.trim()) { setErro("Dê um título à reunião (até 120 caracteres)."); setAviso(""); return; }
+    if (notas.trim().length < 20) { setErro("As anotações têm que ter de 20 a 8000 caracteres."); setAviso(""); return; }
+    setEnviando(true); setErro(""); setAviso("");
+    try {
+      const d = await chamar({ acao: "reuniao_registrar", titulo, data, notas });
+      if (!d.ok) setErro(d.erro || d.error || "Não consegui registrar.");
+      else { setTitulo(""); setNotas(""); setAviso(d.gerado ? "Registro gerado." : "As anotações ficaram guardadas, mas o registro ainda não foi gerado: " + d.aviso + " O agente tenta de novo, ou use \"Tentar de novo\"."); setTick((t) => t + 1); }
+    } catch (er) { setErro(er && er.message ? er.message : "Falha ao falar com o servidor."); }
+    setEnviando(false);
+  };
+  const agir = async (corpo, ok) => {
+    setErro(""); setAviso("");
+    try { const d = await chamar(corpo); if (d.ok) { if (ok) setAviso(ok); setTick((t) => t + 1); } else setErro(d.erro || d.error || "Não consegui concluir."); }
+    catch (er) { setErro(er && er.message ? er.message : "Falha ao falar com o servidor."); }
+  };
+  const campo = { width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "8px 10px", color: T.text, fontSize: T.tam.sm };
+  const rotulo = { fontSize: T.tam.xs, color: T.muted, display: "block", marginBottom: 4 };
+  return (
+    <section aria-label="Pós-reunião" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Pós-reunião</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>Cole as anotações (ou a transcrição) de uma reunião ou ligação. A IA propõe um resumo, as decisões e as tarefas; nada é enviado nem agendado fora do Polaris, e as tarefas ficam aqui para você marcar. As anotações vão para a API da Anthropic. Se a IA falhar, as anotações ficam guardadas e o agente tenta de novo.</div>
+      <form onSubmit={registrar} aria-label="Nova reunião" style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: T.esp.sm }}>
+          <div style={{ gridColumn: "span 2" }}><label htmlFor="reuniao-titulo" style={rotulo}>Título</label><input id="reuniao-titulo" value={titulo} onChange={(e) => setTitulo(e.target.value)} maxLength={120} style={campo} /></div>
+          <div><label htmlFor="reuniao-data" style={rotulo}>Data</label><input id="reuniao-data" type="date" value={data} onChange={(e) => setData(e.target.value)} style={campo} /></div>
+        </div>
+        <label htmlFor="reuniao-notas" style={{ ...rotulo, marginTop: T.esp.sm }}>Anotações</label>
+        <textarea id="reuniao-notas" value={notas} onChange={(e) => setNotas(e.target.value)} rows={6} maxLength={8000} style={{ ...campo, resize: "vertical" }} />
+        <div style={{ fontSize: T.tam.xs, color: T.faint, marginTop: 4 }}>{notas.length} / 8000</div>
+        <div style={{ marginTop: T.esp.sm }}><button type="submit" disabled={enviando} style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), cursor: enviando ? "default" : "pointer", opacity: enviando ? 0.6 : 1 }}>{enviando ? "Gerando…" : "Gerar registro"}</button></div>
+      </form>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginTop: T.esp.sm, overflowWrap: "anywhere" }}>{erro}</div>}
+      {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginTop: T.esp.sm, overflowWrap: "anywhere" }}>{aviso}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm, marginTop: T.esp.sm }}>Carregando…</div>}
+      {dados && dados.registros.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs, marginTop: T.esp.sm }}>Nenhuma reunião registrada ainda.</div>}
+      {dados && dados.registros.map((r) => (
+        <div key={r.id} style={{ background: T.panelAlt, border: `1px solid ${r.status === "pendente" ? T.warn : T.border}`, borderRadius: T.raio.md, padding: "10px 14px", marginTop: T.esp.sm }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, flexWrap: "wrap", alignItems: "baseline" }}>
+            <span style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, overflowWrap: "anywhere" }}>{r.titulo}</span>
+            <span style={{ fontSize: T.tam.xs, color: T.muted }}>{r.data.slice(8)}/{r.data.slice(5, 7)}/{r.data.slice(0, 4)}{r.status === "pendente" ? " · aguardando a IA" : ""}</span>
+          </div>
+          {r.status === "pendente" ? (
+            <div style={{ marginTop: T.esp.xs }}>
+              <div role="alert" style={{ fontSize: T.tam.xs, color: T.warn, overflowWrap: "anywhere" }}>Ainda sem registro{r.erro ? ": " + r.erro : "."} As anotações ({r.notas_caracteres} caracteres) estão guardadas.</div>
+              <div style={{ fontSize: T.tam.xs, color: T.faint, marginTop: 2, overflowWrap: "anywhere" }}>{r.notas_previa}{r.notas_caracteres > 300 ? "…" : ""}</div>
+              <button onClick={() => agir({ acao: "reuniao_reprocessar", id: r.id }, "Registro gerado.")} style={{ marginTop: T.esp.xs, background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.text, fontSize: T.tam.xs, cursor: "pointer" }}>Tentar de novo</button>
+            </div>
+          ) : (
+            <>
+              {r.resumo && <div style={{ fontSize: T.tam.sm, color: T.text, marginTop: T.esp.xs, lineHeight: 1.6, overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{r.resumo}</div>}
+              {r.decisoes.length > 0 && <div style={{ marginTop: T.esp.sm }}><div style={{ fontSize: T.tam.xs, color: T.muted }}>Decisões</div>{r.decisoes.map((d, i) => <div key={i} style={{ fontSize: T.tam.xs, color: T.text, overflowWrap: "anywhere" }}>• {d}</div>)}</div>}
+              {r.tarefas.length > 0 && (
+                <div style={{ marginTop: T.esp.sm }}>
+                  <div style={{ fontSize: T.tam.xs, color: T.muted }}>Tarefas · {r.tarefas.filter((t) => !t.feita).length} em aberto</div>
+                  {r.tarefas.map((t) => (
+                    <label key={t.id} style={{ display: "flex", gap: T.esp.sm, alignItems: "flex-start", fontSize: T.tam.xs, color: t.feita ? T.faint : T.text, padding: "3px 0", overflowWrap: "anywhere" }}>
+                      <input type="checkbox" checked={t.feita} onChange={(e) => agir({ acao: "reuniao_tarefa_marcar", id: r.id, tarefa_id: t.id, feita: e.target.checked })} />
+                      <span style={{ textDecoration: t.feita ? "line-through" : "none" }}>{t.texto}{t.responsavel ? " — " + t.responsavel : ""}{t.prazo ? " (até " + t.prazo + ")" : ""}{t.feita && t.feita_por ? " · feita por " + t.feita_por : ""}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+          {dados.pode_apagar && (apagando === r.id ? (
+            <div style={{ display: "flex", gap: T.esp.sm, marginTop: T.esp.sm, alignItems: "center" }}>
+              <button onClick={() => { setApagando(null); agir({ acao: "reuniao_apagar", id: r.id }, "Registro apagado."); }} style={{ background: "none", border: `1px solid ${T.error}`, borderRadius: T.raio.sm, padding: "5px 10px", color: T.error, fontSize: T.tam.xs, cursor: "pointer" }}>Confirmar: apagar registro e anotações</button>
+              <button onClick={() => setApagando(null)} style={{ background: "none", border: "none", color: T.faint, fontSize: T.tam.xs, cursor: "pointer" }}>Voltar</button>
+            </div>
+          ) : <button onClick={() => setApagando(r.id)} aria-label={"Apagar o registro " + r.titulo} style={{ marginTop: T.esp.xs, background: "none", border: "none", color: T.muted, fontSize: T.tam.xs, cursor: "pointer", padding: "2px 0", textDecoration: "underline" }}>Apagar</button>)}
+        </div>
+      ))}
+    </section>
+  );
+}
+function AgentesView({ T, token }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [depFiltro, setDepFiltro] = useState("todos");
+  const [tipoFiltro, setTipoFiltro] = useState("todos");
+  const [logAberto, setLogAberto] = useState(null);
+  const [logs, setLogs] = useState({});
+  const [form, setForm] = useState(null);
+  const [editando, setEditando] = useState(false);
+  const [errosForm, setErrosForm] = useState({});
+  const [salvando, setSalvando] = useState(false);
+  const [trocando, setTrocando] = useState(null);
+  const [imgOff, setImgOff] = useState({});
+  const [rodando, setRodando] = useState(null);
+  const [versaoCaixa, setVersaoCaixa] = useState(0);
+  // Cada bloco só aparece para quem enxerga o departamento dele (o servidor também recusa).
+  const veDepartamento = (k) => !!dados && dados.departamentos.some((d) => d.chave === k);
+  const veProducao = veDepartamento("producao");
+  const veComunicacao = veDepartamento("comunicacao");
+  const veFinanceiro = veDepartamento("financeiro");
+  const veConteudo = veDepartamento("conteudo");
+  const veMarketing = veDepartamento("marketing");
+
+  const chamar = async (corpo) => {
+    const resp = await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify(corpo) });
+    return polarisJson(resp);
+  };
+  const carregar = async () => {
+    try {
+      const data = await chamar({ acao: "agentes_listar" });
+      if (data.ok) { setDados(data); setErro(""); }
+      else { setDados(null); setErro(data.erro || data.error || "Não consegui carregar os agentes."); }
+    } catch (e) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+  };
+  useEffect(() => { carregar(); }, [token]);
+
+  const trocarStatus = async (a, status) => {
+    setTrocando(a.id); setErro(""); setAviso("");
+    try {
+      const data = await chamar({ acao: "agentes_status", id: a.id, status });
+      if (data.ok) setAviso(a.nome + ": " + AGENTES_STATUS_ROTULO[status].toLowerCase() + ".");
+      else setErro(data.erro || data.error || "Não consegui mudar o status.");
+    } catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+    setTrocando(null);
+    carregar();
+  };
+  const alternarLog = async (a) => {
+    if (logAberto === a.id) { setLogAberto(null); return; }
+    setLogAberto(a.id);
+    try {
+      const data = await chamar({ acao: "agentes_log", id: a.id, limite: 20 });
+      if (data.ok) setLogs((l) => ({ ...l, [a.id]: data.log }));
+      else setErro(data.erro || data.error || "Não consegui ler o log.");
+    } catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+  };
+  const rodarAgora = async (a) => {
+    setRodando(a.id); setErro(""); setAviso("");
+    try {
+      const data = await chamar({ acao: "agentes_executar", id: a.id });
+      if (!data.ok) setErro(data.erro || data.error || "Não consegui rodar o agente.");
+      else if (data.resultado === "ok") setAviso(a.nome + ": " + data.resumo);
+      else setErro(a.nome + ": " + data.resumo);
+    } catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+    setRodando(null);
+    setVersaoCaixa((v) => v + 1);
+    carregar();
+  };
+  const abrirForm = (a) => {
+    setAviso(""); setErro(""); setErrosForm({});
+    if (!a) { setForm({ ...AGENTE_FORM_VAZIO }); setEditando(false); return; }
+    const g = a.gatilho || {};
+    setForm({ id: a.id, nome: a.nome, departamento: a.departamento, tipo: a.tipo, gatilhoTipo: g.tipo || "intervalo",
+      intervalo: String(g.intervalo_min || "15"), hora: g.hora || "08:00", evento: g.evento || "", frase: g.frase || "", descricao: a.descricao || "" });
+    setEditando(true);
+  };
+  const campo = (k) => (e) => {
+    const v = e.target.value;
+    setForm((f) => {
+      const novo = { ...f, [k]: v };
+      if (k === "tipo") novo.gatilhoTipo = v === "sob_demanda" ? "voz" : "intervalo";
+      return novo;
+    });
+  };
+  const salvar = async (e) => {
+    e.preventDefault();
+    if (salvando) return;
+    const { erros, gatilho } = validarAgenteForm(form);
+    setErrosForm(erros);
+    if (Object.keys(erros).length) return;
+    setSalvando(true); setErro(""); setAviso("");
+    try {
+      const data = await chamar({ acao: "agentes_salvar", id: form.id, nome: form.nome.trim(), departamento: form.departamento, tipo: form.tipo, gatilho, descricao: form.descricao.trim() });
+      if (data.ok) { setAviso("Agente " + (editando ? "atualizado" : "cadastrado") + "."); setForm(null); await carregar(); }
+      else setErro(data.erro || data.error || "Não consegui salvar o agente.");
+    } catch (e2) { setErro(e2 && e2.message ? e2.message : "Falha ao falar com o servidor."); }
+    setSalvando(false);
+  };
+
+  const agora = Date.now();
+  const entrada = { width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "8px 10px", color: T.text, fontSize: T.tam.sm };
+  const rotulo = { display: "block", fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.xs };
+  const msgCampo = (m) => m ? <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginTop: T.esp.xs }}>{m}</div> : null;
+  const corStatus = { planejado: T.faint, ativo: T.successDot, pausado: T.warn, erro: T.error };
+  const chip = (ativo) => ({ background: "none", border: `1px solid ${ativo ? T.accent : T.border2}`, borderRadius: T.raio.pill, padding: "5px 13px", color: ativo ? T.accentTexto : T.muted, fontSize: T.tam.sm, cursor: "pointer" });
+  const botaoFino = { background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.text, fontSize: T.tam.xs, cursor: "pointer" };
+  const lista = dados ? dados.agentes.filter((a) => (depFiltro === "todos" || a.departamento === depFiltro) && (tipoFiltro === "todos" || a.tipo === tipoFiltro)) : [];
+  const deps = Object.keys(AGENTES_VISUAL).filter((d) => lista.some((a) => a.departamento === d));
+
+  return (
+    <div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.md, lineHeight: 1.7 }}>
+        Agentes <strong style={{ color: T.text }}>proativos</strong> rodam sozinhos (de tempos em tempos, num horário ou quando algo acontece); os <strong style={{ color: T.text }}>sob demanda</strong> você chama por voz ou comando. Quem ainda não tem executor aparece como Planejado e não pode ser ativado. Ação externa (enviar, pagar, publicar) sempre espera a sua aprovação.
+      </div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.md }}>{erro}</div>}
+      {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginBottom: T.esp.md }}>{aviso}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "12px 0" }}>Carregando…</div>}
+      {dados && (
+        <>
+          <div style={{ display: "flex", gap: T.esp.md, flexWrap: "wrap", alignItems: "baseline", marginBottom: T.esp.md }}>
+            <span style={{ fontSize: T.tam.lg, fontWeight: 700, color: T.text }}>{dados.resumo.total} agentes</span>
+            <span style={{ fontSize: T.tam.sm, color: T.successDot }}>{dados.resumo.ativos} {dados.resumo.ativos === 1 ? "ativo" : "ativos"}</span>
+            <span style={{ fontSize: T.tam.sm, color: T.muted }}>{dados.resumo.planejados} {dados.resumo.planejados === 1 ? "planejado" : "planejados"}</span>
+            <span style={{ fontSize: T.tam.sm, color: T.muted }}>{dados.resumo.pausados} {dados.resumo.pausados === 1 ? "pausado" : "pausados"}</span>
+            <span style={{ fontSize: T.tam.sm, color: dados.resumo.com_erro > 0 ? T.error : T.muted }}>{dados.resumo.com_erro} com erro</span>
+          </div>
+          {veProducao && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: T.esp.md, marginBottom: T.esp.md }}>
+              <PilotoDoDia T={T} token={token} versao={versaoCaixa} />
+              <VigiaServicos T={T} token={token} versao={versaoCaixa} />
+            </div>
+          )}
+          <AprovacoesAgentes T={T} token={token} versao={versaoCaixa} onMudou={() => setVersaoCaixa((v) => v + 1)} />
+          <div role="group" aria-label="Filtrar por departamento" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: T.esp.sm, marginBottom: T.esp.md }}>
+            {dados.departamentos.map((d) => {
+              const v = AGENTES_VISUAL[d.chave] || {};
+              const sel = depFiltro === d.chave;
+              return (
+                <button key={d.chave} onClick={() => setDepFiltro(sel ? "todos" : d.chave)} aria-pressed={sel} style={{ textAlign: "left", background: T.panelAlt, border: `1px solid ${sel ? T.accent : T.border}`, borderRadius: T.raio.md, padding: "12px 14px", cursor: "pointer", color: T.text, display: "flex", gap: T.esp.sm, alignItems: "center" }}>
+                  {v.urso && !imgOff[d.chave] && <img src={v.urso} alt="" loading="lazy" onError={() => setImgOff((o) => ({ ...o, [d.chave]: true }))} style={{ width: 40, height: 40, borderRadius: "50%", objectFit: "cover", objectPosition: "top", flexShrink: 0, border: `1px solid ${T.border}` }} />}
+                  <span style={{ minWidth: 0 }}>
+                    <span style={{ display: "block", fontSize: T.tam.sm, fontWeight: 600 }}>{d.nome}</span>
+                    <span style={{ display: "block", fontSize: T.tam.lg, fontWeight: 700, color: T.accentTexto }}>{d.total}</span>
+                    <span style={{ display: "block", fontSize: T.tam.xs, color: T.muted }}>{d.proativos} proativos · {d.sob_demanda} sob demanda</span>
+                    <span style={{ display: "block", fontSize: T.tam.xs, color: d.com_erro > 0 ? T.error : d.ativos > 0 ? T.successDot : T.faint }}>{d.com_erro > 0 ? d.com_erro + " com erro" : d.ativos + " ativos · " + d.pausados + " pausados · " + d.planejados + " planejados"}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div role="group" aria-label="Filtrar por tipo" style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", marginBottom: T.esp.md, alignItems: "center" }}>
+            {[["todos", "Todos"], ["proativo", "Proativos"], ["sob_demanda", "Sob demanda"]].map(([k, n]) => (
+              <button key={k} onClick={() => setTipoFiltro(k)} aria-pressed={tipoFiltro === k} style={chip(tipoFiltro === k)}>{n}</button>
+            ))}
+            <span style={{ flex: 1 }} />
+            <button onClick={() => abrirForm(null)} style={estiloBotaoPrincipal(T, { pequeno: true })}>Novo agente</button>
+          </div>
+          {form && (
+            <form onSubmit={salvar} noValidate style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "14px 16px", marginBottom: T.esp.md }}>
+              <div style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, marginBottom: T.esp.sm }}>{editando ? "Editar agente" : "Novo agente"}</div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: T.esp.md }}>
+                <div><label htmlFor="agente-id" style={rotulo}>Id (minúsculas e hífen)</label><input id="agente-id" value={form.id} onChange={campo("id")} readOnly={editando} style={entrada} />{msgCampo(errosForm.id)}</div>
+                <div><label htmlFor="agente-nome" style={rotulo}>Nome</label><input id="agente-nome" value={form.nome} onChange={campo("nome")} style={entrada} />{msgCampo(errosForm.nome)}</div>
+                <div><label htmlFor="agente-dep" style={rotulo}>Departamento</label>
+                  <select id="agente-dep" value={form.departamento} onChange={campo("departamento")} style={entrada}>{Object.keys(AGENTES_VISUAL).map((k) => <option key={k} value={k}>{AGENTES_VISUAL[k].nome}</option>)}</select></div>
+                <div><label htmlFor="agente-tipo" style={rotulo}>Tipo</label>
+                  <select id="agente-tipo" value={form.tipo} onChange={campo("tipo")} style={entrada}><option value="proativo">Proativo (roda sozinho)</option><option value="sob_demanda">Sob demanda (voz ou comando)</option></select></div>
+                <div><label htmlFor="agente-gat" style={rotulo}>Gatilho</label>
+                  <select id="agente-gat" value={form.gatilhoTipo} onChange={campo("gatilhoTipo")} style={entrada}>
+                    {form.tipo === "sob_demanda" ? <option value="voz">Voz ou comando</option> : <><option value="intervalo">A cada N minutos</option><option value="diario">Todo dia, num horário</option><option value="evento">Quando acontecer algo</option></>}
+                  </select></div>
+                <div>
+                  {form.gatilhoTipo === "intervalo" && <><label htmlFor="agente-intervalo" style={rotulo}>Minutos entre execuções</label><input id="agente-intervalo" inputMode="numeric" value={form.intervalo} onChange={campo("intervalo")} style={entrada} /></>}
+                  {form.gatilhoTipo === "diario" && <><label htmlFor="agente-hora" style={rotulo}>Horário (HH:MM)</label><input id="agente-hora" value={form.hora} onChange={campo("hora")} style={entrada} /></>}
+                  {form.gatilhoTipo === "evento" && <><label htmlFor="agente-evento" style={rotulo}>Qual evento</label><input id="agente-evento" value={form.evento} onChange={campo("evento")} style={entrada} /></>}
+                  {form.gatilhoTipo === "voz" && <><label htmlFor="agente-frase" style={rotulo}>Frase que chama o agente</label><input id="agente-frase" value={form.frase} onChange={campo("frase")} style={entrada} /></>}
+                  {msgCampo(errosForm.gatilho)}
+                </div>
+              </div>
+              <div style={{ marginTop: T.esp.md }}><label htmlFor="agente-desc" style={rotulo}>Descrição</label><textarea id="agente-desc" value={form.descricao} onChange={campo("descricao")} rows={2} style={{ ...entrada, resize: "vertical" }} /></div>
+              <div style={{ display: "flex", gap: T.esp.sm, marginTop: T.esp.md, alignItems: "center" }}>
+                <button type="submit" disabled={salvando} style={{ ...estiloBotaoPrincipal(T), cursor: salvando ? "default" : "pointer", opacity: salvando ? 0.6 : 1 }}>{salvando ? "Salvando…" : "Salvar agente"}</button>
+                <button type="button" onClick={() => setForm(null)} style={{ background: "none", border: "none", color: T.faint, fontSize: T.tam.sm, cursor: "pointer" }}>Cancelar</button>
+              </div>
+            </form>
+          )}
+          {lista.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs, padding: "8px 0" }}>Nenhum agente neste filtro.</div>}
+          {deps.map((dk) => (
+            <section key={dk} aria-label={AGENTES_VISUAL[dk].nome} style={{ marginBottom: T.esp.md }}>
+              <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.sm}px` }}>{AGENTES_VISUAL[dk].nome}</div>
+              {lista.filter((a) => a.departamento === dk).map((a) => (
+                <div key={a.id} style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px", marginBottom: T.esp.sm }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, flexWrap: "wrap", alignItems: "baseline" }}>
+                    <span style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text }}>{a.nome}</span>
+                    <span style={{ display: "flex", gap: T.esp.sm, alignItems: "center", flexWrap: "wrap" }}>
+                      <span style={{ fontSize: T.tam.xs, color: a.tipo === "proativo" ? T.accentTexto : T.muted, border: `1px solid ${a.tipo === "proativo" ? T.accent : T.border2}`, borderRadius: T.raio.pill, padding: "2px 9px" }}>{a.tipo === "proativo" ? "Proativo" : "Sob demanda"}</span>
+                      <span style={{ fontSize: T.tam.xs, color: corStatus[a.status] || T.muted, display: "inline-flex", gap: 6, alignItems: "center" }}><span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: corStatus[a.status] || T.muted, display: "inline-block" }} />{AGENTES_STATUS_ROTULO[a.status] || a.status}</span>
+                    </span>
+                  </div>
+                  {a.descricao && <div style={{ fontSize: T.tam.xs, color: T.muted, margin: `${T.esp.xs}px 0`, lineHeight: 1.6 }}>{a.descricao}</div>}
+                  <div style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.7 }}>
+                    Dispara {textoGatilhoAgente(a.gatilho)}
+                    {a.aprovacao === "sempre" ? " · sempre pede a sua aprovação antes de enviar" : ""}
+                  </div>
+                  <div style={{ fontSize: T.tam.xs, color: a.ultima_execucao && a.ultima_execucao.resultado === "erro" ? T.error : T.muted, marginBottom: T.esp.sm }}>
+                    {a.ultima_execucao ? "Última execução " + tempoRelativoAgente(a.ultima_execucao.em, agora) + ": " + a.ultima_execucao.resumo : "Nunca rodou."}
+                  </div>
+                  <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center" }}>
+                    {a.implementado
+                      ? (a.status === "ativo"
+                        ? <button onClick={() => trocarStatus(a, "pausado")} disabled={trocando === a.id} style={botaoFino}>Pausar</button>
+                        : <button onClick={() => trocarStatus(a, "ativo")} disabled={trocando === a.id} style={botaoFino}>Ativar</button>)
+                      : <span style={{ fontSize: T.tam.xs, color: T.faint }}>Sem executor ainda</span>}
+                    {a.implementado && <button onClick={() => rodarAgora(a)} disabled={rodando === a.id} style={botaoFino}>{rodando === a.id ? "Rodando…" : "Rodar agora"}</button>}
+                    <button onClick={() => alternarLog(a)} aria-expanded={logAberto === a.id} style={botaoFino}>{logAberto === a.id ? "Esconder log" : "Ver log"}</button>
+                    <button onClick={() => abrirForm(a)} style={botaoFino}>Editar</button>
+                  </div>
+                  {logAberto === a.id && (
+                    <div style={{ marginTop: T.esp.sm, background: T.bg, border: `1px solid ${T.borderSoft}`, borderRadius: T.raio.sm, padding: "8px 10px" }}>
+                      {(logs[a.id] || []).length === 0
+                        ? <div style={{ fontSize: T.tam.xs, color: T.faint }}>Sem registros ainda.</div>
+                        : (logs[a.id] || []).map((l, i) => (
+                          <div key={i} style={{ fontSize: T.tam.xs, color: l.nivel === "erro" ? T.error : T.muted, lineHeight: 1.7, overflowWrap: "anywhere" }}>{new Date(l.em).toLocaleString("pt-BR")} · {l.texto}</div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </section>
+          ))}
+          {veComunicacao && <BriefingAgenda T={T} token={token} versao={versaoCaixa} />}
+          {veComunicacao && <PosReuniao T={T} token={token} versao={versaoCaixa} />}
+          {veComunicacao && <EstiloAgentes T={T} token={token} versao={versaoCaixa} />}
+          {veComunicacao && <CaixaTriagem T={T} token={token} versao={versaoCaixa} onMudou={() => setVersaoCaixa((v) => v + 1)} />}
+          {veFinanceiro && <FechamentoFinanceiro T={T} token={token} versao={versaoCaixa} />}
+          {veFinanceiro && <ComprovantesFinanceiro T={T} token={token} versao={versaoCaixa} />}
+          {veConteudo && <FunilConteudo T={T} token={token} />}
+          {veMarketing && <RadarConcorrentes T={T} token={token} versao={versaoCaixa} />}
+          <AtividadeAgentes T={T} token={token} versao={versaoCaixa} />
+          {dados.acesso && dados.acesso.master && <PermissoesAgentes T={T} token={token} onMudou={() => setVersaoCaixa((v) => v + 1)} />}
+        </>
+      )}
+    </div>
+  );
+}
+
 const CENTRAL_MASTER_ABAS = [
   { key: "diagnostico", nome: "Diagnóstico", Icon: IconVisao, Comp: DiagnosticoView },
   { key: "dashboardExecutivo", nome: "Dashboard Executivo", Icon: IconFinanceiro, Comp: DashboardExecutivoView },
@@ -15297,6 +16524,7 @@ const CENTRAL_MASTER_ABAS = [
   { key: "martCatalogo", nome: "Mart · Catálogo", Icon: IconFinanceiro, Comp: MartCatalogoView },
   { key: "extratoPessoa", nome: "Extrato por pessoa", Icon: IconFinanceiro, Comp: ExtratoPessoaView },
   { key: "moderacaoSocial", nome: "Moderação da rede social", Icon: IconMultiusuario, Comp: ModeracaoSocialView },
+  { key: "agentes", nome: "Agentes", Icon: IconEngrenagem, Comp: AgentesView },
 ];
 
 function CentralMasterView({ token, onSair }) {
@@ -15306,18 +16534,24 @@ function CentralMasterView({ token, onSair }) {
   const abaAtual = CENTRAL_MASTER_ABAS.find((a) => a.key === abaAtiva) || CENTRAL_MASTER_ABAS[0];
   const CompAtual = abaAtual.Comp;
   const propsExtra = abaAtiva === "controleSistema" ? { onStatusKillSwitchMudou: () => {} } : {};
+  // No celular a barra é uma faixa rolável: leva a aba ativa para a vista,
+  // senão a pessoa troca de aba e não vê qual está aberta.
+  useEffect(() => {
+    const ativa = document.querySelector(".polaris-central-nav [aria-current='page']");
+    if (ativa && ativa.scrollIntoView) ativa.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [abaAtiva]);
 
   return (
-    <div style={{ minHeight: "100vh", display: "flex", background: T.bg, color: T.text }}>
-      <nav style={{ width: 236, flexShrink: 0, borderRight: `1px solid ${T.border}`, padding: "22px 12px", display: "flex", flexDirection: "column", gap: T.esp.xs }}>
-        <div style={{ padding: "0 10px 18px" }}>
+    <div className="polaris-central" style={{ background: T.bg, color: T.text }}>
+      <nav className="polaris-central-nav" style={{ borderColor: T.border, gap: T.esp.xs }}>
+        <div className="polaris-central-marca">
           <div className="polaris-titulo-premium" style={{ fontSize: T.tam.lg, fontWeight: 700, letterSpacing: "0.04em" }}>CENTRAL MASTER</div>
           <div className="polaris-mono" style={{ fontSize: T.tam.xs, letterSpacing: "0.18em", color: T.muted, textTransform: "uppercase", marginTop: T.esp.xs }}>StarsPolaris{versaoServidorMaster ? ` · ${versaoServidorMaster.versao}` : ""}</div>
         </div>
         {CENTRAL_MASTER_ABAS.map((a) => {
           const ativa = a.key === abaAtiva;
           return (
-            <button key={a.key} onClick={() => setAbaAtiva(a.key)} className="polaris-mono" style={{
+            <button key={a.key} onClick={() => setAbaAtiva(a.key)} aria-current={ativa ? "page" : undefined} className="polaris-mono" style={{
               display: "flex", alignItems: "center", gap: T.esp.sm, padding: "11px 12px", borderRadius: T.raio.md,
               border: "none", cursor: "pointer", fontSize: T.tam.sm, textAlign: "left",
               background: ativa ? "rgba(184,147,90,0.14)" : "transparent",
@@ -15333,7 +16567,7 @@ function CentralMasterView({ token, onSair }) {
           ‹ Sair
         </button>
       </nav>
-      <main style={{ flex: 1, minWidth: 0, padding: "26px 32px", overflowY: "auto" }}>
+      <main className="polaris-central-main">
         <div style={{ maxWidth: 960 }}>
           <div className="polaris-mono" style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", marginBottom: T.esp.md }}>{abaAtual.nome}</div>
           <CompAtual T={T} token={token} {...propsExtra} />

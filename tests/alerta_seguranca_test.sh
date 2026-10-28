@@ -138,7 +138,11 @@ echo "=== As DUAS portas gravam igual ==="
 # aviso que SÓ o Master pode ver e que exige ação dele. Se um dia esse
 # número subir sem alguém escrever aqui por quê, é sinal de que apareceu
 # um aviso de master que ninguém revisou.
-check "polaris.php marca somente_master"  "3" \
+# 3 -> 4 em 28/10/2026. O quarto é o do VIGIA DE SERVIÇOS (agente da Central):
+# avisa o Master quando a loja, as câmeras, o Make.com ou o Bling caem ou
+# voltam (polaris_agentes_notificar_master). Só Master vê, e só depois de 2
+# falhas seguidas, sem repetir o aviso enquanto o estado não muda.
+check "polaris.php marca somente_master"  "4" \
   "$(grep -c 'somente_master. => true,' "$RAIZ/polaris.php")"
 check "antifraude.php marca também"       "1" \
   "$(grep -c 'somente_master. => true,' "$RAIZ/api/core/antifraude.php")"

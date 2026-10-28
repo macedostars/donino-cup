@@ -78,6 +78,55 @@ define('ALLOWED_ORIGIN', 'https://starspolaris.com');
 // define('OPENWA_API_KEY', 'COLE_A_SUA_AQUI');
 
 // ------------------------------------------------------------
+// AGENTES (Central Master > Agentes) — veja LEIA-AGENTES.md
+// ------------------------------------------------------------
+// Quem tem o Gmail conectado (Conectores > Gmail): o agente de e-mail lê a
+// caixa de entrada dessa pessoa, só leitura.
+// define('POLARIS_AGENTES_DONO', 'seu-slug');
+// Gmail por IMAP já é o padrão (imap.gmail.com:993, TLS). Só mexa nestas três
+// para outro provedor de e-mail:
+// define('POLARIS_IMAP_HOST', 'imap.gmail.com');
+// define('POLARIS_IMAP_PORT', 993);
+// define('POLARIS_IMAP_SSL', true);
+// Segredo do app na Meta (WhatsApp Cloud API): é com ele que o webhook de
+// mensagens recebidas é conferido (X-Hub-Signature-256). Sem ele, o webhook
+// recusa tudo (falha segura) e o agente de WhatsApp não recebe nada.
+// define('WHATSAPP_APP_SECRET', 'COLE_O_SEGREDO_DO_APP_DA_META');
+// Resposta do WhatsApp (envio das respostas aprovadas): só mexa se for passar por um proxy.
+// O padrão é a Graph API da Meta. Fora do laço local exige https (o token vai no cabeçalho).
+// define('WHATSAPP_API_BASE', 'https://graph.facebook.com/v21.0');
+// Pasta de e-mails enviados de onde o agente "Rascunho no meu estilo" aprende o seu jeito
+// de escrever (somente leitura). O padrão serve ao Gmail em inglês; em português costuma
+// ser '[Gmail]/E-mails enviados'.
+// define('POLARIS_IMAP_PASTA_ENVIADOS', '[Gmail]/Sent Mail');
+// Rascunho no meu estilo: o texto da mensagem recebida e alguns e-mails seus enviados vão para
+// a API da Anthropic (ANTHROPIC_API_KEY). Só mexa na base se for passar por um proxy; fora do
+// laço local exige https (a chave vai no cabeçalho).
+// define('POLARIS_AGENTES_LLM_BASE', 'https://api.anthropic.com');
+// Radar de concorrentes: as páginas que o agente lê (nome => endereço). Só https; o agente compara
+// com a leitura anterior e diz o que mudou (título, descrição, H1, preços em R$). Até 20 páginas.
+// Endereço interno (rede privada, localhost) é recusado. Não ponha endereço com senha ou token.
+// define('POLARIS_RADAR_CONCORRENTES', [
+//     'Loja Exemplo' => 'https://www.lojaexemplo.com.br/produto/camera-ip',
+// ]);
+// Briefing de agenda: o endereço SECRETO em formato iCal do seu Google Agenda (Configurações do calendário →
+// "Endereço secreto no formato iCal"). Só leitura; quem tem o endereço lê a agenda, então não o compartilhe.
+// POLARIS_AGENDA_FUSO (opcional) é o fuso dos horários sem fuso próprio; o padrão é America/Sao_Paulo.
+// define('POLARIS_AGENDA_ICS_URL', 'https://calendar.google.com/calendar/ical/SEU_EMAIL/private-XXXX/basic.ics');
+// define('POLARIS_AGENDA_FUSO', 'America/Sao_Paulo');
+// Opcional: acrescenta palavras e domínios às regras de triagem
+// (categorias: financeiro, clientes, fornecedores, licitacoes, marketplaces, pessoal, spam).
+// define('POLARIS_TRIAGEM_REGRAS', ['financeiro' => ['palavras' => ['seu termo'], 'dominios' => ['seubanco.com.br']]]);
+// Vigia de serviços: Make.com e Bling NÃO têm integração no código, então entram por
+// uma URL que responda quando o serviço está de pé (Bling API: uma rota autenticada
+// devolve 401 e isso conta como "respondeu"). Sem isto aparecem como "Sem integração".
+// A loja (WOO_*) e as câmeras (STARS_POLARIS_*) usam as credenciais que já existem.
+// define('POLARIS_VIGIA_SERVICOS', [
+//     'make'  => ['url' => 'https://SEU-WEBHOOK-DO-MAKE', 'aceita' => [200, 204, 401, 403, 405]],
+//     'bling' => ['url' => 'https://www.bling.com.br/Api/v3/situacoes/modulos', 'aceita' => [200, 401, 403]],
+// ]);
+
+// ------------------------------------------------------------
 // STARS POLARIS API — leitura do estado real do monitoramento
 // ------------------------------------------------------------
 // Usada por 'monitoramento_sincronizar' pra marcar sozinha os itens do

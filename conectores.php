@@ -314,7 +314,13 @@ function polaris_conector_whatsapp_enviar($paraNumero, $mensagem) {
     if (!polaris_conector_configurado('WHATSAPP_TOKEN') || !polaris_conector_configurado('WHATSAPP_PHONE_ID')) {
         return ['ok' => false, 'erro' => 'WhatsApp Business ainda não configurado — adicione WHATSAPP_TOKEN e WHATSAPP_PHONE_ID no config.php'];
     }
-    $ch = curl_init("https://graph.facebook.com/v21.0/" . WHATSAPP_PHONE_ID . "/messages");
+    // WHATSAPP_API_BASE é opcional: só serve a um proxy ou a um servidor de teste. O padrão é a
+    // Graph API de verdade; fora do laço local, só aceita https (o token viaja no cabeçalho).
+    $baseWpp = defined('WHATSAPP_API_BASE') ? rtrim((string) WHATSAPP_API_BASE, '/') : 'https://graph.facebook.com/v21.0';
+    if (stripos($baseWpp, 'https://') !== 0 && !preg_match('#^http://(127\.0\.0\.1|localhost)(:\d+)?(/|$)#i', $baseWpp)) {
+        return ['ok' => false, 'erro' => 'WHATSAPP_API_BASE precisa começar com https:// (o token viaja no cabeçalho).'];
+    }
+    $ch = curl_init($baseWpp . '/' . WHATSAPP_PHONE_ID . '/messages');
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode(['messaging_product' => 'whatsapp', 'to' => $paraNumero, 'text' => ['body' => $mensagem]]),
@@ -1261,6 +1267,68 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['hub_mode'])) {
         exit;
     }
     http_response_code(403);
+    exit;
+}
+
+// ------------------------------------------------------------
+// WEBHOOK: MENSAGENS RECEBIDAS NO WHATSAPP (Meta Cloud API) — entrada do
+// agente de WhatsApp. Formato documentado pela Meta:
+//   {"object":"whatsapp_business_account","entry":[{"changes":[{"value":{
+//      "contacts":[{"profile":{"name":"..."},"wa_id":"..."}],
+//      "messages":[{"from":"5511...","id":"wamid...","timestamp":"...",
+//                   "type":"text","text":{"body":"..."}}]}}]}]}
+// FALHA SEGURA: sem WHATSAPP_APP_SECRET configurado ou com assinatura
+// X-Hub-Signature-256 inválida, nada é guardado. A mensagem é conteúdo de
+// terceiros: só vira texto numa caixa de entrada, nunca instrução.
+// O que o agente faz com ela (triagem, rascunho) mora em polaris.php.
+// ------------------------------------------------------------
+if (!defined('WHATSAPP_ENTRADA_FILE')) define('WHATSAPP_ENTRADA_FILE', POLARIS_SECRETS_DIR . '/whatsapp-entrada.json');
+$wppBruto = $_SERVER['REQUEST_METHOD'] === 'POST' ? (string) file_get_contents('php://input') : '';
+$wppJson = $wppBruto !== '' ? json_decode($wppBruto, true) : null;
+if (is_array($wppJson) && ($wppJson['object'] ?? '') === 'whatsapp_business_account') {
+    // O mesmo registro de metadados que o webhook genérico (mais abaixo) sempre fez
+    // para qualquer POST da Meta: plataforma, entradas, tamanho e hash — nunca o corpo.
+    polaris_webhook_log_append('Webhook Meta recebido | plataforma=whatsapp_business_account | entradas=' . (is_array($wppJson['entry'] ?? null) ? count($wppJson['entry']) : 0) . ' | tamanho=' . strlen($wppBruto) . 'b | hash=' . substr(hash('sha256', $wppBruto), 0, 16));
+    if (!polaris_conector_configurado('WHATSAPP_APP_SECRET')) {
+        http_response_code(401);
+        exit;
+    }
+    $wppAssinatura = $_SERVER['HTTP_X_HUB_SIGNATURE_256'] ?? '';
+    $wppEsperada = 'sha256=' . hash_hmac('sha256', $wppBruto, WHATSAPP_APP_SECRET);
+    if ($wppAssinatura === '' || !hash_equals($wppEsperada, $wppAssinatura)) {
+        polaris_registrar_auditoria('webhook-whatsapp', 'whatsapp_assinatura_invalida', 'Mensagem recebida com assinatura ausente ou inválida — NÃO guardada.', 'webhook');
+        http_response_code(401);
+        exit;
+    }
+    $wppRecebidas = [];
+    foreach (($wppJson['entry'] ?? []) as $wppEntry) {
+        foreach (($wppEntry['changes'] ?? []) as $wppChange) {
+            $wppValor = $wppChange['value'] ?? [];
+            $wppNomes = [];
+            foreach (($wppValor['contacts'] ?? []) as $wppC) $wppNomes[(string) ($wppC['wa_id'] ?? '')] = (string) ($wppC['profile']['name'] ?? '');
+            foreach (($wppValor['messages'] ?? []) as $wppM) {
+                $wppTipo = (string) ($wppM['type'] ?? 'text');
+                $wppTexto = $wppTipo === 'text' ? (string) ($wppM['text']['body'] ?? '') : '[' . $wppTipo . ']';
+                $wppRecebidas[] = [
+                    'id' => (string) ($wppM['id'] ?? ''), 'de' => preg_replace('/\D/', '', (string) ($wppM['from'] ?? '')),
+                    'nome' => mb_substr($wppNomes[(string) ($wppM['from'] ?? '')] ?? '', 0, 80),
+                    'texto' => mb_substr($wppTexto, 0, 1000), 'tipo' => $wppTipo, 'ts' => (int) ($wppM['timestamp'] ?? 0),
+                    'recebido_em' => date('c'), 'processado' => false,
+                ];
+            }
+        }
+    }
+    $wppRecebidas = array_values(array_filter($wppRecebidas, fn($m) => $m['id'] !== '' && $m['de'] !== ''));
+    if ($wppRecebidas) {
+        polaris_json_transacao(WHATSAPP_ENTRADA_FILE, function ($caixa) use ($wppRecebidas) {
+            $caixa = is_array($caixa) ? $caixa : [];
+            $ids = array_column($caixa, 'id');
+            foreach ($wppRecebidas as $m) { if (!in_array($m['id'], $ids, true)) $caixa[] = $m; }
+            return [array_slice($caixa, -500), null];
+        }, null);
+    }
+    polaris_webhook_log_append('WhatsApp entrada: ' . count($wppRecebidas) . ' mensagem(ns)');
+    echo 'EVENT_RECEIVED';
     exit;
 }
 
