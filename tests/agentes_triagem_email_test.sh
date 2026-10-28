@@ -47,9 +47,9 @@ PHPC
 echo "=== Antes de configurar ==="
 pg TOKEN_MASTER '{"acao":"agentes_listar"}' > /dev/null
 check "o agente de e-mail já tem executor (passa a pausado)" "pausado" "$(pg TOKEN_MASTER '{"acao":"agentes_listar"}' | php_json 'foreach ($d["agentes"] as $a) if ($a["id"]==="email-triagem") echo $a["status"];')"
-check "um agente sem executor segue planejado (piloto do dia)" "planejado" "$(pg TOKEN_MASTER '{"acao":"agentes_listar"}' | php_json 'foreach ($d["agentes"] as $a) if ($a["id"]==="piloto-do-dia") echo $a["status"];')"
+check "um agente sem executor segue planejado (fechamento mensal)" "planejado" "$(pg TOKEN_MASTER '{"acao":"agentes_listar"}' | php_json 'foreach ($d["agentes"] as $a) if ($a["id"]==="fechamento-mensal") echo $a["status"];')"
 check "rodar sem Gmail conectado diz o que falta" "erro|Gmail não conectado para chefe (Conectores → Gmail)." "$(pg TOKEN_MASTER '{"acao":"agentes_executar","id":"email-triagem"}' | jp resultado)|$(pg TOKEN_MASTER '{"acao":"agentes_log","id":"email-triagem"}' | php_json 'echo $d["log"][0]["texto"];')"
-check "agente sem executor não roda"      "Este agente ainda não tem executor: fica como planejado até o executor existir." "$(pg TOKEN_MASTER '{"acao":"agentes_executar","id":"piloto-do-dia"}' | jp erro)"
+check "agente sem executor não roda"      "Este agente ainda não tem executor: fica como planejado até o executor existir." "$(pg TOKEN_MASTER '{"acao":"agentes_executar","id":"fechamento-mensal"}' | jp erro)"
 check "comum e admin não rodam agente"    "Restrito ao Master Admin.|Restrito ao Master Admin." "$(pg TOKEN_COMUM '{"acao":"agentes_executar","id":"email-triagem"}' | jp erro)|$(pg TOKEN_ADMIN '{"acao":"agentes_executar_vencidos"}' | jp erro)"
 check "nem a caixa de triagem"            "Restrito ao Master Admin." "$(pg TOKEN_ADMIN '{"acao":"triagem_listar"}' | jp erro)"
 

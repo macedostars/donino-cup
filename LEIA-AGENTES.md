@@ -13,7 +13,9 @@ Um agente só pode ficar **Ativo** quando tem executor (lista
 |---|---|---|
 | Agente de e-mail (15 min) | 2 | tem executor |
 | Agente de WhatsApp (5 min) | 2 | tem executor |
-| Demais | 3 a 6 | planejados |
+| Vigia de serviços (5 min) | 3 | tem executor |
+| Piloto do dia (diário 08:00) | 3 | tem executor |
+| Demais | 4 a 6 | planejados |
 
 ## Config (config.php, fora do repositório)
 
@@ -37,6 +39,16 @@ com o `WHATSAPP_VERIFY_TOKEN`. Toda mensagem chega **assinada**
 (`X-Hub-Signature-256`); sem `WHATSAPP_APP_SECRET` ou com assinatura inválida
 nada é guardado (401).
 
+## Vigia de serviços e Piloto do dia
+
+- **Vigia:** sonda a loja (WooCommerce), as câmeras (Stars Polaris), e Make.com e Bling. Avisa o Master
+  (mural, só Master) quando um serviço **cai** e quando **volta**, depois de 2 falhas seguidas; não repete o aviso.
+  **Make.com e Bling não têm integração no código**: configure `POLARIS_VIGIA_SERVICOS` com uma URL de cada um;
+  sem isso aparecem como "Sem integração" (nunca como "No ar").
+- **Piloto do dia:** triagem das últimas 24 h, pedidos (Mart e loja), estoque baixo do Mart, serviços com problema,
+  tarefas em andamento e denúncias a moderar. **Produção e prazos não têm fonte** (Bling/Make não estão integrados):
+  o resumo diz isso. Sem banco, "pendências" aparece como indisponível, não como zero.
+
 ## Quem faz os agentes rodarem sozinhos
 
 Um usuário Master dedicado no `POLARIS_USERS` (ex.: slug `agentes-cron`) e um cron de 1 em 1 minuto:
@@ -59,3 +71,4 @@ botão **Rodar agora** no painel.
 
 - IMAP contra o **Gmail real** (testado contra um servidor IMAP falso).
 - Webhook com um **número real** da Meta (testado com payloads no formato documentado).
+- **Vigia contra a loja, as câmeras, o Make.com e o Bling reais** (testado contra serviços falsos).

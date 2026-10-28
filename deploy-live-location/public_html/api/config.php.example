@@ -402,6 +402,14 @@ define('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO', 500.00);
 // Opcional: acrescenta palavras e domínios às regras de triagem
 // (categorias: financeiro, clientes, fornecedores, licitacoes, marketplaces, pessoal, spam).
 // define('POLARIS_TRIAGEM_REGRAS', ['financeiro' => ['palavras' => ['seu termo'], 'dominios' => ['seubanco.com.br']]]);
+// Vigia de serviços: Make.com e Bling NÃO têm integração no código, então entram por
+// uma URL que responda quando o serviço está de pé (Bling API: uma rota autenticada
+// devolve 401 e isso conta como "respondeu"). Sem isto aparecem como "Sem integração".
+// A loja (WOO_*) e as câmeras (STARS_POLARIS_*) usam as credenciais que já existem.
+// define('POLARIS_VIGIA_SERVICOS', [
+//     'make'  => ['url' => 'https://SEU-WEBHOOK-DO-MAKE', 'aceita' => [200, 204, 401, 403, 405]],
+//     'bling' => ['url' => 'https://www.bling.com.br/Api/v3/situacoes/modulos', 'aceita' => [200, 401, 403]],
+// ]);
 
 // --- Cotação do dólar, usada para converter pagamento em real no
 // crédito de saldo extra (que é gasto em dólar, porque é em dólar que a

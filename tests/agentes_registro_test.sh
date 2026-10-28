@@ -50,6 +50,7 @@ check "Marketing: 1 e Conteúdo: 1"           "1|1" "$(dep marketing total <<<"$
 check "Vendas: nenhum (a ordem não traz agente de vendas)" "0" "$(dep vendas total <<<"$L")"
 check "o nome do departamento vem para a tela" "Produção/Técnica" "$(dep producao nome <<<"$L")"
 check "nenhum tem executor ainda: todos planejados" "11|0" "$(echo "$L" | jp resumo.planejados)|$(echo "$L" | jp resumo.ativos)"
+check "e nenhum pausado (a soma fecha: ativos + planejados + pausados + com erro = total)" "0|11" "$(echo "$L" | jp resumo.pausados)|$(echo "$L" | php_json 'echo $d["resumo"]["ativos"]+$d["resumo"]["planejados"]+$d["resumo"]["pausados"]+$d["resumo"]["com_erro"];')"
 check "e a lista não traz o log (só o endpoint do log)" "nao" "$(echo "$L" | grep -q '"log"' && echo sim || echo nao)"
 
 echo ""
@@ -88,6 +89,7 @@ for _ in $(seq 1 20); do
   [ "$(agente email-triagem implementado <<<"$L3")" = "true" ] && break
   sleep 0.25
 done
+check "com executor: o resumo conta 1 pausado e 10 planejados (a soma continua fechando)" "1|10" "$(echo "$L3" | jp resumo.pausados)|$(echo "$L3" | jp resumo.planejados)"
 check "com executor: passa de planejado a pausado" "pausado|true" "$(agente email-triagem status <<<"$L3")|$(agente email-triagem implementado <<<"$L3")"
 check "e o ajuste de intervalo sobreviveu"   "30" "$(agente email-triagem gatilho.intervalo_min <<<"$L3")"
 check "os outros seguem planejados"          "10" "$(echo "$L3" | jp resumo.planejados)"
