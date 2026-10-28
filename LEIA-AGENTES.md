@@ -1,0 +1,61 @@
+# Agentes (proativos e sob demanda) — como ligar
+
+Painel: **Central Master → Agentes**. Registro e estado em `agentes.json`;
+caixa de triagem em `caixa-triagem.json`; entrada de WhatsApp em
+`whatsapp-entrada.json` (tudo na pasta de segredos, fora do site).
+
+## O que cada agente precisa
+
+Um agente só pode ficar **Ativo** quando tem executor (lista
+`AGENTES_COM_EXECUTOR` no `polaris.php`). Quem não tem fica **Planejado**.
+
+| Agente | Etapa | Estado |
+|---|---|---|
+| Agente de e-mail (15 min) | 2 | tem executor |
+| Agente de WhatsApp (5 min) | 2 | tem executor |
+| Demais | 3 a 6 | planejados |
+
+## Config (config.php, fora do repositório)
+
+```php
+define('POLARIS_AGENTES_DONO', 'seu-slug');        // quem tem o Gmail conectado
+// Gmail: Conectores → Gmail (e-mail + senha de app). IMAP em imap.gmail.com:993.
+// Outro provedor / teste:
+// define('POLARIS_IMAP_HOST', '...'); define('POLARIS_IMAP_PORT', 993); define('POLARIS_IMAP_SSL', true);
+
+define('WHATSAPP_APP_SECRET', '...');   // segredo do app na Meta (assina o webhook)
+define('WHATSAPP_VERIFY_TOKEN', '...'); // já existia: verificação do webhook
+
+// Opcional: acrescenta palavras/domínios às regras de triagem
+// define('POLARIS_TRIAGEM_REGRAS', ['financeiro' => ['palavras' => ['seu-termo'], 'dominios' => ['seubanco.com.br']]]);
+```
+
+## WhatsApp: o webhook
+
+Na Meta (WhatsApp Cloud API) aponte o callback para `https://SEU-SITE/api/conectores.php`
+com o `WHATSAPP_VERIFY_TOKEN`. Toda mensagem chega **assinada**
+(`X-Hub-Signature-256`); sem `WHATSAPP_APP_SECRET` ou com assinatura inválida
+nada é guardado (401).
+
+## Quem faz os agentes rodarem sozinhos
+
+Um usuário Master dedicado no `POLARIS_USERS` (ex.: slug `agentes-cron`) e um cron de 1 em 1 minuto:
+
+```
+* * * * * curl -s -X POST https://SEU-SITE/api/polaris.php -H 'Content-Type: application/json' -H 'X-Polaris-Token: TOKEN-DO-agentes-cron' -d '{"acao":"agentes_executar_vencidos"}' >/dev/null
+```
+
+Roda só quem está **Ativo** (ou com erro, que tenta de novo no próximo intervalo)
+e passou do intervalo. Há trava contra execução dupla (10 min). Rodar à mão:
+botão **Rodar agora** no painel.
+
+## Regras que não mudam
+
+- E-mail e WhatsApp são conteúdo de terceiros: a triagem é por regras, sem IA.
+- O agente de WhatsApp **nunca envia**: o rascunho nasce "pendente".
+- O leitor de e-mail só lê (`BODY.PEEK`; nenhum STORE/EXPUNGE).
+
+## O que NÃO foi validado
+
+- IMAP contra o **Gmail real** (testado contra um servidor IMAP falso).
+- Webhook com um **número real** da Meta (testado com payloads no formato documentado).

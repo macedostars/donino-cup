@@ -47,7 +47,7 @@ PHPC
 echo "=== Antes de configurar ==="
 pg TOKEN_MASTER '{"acao":"agentes_listar"}' > /dev/null
 check "o agente de e-mail já tem executor (passa a pausado)" "pausado" "$(pg TOKEN_MASTER '{"acao":"agentes_listar"}' | php_json 'foreach ($d["agentes"] as $a) if ($a["id"]==="email-triagem") echo $a["status"];')"
-check "o WhatsApp ainda não (planejado)"  "planejado" "$(pg TOKEN_MASTER '{"acao":"agentes_listar"}' | php_json 'foreach ($d["agentes"] as $a) if ($a["id"]==="whatsapp-triagem") echo $a["status"];')"
+check "um agente sem executor segue planejado (piloto do dia)" "planejado" "$(pg TOKEN_MASTER '{"acao":"agentes_listar"}' | php_json 'foreach ($d["agentes"] as $a) if ($a["id"]==="piloto-do-dia") echo $a["status"];')"
 check "rodar sem Gmail conectado diz o que falta" "erro|Gmail não conectado para chefe (Conectores → Gmail)." "$(pg TOKEN_MASTER '{"acao":"agentes_executar","id":"email-triagem"}' | jp resultado)|$(pg TOKEN_MASTER '{"acao":"agentes_log","id":"email-triagem"}' | php_json 'echo $d["log"][0]["texto"];')"
 check "agente sem executor não roda"      "Este agente ainda não tem executor: fica como planejado até o executor existir." "$(pg TOKEN_MASTER '{"acao":"agentes_executar","id":"piloto-do-dia"}' | jp erro)"
 check "comum e admin não rodam agente"    "Restrito ao Master Admin.|Restrito ao Master Admin." "$(pg TOKEN_COMUM '{"acao":"agentes_executar","id":"email-triagem"}' | jp erro)|$(pg TOKEN_ADMIN '{"acao":"agentes_executar_vencidos"}' | jp erro)"
@@ -74,6 +74,9 @@ check "boleto do banco → financeiro"      "financeiro" "$(cat_de m101 categori
 check "o assunto codificado (RFC 2047) foi decodificado" "Boleto vencendo amanhã" "$(cat_de m101 assunto)"
 check "o corpo em quoted-printable foi decodificado" "sim" "$(cat_de m101 trecho | grep -q 'amanhã está disponível' && echo sim || echo nao)"
 check "pedido de câmeras → clientes"      "clientes" "$(cat_de m102 categoria)"
+check "assunto com UTF-8 cru (sem RFC 2047) mantém os acentos" "Orçamento de câmeras" "$(cat_de m102 assunto)"
+check "idem no spam"                      "Promoção imperdível!!! clique aqui" "$(cat_de m104 assunto)"
+check "e o remetente com acento (Tio Zé)" "Tio Zé <ze@familia.net>" "$(cat_de m107 de)"
 check "edital de pregão → B2G/licitações" "licitacoes" "$(cat_de m103 categoria)"
 check "promoção imperdível → spam"        "spam" "$(cat_de m104 categoria)"
 check "Shopee → marketplaces"             "marketplaces" "$(cat_de m105 categoria)"

@@ -141,6 +141,9 @@ rodar "Grupos do menu"                    tests/menu_grupos_test.sh
 rodar "Rede social: Feed/Stories, Amigos e Chat privado" tests/rede_social_test.sh
 rodar "Moderação da rede social" tests/moderacao_social_test.sh
 rodar "Registro de agentes" tests/agentes_registro_test.sh
+rodar "Agente de e-mail: triagem" tests/agentes_triagem_email_test.sh
+rodar "Agente de WhatsApp: triagem" tests/agentes_triagem_whatsapp_test.sh
+rodar "Caixa de triagem na Central" tests/agentes_triagem_tela_test.sh
 
 echo ""
 echo "================= RESUMO ================="

@@ -157,7 +157,7 @@ for a in agentes_listar agentes_status agentes_log agentes_salvar; do
   check "a tela chama $a"                     "1" "$(echo "$VIEW" | grep -c "acao: \"$a\"")"
 done
 check "lê o erro do servidor (não engole)"    "1" "$(echo "$VIEW" | grep -c 'return polarisJson(resp)')"
-check "Ativar/Pausar só aparece com executor" "1" "$(echo "$VIEW" | grep -c 'a.implementado')"
+check "Ativar/Pausar/Rodar só aparecem com executor" "2" "$(echo "$VIEW" | grep -c 'a.implementado')"
 check "sem executor a tela diz isso"          "1" "$(echo "$VIEW" | grep -c 'Sem executor ainda')"
 check "o botão principal usa a régua"         "2" "$(echo "$VIEW" | grep -c 'estiloBotaoPrincipal(T')"
 check "um agente que pede aprovação avisa"    "1" "$(echo "$VIEW" | grep -c 'sempre pede a sua aprovação antes de enviar')"

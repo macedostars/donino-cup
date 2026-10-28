@@ -384,6 +384,25 @@ define('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO', 500.00);
 // avisa quem está com ela fechada.
 // define('OPENWA_API_URL', 'http://127.0.0.1:2785');
 
+// ------------------------------------------------------------
+// AGENTES (Central Master > Agentes) — veja LEIA-AGENTES.md
+// ------------------------------------------------------------
+// Quem tem o Gmail conectado (Conectores > Gmail): o agente de e-mail lê a
+// caixa de entrada dessa pessoa, só leitura.
+// define('POLARIS_AGENTES_DONO', 'seu-slug');
+// Gmail por IMAP já é o padrão (imap.gmail.com:993, TLS). Só mexa nestas três
+// para outro provedor de e-mail:
+// define('POLARIS_IMAP_HOST', 'imap.gmail.com');
+// define('POLARIS_IMAP_PORT', 993);
+// define('POLARIS_IMAP_SSL', true);
+// Segredo do app na Meta (WhatsApp Cloud API): é com ele que o webhook de
+// mensagens recebidas é conferido (X-Hub-Signature-256). Sem ele, o webhook
+// recusa tudo (falha segura) e o agente de WhatsApp não recebe nada.
+// define('WHATSAPP_APP_SECRET', 'COLE_O_SEGREDO_DO_APP_DA_META');
+// Opcional: acrescenta palavras e domínios às regras de triagem
+// (categorias: financeiro, clientes, fornecedores, licitacoes, marketplaces, pessoal, spam).
+// define('POLARIS_TRIAGEM_REGRAS', ['financeiro' => ['palavras' => ['seu termo'], 'dominios' => ['seubanco.com.br']]]);
+
 // --- Cotação do dólar, usada para converter pagamento em real no
 // crédito de saldo extra (que é gasto em dólar, porque é em dólar que a
 // Anthropic e a OpenAI cobram).

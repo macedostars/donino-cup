@@ -9603,7 +9603,7 @@ const AGENTES_STATUS = ['planejado', 'ativo', 'pausado', 'erro'];
 const AGENTES_LOG_MAX = 50;
 // Ids dos agentes que já têm executor de verdade. Cada etapa de entrega
 // acrescenta o seu aqui; quem não está na lista fica "planejado".
-const AGENTES_COM_EXECUTOR = ['email-triagem'];
+const AGENTES_COM_EXECUTOR = ['email-triagem', 'whatsapp-triagem'];
 function polaris_agentes_catalogo() {
     $a = function ($id, $nome, $dep, $tipo, $gatilho, $desc, $aprov = 'externas') {
         return ['id' => $id, 'nome' => $nome, 'departamento' => $dep, 'tipo' => $tipo, 'gatilho' => $gatilho,
@@ -9821,7 +9821,13 @@ function polaris_imap_ler_resposta($con, $tag) {
 }
 function polaris_imap_decodificar_cabecalho($h) {
     $h = trim(preg_replace('/\r?\n[ \t]+/', ' ', (string) $h));
-    if ($h !== '' && function_exists('iconv_mime_decode')) { $d = @iconv_mime_decode($h, ICONV_MIME_DECODE_CONTINUE_ON_ERROR, 'UTF-8'); if ($d !== false) return $d; }
+    // Só há o que decodificar quando há palavra codificada (=?charset?B/Q?...?=). Cabeçalho com
+    // UTF-8 cru (RFC 6532) passa direto: mandá-lo ao iconv_mime_decode descartava as letras acentuadas.
+    if (strpos($h, '=?') !== false && function_exists('iconv_mime_decode')) {
+        $d = @iconv_mime_decode($h, ICONV_MIME_DECODE_CONTINUE_ON_ERROR, 'UTF-8');
+        if ($d !== false) $h = $d;
+    }
+    if ($h !== '' && !mb_check_encoding($h, 'UTF-8')) $h = mb_convert_encoding($h, 'UTF-8', 'ISO-8859-1');
     return $h;
 }
 function polaris_imap_texto_limpo($corpo) {
@@ -9897,9 +9903,57 @@ function polaris_agente_exec_email_triagem() {
     return ['ok' => true, 'resumo' => count($itens) . ' e-mails novos triados: ' . polaris_triagem_resumo_categorias($itens)];
 }
 
+// WhatsApp: lê o que o webhook (conectores.php) guardou, classifica e PREPARA a
+// resposta. NUNCA envia: o rascunho nasce "pendente" e só sai pela fila de
+// aprovação (etapa 4). Por isso este executor não chama nenhuma função de envio.
+if (!defined('WHATSAPP_ENTRADA_FILE')) define('WHATSAPP_ENTRADA_FILE', POLARIS_SECRETS_DIR . '/whatsapp-entrada.json');
+function polaris_triagem_rascunho_whatsapp($categoria, $nome) {
+    $primeiro = trim(explode(' ', trim((string) $nome))[0] ?? '');
+    $ola = $primeiro !== '' ? "Olá, {$primeiro}!" : 'Olá!';
+    $modelos = [
+        'clientes' => "{$ola} Recebi a sua mensagem e já vou verificar. Retorno em breve.",
+        'financeiro' => "{$ola} Recebi a sua mensagem sobre o financeiro. Vou conferir e te respondo ainda hoje.",
+        'fornecedores' => "{$ola} Recebi. Vou analisar e retorno com a confirmação.",
+        'licitacoes' => "{$ola} Recebi a sua mensagem e vou verificar os prazos antes de responder.",
+        'marketplaces' => "{$ola} Recebi a sua mensagem e vou conferir o pedido.",
+        'pessoal' => "{$ola} Vi a sua mensagem, já te respondo.",
+    ];
+    return $modelos[$categoria] ?? null; // spam: sem rascunho
+}
+function polaris_agente_exec_whatsapp_triagem() {
+    [, $caixa] = polaris_json_transacao(WHATSAPP_ENTRADA_FILE, function ($c) { return [null, $c]; }, []);
+    $novas = [];
+    foreach (is_array($caixa) ? $caixa : [] as $m) {
+        if (!empty($m['processado'])) continue;
+        $novas[] = $m;
+        if (count($novas) >= 50) break;
+    }
+    if (!$novas) return ['ok' => true, 'resumo' => 'Nenhuma mensagem nova.'];
+    $itens = [];
+    foreach ($novas as $m) {
+        [$cat, $incerto, $urgente] = polaris_triagem_classificar($m['de'] . ' ' . $m['nome'], '', $m['texto']);
+        $rasc = polaris_triagem_rascunho_whatsapp($cat, $m['nome']);
+        $itens[] = ['id' => substr(sha1('whatsapp|' . $m['id']), 0, 16), 'canal' => 'whatsapp', 'origem_id' => $m['id'], 'de' => $m['de'], 'nome' => $m['nome'],
+                    'assunto' => '', 'trecho' => mb_substr($m['texto'], 0, 240), 'categoria' => $cat, 'incerto' => $incerto, 'urgente' => $urgente,
+                    'recebido_em' => $m['recebido_em'], 'triado_em' => date('c'),
+                    'rascunho' => $rasc === null ? null : ['texto' => $rasc, 'status' => 'pendente', 'gerado_por' => 'modelo-fixo']];
+    }
+    // Primeiro guarda a triagem; só então marca como processada. Se algo cair no meio,
+    // a mensagem continua na fila e o guardar ignora a que já entrou.
+    polaris_triagem_guardar('whatsapp', $itens);
+    $ids = array_column($novas, 'id');
+    polaris_json_transacao(WHATSAPP_ENTRADA_FILE, function ($c) use ($ids) {
+        if (!is_array($c)) return [null, null];
+        foreach ($c as $i => $m) if (in_array($m['id'], $ids, true)) $c[$i]['processado'] = true;
+        return [$c, null];
+    }, null);
+    $comRasc = count(array_filter($itens, fn($i) => $i['rascunho'] !== null));
+    return ['ok' => true, 'resumo' => count($itens) . ' mensagens novas: ' . polaris_triagem_resumo_categorias($itens) . ". {$comRasc} rascunho(s) aguardando aprovação."];
+}
+
 // ---------- Motor: quem está vencido roda ----------
 function polaris_agentes_executores() {
-    return ['email-triagem' => 'polaris_agente_exec_email_triagem'];
+    return ['email-triagem' => 'polaris_agente_exec_email_triagem', 'whatsapp-triagem' => 'polaris_agente_exec_whatsapp_triagem'];
 }
 // Vencido = ativo (ou com erro: tenta de novo no próximo intervalo), proativo, e passou o
 // intervalo (ou o horário diário) desde a última TENTATIVA. 30 s de folga: o cron roda por minuto.
