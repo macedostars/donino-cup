@@ -15752,6 +15752,181 @@ function ComprovantesFinanceiro({ T, token, versao }) {
     </section>
   );
 }
+// Dinheiro chega do servidor em centavos inteiros; só aqui vira texto.
+const brlCentavos = (c) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+// Data no fuso do usuário (toISOString usa UTC e muda o dia/mês perto da meia-noite).
+const dataLocalISO = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const LANCAMENTO_ROTULO = { venda: "Venda", custo: "Custo", pagamento_peca: "Pagamento por peça" };
+const LANCAMENTO_FORM_VAZIO = { tipo: "venda", data: "", descricao: "", categoria: "", valor: "", peca: "", quantidade: "", valor_unitario: "", pessoa: "" };
+// Mesmas frases do servidor: quem digita vê o que o servidor diria.
+function validarLancamentoForm(f) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.data)) return "A data tem que ser válida, no formato AAAA-MM-DD.";
+  if (f.tipo === "pagamento_peca") {
+    if (!f.peca.trim() || f.peca.trim().length > 60) return "Diga qual é a peça (até 60 caracteres).";
+    if (!/^\d+$/.test(String(f.quantidade).trim()) || Number(f.quantidade) < 1 || Number(f.quantidade) > 1000000) return "A quantidade tem que ser um número inteiro de 1 a 1000000.";
+    if (!String(f.valor_unitario).trim()) return "Informe o valor por peça, maior que zero (ex.: 2,50).";
+    return "";
+  }
+  if (!f.descricao.trim() || f.descricao.trim().length > 120) return "Dê uma descrição (até 120 caracteres).";
+  if (!String(f.valor).trim()) return "Informe o valor, maior que zero (ex.: 1.234,56).";
+  return "";
+}
+function LancamentoForm({ T, token, mes, onSalvo }) {
+  const hoje = dataLocalISO(new Date());
+  const [f, setF] = useState({ ...LANCAMENTO_FORM_VAZIO, data: mes ? mes + "-01" : hoje });
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  useEffect(() => { setF((x) => ({ ...x, data: mes ? mes + "-01" : hoje })); }, [mes]);
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const campo = { width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "8px 10px", color: T.text, fontSize: T.tam.sm };
+  const rotulo = { fontSize: T.tam.xs, color: T.muted, display: "block", marginBottom: 4 };
+  const enviar = async (e) => {
+    e.preventDefault();
+    if (enviando) return;
+    const v = validarLancamentoForm(f);
+    if (v) { setErro(v); setAviso(""); return; }
+    setEnviando(true); setErro(""); setAviso("");
+    try {
+      const corpo = f.tipo === "pagamento_peca"
+        ? { acao: "lancamento_salvar", tipo: f.tipo, data: f.data, peca: f.peca, quantidade: Number(f.quantidade), valor_unitario: f.valor_unitario, pessoa: f.pessoa }
+        : { acao: "lancamento_salvar", tipo: f.tipo, data: f.data, descricao: f.descricao, categoria: f.categoria, valor: f.valor };
+      const resp = await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify(corpo) });
+      const d = await polarisJson(resp);
+      if (d.ok) { setAviso("Lançado: " + brlCentavos(d.lancamento.valor_centavos) + "."); setF((x) => ({ ...LANCAMENTO_FORM_VAZIO, tipo: x.tipo, data: x.data })); onSalvo(d.lancamento.mes); }
+      else setErro(d.erro || d.error || "Não consegui lançar.");
+    } catch (er) { setErro(er && er.message ? er.message : "Falha ao falar com o servidor."); }
+    setEnviando(false);
+  };
+  return (
+    <form onSubmit={enviar} aria-label="Novo lançamento" style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px", marginTop: T.esp.md }}>
+      <div style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, marginBottom: T.esp.sm }}>Novo lançamento</div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: T.esp.sm }}>
+        <div><label htmlFor="lanc-tipo" style={rotulo}>Tipo</label>
+          <select id="lanc-tipo" value={f.tipo} onChange={set("tipo")} style={campo}>{Object.keys(LANCAMENTO_ROTULO).map((k) => <option key={k} value={k}>{LANCAMENTO_ROTULO[k]}</option>)}</select></div>
+        <div><label htmlFor="lanc-data" style={rotulo}>Data</label><input id="lanc-data" type="date" value={f.data} onChange={set("data")} style={campo} /></div>
+        {f.tipo === "pagamento_peca" ? (
+          <>
+            <div><label htmlFor="lanc-peca" style={rotulo}>Peça</label><input id="lanc-peca" value={f.peca} onChange={set("peca")} maxLength={60} style={campo} /></div>
+            <div><label htmlFor="lanc-qtd" style={rotulo}>Quantidade</label><input id="lanc-qtd" inputMode="numeric" value={f.quantidade} onChange={set("quantidade")} style={campo} /></div>
+            <div><label htmlFor="lanc-unit" style={rotulo}>Valor por peça</label><input id="lanc-unit" inputMode="decimal" placeholder="2,50" value={f.valor_unitario} onChange={set("valor_unitario")} style={campo} /></div>
+            <div><label htmlFor="lanc-pessoa" style={rotulo}>Quem recebeu</label><input id="lanc-pessoa" value={f.pessoa} onChange={set("pessoa")} maxLength={60} style={campo} /></div>
+          </>
+        ) : (
+          <>
+            <div style={{ gridColumn: "span 2" }}><label htmlFor="lanc-desc" style={rotulo}>Descrição</label><input id="lanc-desc" value={f.descricao} onChange={set("descricao")} maxLength={120} style={campo} /></div>
+            {f.tipo === "custo" && <div><label htmlFor="lanc-cat" style={rotulo}>Categoria</label><input id="lanc-cat" placeholder="Geral" value={f.categoria} onChange={set("categoria")} maxLength={40} style={campo} /></div>}
+            <div><label htmlFor="lanc-valor" style={rotulo}>Valor</label><input id="lanc-valor" inputMode="decimal" placeholder="1.234,56" value={f.valor} onChange={set("valor")} style={campo} /></div>
+          </>
+        )}
+      </div>
+      {f.tipo === "pagamento_peca" && <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs }}>O total é calculado pelo servidor: quantidade × valor por peça.</div>}
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginTop: T.esp.sm }}>{erro}</div>}
+      {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginTop: T.esp.sm }}>{aviso}</div>}
+      <div style={{ marginTop: T.esp.sm }}><button type="submit" disabled={enviando} style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), cursor: enviando ? "default" : "pointer", opacity: enviando ? 0.6 : 1 }}>{enviando ? "Lançando…" : "Lançar"}</button></div>
+    </form>
+  );
+}
+// Fechamento do mês: contas, quebra por categoria/peça/pessoa, lançamentos (removidos ficam marcados) e o botão de fechar.
+function FechamentoFinanceiro({ T, token, versao }) {
+  const mesAnterior = (() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return dataLocalISO(d).slice(0, 7); })();
+  const [mes, setMes] = useState(mesAnterior);
+  const [dados, setDados] = useState(null);
+  const [lista, setLista] = useState([]);
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [tick, setTick] = useState(0);
+  const [removendo, setRemovendo] = useState(null);
+  const [motivo, setMotivo] = useState("");
+  const [confirmaFechar, setConfirmaFechar] = useState(false);
+  const chamar = async (corpo) => polarisJson(await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify(corpo) }));
+  useEffect(() => {
+    let vivo = true;
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) { setErro("Escolha um mês."); return () => {}; }
+    Promise.all([chamar({ acao: "fechamento_ver", mes }), chamar({ acao: "lancamentos_listar", mes })])
+      .then(([a, b]) => { if (!vivo) return; if (a.ok && b.ok) { setDados(a); setLista(b.lancamentos); setErro(""); } else { setDados(null); setErro(a.erro || a.error || b.erro || b.error || "Não consegui carregar o fechamento."); } })
+      .catch((e) => { if (vivo) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); } });
+    return () => { vivo = false; };
+  }, [token, mes, versao, tick]);
+  const agir = async (corpo, ok) => {
+    setErro(""); setAviso("");
+    try { const d = await chamar(corpo); if (d.ok) { setAviso(ok); setTick((t) => t + 1); } else setErro(d.erro || d.error || "Não consegui concluir."); }
+    catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+  };
+  const fechar = async () => { setConfirmaFechar(false); await agir({ acao: "fechamento_fechar", mes }, "Mês " + mes + " fechado."); };
+  const remover = async (l) => { setRemovendo(null); await agir({ acao: "lancamento_remover", id: l.id, motivo }, "Lançamento removido (continua na lista, marcado)."); setMotivo(""); };
+  const f = dados && dados.fechamento;
+  const linha = (nome, c, forte) => <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.md, padding: "4px 0", borderBottom: `1px solid ${T.borderSoft}`, fontSize: T.tam.sm, color: T.text, fontWeight: forte ? 700 : 400 }}><span>{nome}</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{brlCentavos(c)}</span></div>;
+  const quebra = (titulo, obj, fmt) => Object.keys(obj).length > 0 && (
+    <div style={{ marginTop: T.esp.md }}>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: 2 }}>{titulo}</div>
+      {Object.keys(obj).map((k) => <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: T.esp.md, fontSize: T.tam.xs, color: T.text, padding: "2px 0", overflowWrap: "anywhere" }}><span>{k}</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{fmt(obj[k])}</span></div>)}
+    </div>
+  );
+  return (
+    <section aria-label="Fechamento mensal" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Fechamento mensal</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>Vendas, custos e pagamentos por peça lançados aqui. Lançamento removido continua na lista, marcado, e sai das contas. O agente "Fechamento mensal" fecha o mês anterior.</div>
+      <div style={{ marginBottom: T.esp.sm }}>
+        <label htmlFor="fech-mes" style={{ fontSize: T.tam.xs, color: T.muted, marginRight: T.esp.sm }}>Mês</label>
+        <input id="fech-mes" type="month" value={mes} onChange={(e) => { setMes(e.target.value); setConfirmaFechar(false); }} style={{ background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 10px", color: T.text, fontSize: T.tam.sm }} />
+      </div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.sm, overflowWrap: "anywhere" }}>{erro}</div>}
+      {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginBottom: T.esp.sm }}>{aviso}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && (
+        <>
+          <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px 14px" }}>
+            {linha("Vendas", f.vendas_centavos)}
+            {linha("Custos", f.custos_centavos)}
+            {linha("Pagamentos por peça", f.pecas_centavos)}
+            {linha(f.resultado_centavos < 0 ? "Resultado (prejuízo)" : "Resultado", f.resultado_centavos, true)}
+            <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs }}>{f.lancamentos} lançamento(s) · {dados.comprovantes_no_mes} comprovante(s) arquivado(s) no mês</div>
+            {quebra("Custos por categoria", f.custos_por_categoria, brlCentavos)}
+            {quebra("Pagamentos por peça", f.pecas_por_peca, (x) => x.quantidade + " peça(s) · " + brlCentavos(x.valor_centavos))}
+            {quebra("Pagamentos por pessoa", f.pecas_por_pessoa, brlCentavos)}
+          </div>
+          <div style={{ marginTop: T.esp.sm, fontSize: T.tam.xs, color: dados.fechado ? T.text : T.muted }}>
+            {dados.fechado ? "Fechado por " + dados.fechado.por + " em " + new Date(dados.fechado.em).toLocaleString("pt-BR") + " (resultado da época: " + brlCentavos(dados.fechado.resultado_centavos) + ")." : "Este mês ainda não foi fechado."}
+            {dados.fechado && dados.fechado.mudou_desde && <span role="alert" style={{ color: T.warn }}> Houve lançamentos ou remoções depois do fechamento: feche de novo para atualizar.</span>}
+          </div>
+          {dados.pode_fechar ? (
+            <div style={{ marginTop: T.esp.sm, display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center" }}>
+              {confirmaFechar ? (
+                <>
+                  <button onClick={fechar} style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), cursor: "pointer" }}>Confirmar: fechar {mes} com resultado de {brlCentavos(f.resultado_centavos)}</button>
+                  <button onClick={() => setConfirmaFechar(false)} style={{ background: "none", border: "none", color: T.faint, fontSize: T.tam.xs, cursor: "pointer" }}>Voltar</button>
+                </>
+              ) : <button onClick={() => setConfirmaFechar(true)} disabled={f.lancamentos === 0} style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: f.lancamentos === 0 ? T.faint : T.text, fontSize: T.tam.xs, cursor: f.lancamentos === 0 ? "default" : "pointer" }}>{dados.fechado ? "Fechar de novo" : "Fechar este mês"}</button>}
+            </div>
+          ) : <div style={{ marginTop: T.esp.xs, fontSize: T.tam.xs, color: T.faint }}>Você pode lançar, mas fechar o mês exige a permissão de aprovar.</div>}
+          <div style={{ marginTop: T.esp.md }}>
+            <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.xs }}>Lançamentos de {mes}</div>
+            {lista.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs }}>Nenhum lançamento neste mês.</div>}
+            {lista.map((l) => (
+              <div key={l.id} style={{ borderBottom: `1px solid ${T.borderSoft}`, padding: "6px 0", opacity: l.removido_por ? 0.6 : 1 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, flexWrap: "wrap", fontSize: T.tam.sm, color: T.text }}>
+                  <span style={{ overflowWrap: "anywhere", textDecoration: l.removido_por ? "line-through" : "none" }}>{l.data.slice(8)}/{l.data.slice(5, 7)} · {LANCAMENTO_ROTULO[l.tipo]} · {l.descricao}{l.pessoa ? " (" + l.pessoa + ")" : ""}{l.categoria ? " [" + l.categoria + "]" : ""}</span>
+                  <span style={{ fontVariantNumeric: "tabular-nums", textDecoration: l.removido_por ? "line-through" : "none" }}>{brlCentavos(l.valor_centavos)}</span>
+                </div>
+                {l.removido_por ? <div style={{ fontSize: T.tam.xs, color: T.muted }}>Removido por {l.removido_por}{l.motivo_remocao ? ": " + l.motivo_remocao : ""}</div> : (
+                  removendo === l.id ? (
+                    <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center", marginTop: T.esp.xs }}>
+                      <input value={motivo} onChange={(e) => setMotivo(e.target.value)} aria-label="Motivo da remoção (opcional)" placeholder="Motivo (opcional)" maxLength={200} style={{ background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 10px", color: T.text, fontSize: T.tam.xs, minWidth: 160 }} />
+                      <button onClick={() => remover(l)} style={{ background: "none", border: `1px solid ${T.error}`, borderRadius: T.raio.sm, padding: "5px 10px", color: T.error, fontSize: T.tam.xs, cursor: "pointer" }}>Confirmar remoção</button>
+                      <button onClick={() => setRemovendo(null)} style={{ background: "none", border: "none", color: T.faint, fontSize: T.tam.xs, cursor: "pointer" }}>Voltar</button>
+                    </div>
+                  ) : <button onClick={() => { setRemovendo(l.id); setMotivo(""); }} aria-label={"Remover lançamento " + l.descricao} style={{ background: "none", border: "none", color: T.muted, fontSize: T.tam.xs, cursor: "pointer", padding: "2px 0", textDecoration: "underline" }}>Remover</button>
+                )}
+              </div>
+            ))}
+          </div>
+          <LancamentoForm T={T} token={token} mes={mes} onSalvo={(m) => { if (m !== mes) setMes(m); setTick((t) => t + 1); }} />
+        </>
+      )}
+    </section>
+  );
+}
 function AgentesView({ T, token }) {
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState("");
@@ -15982,6 +16157,7 @@ function AgentesView({ T, token }) {
           ))}
           {veComunicacao && <EstiloAgentes T={T} token={token} versao={versaoCaixa} />}
           {veComunicacao && <CaixaTriagem T={T} token={token} versao={versaoCaixa} onMudou={() => setVersaoCaixa((v) => v + 1)} />}
+          {veFinanceiro && <FechamentoFinanceiro T={T} token={token} versao={versaoCaixa} />}
           {veFinanceiro && <ComprovantesFinanceiro T={T} token={token} versao={versaoCaixa} />}
           <AtividadeAgentes T={T} token={token} versao={versaoCaixa} />
           {dados.acesso && dados.acesso.master && <PermissoesAgentes T={T} token={token} onMudou={() => setVersaoCaixa((v) => v + 1)} />}

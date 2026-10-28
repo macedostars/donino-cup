@@ -153,6 +153,8 @@ rodar "Rascunho no meu estilo" tests/agentes_estilo_test.sh
 rodar "Responder no meu estilo na Central" tests/agentes_estilo_tela_test.sh
 rodar "Arquivador de comprovantes" tests/agentes_comprovantes_test.sh
 rodar "Comprovantes na Central" tests/agentes_comprovantes_tela_test.sh
+rodar "Livro de lançamentos e fechamento mensal" tests/agentes_fechamento_test.sh
+rodar "Fechamento mensal na Central" tests/agentes_fechamento_tela_test.sh
 
 echo ""
 echo "================= RESUMO ================="
