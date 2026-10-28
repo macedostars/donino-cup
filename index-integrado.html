@@ -14172,6 +14172,170 @@ function PainelAcoesView({ T, token }) {
   );
 }
 
+// --- Governed Executor (Central Master): fila de aprovação e kill switch ---
+// A ponte "Conectores de risco" devolvia "aguardando sua aprovação explícita"
+// e não havia onde aprovar. Aqui o Master vê a fila, aprova (e a ação aprovada
+// é executada na hora, com os parâmetros guardados no pedido) ou rejeita, e
+// liga/desliga o kill switch global ou de um conector. Toda decisão pede um
+// motivo, que vai para o registro do kernel e para a auditoria do Polaris.
+// Este kill switch é o do kernel de governança — não o "Controle do Sistema",
+// que corta o app inteiro.
+function GovernedExecutorView({ T, token }) {
+  const [pendentes, setPendentes] = useState(null);
+  const [kill, setKill] = useState(null);
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [motivos, setMotivos] = useState({}); // chave do item -> motivo digitado
+  const [processando, setProcessando] = useState(null);
+
+  const chamar = async (corpo) => {
+    const resp = await fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify(corpo),
+    });
+    return polarisJson(resp);
+  };
+
+  const carregar = async () => {
+    try {
+      const [fila, ks] = await Promise.all([chamar({ acao: "ge_aprovacoes_listar" }), chamar({ acao: "ge_kill_switch_status" })]);
+      if (fila.ok) setPendentes(fila.pendentes || []); else { setPendentes([]); setErro(fila.erro || "Não consegui carregar a fila de aprovação."); }
+      if (ks.ok) setKill(ks); else { setKill(null); setErro(ks.erro || "Não consegui carregar o kill switch."); }
+    } catch (e) {
+      setPendentes([]);
+      setErro(e && e.message ? e.message : "Falha ao falar com o servidor.");
+    }
+  };
+  useEffect(() => { carregar(); }, [token]);
+
+  const motivoDe = (chave) => (motivos[chave] || "").trim();
+  const definirMotivo = (chave, valor) => setMotivos((m) => ({ ...m, [chave]: valor }));
+
+  const decidir = async (item, decisao) => {
+    const chave = "ap" + item.id;
+    if (motivoDe(chave).length < 3) { setErro("Diga o motivo da decisão — ele fica no registro."); return; }
+    setProcessando(chave); setErro(""); setAviso("");
+    try {
+      const data = await chamar({ acao: "ge_aprovacao_decidir", id: item.id, decisao, motivo: motivoDe(chave) });
+      if (!data.ok) setErro(data.erro || "Não consegui registrar a decisão.");
+      else if (decisao === "rejeitar") setAviso("Pedido #" + item.id + " rejeitado.");
+      else if (data.executado) setAviso("Pedido #" + item.id + " aprovado e executado.");
+      else setAviso("Pedido #" + item.id + " aprovado, mas NÃO executou: " + ((data.execucao && (data.execucao.reason || data.execucao.status)) || "o kernel não confirmou") + ".");
+      definirMotivo(chave, "");
+    } catch (e) {
+      setErro(e && e.message ? e.message : "Falha ao falar com o servidor.");
+    }
+    setProcessando(null);
+    carregar();
+  };
+
+  const alterarKill = async (escopo, alvo, ligar) => {
+    const chave = "ks" + escopo + (alvo ? alvo.id : "");
+    if (motivoDe(chave).length < 3) { setErro("Diga o motivo — ele fica no registro do kill switch."); return; }
+    setProcessando(chave); setErro(""); setAviso("");
+    try {
+      const data = await chamar({ acao: "ge_kill_switch_alterar", escopo, alvo_id: alvo ? alvo.id : undefined, ligar, motivo: motivoDe(chave) });
+      if (!data.ok) setErro(data.erro || "Não consegui alterar o kill switch.");
+      else { setAviso("Kill switch " + (escopo === "global" ? "global" : alvo.nome) + (ligar ? " LIGADO." : " desligado.")); definirMotivo(chave, ""); }
+    } catch (e) {
+      setErro(e && e.message ? e.message : "Falha ao falar com o servidor.");
+    }
+    setProcessando(null);
+    carregar();
+  };
+
+  const campoMotivo = (chave) => (
+    <input value={motivos[chave] || ""} onChange={(e) => definirMotivo(chave, e.target.value)} placeholder="Motivo (obrigatório)" aria-label="Motivo"
+      style={{ flex: 1, minWidth: 160, background: T.bg, border: `1px solid ${T.border}`, borderRadius: T.raio.sm, padding: "6px 10px", color: T.text, fontSize: T.tam.xs }} />
+  );
+  const botao = (rotulo, onClick, cor, desabilitado) => (
+    <button onClick={onClick} disabled={desabilitado}
+      style={{ background: "none", border: `1px solid ${cor}`, borderRadius: T.raio.sm, padding: "6px 12px", color: cor, fontSize: T.tam.xs, cursor: desabilitado ? "default" : "pointer", opacity: desabilitado ? 0.5 : 1 }}>
+      {rotulo}
+    </button>
+  );
+  const rotuloEstado = (ativo) => (
+    <span className="polaris-mono" style={{ fontSize: T.tam.xs, fontWeight: 700, color: ativo ? T.error : T.successDot }}>{ativo ? "LIGADO — bloqueando" : "desligado"}</span>
+  );
+
+  return (
+    <div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.md, lineHeight: 1.7 }}>
+        O Governed Executor é o kernel por onde passam os conectores de risco (Bling, Mercado Pago, Z-API, WooCommerce). Ação de alto risco só roda depois de aprovada aqui; aprovar executa o pedido exatamente como foi guardado. O kill switch corta tudo (ou só um conector) na hora.
+      </div>
+
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.md }}>{erro}</div>}
+      {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginBottom: T.esp.md }}>{aviso}</div>}
+
+      <div className="polaris-mono" style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.sm}px` }}>Kill switch</div>
+      {kill === null && !erro && <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "8px 0" }}>Carregando…</div>}
+      {kill && (
+        <div>
+          <div style={{ background: T.panelAlt, border: `1px solid ${kill.global ? T.error : T.border}`, borderRadius: T.raio.md, padding: "12px 14px", marginBottom: T.esp.sm }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: T.esp.sm }}>
+              <div style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text }}>Global — todos os conectores</div>
+              {rotuloEstado(kill.global)}
+            </div>
+            <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center" }}>
+              {campoMotivo("ksglobal")}
+              {kill.global
+                ? botao("Desligar", () => alterarKill("global", null, false), T.successDot, processando === "ksglobal")
+                : botao("Ligar kill switch", () => alterarKill("global", null, true), T.error, processando === "ksglobal")}
+            </div>
+          </div>
+          {(kill.conectores || []).map((c) => (
+            <div key={c.id} style={{ background: T.panelAlt, border: `1px solid ${c.ativo ? T.error : T.border}`, borderRadius: T.raio.md, padding: "10px 14px", marginBottom: T.esp.xs }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: T.esp.xs }}>
+                <div className="polaris-mono" style={{ fontSize: T.tam.sm, color: T.text }}>{c.nome}</div>
+                {rotuloEstado(c.ativo)}
+              </div>
+              <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center" }}>
+                {campoMotivo("ksconnector" + c.id)}
+                {c.ativo
+                  ? botao("Desligar", () => alterarKill("connector", c, false), T.successDot, processando === "ksconnector" + c.id)
+                  : botao("Ligar", () => alterarKill("connector", c, true), T.error, processando === "ksconnector" + c.id)}
+              </div>
+            </div>
+          ))}
+          {(kill.log || []).length > 0 && (
+            <div style={{ marginTop: T.esp.sm }}>
+              <div style={{ fontSize: T.tam.xs, color: T.faint, marginBottom: T.esp.xs }}>Últimos eventos</div>
+              {kill.log.slice(0, 8).map((l, i) => (
+                <div key={i} className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.7 }}>
+                  {l.em} · {l.scope}{l.target_id ? " #" + l.target_id : ""} · {l.active ? "LIGOU" : "desligou"} · {l.por} — {l.motivo}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="polaris-mono" style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.lg}px 0 ${T.esp.sm}px` }}>Fila de aprovação</div>
+      {pendentes === null && <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "8px 0" }}>Carregando…</div>}
+      {pendentes && pendentes.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs, padding: "8px 0" }}>Nenhum pedido aguardando aprovação.</div>}
+      {pendentes && pendentes.map((p) => {
+        const chave = "ap" + p.id;
+        return (
+          <div key={p.id} style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px", marginBottom: T.esp.sm }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: T.esp.xs }}>
+              <div style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text }}>{p.connector} · {p.action}</div>
+              <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: p.risk_level === "high" ? T.error : T.muted }}>risco {p.risk_level} · modo {p.mode}</span>
+            </div>
+            <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, marginBottom: T.esp.xs }}>Pedido #{p.id} · {p.requested_at} · agente {p.agent}</div>
+            <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.text, whiteSpace: "pre-wrap", wordBreak: "break-word", marginBottom: T.esp.sm }}>{p.params}</div>
+            <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center" }}>
+              {campoMotivo(chave)}
+              {botao("Aprovar e executar", () => decidir(p, "aprovar"), T.successDot, processando === chave)}
+              {botao("Rejeitar", () => decidir(p, "rejeitar"), T.error, processando === chave)}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 const CENTRAL_MASTER_ABAS = [
   { key: "diagnostico", nome: "Diagnóstico", Icon: IconVisao, Comp: DiagnosticoView },
   { key: "dashboardExecutivo", nome: "Dashboard Executivo", Icon: IconFinanceiro, Comp: DashboardExecutivoView },
@@ -14184,6 +14348,7 @@ const CENTRAL_MASTER_ABAS = [
   { key: "painelAcoes", nome: "Painel de Ações", Icon: IconEngrenagem, Comp: PainelAcoesView },
   { key: "auditoria", nome: "Auditoria", Icon: IconMemoria, Comp: AuditoriaView },
   { key: "gestaoperfissecretos", nome: "Perfil Secreto", Icon: IconPerfilSecreto, Comp: GestaoPerfisSecretosView },
+  { key: "governedExecutor", nome: "Governed Executor", Icon: IconCadeado, Comp: GovernedExecutorView },
 ];
 
 function CentralMasterView({ token, onSair }) {

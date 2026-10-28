@@ -110,7 +110,16 @@ echo "  (usos hoje: ${USOS})"
 # "Adicionar" saíram do mono: nenhum botão "+ X" ou busca no app usa
 # mono hoje (ConversasView é a régua), e "Com quem você quer falar?" é
 # frase que a pessoa lê, não dado.
-check "no máximo 486 usos" "sim" "$([ "$USOS" -le 486 ] && echo sim || echo nao)"
+#
+# 486 -> 494 em 28/10/2026, pela aba Governed Executor da Central Master.
+# Oito usos, todos dado ou moldura: os dois rótulos de seção (Kill switch,
+# Fila de aprovação), o selo de estado (LIGADO — bloqueando / desligado), o
+# nome do conector, as linhas do histórico do kill switch (carimbo + escopo
+# + quem), a linha de risco/modo do pedido, a linha "Pedido #id · data ·
+# agente" e os parâmetros do pedido (JSON — o dado que o Master está
+# aprovando). Saíram do mono: o texto explicativo, as mensagens de erro e
+# de sucesso, o campo de motivo, os botões e o "Carregando…".
+check "no máximo 494 usos" "sim" "$([ "$USOS" -le 494 ] && echo sim || echo nao)"
 
 echo ""
 echo "=== E o que É dado continua em monoespaçada ==="

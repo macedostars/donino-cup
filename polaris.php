@@ -1201,6 +1201,10 @@ $ACOES_NIVEL_MINIMO = [
     'listar_perfis_secretos' => 'master',
     'ver_perfil_secreto' => 'master',
     'apagar_perfil_secreto' => 'master',
+    'ge_aprovacoes_listar' => 'master',
+    'ge_aprovacao_decidir' => 'master',
+    'ge_kill_switch_status' => 'master',
+    'ge_kill_switch_alterar' => 'master',
     // Manutencao e contas: master.
     //
     // ATENCAO a uma diferenca real entre estas linhas, pra ninguem se
@@ -5131,7 +5135,7 @@ function polaris_ge_execute($currentUserSlug, $tokenGE, $connector, $acao, $para
 
     if (($decodificado['status'] ?? '') === 'pending_approval') {
         return ['ok' => true, 'status' => 'pending_approval', 'approval_request_id' => $decodificado['approval_request_id'] ?? null,
-                'mensagem' => 'Ação de risco registrada e aguardando sua aprovação explícita — não foi executada ainda.'];
+                'mensagem' => 'Ação de risco registrada e aguardando sua aprovação explícita (Central Master › Governed Executor) — não foi executada ainda.'];
     }
     if (($decodificado['status'] ?? '') === 'success') {
         return ['ok' => true, 'status' => 'success', 'resultado' => $decodificado['result'] ?? null];
@@ -5158,6 +5162,101 @@ if (($body['acao'] ?? '') === 'executar_conector_risco') {
     $acaoGe = $body['acao_ge'] ?? '';
     $paramsGe = $body['params'] ?? [];
     echo json_encode(polaris_ge_execute($currentUserSlug, $tokenGE, $conector, $acaoGe, $paramsGe));
+    exit;
+}
+
+// --- Governed Executor: fila de aprovação e kill switch (Central Master) ---
+// A ponte acima só sabia PEDIR execução: a ação de risco voltava "aguardando
+// sua aprovação explícita" e não havia onde aprovar (só digitando PHP no
+// terminal do servidor), nem como ligar o kill switch sem o mesmo terminal.
+// Estas quatro ações falam com governed-executor/php/cli/admin_ge.php, pelo
+// mesmo caminho da ponte (STDIN, nada sensível em argv). Só Master — o nível
+// vem de $ACOES_NIVEL_MINIMO, como as outras ações do Central.
+function polaris_ge_admin($entrada) {
+    $cli = dirname(GE_CLI_PATH) . '/admin_ge.php';
+    if (!file_exists($cli)) {
+        polaris_log_error('Governed Executor (admin) não encontrado em ' . $cli);
+        return ['ok' => false, 'erro' => 'Kernel de governança indisponível neste servidor.'];
+    }
+    $processo = @proc_open(['php', $cli], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, array_merge($_SERVER, []));
+    if (!is_resource($processo)) {
+        return ['ok' => false, 'erro' => 'Não consegui acionar o Governed Executor (proc_open indisponível).'];
+    }
+    fwrite($pipes[0], json_encode($entrada));
+    fclose($pipes[0]);
+    $saida = stream_get_contents($pipes[1]);
+    stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($processo);
+    $dados = json_decode($saida, true);
+    if (!is_array($dados)) {
+        return ['ok' => false, 'erro' => 'Resposta inválida do Governed Executor.'];
+    }
+    if (($dados['status'] ?? '') === 'error') {
+        return ['ok' => false, 'erro' => $dados['reason'] ?? 'O Governed Executor recusou a operação.'];
+    }
+    return ['ok' => true] + $dados;
+}
+
+if (($body['acao'] ?? '') === 'ge_aprovacoes_listar') {
+    echo json_encode(polaris_ge_admin(['op' => 'list_pending']));
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'ge_aprovacao_decidir') {
+    $idAprov = (int)($body['id'] ?? 0);
+    $decisaoAprov = $body['decisao'] ?? '';
+    $motivoAprov = trim((string)($body['motivo'] ?? ''));
+    if ($idAprov <= 0 || !in_array($decisaoAprov, ['aprovar', 'rejeitar'], true)) {
+        echo json_encode(['ok' => false, 'erro' => 'Pedido ou decisão inválidos.']);
+        exit;
+    }
+    if (mb_strlen($motivoAprov) < 3) {
+        echo json_encode(['ok' => false, 'erro' => 'Diga o motivo da decisão — ele fica no registro.']);
+        exit;
+    }
+    $entradaAprov = ['op' => 'decide', 'id' => $idAprov, 'approve' => $decisaoAprov === 'aprovar',
+                     'decided_by' => $currentUserSlug, 'reason' => mb_substr($motivoAprov, 0, 500)];
+    // Aprovar executa o que foi aprovado, com os parâmetros guardados no pedido.
+    if ($decisaoAprov === 'aprovar' && defined('GOVERNED_EXECUTOR_TOKEN') && GOVERNED_EXECUTOR_TOKEN) {
+        $entradaAprov['token'] = GOVERNED_EXECUTOR_TOKEN;
+    }
+    $respAprov = polaris_ge_admin($entradaAprov);
+    if ($respAprov['ok']) {
+        polaris_registrar_auditoria($currentUserSlug, 'ge_aprovacao_decidir',
+            ($decisaoAprov === 'aprovar' ? 'aprovou' : 'rejeitou') . " pedido #{$idAprov} do Governed Executor: {$motivoAprov}");
+    }
+    unset($respAprov['execucao']['result']); // o resultado do conector não precisa voltar ao navegador
+    echo json_encode($respAprov);
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'ge_kill_switch_status') {
+    echo json_encode(polaris_ge_admin(['op' => 'kill_status']));
+    exit;
+}
+
+if (($body['acao'] ?? '') === 'ge_kill_switch_alterar') {
+    $escopoKs = $body['escopo'] ?? '';
+    $ligarKs = $body['ligar'] ?? null;
+    $motivoKs = trim((string)($body['motivo'] ?? ''));
+    if (!in_array($escopoKs, ['global', 'agent', 'connector'], true) || !is_bool($ligarKs)) {
+        echo json_encode(['ok' => false, 'erro' => 'Escopo ou estado do kill switch inválidos.']);
+        exit;
+    }
+    if (mb_strlen($motivoKs) < 3) {
+        echo json_encode(['ok' => false, 'erro' => 'Diga o motivo — ele fica no registro do kill switch.']);
+        exit;
+    }
+    $respKs = polaris_ge_admin(['op' => 'kill_set', 'scope' => $escopoKs, 'target_id' => isset($body['alvo_id']) ? (int)$body['alvo_id'] : null,
+                                'active' => $ligarKs, 'by' => $currentUserSlug, 'reason' => mb_substr($motivoKs, 0, 500)]);
+    if ($respKs['ok']) {
+        $alvoKs = $escopoKs === 'global' ? 'global' : $escopoKs . '#' . (int)($body['alvo_id'] ?? 0);
+        polaris_registrar_auditoria($currentUserSlug, 'ge_kill_switch_alterar',
+            ($ligarKs ? 'LIGOU' : 'desligou') . " o kill switch do Governed Executor ({$alvoKs}): {$motivoKs}");
+    }
+    echo json_encode($respKs);
     exit;
 }
 
