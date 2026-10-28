@@ -141,6 +141,29 @@ rodar "Grupos do menu"                    tests/menu_grupos_test.sh
 rodar "Rede social: Feed/Stories, Amigos e Chat privado" tests/rede_social_test.sh
 rodar "Moderação da rede social" tests/moderacao_social_test.sh
 rodar "Central Master no celular" tests/central_responsiva_test.sh
+rodar "Registro de agentes" tests/agentes_registro_test.sh
+rodar "Agente de e-mail: triagem" tests/agentes_triagem_email_test.sh
+rodar "Agente de WhatsApp: triagem" tests/agentes_triagem_whatsapp_test.sh
+rodar "Caixa de triagem na Central" tests/agentes_triagem_tela_test.sh
+rodar "Vigia de serviços e Piloto do dia" tests/agentes_piloto_vigia_test.sh
+rodar "Piloto do dia com banco" tests/agentes_piloto_db_test.sh
+rodar "Piloto e Vigia na Central" tests/agentes_piloto_vigia_tela_test.sh
+rodar "Fila de aprovações e permissões" tests/agentes_aprovacao_test.sh
+rodar "Aprovações e permissões na Central" tests/agentes_aprovacao_tela_test.sh
+rodar "Rascunho no meu estilo" tests/agentes_estilo_test.sh
+rodar "Responder no meu estilo na Central" tests/agentes_estilo_tela_test.sh
+rodar "Arquivador de comprovantes" tests/agentes_comprovantes_test.sh
+rodar "Comprovantes na Central" tests/agentes_comprovantes_tela_test.sh
+rodar "Livro de lançamentos e fechamento mensal" tests/agentes_fechamento_test.sh
+rodar "Fechamento mensal na Central" tests/agentes_fechamento_tela_test.sh
+rodar "Analisador de ganchos e funil" tests/agentes_funil_test.sh
+rodar "Ganchos e funil na Central" tests/agentes_funil_tela_test.sh
+rodar "Radar de concorrentes" tests/agentes_radar_test.sh
+rodar "Radar de concorrentes na Central" tests/agentes_radar_tela_test.sh
+rodar "Briefing de agenda" tests/agentes_agenda_test.sh
+rodar "Briefing de agenda na Central" tests/agentes_agenda_tela_test.sh
+rodar "Pós-reunião/ligação" tests/agentes_posreuniao_test.sh
+rodar "Pós-reunião na Central" tests/agentes_posreuniao_tela_test.sh
 
 echo ""
 echo "================= RESUMO ================="
