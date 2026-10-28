@@ -14421,6 +14421,133 @@ function AlertasSegurancaView({ T, token }) {
   );
 }
 
+// --- Mart · Catálogo (Central Master) ---
+// O cadastro de produto do Mart (mart_salvar_produto) existia no backend e
+// nenhuma tela o chamava: o catálogo só mudava por curl. Aqui o Master lista
+// o que a vitrine tem (inclusive o que está oculto), cadastra e edita.
+// As regras de validação espelham as do servidor, que continua sendo quem
+// decide: preço maior que zero, id e nome, e link https para afiliado
+// (estoque de afiliado é sempre zero: quem controla é a loja do parceiro).
+function validarProdutoMart(f) {
+  const erros = {};
+  const id = String((f && f.id) || "").trim();
+  if (!id || !String((f && f.nome) || "").trim()) erros.nome = "Produto precisa de id e nome.";
+  if (/\s/.test(id)) erros.id = "O id não pode ter espaços.";
+  const preco = parseFloat(String((f && f.preco) || "").replace(",", "."));
+  if (!(preco > 0)) erros.preco = "O preço tem que ser maior que zero.";
+  if (f && f.tipo === "afiliado" && !/^https:\/\/\S+$/i.test(String(f.url || "").trim())) erros.url = "Produto de afiliado precisa de um link começando com https://";
+  return { erros, preco: preco > 0 ? preco : 0 };
+}
+const PRODUTO_MART_VAZIO = { id: "", nome: "", preco: "", estoque: "", tipo: "interno", url: "", descricao: "", ativo: true };
+function MartCatalogoView({ T, token }) {
+  const [produtos, setProdutos] = useState(null);
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [form, setForm] = useState(PRODUTO_MART_VAZIO);
+  const [editando, setEditando] = useState(false);
+  const [errosForm, setErrosForm] = useState({});
+  const [salvando, setSalvando] = useState(false);
+
+  const chamar = async (corpo) => {
+    const resp = await fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify(corpo),
+    });
+    return polarisJson(resp);
+  };
+  const carregar = async () => {
+    try {
+      const data = await chamar({ acao: "mart_catalogo", incluir_inativos: true });
+      if (data.ok) { setProdutos(data.itens || []); setErro(""); }
+      else { setProdutos([]); setErro(data.erro || data.error || "Não consegui carregar o catálogo."); }
+    } catch (e) {
+      setProdutos([]);
+      setErro(e && e.message ? e.message : "Falha ao falar com o servidor.");
+    }
+  };
+  useEffect(() => { carregar(); }, [token]);
+
+  const campo = (k) => (e) => { const v = e.target.type === "checkbox" ? e.target.checked : e.target.value; setForm((f) => ({ ...f, [k]: v })); };
+  const novo = () => { setForm(PRODUTO_MART_VAZIO); setEditando(false); setErrosForm({}); setAviso(""); };
+  const editar = (p) => {
+    setForm({ id: p.id, nome: p.nome, preco: String(p.preco_usd).replace(".", ","), estoque: String(p.estoque), tipo: p.tipo, url: p.url_afiliado || "", descricao: p.descricao || "", ativo: !!p.ativo });
+    setEditando(true); setErrosForm({}); setAviso("");
+  };
+  const salvar = async (ev) => {
+    ev.preventDefault();
+    const { erros, preco } = validarProdutoMart(form);
+    setErrosForm(erros);
+    if (Object.keys(erros).length) return;
+    setSalvando(true); setErro(""); setAviso("");
+    try {
+      const data = await chamar({
+        acao: "mart_salvar_produto", produto_id: form.id.trim(), nome: form.nome.trim(), preco_dolar: preco,
+        estoque: form.tipo === "afiliado" ? 0 : Math.max(0, parseInt(form.estoque || "0", 10) || 0),
+        tipo: form.tipo, url_afiliado: form.tipo === "afiliado" ? form.url.trim() : "", descricao: form.descricao.trim(), ativo: !!form.ativo,
+      });
+      if (data.ok) { setAviso("Produto " + form.id.trim() + " salvo."); setForm(PRODUTO_MART_VAZIO); setEditando(false); await carregar(); }
+      else setErro(data.erro || data.error || "Não consegui salvar o produto.");
+    } catch (e) {
+      setErro(e && e.message ? e.message : "Falha ao falar com o servidor.");
+    }
+    setSalvando(false);
+  };
+
+  const afiliado = form.tipo === "afiliado";
+  const entrada = { width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "9px 11px", color: T.text, fontSize: T.tam.sm, outline: "none", fontFamily: "inherit" };
+  const rotulo = { fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.xs, display: "block" };
+  const msgCampo = (m) => m && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginTop: T.esp.xs }}>{m}</div>;
+  return (
+    <div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.md, lineHeight: 1.7 }}>
+        O que a vitrine do Mart mostra. O preço é sempre em dólar e o valor em real é calculado no servidor. Produto oculto não aparece para ninguém na vitrine. Clique num produto para editar.
+      </div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.md }}>{erro}</div>}
+      {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginBottom: T.esp.md }}>{aviso}</div>}
+      {produtos === null && <div style={{ color: T.muted, fontSize: T.tam.sm, textAlign: "center", padding: "16px 0" }}>Carregando…</div>}
+      {produtos && produtos.length === 0 && !erro && <div style={{ color: T.faint, fontSize: T.tam.xs, padding: "8px 0" }}>Nenhum produto cadastrado. Cadastre o primeiro abaixo.</div>}
+      {produtos && produtos.map((p) => (
+        <button key={p.id} onClick={() => editar(p)} style={{ display: "block", width: "100%", textAlign: "left", background: T.panelAlt, border: `1px solid ${form.id === p.id && editando ? T.accent : T.border}`, borderRadius: T.raio.md, padding: "10px 14px", marginBottom: T.esp.sm, color: T.text, cursor: "pointer" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, alignItems: "baseline", flexWrap: "wrap" }}>
+            <span style={{ fontSize: T.tam.sm, fontWeight: 600 }}>{p.nome}</span>
+            <span style={{ fontSize: T.tam.sm, fontVariantNumeric: "tabular-nums" }}>US$ {Number(p.preco_usd).toFixed(2)} · R$ {Number(p.preco_brl).toFixed(2)}</span>
+          </div>
+          <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center", marginTop: T.esp.xs, fontSize: T.tam.xs, color: T.muted }}>
+            <span className="polaris-mono">{p.id}</span>
+            <span>{p.tipo === "afiliado" ? "afiliado" : "interno"}</span>
+            <span>{p.tipo === "afiliado" ? "estoque do parceiro" : p.estoque + " em estoque"}</span>
+            <span style={{ color: p.ativo ? T.successDot : T.faint }}>{p.ativo ? "na vitrine" : "oculto"}</span>
+          </div>
+        </button>
+      ))}
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.lg}px 0 ${T.esp.sm}px` }}>{editando ? "Editar produto" : "Cadastrar produto"}</div>
+      <form onSubmit={salvar} noValidate style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "14px" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: T.esp.md }}>
+          <div><label htmlFor="mart-id" style={rotulo}>Id (sem espaços)</label><input id="mart-id" value={form.id} onChange={campo("id")} readOnly={editando} style={entrada} />{msgCampo(errosForm.id)}</div>
+          <div><label htmlFor="mart-nome" style={rotulo}>Nome</label><input id="mart-nome" value={form.nome} onChange={campo("nome")} style={entrada} />{msgCampo(errosForm.nome)}</div>
+          <div><label htmlFor="mart-preco" style={rotulo}>Preço em dólar (US$)</label><input id="mart-preco" inputMode="decimal" value={form.preco} onChange={campo("preco")} style={entrada} />{msgCampo(errosForm.preco)}</div>
+          <div><label htmlFor="mart-tipo" style={rotulo}>Tipo</label>
+            <select id="mart-tipo" value={form.tipo} onChange={campo("tipo")} style={entrada}>
+              <option value="interno">Interno (pago com saldo)</option>
+              <option value="afiliado">Afiliado (link do parceiro)</option>
+            </select></div>
+          <div><label htmlFor="mart-estoque" style={rotulo}>Estoque</label><input id="mart-estoque" inputMode="numeric" value={afiliado ? "0" : form.estoque} onChange={campo("estoque")} disabled={afiliado} style={{ ...entrada, opacity: afiliado ? 0.55 : 1 }} />
+            {afiliado && <div style={{ color: T.muted, fontSize: T.tam.xs, marginTop: T.esp.xs }}>Afiliado fica sempre com estoque 0: quem controla é a loja do parceiro.</div>}</div>
+          {afiliado && <div><label htmlFor="mart-url" style={rotulo}>Link do parceiro</label><input id="mart-url" placeholder="https://" value={form.url} onChange={campo("url")} style={entrada} />{msgCampo(errosForm.url)}</div>}
+        </div>
+        <div style={{ marginTop: T.esp.md }}><label htmlFor="mart-desc" style={rotulo}>Descrição</label><textarea id="mart-desc" value={form.descricao} onChange={campo("descricao")} rows={2} style={{ ...entrada, resize: "vertical" }} /></div>
+        <label style={{ display: "flex", gap: T.esp.sm, alignItems: "center", marginTop: T.esp.md, fontSize: T.tam.sm, color: T.text }}><input type="checkbox" checked={form.ativo} onChange={campo("ativo")} /> Aparece na vitrine do app</label>
+        <div style={{ display: "flex", gap: T.esp.sm, alignItems: "center", marginTop: T.esp.md, flexWrap: "wrap" }}>
+          <button type="submit" disabled={salvando} style={{ ...estiloBotaoPrincipal(T), cursor: salvando ? "default" : "pointer", opacity: salvando ? 0.6 : 1 }}>{salvando ? "Salvando…" : "Salvar produto"}</button>
+          {editando && <button type="button" onClick={novo} style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "9px 14px", color: T.muted, fontSize: T.tam.sm, cursor: "pointer" }}>Cancelar edição</button>}
+          <span style={{ color: T.muted, fontSize: T.tam.xs }}>Cada alteração fica na auditoria.</span>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 const CENTRAL_MASTER_ABAS = [
   { key: "diagnostico", nome: "Diagnóstico", Icon: IconVisao, Comp: DiagnosticoView },
   { key: "dashboardExecutivo", nome: "Dashboard Executivo", Icon: IconFinanceiro, Comp: DashboardExecutivoView },
@@ -14435,6 +14562,7 @@ const CENTRAL_MASTER_ABAS = [
   { key: "gestaoperfissecretos", nome: "Perfil Secreto", Icon: IconPerfilSecreto, Comp: GestaoPerfisSecretosView },
   { key: "governedExecutor", nome: "Governed Executor", Icon: IconCadeado, Comp: GovernedExecutorView },
   { key: "alertasSeguranca", nome: "Alertas de segurança", Icon: IconCadeado, Comp: AlertasSegurancaView },
+  { key: "martCatalogo", nome: "Mart · Catálogo", Icon: IconFinanceiro, Comp: MartCatalogoView },
 ];
 
 function CentralMasterView({ token, onSair }) {

@@ -6597,11 +6597,21 @@ if (($body['acao'] ?? '') === 'meu_saldo_extra') {
 
 // --- POLARIS MART: o catálogo. Aberto a qualquer pessoa autenticada.
 if (($body['acao'] ?? '') === 'mart_catalogo') {
-    $cat = polaris_mart_catalogo();
+    // Produto oculto (ativo=false) só o admin enxerga, e só quando pede: a
+    // tela de cadastro da Central precisa listar o que a vitrine esconde
+    // para poder reativar. Quem não é admin recebe a vitrine de sempre,
+    // mesmo que mande 'incluir_inativos'.
+    $incluirOcultosMart = $currentUserIsAdmin && !empty($body['incluir_inativos']);
+    $cat = polaris_mart_catalogo($incluirOcultosMart);
     $itens = [];
     foreach ($cat as $id => $p) {
         $itens[] = [
             'id' => $id, 'nome' => $p['nome'],
+            // O tipo decide o caminho da compra (saldo ou link do parceiro).
+            // Sem ele a tela não tinha como saber qual botão desenhar.
+            'tipo' => $p['tipo'],
+            'url_afiliado' => $p['tipo'] === 'afiliado' ? (string) ($p['url_afiliado'] ?? '') : '',
+            'ativo' => !empty($p['ativo']),
             'preco_usd' => round((float) $p['preco_dolar'], 4),
             // O preço em real vai calculado no servidor. Deixar a conversão
             // para a tela significaria a cotação morando em dois lugares, e

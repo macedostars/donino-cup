@@ -125,7 +125,12 @@ echo "  (usos hoje: ${USOS})"
 # (identificador, o caso mais literal da régua). O texto explicativo, a
 # mensagem do alerta e as etiquetas "força bruta" e "reincidente" ficaram
 # na fonte de texto. (493 -> 495: o teto anterior tinha folga de 1.)
-check "no máximo 495 usos" "sim" "$([ "$USOS" -le 495 ] && echo sim || echo nao)"
+#
+# 495 -> 496 em 28/10/2026, pela aba Mart · Catálogo. Um uso, e é dado: o id
+# do produto, que é o identificador que a pessoa digita e que o servidor usa
+# como chave. Preço, estoque, situação, rótulos e mensagens ficaram na fonte
+# de texto.
+check "no máximo 496 usos" "sim" "$([ "$USOS" -le 496 ] && echo sim || echo nao)"
 
 echo ""
 echo "=== E o que É dado continua em monoespaçada ==="
