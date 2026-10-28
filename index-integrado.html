@@ -15130,6 +15130,125 @@ function ExtratoPessoaView({ T, token }) {
   );
 }
 
+// --- Moderação da rede social (Central Master) ---
+// denunciar_conteudo guardava a denúncia e nada a lia: o painel ficou "pra
+// quando a Central Master estiver pronta". Aqui o Master vê a fila e decide.
+// Publicação e comentário aparecem com o texto denunciado. Mensagem privada
+// NUNCA aparece (o painel não lê conversa de duas pessoas; decide-se pelo
+// motivo de quem denunciou). Remover apaga de verdade, então pede uma
+// segunda confirmação; só publicação e comentário se removem.
+function acoesDaDenuncia(d) {
+  if (!d || d.status !== "pendente") return [];
+  const removivel = (d.tipo_alvo === "publicacao" || d.tipo_alvo === "comentario") && !!(d.alvo && d.alvo.existe);
+  return removivel ? ["remover", "manter"] : ["analisada"];
+}
+const ROTULO_ALVO_DENUNCIA = { publicacao: "Publicação", comentario: "Comentário", mensagem: "Mensagem privada", pessoa: "Pessoa" };
+function ModeracaoSocialView({ T, token }) {
+  const [filtro, setFiltro] = useState("pendente");
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [motivos, setMotivos] = useState({});
+  const [confirmando, setConfirmando] = useState(null);
+  const [processando, setProcessando] = useState(null);
+
+  const chamar = async (corpo) => {
+    const resp = await fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify(corpo),
+    });
+    return polarisJson(resp);
+  };
+  const carregar = async (f) => {
+    try {
+      const data = await chamar({ acao: "moderacao_listar", status: f || filtro });
+      if (data.ok) { setDados(data); setErro(""); }
+      else { setDados(null); setErro(data.erro || data.error || "Não consegui carregar as denúncias."); }
+    } catch (e) {
+      setDados(null);
+      setErro(e && e.message ? e.message : "Falha ao falar com o servidor.");
+    }
+  };
+  useEffect(() => { carregar(filtro); }, [token, filtro]);
+
+  const decidir = async (d, decisao) => {
+    const motivo = (motivos[d.id] || "").trim();
+    if (motivo.length < 3) { setErro("Diga o motivo da decisão — ele fica no registro."); return; }
+    setProcessando(d.id); setErro(""); setAviso("");
+    try {
+      const data = await chamar({ acao: "moderacao_decidir", id: d.id, decisao, motivo });
+      if (data.ok) {
+        setAviso(decisao === "remover"
+          ? (data.removido ? "Removido do ar." : "O conteúdo já não existia.") + " " + data.encerradas + (data.encerradas === 1 ? " denúncia encerrada." : " denúncias encerradas.")
+          : data.encerradas + (data.encerradas === 1 ? " denúncia analisada." : " denúncias analisadas.") + " O conteúdo continua no ar.");
+        setMotivos((m) => ({ ...m, [d.id]: "" })); setConfirmando(null);
+      } else setErro(data.erro || data.error || "Não consegui registrar a decisão.");
+    } catch (e) {
+      setErro(e && e.message ? e.message : "Falha ao falar com o servidor.");
+    }
+    setProcessando(null);
+    carregar(filtro);
+  };
+
+  const filtros = [["pendente", "Pendentes"], ["analisada", "Analisadas"], ["todas", "Todas"]];
+  const botao = (cor, preenchido) => ({ background: preenchido ? cor : "none", border: `1px solid ${cor}`, borderRadius: T.raio.sm, padding: "6px 12px", color: preenchido ? "#fff" : cor, fontSize: T.tam.xs, cursor: "pointer" });
+  return (
+    <div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.md, lineHeight: 1.7 }}>
+        Denúncias feitas pelas pessoas na rede social. Publicação e comentário aparecem com o texto denunciado; mensagem privada nunca aparece aqui, e a decisão sai do motivo de quem denunciou. Toda decisão fica na Auditoria, com o motivo.
+      </div>
+      <div role="group" aria-label="Filtrar denúncias" style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", marginBottom: T.esp.md, alignItems: "center" }}>
+        {filtros.map(([k, nome]) => (
+          <button key={k} onClick={() => setFiltro(k)} aria-pressed={filtro === k} style={{ background: "none", border: `1px solid ${filtro === k ? T.accent : T.border2}`, borderRadius: T.raio.pill, padding: "5px 13px", color: filtro === k ? T.accentTexto : T.muted, fontSize: T.tam.sm, cursor: "pointer" }}>{nome}</button>
+        ))}
+        {dados && <span style={{ fontSize: T.tam.xs, color: dados.pendentes > 0 ? T.warn : T.muted }}>{dados.pendentes} {dados.pendentes === 1 ? "pendente" : "pendentes"}</span>}
+      </div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.md }}>{erro}</div>}
+      {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginBottom: T.esp.md }}>{aviso}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "12px 0" }}>Carregando…</div>}
+      {dados && dados.denuncias.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs, padding: "8px 0" }}>{filtro === "pendente" ? "Nenhuma denúncia pendente. A fila está limpa." : "Nenhuma denúncia neste filtro."}</div>}
+      {dados && dados.denuncias.map((d) => {
+        const acoes = acoesDaDenuncia(d);
+        const a = d.alvo || { existe: false };
+        return (
+          <div key={d.id} style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px", marginBottom: T.esp.sm }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: T.esp.sm, flexWrap: "wrap", marginBottom: T.esp.xs }}>
+              <span style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text }}>{ROTULO_ALVO_DENUNCIA[d.tipo_alvo] || d.tipo_alvo}{a.autor_slug ? " de " + a.autor_slug : ""}</span>
+              <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted }}>{new Date(String(d.criado_em).replace(" ", "T")).toLocaleString("pt-BR")}</span>
+            </div>
+            <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm }}>
+              Denunciado por {d.denunciante_slug}{d.total_no_alvo > 1 ? " · " + d.total_no_alvo + " denúncias sobre o mesmo alvo" : ""}{d.status === "analisada" ? " · analisada" : ""}
+            </div>
+            <div style={{ fontSize: T.tam.sm, color: T.text, marginBottom: T.esp.sm, lineHeight: 1.6 }}><span style={{ color: T.muted }}>Motivo: </span>{d.motivo}</div>
+            {a.existe && a.texto !== undefined && <div style={{ background: T.bg, border: `1px solid ${T.borderSoft}`, borderRadius: T.raio.sm, padding: "8px 10px", fontSize: T.tam.sm, color: T.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere", marginBottom: T.esp.sm }}>{a.texto || "(sem texto)"}{a.tem_midia ? " · com mídia" : ""}</div>}
+            {a.conteudo_oculto && <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm }}>O conteúdo de mensagem privada não é exibido aqui.</div>}
+            {!a.existe && <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm }}>Este conteúdo já não existe (foi apagado por quem o escreveu ou removido).</div>}
+            {acoes.length > 0 && (
+              <div>
+                <input value={motivos[d.id] || ""} onChange={(e) => setMotivos((m) => ({ ...m, [d.id]: e.target.value }))} aria-label={"Motivo da decisão sobre a denúncia " + d.id} placeholder="Motivo da decisão (obrigatório)" style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "7px 10px", color: T.text, fontSize: T.tam.sm, marginBottom: T.esp.sm }} />
+                {confirmando === d.id ? (
+                  <div style={{ display: "flex", gap: T.esp.sm, alignItems: "center", flexWrap: "wrap" }}>
+                    <span style={{ fontSize: T.tam.xs, color: T.error }}>Remover de verdade? {d.tipo_alvo === "publicacao" ? "Apaga também as curtidas e os comentários. " : ""}Não tem volta.</span>
+                    <button onClick={() => decidir(d, "remover")} disabled={processando === d.id} style={botao(T.error, true)}>Confirmar remoção</button>
+                    <button onClick={() => setConfirmando(null)} style={{ background: "none", border: "none", color: T.faint, fontSize: T.tam.xs, cursor: "pointer" }}>Cancelar</button>
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap" }}>
+                    {acoes.includes("remover") && <button onClick={() => setConfirmando(d.id)} style={botao(T.error, false)}>Remover do ar</button>}
+                    {acoes.includes("manter") && <button onClick={() => decidir(d, "manter")} disabled={processando === d.id} style={botao(T.successDot, false)}>Manter no ar</button>}
+                    {acoes.includes("analisada") && <button onClick={() => decidir(d, "manter")} disabled={processando === d.id} style={botao(T.successDot, false)}>Marcar como analisada</button>}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 const CENTRAL_MASTER_ABAS = [
   { key: "diagnostico", nome: "Diagnóstico", Icon: IconVisao, Comp: DiagnosticoView },
   { key: "dashboardExecutivo", nome: "Dashboard Executivo", Icon: IconFinanceiro, Comp: DashboardExecutivoView },
@@ -15146,6 +15265,7 @@ const CENTRAL_MASTER_ABAS = [
   { key: "alertasSeguranca", nome: "Alertas de segurança", Icon: IconCadeado, Comp: AlertasSegurancaView },
   { key: "martCatalogo", nome: "Mart · Catálogo", Icon: IconFinanceiro, Comp: MartCatalogoView },
   { key: "extratoPessoa", nome: "Extrato por pessoa", Icon: IconFinanceiro, Comp: ExtratoPessoaView },
+  { key: "moderacaoSocial", nome: "Moderação da rede social", Icon: IconMultiusuario, Comp: ModeracaoSocialView },
 ];
 
 function CentralMasterView({ token, onSair }) {

@@ -139,7 +139,11 @@ echo "  (usos hoje: ${USOS})"
 # carimbo de hora (com a referência do pedido ou da recarga) de cada
 # lançamento. Saldo, valores, tipo, filtros e o texto "saldo depois" ficaram
 # na fonte de texto, com números tabulares.
-check "no máximo 498 usos" "sim" "$([ "$USOS" -le 498 ] && echo sim || echo nao)"
+#
+# 498 -> 499 em 28/10/2026, pela aba Moderação da rede social. Um uso, e é
+# dado: o carimbo de hora de cada denúncia. O texto denunciado, o motivo, os
+# rótulos, as mensagens e os botões ficaram na fonte de texto.
+check "no máximo 499 usos" "sim" "$([ "$USOS" -le 499 ] && echo sim || echo nao)"
 
 echo ""
 echo "=== E o que É dado continua em monoespaçada ==="

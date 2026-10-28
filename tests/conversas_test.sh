@@ -85,8 +85,11 @@ check "confere o dono antes de apagar" "1" \
 # deixaria mensagens órfãs — invisíveis na tela e impossíveis de apagar
 # pela interface, porque toda checagem de dono passa por um JOIN.
 check "apaga as mensagens antes"      "1" "$(grep -c 'DELETE FROM mensagens WHERE conversa_id = :id' "$RAIZ/polaris.php")"
-check "e as duas numa transação"      "1" "$(grep -c 'beginTransaction();' "$RAIZ/polaris.php")"
-check "com volta atrás se falhar"     "1" "$(grep -c 'rollBack();' "$RAIZ/polaris.php")"
+# Só o handler de apagar conversa conta: outras ações (ex.: moderação da rede
+# social) também abrem transação e não podem mexer neste número.
+HANDLER_APAGAR="$(awk '/\$pdoApagarConversa->beginTransaction\(\);/{f=1} f{print} f&&/rollBack\(\);/{exit}' "$RAIZ/polaris.php")"
+check "e as duas numa transação"      "1" "$(echo "$HANDLER_APAGAR" | grep -c 'beginTransaction();')"
+check "com volta atrás se falhar"     "1" "$(echo "$HANDLER_APAGAR" | grep -c 'rollBack();')"
 check "recusa sem id"  "Informe qual conversa." \
   "$(polaris_post TOKEN_COMUM '{"acao":"apagar_conversa","id":""}' | campo erro)"
 check "a auditoria guarda o inventário, não o conteúdo" "1" \
