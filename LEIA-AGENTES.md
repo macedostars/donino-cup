@@ -178,6 +178,27 @@ derruba as outras e a última leitura boa é mantida.
 - **Limites**: páginas que montam o preço por JavaScript não aparecem (lê o HTML que o servidor
   devolve); preço é qualquer "R$ x" no texto, então um frete ou parcela também conta.
 
+## Briefing de agenda
+
+Agente proativo (a cada 15 min quando ativo; "Rodar agora" na hora). Lê o seu Google Agenda pelo
+**endereço secreto em formato iCal** (`POLARIS_AGENDA_ICS_URL`; Google Agenda → Configurações do
+calendário → "Endereço secreto no formato iCal"): somente leitura, sem login nem OAuth.
+
+- **O que monta** (próximas 48 h): o que está acontecendo agora, o **próximo compromisso** com o
+  contexto (quando e em quanto tempo, duração, local, participantes, organizador, descrição, e as
+  mensagens recentes **da triagem** de e-mail de quem está no compromisso), **conflitos de horário** e avisos.
+- **Aviso ao Master**: uma notificação por compromisso quando falta 30 min ou menos.
+- **Recorrência**: diária, semanal (com dias), mensal e anual, com INTERVAL, COUNT, UNTIL e EXDATE;
+  instância remarcada ou cancelada. Regras complexas (BYSETPOS, "última sexta", dia do mês em lista)
+  aparecem só na data original e o painel avisa. Fuso desconhecido (nomes do Outlook) cai no fuso
+  `POLARIS_AGENDA_FUSO` (padrão America/Sao_Paulo) e o painel avisa.
+- **O endereço é um segredo**: quem o tem lê a agenda. Não aparece na tela, no log nem na auditoria.
+  A busca segue as mesmas regras do radar (https, sem endereço interno, valida redirecionamentos);
+  aceita até 5 MB e só `text/calendar`.
+- **Convites são conteúdo de terceiros**: título, local e descrição são texto puro com tamanho
+  limitado; nada disso vai para IA.
+- Não cria, move nem apaga compromissos: só lê.
+
 ## Regras que não mudam
 
 - E-mail e WhatsApp são conteúdo de terceiros: a triagem é por regras, sem IA.

@@ -16043,6 +16043,72 @@ function RadarConcorrentes({ T, token, versao }) {
     </section>
   );
 }
+// Briefing de agenda: o que vem por aí nas próximas 48 h. Título, local e descrição vêm de convites (terceiros): só texto.
+function BriefingAgenda({ T, token, versao }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  useEffect(() => {
+    let vivo = true;
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "agenda_ver" }) })
+      .then(polarisJson)
+      .then((d) => { if (!vivo) return; if (d.ok) { setDados(d); setErro(""); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar a agenda."); } })
+      .catch((e) => { if (vivo) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); } });
+    return () => { vivo = false; };
+  }, [token, versao]);
+  const b = dados && dados.briefing;
+  const p = b && b.proximo;
+  const rotulo = { fontSize: T.tam.xs, color: T.muted, marginBottom: 2 };
+  const quando = (x) => (x.dia_todo ? "dia todo" : x.inicio.hora + "–" + x.fim.hora);
+  return (
+    <section aria-label="Briefing de agenda" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Agenda</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>Lida do seu Google Agenda pelo endereço iCal secreto (somente leitura). O agente "Briefing de agenda" atualiza a cada 15 minutos quando está ativo; "Rodar agora" atualiza na hora. Títulos, locais e descrições vêm dos convites e aparecem só como texto.</div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.sm, overflowWrap: "anywhere" }}>{erro}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && !dados.configurado && <div style={{ color: T.faint, fontSize: T.tam.xs }}>Agenda não configurada. Defina POLARIS_AGENDA_ICS_URL no config.php (o endereço secreto em formato iCal).</div>}
+      {dados && dados.configurado && !b && <div style={{ color: T.faint, fontSize: T.tam.xs }}>Ainda não há briefing. Use "Rodar agora" no agente.</div>}
+      {b && (
+        <>
+          {p ? (
+            <div style={{ background: T.panelAlt, border: `1px solid ${T.accent}`, borderRadius: T.raio.md, padding: "12px 14px" }}>
+              <div style={rotulo}>Próximo compromisso · {p.inicio.dia} · em {p.em_minutos < 60 ? p.em_minutos + " min" : Math.floor(p.em_minutos / 60) + " h " + (p.em_minutos % 60) + " min"}</div>
+              <div style={{ fontSize: T.tam.md, fontWeight: 700, color: T.text, overflowWrap: "anywhere" }}>{p.inicio.hora} · {p.titulo}</div>
+              <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs, lineHeight: 1.7, overflowWrap: "anywhere" }}>
+                {p.duracao_min} min{p.local ? " · " + p.local : ""}{p.participantes > 0 ? " · " + p.participantes + " participante(s)" : ""}{p.organizador ? " · organizado por " + p.organizador : ""}{p.recorrente ? " · recorrente" : ""}
+              </div>
+              {p.descricao && <div style={{ fontSize: T.tam.xs, color: T.text, marginTop: T.esp.sm, lineHeight: 1.6, overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{p.descricao}</div>}
+              {p.mensagens && p.mensagens.length > 0 && (
+                <div style={{ marginTop: T.esp.sm }}>
+                  <div style={rotulo}>Mensagens recentes de quem está no compromisso</div>
+                  {p.mensagens.map((m, i) => <div key={i} style={{ fontSize: T.tam.xs, color: T.text, overflowWrap: "anywhere" }}>• {m.de}: {m.assunto || "(sem assunto)"}</div>)}
+                </div>
+              )}
+            </div>
+          ) : <div style={{ color: T.faint, fontSize: T.tam.sm }}>Nenhum compromisso com horário nas próximas {b.janela_horas} h.</div>}
+          {b.agora.length > 0 && <div style={{ marginTop: T.esp.sm, fontSize: T.tam.sm, color: T.text, overflowWrap: "anywhere" }}><span style={{ color: T.successDot }}>Acontecendo agora:</span> {b.agora.map((x) => x.titulo).join(" · ")}</div>}
+          {b.conflitos.length > 0 && (
+            <div role="alert" style={{ marginTop: T.esp.sm, fontSize: T.tam.xs, color: T.warn, overflowWrap: "anywhere" }}>
+              {b.conflitos.map((c, i) => <div key={i}>Conflito de horário ({c.quando}): {c.a} × {c.b}</div>)}
+            </div>
+          )}
+          {b.lista.length > 0 && (
+            <div style={{ marginTop: T.esp.md }}>
+              <div style={rotulo}>Próximas {b.janela_horas} h · {b.total_na_janela} compromisso(s)</div>
+              {b.lista.map((x, i) => (
+                <div key={i} style={{ display: "flex", gap: T.esp.md, fontSize: T.tam.xs, color: x.emandamento ? T.successDot : T.text, borderBottom: `1px solid ${T.borderSoft}`, padding: "4px 0", overflowWrap: "anywhere" }}>
+                  <span style={{ flex: "0 0 auto", minWidth: 96, fontVariantNumeric: "tabular-nums", color: T.muted }}>{x.inicio.dia} {quando(x)}</span>
+                  <span>{x.titulo}{x.local ? " — " + x.local : ""}{x.emandamento ? " (agora)" : ""}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {b.avisos.map((a, i) => <div key={i} style={{ marginTop: T.esp.xs, fontSize: T.tam.xs, color: T.faint }}>{a}</div>)}
+          <div style={{ marginTop: T.esp.xs, fontSize: T.tam.xs, color: T.faint }}>Atualizado em {new Date(b.gerado_em).toLocaleString("pt-BR")} · fuso {b.fuso}.</div>
+        </>
+      )}
+    </section>
+  );
+}
 function AgentesView({ T, token }) {
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState("");
@@ -16273,6 +16339,7 @@ function AgentesView({ T, token }) {
               ))}
             </section>
           ))}
+          {veComunicacao && <BriefingAgenda T={T} token={token} versao={versaoCaixa} />}
           {veComunicacao && <EstiloAgentes T={T} token={token} versao={versaoCaixa} />}
           {veComunicacao && <CaixaTriagem T={T} token={token} versao={versaoCaixa} onMudou={() => setVersaoCaixa((v) => v + 1)} />}
           {veFinanceiro && <FechamentoFinanceiro T={T} token={token} versao={versaoCaixa} />}
