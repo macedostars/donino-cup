@@ -17,6 +17,9 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 subir_polaris 8899 || { echo "FALHA: fixture não subiu"; exit 1; }
 trap derrubar_polaris EXIT
+# Este teste é do REGISTRO: parte de "nenhum agente tem executor" qualquer que seja o
+# estado do código nesta etapa, e só depois simula a entrega de um executor.
+sed -i -E "s/^const AGENTES_COM_EXECUTOR = \[[^]]*\];/const AGENTES_COM_EXECUTOR = [];/" "$FIXTURE/public_html/api/polaris.php"
 pg() { rm -f "$SEGREDOS/rate-limit.json"; polaris_post "$1" "$2"; }
 php_json() { local c="$1"; shift; php -r '$d=json_decode(stream_get_contents(STDIN),true); '"$c" "$@"; }
 # campo aninhado (resumo.total); o campo() da lib só lê chave de topo
@@ -78,7 +81,7 @@ check "agente que não existe"                "Agente não encontrado." "$(pg TO
 
 # A etapa seguinte entrega o executor do e-mail: simula acrescentando o id à
 # lista do código (o servidor relê o arquivo a cada requisição).
-sed -i "s/const AGENTES_COM_EXECUTOR = \[\];/const AGENTES_COM_EXECUTOR = ['email-triagem'];/" "$FIXTURE/public_html/api/polaris.php"
+sed -i -E "s/^const AGENTES_COM_EXECUTOR = \[[^]]*\];/const AGENTES_COM_EXECUTOR = ['email-triagem'];/" "$FIXTURE/public_html/api/polaris.php"
 # Espera o servidor enxergar o arquivo trocado (até 5 s) em vez de contar com a sorte do tempo.
 for _ in $(seq 1 20); do
   L3="$(LISTA)"
@@ -154,7 +157,7 @@ for a in agentes_listar agentes_status agentes_log agentes_salvar; do
   check "a tela chama $a"                     "1" "$(echo "$VIEW" | grep -c "acao: \"$a\"")"
 done
 check "lê o erro do servidor (não engole)"    "1" "$(echo "$VIEW" | grep -c 'return polarisJson(resp)')"
-check "Ativar/Pausar só aparece com executor" "1" "$(echo "$VIEW" | grep -c 'a.implementado')"
+check "Ativar/Pausar/Rodar só aparecem com executor" "2" "$(echo "$VIEW" | grep -c 'a.implementado')"
 check "sem executor a tela diz isso"          "1" "$(echo "$VIEW" | grep -c 'Sem executor ainda')"
 check "o botão principal usa a régua"         "2" "$(echo "$VIEW" | grep -c 'estiloBotaoPrincipal(T')"
 check "um agente que pede aprovação avisa"    "1" "$(echo "$VIEW" | grep -c 'sempre pede a sua aprovação antes de enviar')"

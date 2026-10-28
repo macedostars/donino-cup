@@ -15319,6 +15319,63 @@ function validarAgenteForm(f) {
   return { erros, gatilho };
 }
 const AGENTE_FORM_VAZIO = { id: "", nome: "", departamento: "comunicacao", tipo: "proativo", gatilhoTipo: "intervalo", intervalo: "15", hora: "08:00", evento: "", frase: "", descricao: "" };
+// Caixa de triagem: o que os agentes de e-mail e de WhatsApp já separaram.
+// O rascunho de resposta mostra "não enviado": quem envia é a fila de aprovação.
+function CaixaTriagem({ T, token, versao }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  const [canal, setCanal] = useState("");
+  const [categoria, setCategoria] = useState("");
+  useEffect(() => {
+    let vivo = true;
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "triagem_listar", canal, categoria, limite: 50 }) })
+      .then(polarisJson)
+      .then((d) => { if (!vivo) return; if (d.ok) { setDados(d); setErro(""); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar a caixa de triagem."); } })
+      .catch((e) => { if (vivo) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); } });
+    return () => { vivo = false; };
+  }, [token, canal, categoria, versao]);
+  const chip = (ativo) => ({ background: "none", border: `1px solid ${ativo ? T.accent : T.border2}`, borderRadius: T.raio.pill, padding: "4px 11px", color: ativo ? T.accentTexto : T.muted, fontSize: T.tam.xs, cursor: "pointer" });
+  return (
+    <section aria-label="Caixa de triagem" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Caixa de triagem</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>E-mails e mensagens de WhatsApp que os agentes já separaram. A separação é por regras (palavras e remetentes), sem IA: o conteúdo é de terceiros. Os rascunhos de resposta ficam aguardando a sua aprovação e nada é enviado daqui.</div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.sm }}>{erro}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && (
+        <>
+          <div role="group" aria-label="Filtrar a caixa de triagem" style={{ display: "flex", gap: T.esp.xs, flexWrap: "wrap", marginBottom: T.esp.sm }}>
+            {[["", "Todos os canais"], ["email", "E-mail"], ["whatsapp", "WhatsApp"]].map(([k, n]) => <button key={k || "todos"} onClick={() => setCanal(k)} aria-pressed={canal === k} style={chip(canal === k)}>{n}</button>)}
+          </div>
+          <div role="group" aria-label="Filtrar por categoria" style={{ display: "flex", gap: T.esp.xs, flexWrap: "wrap", marginBottom: T.esp.md }}>
+            <button onClick={() => setCategoria("")} aria-pressed={categoria === ""} style={chip(categoria === "")}>Todas</button>
+            {Object.keys(dados.categorias).map((k) => <button key={k} onClick={() => setCategoria(k)} aria-pressed={categoria === k} style={chip(categoria === k)}>{dados.categorias[k]} · {dados.contagem[k] || 0}</button>)}
+          </div>
+          {dados.itens.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs }}>Nada triado neste filtro ainda.</div>}
+          {dados.itens.map((it) => (
+            <div key={it.id} style={{ background: T.panelAlt, border: `1px solid ${it.urgente ? T.error : T.border}`, borderRadius: T.raio.md, padding: "10px 14px", marginBottom: T.esp.sm }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, flexWrap: "wrap", alignItems: "baseline" }}>
+                <span style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, overflowWrap: "anywhere" }}>{it.canal === "email" ? "E-mail" : "WhatsApp"} · {it.nome || it.de}</span>
+                <span style={{ display: "flex", gap: T.esp.xs, flexWrap: "wrap", alignItems: "center" }}>
+                  {it.urgente && <span style={{ fontSize: T.tam.xs, color: T.error, border: `1px solid ${T.error}`, borderRadius: T.raio.pill, padding: "1px 8px" }}>Urgente</span>}
+                  {it.incerto && <span style={{ fontSize: T.tam.xs, color: T.warn, border: `1px solid ${T.warn}`, borderRadius: T.raio.pill, padding: "1px 8px" }}>A confirmar</span>}
+                  <span style={{ fontSize: T.tam.xs, color: T.accentTexto, border: `1px solid ${T.accent}`, borderRadius: T.raio.pill, padding: "1px 9px" }}>{dados.categorias[it.categoria] || it.categoria}</span>
+                </span>
+              </div>
+              {it.assunto && <div style={{ fontSize: T.tam.sm, color: T.text, marginTop: T.esp.xs, overflowWrap: "anywhere" }}>{it.assunto}</div>}
+              <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs, lineHeight: 1.6, overflowWrap: "anywhere" }}>{it.trecho || "(sem texto)"}</div>
+              {it.rascunho && (
+                <div style={{ marginTop: T.esp.sm, background: T.bg, border: `1px solid ${T.borderSoft}`, borderRadius: T.raio.sm, padding: "8px 10px" }}>
+                  <div style={{ fontSize: T.tam.xs, color: T.warn, marginBottom: T.esp.xs }}>Rascunho aguardando aprovação · não enviado</div>
+                  <div style={{ fontSize: T.tam.sm, color: T.text, overflowWrap: "anywhere" }}>{it.rascunho.texto}</div>
+                </div>
+              )}
+            </div>
+          ))}
+        </>
+      )}
+    </section>
+  );
+}
 function AgentesView({ T, token }) {
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState("");
@@ -15333,6 +15390,8 @@ function AgentesView({ T, token }) {
   const [salvando, setSalvando] = useState(false);
   const [trocando, setTrocando] = useState(null);
   const [imgOff, setImgOff] = useState({});
+  const [rodando, setRodando] = useState(null);
+  const [versaoCaixa, setVersaoCaixa] = useState(0);
 
   const chamar = async (corpo) => {
     const resp = await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify(corpo) });
@@ -15365,6 +15424,18 @@ function AgentesView({ T, token }) {
       if (data.ok) setLogs((l) => ({ ...l, [a.id]: data.log }));
       else setErro(data.erro || data.error || "Não consegui ler o log.");
     } catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+  };
+  const rodarAgora = async (a) => {
+    setRodando(a.id); setErro(""); setAviso("");
+    try {
+      const data = await chamar({ acao: "agentes_executar", id: a.id });
+      if (!data.ok) setErro(data.erro || data.error || "Não consegui rodar o agente.");
+      else if (data.resultado === "ok") setAviso(a.nome + ": " + data.resumo);
+      else setErro(a.nome + ": " + data.resumo);
+    } catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+    setRodando(null);
+    setVersaoCaixa((v) => v + 1);
+    carregar();
   };
   const abrirForm = (a) => {
     setAviso(""); setErro(""); setErrosForm({});
@@ -15503,6 +15574,7 @@ function AgentesView({ T, token }) {
                         ? <button onClick={() => trocarStatus(a, "pausado")} disabled={trocando === a.id} style={botaoFino}>Pausar</button>
                         : <button onClick={() => trocarStatus(a, "ativo")} disabled={trocando === a.id} style={botaoFino}>Ativar</button>)
                       : <span style={{ fontSize: T.tam.xs, color: T.faint }}>Sem executor ainda</span>}
+                    {a.implementado && <button onClick={() => rodarAgora(a)} disabled={rodando === a.id} style={botaoFino}>{rodando === a.id ? "Rodando…" : "Rodar agora"}</button>}
                     <button onClick={() => alternarLog(a)} aria-expanded={logAberto === a.id} style={botaoFino}>{logAberto === a.id ? "Esconder log" : "Ver log"}</button>
                     <button onClick={() => abrirForm(a)} style={botaoFino}>Editar</button>
                   </div>
@@ -15519,6 +15591,7 @@ function AgentesView({ T, token }) {
               ))}
             </section>
           ))}
+          <CaixaTriagem T={T} token={token} versao={versaoCaixa} />
         </>
       )}
     </div>

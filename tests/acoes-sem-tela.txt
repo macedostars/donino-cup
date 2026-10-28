@@ -72,3 +72,8 @@ chamada_token_agora
 # um botão no painel para registrar execução à mão falsificaria o histórico.
 # O painel de Agentes só LÊ o resultado (última execução e log).
 agentes_registrar_execucao
+# agentes_executar_vencidos: chamada pelo CRON de minuto em minuto (com o token de
+# um usuário Master dedicado) para rodar os agentes proativos que já venceram.
+# Sem tela: quem dispara é o relógio. Para rodar um agente à mão há o botão
+# "Rodar agora" (agentes_executar), que tem tela.
+agentes_executar_vencidos

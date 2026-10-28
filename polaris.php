@@ -1239,6 +1239,9 @@ $ACOES_NIVEL_MINIMO = [
     'agentes_status' => 'master',
     'agentes_log' => 'master',
     'agentes_registrar_execucao' => 'master',
+    'agentes_executar' => 'master',
+    'agentes_executar_vencidos' => 'master',
+    'triagem_listar' => 'master',
 ];
 // Guarda o padrão do código separado, ANTES de aplicar as reclassificações
 // da tela — a tela mostra "padrão" e "atual" lado a lado, e a validação de
@@ -9600,7 +9603,7 @@ const AGENTES_STATUS = ['planejado', 'ativo', 'pausado', 'erro'];
 const AGENTES_LOG_MAX = 50;
 // Ids dos agentes que já têm executor de verdade. Cada etapa de entrega
 // acrescenta o seu aqui; quem não está na lista fica "planejado".
-const AGENTES_COM_EXECUTOR = [];
+const AGENTES_COM_EXECUTOR = ['email-triagem', 'whatsapp-triagem'];
 function polaris_agentes_catalogo() {
     $a = function ($id, $nome, $dep, $tipo, $gatilho, $desc, $aprov = 'externas') {
         return ['id' => $id, 'nome' => $nome, 'departamento' => $dep, 'tipo' => $tipo, 'gatilho' => $gatilho,
@@ -9697,6 +9700,303 @@ function polaris_agente_registrar_execucao($id, $resultado, $resumo) {
         return [$todos, null];
     }, null);
     return [$erro === null, $erro];
+}
+
+// ============================================================
+// TRIAGEM e EXECUÇÃO dos agentes proativos (etapa 2)
+// ============================================================
+// REGRA DE SEGURANÇA: e-mail e WhatsApp são conteúdo de TERCEIROS, não
+// confiável. A triagem é por REGRAS (palavras e domínios), sem modelo de
+// linguagem: não há texto de fora que vire instrução. Quando um modelo
+// entrar (rascunho, etapa 4), ele recebe a mensagem como DADO e nunca com
+// permissão de agir; toda ação externa passa pela fila de aprovação.
+if (!defined('CAIXA_TRIAGEM_FILE')) define('CAIXA_TRIAGEM_FILE', POLARIS_SECRETS_DIR . '/caixa-triagem.json');
+const TRIAGEM_CATEGORIAS = [
+    'financeiro' => 'Financeiro', 'clientes' => 'Clientes', 'fornecedores' => 'Fornecedores',
+    'licitacoes' => 'B2G/Licitações', 'marketplaces' => 'Marketplaces', 'pessoal' => 'Pessoal', 'spam' => 'Spam',
+];
+const TRIAGEM_ITENS_MAX = 500;
+const TRIAGEM_VISTOS_MAX = 1000;
+function polaris_triagem_normalizar($s) {
+    $s = mb_strtolower((string) $s, 'UTF-8');
+    return strtr($s, ['á' => 'a', 'à' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a', 'é' => 'e', 'ê' => 'e', 'è' => 'e', 'ë' => 'e',
+        'í' => 'i', 'ì' => 'i', 'î' => 'i', 'ó' => 'o', 'ò' => 'o', 'ô' => 'o', 'õ' => 'o', 'ö' => 'o', 'ú' => 'u', 'ù' => 'u', 'û' => 'u', 'ü' => 'u', 'ç' => 'c']);
+}
+// dominios: pesam 3 se aparecem em quem enviou; palavras: 2 no assunto, 1 no corpo.
+function polaris_triagem_regras() {
+    $padrao = [
+        'spam' => ['dominios' => [], 'palavras' => ['promocao imperdivel', 'clique aqui', 'ganhe dinheiro', 'voce ganhou', 'oferta exclusiva', 'sorteio', 'cassino', 'emagreca', 'seguidores baratos', 'renda extra', 'unsubscribe', 'descadastrar']],
+        'financeiro' => ['dominios' => ['bb.com.br', 'itau.com.br', 'bradesco.com.br', 'caixa.gov.br', 'nubank.com.br', 'santander.com.br', 'sicredi.com.br'],
+            'palavras' => ['boleto', 'fatura', 'nota fiscal', 'nf-e', 'nfe', 'pagamento', 'comprovante', 'vencimento', 'cobranca', 'pix', 'extrato', 'imposto', 'contador', 'duplicata', 'cartao de credito']],
+        'licitacoes' => ['dominios' => ['comprasnet.gov.br', 'gov.br', 'bll.org.br', 'licitanet.com.br', 'compras.gov.br'],
+            'palavras' => ['licitacao', 'pregao', 'edital', 'ata de registro', 'dispensa de licitacao', 'tomada de precos', 'prefeitura', 'secretaria de', 'orgao publico', 'comprasnet', 'habilitacao', 'proposta de precos']],
+        'marketplaces' => ['dominios' => ['mercadolivre.com.br', 'mercadolibre.com', 'amazon.com.br', 'amazon.com', 'shopee.com.br', 'magazineluiza.com.br', 'americanas.com.br', 'aliexpress.com', 'tiktok.com'],
+            'palavras' => ['seu anuncio', 'pergunta sobre seu produto', 'venda realizada', 'novo pedido no marketplace', 'sua venda', 'reputacao do vendedor', 'mercado livre', 'shopee', 'amazon seller']],
+        'fornecedores' => ['dominios' => [], 'palavras' => ['cotacao', 'tabela de precos', 'prazo de entrega', 'pedido de compra', 'fornecedor', 'estoque disponivel', 'frete', 'representante comercial', 'lista de precos']],
+        'clientes' => ['dominios' => [], 'palavras' => ['gostaria de comprar', 'quanto custa', 'suporte', 'reclamacao', 'garantia', 'troca', 'assistencia', 'instalacao', 'orcamento', 'camera', 'cftv', 'meu pedido', 'atendimento']],
+        'pessoal' => ['dominios' => [], 'palavras' => ['parabens', 'convite', 'almoco', 'jantar', 'familia', 'aniversario', 'feliz natal', 'fim de semana', 'saudades']],
+    ];
+    if (defined('POLARIS_TRIAGEM_REGRAS') && is_array(POLARIS_TRIAGEM_REGRAS)) {
+        foreach (POLARIS_TRIAGEM_REGRAS as $cat => $r) {
+            if (!isset($padrao[$cat]) || !is_array($r)) continue;
+            foreach (['dominios', 'palavras'] as $k) {
+                if (isset($r[$k]) && is_array($r[$k])) $padrao[$cat][$k] = array_merge($padrao[$cat][$k], array_map('polaris_triagem_normalizar', $r[$k]));
+            }
+        }
+    }
+    return $padrao;
+}
+// Devolve [categoria, incerto, urgente]. Sem pista suficiente (pontuação < 2)
+// cai em 'pessoal' marcado como INCERTO: o painel mostra "a confirmar" em vez
+// de fingir que sabia.
+function polaris_triagem_classificar($de, $assunto, $texto) {
+    $de = polaris_triagem_normalizar($de); $assunto = polaris_triagem_normalizar($assunto); $texto = polaris_triagem_normalizar($texto);
+    $pontos = [];
+    foreach (polaris_triagem_regras() as $cat => $r) {
+        $p = 0;
+        foreach ($r['dominios'] as $d) if ($d !== '' && strpos($de, $d) !== false) $p += 3;
+        foreach ($r['palavras'] as $w) {
+            if ($w === '') continue;
+            if (strpos($assunto, $w) !== false) $p += 2;
+            if (strpos($texto, $w) !== false) $p += 1;
+        }
+        $pontos[$cat] = $p;
+    }
+    $melhor = 'pessoal'; $max = 0;
+    foreach ($pontos as $cat => $p) if ($p > $max) { $max = $p; $melhor = $cat; }
+    $urgente = (bool) preg_match('/\b(urgente|urgencia|emergencia|parou|fora do ar|caiu|offline)\b/', $assunto . ' ' . $texto);
+    if ($max < 2) return ['pessoal', true, $urgente];
+    return [$melhor, false, $urgente];
+}
+// Guarda os itens triados (mais recentes primeiro) e lembra o que já viu.
+// $itens: lista de itens já completos. Devolve quantos eram novos.
+function polaris_triagem_guardar($canal, array $itens) {
+    $novos = 0;
+    polaris_json_transacao(CAIXA_TRIAGEM_FILE, function ($caixa) use ($canal, $itens, &$novos) {
+        $caixa = is_array($caixa) ? $caixa : [];
+        $caixa += ['itens' => [], 'vistos' => []];
+        $vistos = $caixa['vistos'][$canal] ?? [];
+        foreach ($itens as $it) {
+            if (in_array($it['origem_id'], $vistos, true)) continue;
+            $vistos[] = $it['origem_id'];
+            array_unshift($caixa['itens'], $it);
+            $novos++;
+        }
+        $caixa['itens'] = array_slice($caixa['itens'], 0, TRIAGEM_ITENS_MAX);
+        $caixa['vistos'][$canal] = array_slice($vistos, -TRIAGEM_VISTOS_MAX);
+        return [$novos > 0 ? $caixa : null, null];
+    }, null);
+    return $novos;
+}
+function polaris_triagem_lembrar_vistos($canal) {
+    [, $caixa] = polaris_json_transacao(CAIXA_TRIAGEM_FILE, function ($c) { return [null, $c]; }, []);
+    return is_array($caixa) ? ($caixa['vistos'][$canal] ?? []) : [];
+}
+function polaris_triagem_resumo_categorias(array $itens) {
+    $cont = [];
+    foreach ($itens as $it) $cont[$it['categoria']] = ($cont[$it['categoria']] ?? 0) + 1;
+    arsort($cont);
+    $partes = [];
+    foreach ($cont as $cat => $n) $partes[] = $n . ' ' . mb_strtolower(TRIAGEM_CATEGORIAS[$cat] ?? $cat);
+    return implode(', ', $partes);
+}
+
+// ---------- Leitor de e-mail (IMAP) ----------
+// Gmail: imap.gmail.com:993 (TLS), mesma senha de app do envio. Só LEITURA:
+// BODY.PEEK não marca como lido e nenhum comando de escrita é emitido.
+// POLARIS_IMAP_HOST/PORT/SSL existem para outro provedor e para os testes.
+function polaris_imap_aspas($s) { return '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], (string) $s) . '"'; }
+function polaris_imap_ler_resposta($con, $tag) {
+    $texto = '';
+    while (($linha = fgets($con, 8192)) !== false) {
+        $texto .= $linha;
+        if (preg_match('/\{(\d+)\}\r?\n$/', $linha, $m)) {
+            $falta = (int) $m[1];
+            while ($falta > 0 && !feof($con)) { $b = fread($con, min($falta, 8192)); if ($b === false || $b === '') break; $texto .= $b; $falta -= strlen($b); }
+            continue;
+        }
+        if (strpos($linha, $tag . ' ') === 0) return [substr($linha, strlen($tag) + 1, 2) === 'OK', $texto];
+    }
+    return [false, $texto];
+}
+function polaris_imap_decodificar_cabecalho($h) {
+    $h = trim(preg_replace('/\r?\n[ \t]+/', ' ', (string) $h));
+    // Só há o que decodificar quando há palavra codificada (=?charset?B/Q?...?=). Cabeçalho com
+    // UTF-8 cru (RFC 6532) passa direto: mandá-lo ao iconv_mime_decode descartava as letras acentuadas.
+    if (strpos($h, '=?') !== false && function_exists('iconv_mime_decode')) {
+        $d = @iconv_mime_decode($h, ICONV_MIME_DECODE_CONTINUE_ON_ERROR, 'UTF-8');
+        if ($d !== false) $h = $d;
+    }
+    if ($h !== '' && !mb_check_encoding($h, 'UTF-8')) $h = mb_convert_encoding($h, 'UTF-8', 'ISO-8859-1');
+    return $h;
+}
+function polaris_imap_texto_limpo($corpo) {
+    $c = (string) $corpo;
+    if (preg_match('/=[0-9A-F]{2}/', $c)) $c = quoted_printable_decode($c);
+    $c = preg_replace('/^--[^\r\n]*$/m', ' ', $c);
+    $c = preg_replace('/^(Content-[A-Za-z-]+|MIME-Version):[^\r\n]*$/mi', ' ', $c);
+    $c = html_entity_decode(strip_tags($c), ENT_QUOTES, 'UTF-8');
+    $c = trim(preg_replace('/\s+/u', ' ', $c));
+    if (!mb_check_encoding($c, 'UTF-8')) $c = mb_convert_encoding($c, 'UTF-8', 'ISO-8859-1');
+    return mb_substr($c, 0, 240);
+}
+// Devolve ['ok'=>bool, 'erro'=>?string, 'mensagens'=>[[uid, message_id, de, assunto, data, texto]]].
+function polaris_imap_buscar_novos($email, $senha, $limite) {
+    $host = defined('POLARIS_IMAP_HOST') ? POLARIS_IMAP_HOST : 'imap.gmail.com';
+    $porta = defined('POLARIS_IMAP_PORT') ? (int) POLARIS_IMAP_PORT : 993;
+    $ssl = defined('POLARIS_IMAP_SSL') ? (bool) POLARIS_IMAP_SSL : true;
+    $con = @stream_socket_client(($ssl ? 'ssl://' : 'tcp://') . $host . ':' . $porta, $en, $es, 10);
+    if (!$con) return ['ok' => false, 'erro' => "Não conectou em {$host}:{$porta}.", 'mensagens' => []];
+    stream_set_timeout($con, 20);
+    $n = 0;
+    $cmd = function ($c) use ($con, &$n) { $n++; $tag = 'A' . $n; fwrite($con, $tag . ' ' . $c . "\r\n"); return polaris_imap_ler_resposta($con, $tag); };
+    fgets($con, 8192); // saudação
+    [$okLogin] = $cmd('LOGIN ' . polaris_imap_aspas($email) . ' ' . polaris_imap_aspas(str_replace(' ', '', $senha)));
+    if (!$okLogin) { @fclose($con); return ['ok' => false, 'erro' => 'O IMAP recusou o login (a senha de app pode ter mudado ou expirado).', 'mensagens' => []]; }
+    [$okSel] = $cmd('SELECT INBOX');
+    if (!$okSel) { @fclose($con); return ['ok' => false, 'erro' => 'Não consegui abrir a caixa de entrada.', 'mensagens' => []]; }
+    [, $busca] = $cmd('UID SEARCH UNSEEN');
+    $uids = [];
+    if (preg_match('/^\* SEARCH ([\d ]+)\r?$/m', $busca, $m)) $uids = array_map('intval', preg_split('/\s+/', trim($m[1])));
+    $uids = array_slice($uids, -max(1, (int) $limite));
+    $mensagens = [];
+    foreach ($uids as $uid) {
+        [$ok, $r] = $cmd("UID FETCH {$uid} (BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE MESSAGE-ID)] BODY.PEEK[TEXT]<0.1200>)");
+        if (!$ok) continue;
+        // as duas literais, na ordem em que o servidor as mandou
+        if (!preg_match_all('/\{(\d+)\}\r?\n/', $r, $ms, PREG_OFFSET_CAPTURE)) continue;
+        $partes = [];
+        foreach ($ms[1] as $i => $mm) { $ini = $ms[0][$i][1] + strlen($ms[0][$i][0]); $partes[] = substr($r, $ini, (int) $mm[0]); }
+        $cab = $partes[0] ?? ''; $corpo = $partes[1] ?? '';
+        $h = function ($nome) use ($cab) { return preg_match('/^' . $nome . ':(.*(?:\r?\n[ \t].*)*)/mi', $cab, $x) ? polaris_imap_decodificar_cabecalho($x[1]) : ''; };
+        $mensagens[] = ['uid' => $uid, 'message_id' => trim($h('Message-ID')) ?: 'uid:' . $uid, 'de' => $h('From'), 'assunto' => $h('Subject'),
+                        'data' => $h('Date'), 'texto' => polaris_imap_texto_limpo($corpo)];
+    }
+    $cmd('LOGOUT');
+    @fclose($con);
+    return ['ok' => true, 'erro' => null, 'mensagens' => $mensagens];
+}
+
+// ---------- Executores ----------
+function polaris_agentes_dono() {
+    return defined('POLARIS_AGENTES_DONO') ? (string) POLARIS_AGENTES_DONO : '';
+}
+// Cada executor devolve ['ok' => bool, 'resumo' => string]. Nunca devolve credencial.
+function polaris_agente_exec_email_triagem() {
+    $dono = polaris_agentes_dono();
+    if ($dono === '') return ['ok' => false, 'resumo' => 'Defina POLARIS_AGENTES_DONO no config.php (o slug de quem tem o Gmail conectado).'];
+    $cred = polaris_ler_conectores_pessoais()[$dono]['gmail'] ?? null;
+    if (!$cred || empty($cred['email']) || empty($cred['app_password'])) return ['ok' => false, 'resumo' => "Gmail não conectado para {$dono} (Conectores → Gmail)."];
+    $r = polaris_imap_buscar_novos($cred['email'], $cred['app_password'], 50);
+    if (!$r['ok']) return ['ok' => false, 'resumo' => $r['erro']];
+    $vistos = polaris_triagem_lembrar_vistos('email');
+    $itens = [];
+    foreach ($r['mensagens'] as $m) {
+        if (in_array($m['message_id'], $vistos, true)) continue;
+        [$cat, $incerto, $urgente] = polaris_triagem_classificar($m['de'], $m['assunto'], $m['texto']);
+        $itens[] = ['id' => substr(sha1('email|' . $m['message_id']), 0, 16), 'canal' => 'email', 'origem_id' => $m['message_id'], 'de' => mb_substr($m['de'], 0, 120),
+                    'nome' => '', 'assunto' => mb_substr($m['assunto'], 0, 160), 'trecho' => $m['texto'], 'categoria' => $cat, 'incerto' => $incerto,
+                    'urgente' => $urgente, 'recebido_em' => $m['data'], 'triado_em' => date('c'), 'rascunho' => null];
+    }
+    if (!$itens) return ['ok' => true, 'resumo' => 'Nenhum e-mail novo.'];
+    polaris_triagem_guardar('email', $itens);
+    return ['ok' => true, 'resumo' => count($itens) . ' e-mails novos triados: ' . polaris_triagem_resumo_categorias($itens)];
+}
+
+// WhatsApp: lê o que o webhook (conectores.php) guardou, classifica e PREPARA a
+// resposta. NUNCA envia: o rascunho nasce "pendente" e só sai pela fila de
+// aprovação (etapa 4). Por isso este executor não chama nenhuma função de envio.
+if (!defined('WHATSAPP_ENTRADA_FILE')) define('WHATSAPP_ENTRADA_FILE', POLARIS_SECRETS_DIR . '/whatsapp-entrada.json');
+function polaris_triagem_rascunho_whatsapp($categoria, $nome) {
+    $primeiro = trim(explode(' ', trim((string) $nome))[0] ?? '');
+    $ola = $primeiro !== '' ? "Olá, {$primeiro}!" : 'Olá!';
+    $modelos = [
+        'clientes' => "{$ola} Recebi a sua mensagem e já vou verificar. Retorno em breve.",
+        'financeiro' => "{$ola} Recebi a sua mensagem sobre o financeiro. Vou conferir e te respondo ainda hoje.",
+        'fornecedores' => "{$ola} Recebi. Vou analisar e retorno com a confirmação.",
+        'licitacoes' => "{$ola} Recebi a sua mensagem e vou verificar os prazos antes de responder.",
+        'marketplaces' => "{$ola} Recebi a sua mensagem e vou conferir o pedido.",
+        'pessoal' => "{$ola} Vi a sua mensagem, já te respondo.",
+    ];
+    return $modelos[$categoria] ?? null; // spam: sem rascunho
+}
+function polaris_agente_exec_whatsapp_triagem() {
+    [, $caixa] = polaris_json_transacao(WHATSAPP_ENTRADA_FILE, function ($c) { return [null, $c]; }, []);
+    $novas = [];
+    foreach (is_array($caixa) ? $caixa : [] as $m) {
+        if (!empty($m['processado'])) continue;
+        $novas[] = $m;
+        if (count($novas) >= 50) break;
+    }
+    if (!$novas) return ['ok' => true, 'resumo' => 'Nenhuma mensagem nova.'];
+    $itens = [];
+    foreach ($novas as $m) {
+        [$cat, $incerto, $urgente] = polaris_triagem_classificar($m['de'] . ' ' . $m['nome'], '', $m['texto']);
+        $rasc = polaris_triagem_rascunho_whatsapp($cat, $m['nome']);
+        $itens[] = ['id' => substr(sha1('whatsapp|' . $m['id']), 0, 16), 'canal' => 'whatsapp', 'origem_id' => $m['id'], 'de' => $m['de'], 'nome' => $m['nome'],
+                    'assunto' => '', 'trecho' => mb_substr($m['texto'], 0, 240), 'categoria' => $cat, 'incerto' => $incerto, 'urgente' => $urgente,
+                    'recebido_em' => $m['recebido_em'], 'triado_em' => date('c'),
+                    'rascunho' => $rasc === null ? null : ['texto' => $rasc, 'status' => 'pendente', 'gerado_por' => 'modelo-fixo']];
+    }
+    // Primeiro guarda a triagem; só então marca como processada. Se algo cair no meio,
+    // a mensagem continua na fila e o guardar ignora a que já entrou.
+    polaris_triagem_guardar('whatsapp', $itens);
+    $ids = array_column($novas, 'id');
+    polaris_json_transacao(WHATSAPP_ENTRADA_FILE, function ($c) use ($ids) {
+        if (!is_array($c)) return [null, null];
+        foreach ($c as $i => $m) if (in_array($m['id'], $ids, true)) $c[$i]['processado'] = true;
+        return [$c, null];
+    }, null);
+    $comRasc = count(array_filter($itens, fn($i) => $i['rascunho'] !== null));
+    return ['ok' => true, 'resumo' => count($itens) . ' mensagens novas: ' . polaris_triagem_resumo_categorias($itens) . ". {$comRasc} rascunho(s) aguardando aprovação."];
+}
+
+// ---------- Motor: quem está vencido roda ----------
+function polaris_agentes_executores() {
+    return ['email-triagem' => 'polaris_agente_exec_email_triagem', 'whatsapp-triagem' => 'polaris_agente_exec_whatsapp_triagem'];
+}
+// Vencido = ativo (ou com erro: tenta de novo no próximo intervalo), proativo, e passou o
+// intervalo (ou o horário diário) desde a última TENTATIVA. 30 s de folga: o cron roda por minuto.
+function polaris_agentes_vencido($a, $agora) {
+    if (empty($a['implementado']) || !in_array($a['status'] ?? '', ['ativo', 'erro'], true) || ($a['tipo'] ?? '') !== 'proativo') return false;
+    $g = $a['gatilho'] ?? [];
+    $ultima = !empty($a['ultima_tentativa']) ? strtotime($a['ultima_tentativa']) : 0;
+    if (($g['tipo'] ?? '') === 'intervalo') return ($agora - $ultima) >= ((int) $g['intervalo_min'] * 60 - 30);
+    if (($g['tipo'] ?? '') === 'diario') { $alvo = strtotime(date('Y-m-d', $agora) . ' ' . $g['hora']); return $agora >= $alvo && $ultima < $alvo; }
+    return false;
+}
+// Executa UM agente agora (já com a trava anti-duplicidade). [ok, resumo].
+function polaris_agente_executar($id) {
+    $execs = polaris_agentes_executores();
+    if (!isset($execs[$id])) return [false, 'Este agente não tem executor.'];
+    polaris_agentes_carregar();
+    $pode = false;
+    polaris_json_transacao(AGENTES_FILE, function ($todos) use ($id, &$pode) {
+        if (!isset($todos[$id])) return [null, null];
+        $desde = !empty($todos[$id]['em_execucao_desde']) ? strtotime($todos[$id]['em_execucao_desde']) : 0;
+        if ($desde && time() - $desde < 600) return [null, null];
+        $todos[$id]['em_execucao_desde'] = date('c');
+        $todos[$id]['ultima_tentativa'] = date('c');
+        $pode = true;
+        return [$todos, null];
+    }, null);
+    if (!$pode) return [false, 'Este agente já está rodando.'];
+    try { $r = call_user_func($execs[$id]); }
+    catch (\Throwable $e) { polaris_log_error("agente {$id}: " . $e->getMessage()); $r = ['ok' => false, 'resumo' => 'Falha inesperada na execução (veja o log de erros do servidor).']; }
+    polaris_json_transacao(AGENTES_FILE, function ($todos) use ($id) { if (isset($todos[$id])) { unset($todos[$id]['em_execucao_desde']); return [$todos, null]; } return [null, null]; }, null);
+    polaris_agente_registrar_execucao($id, $r['ok'] ? 'ok' : 'erro', mb_substr((string) $r['resumo'], 0, 300));
+    return [$r['ok'], $r['resumo']];
+}
+function polaris_agentes_executar_vencidos() {
+    $todos = polaris_agentes_carregar();
+    $agora = time();
+    $rodadas = [];
+    foreach ($todos as $id => $a) {
+        if (!polaris_agentes_vencido($a, $agora)) continue;
+        [$ok, $resumo] = polaris_agente_executar($id);
+        $rodadas[] = ['id' => $id, 'ok' => $ok, 'resumo' => $resumo];
+    }
+    return $rodadas;
 }
 
 if ($acaoSolicitada === 'agentes_listar') {
@@ -9813,6 +10113,39 @@ if ($acaoSolicitada === 'agentes_registrar_execucao') {
     if (!$ok) { echo json_encode(['ok' => false, 'erro' => $erro]); exit; }
     polaris_registrar_auditoria($currentUserSlug, 'agentes_registrar_execucao', "agente {$id}: {$resultado}");
     echo json_encode(['ok' => true]);
+    exit;
+}
+
+if ($acaoSolicitada === 'agentes_executar') {
+    $id = trim((string) ($body['id'] ?? ''));
+    $todos = polaris_agentes_carregar();
+    if (!isset($todos[$id])) { echo json_encode(['ok' => false, 'erro' => 'Agente não encontrado.']); exit; }
+    if (empty($todos[$id]['implementado'])) { echo json_encode(['ok' => false, 'erro' => 'Este agente ainda não tem executor: fica como planejado até o executor existir.']); exit; }
+    [$ok, $resumo] = polaris_agente_executar($id);
+    polaris_registrar_auditoria($currentUserSlug, 'agentes_executar', "agente {$id}: " . ($ok ? 'ok' : 'erro'));
+    echo json_encode(['ok' => true, 'resultado' => $ok ? 'ok' : 'erro', 'resumo' => $resumo]);
+    exit;
+}
+
+// Chamada pelo cron, de minuto em minuto, com o token de um usuário Master
+// dedicado (ex.: slug 'agentes-cron' no POLARIS_USERS).
+if ($acaoSolicitada === 'agentes_executar_vencidos') {
+    $rodadas = polaris_agentes_executar_vencidos();
+    echo json_encode(['ok' => true, 'rodadas' => $rodadas]);
+    exit;
+}
+
+if ($acaoSolicitada === 'triagem_listar') {
+    $canal = (string) ($body['canal'] ?? '');
+    $cat = (string) ($body['categoria'] ?? '');
+    $limite = max(1, min(200, (int) ($body['limite'] ?? 50)));
+    [, $caixa] = polaris_json_transacao(CAIXA_TRIAGEM_FILE, function ($c) { return [null, $c]; }, []);
+    $itens = is_array($caixa) ? ($caixa['itens'] ?? []) : [];
+    $contagem = [];
+    foreach ($itens as $it) $contagem[$it['categoria']] = ($contagem[$it['categoria']] ?? 0) + 1;
+    $itens = array_values(array_filter($itens, fn($it) => ($canal === '' || $it['canal'] === $canal) && ($cat === '' || $it['categoria'] === $cat)));
+    echo json_encode(['ok' => true, 'itens' => array_slice($itens, 0, $limite), 'contagem' => $contagem,
+                      'categorias' => TRIAGEM_CATEGORIAS]);
     exit;
 }
 
