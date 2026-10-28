@@ -105,6 +105,7 @@ rodar "Alerta de segurança"          tests/alerta_seguranca_test.sh
 rodar "Alertas de segurança na Central" tests/alertas_seguranca_tela_test.sh
 rodar "Mart · Catálogo na Central" tests/mart_catalogo_central_test.sh
 rodar "Extrato por pessoa na Central" tests/extrato_pessoa_central_test.sh
+rodar "Extrato no app" tests/extrato_app_test.sh
 rodar "Chamadas e OpenWA"            tests/chamadas_openwa_test.sh
 rodar "Diretório de chamadas"        tests/chamadas_diretorio_test.sh
 rodar "Senha de pré-cadastro só para o master" tests/precadastros_senha_test.sh

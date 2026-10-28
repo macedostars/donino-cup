@@ -134,7 +134,12 @@ echo "  (usos hoje: ${USOS})"
 # 496 -> 497 em 28/10/2026, pela aba Extrato por pessoa. Um uso, e é dado: o
 # carimbo de hora de cada lançamento. Valores, tipo, saldo e selo ficaram na
 # fonte de texto, em tabela com números tabulares.
-check "no máximo 497 usos" "sim" "$([ "$USOS" -le 497 ] && echo sim || echo nao)"
+#
+# 497 -> 498 em 28/10/2026, pela tela Extrato do app. Um uso, e é dado: o
+# carimbo de hora (com a referência do pedido ou da recarga) de cada
+# lançamento. Saldo, valores, tipo, filtros e o texto "saldo depois" ficaram
+# na fonte de texto, com números tabulares.
+check "no máximo 498 usos" "sim" "$([ "$USOS" -le 498 ] && echo sim || echo nao)"
 
 echo ""
 echo "=== E o que É dado continua em monoespaçada ==="
