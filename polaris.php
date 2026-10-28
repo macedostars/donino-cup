@@ -86,7 +86,7 @@ ini_set('log_errors', '1');
 // --- VERSÃO: atualiza aqui a cada entrega. É o que aparece no rodapé
 // do app e no endpoint 'versao' — nunca mais fica dúvida de qual
 // código está rodando de fato no servidor. ---
-if (!defined('POLARIS_VERSION')) define('POLARIS_VERSION', 'v2.10.0');
+if (!defined('POLARIS_VERSION')) define('POLARIS_VERSION', 'v2.10.1');
 if (!defined('POLARIS_BUILD_DATE')) define('POLARIS_BUILD_DATE', '2026-09-14');
 
 // --- Captura qualquer erro fatal do PHP e registra no log, em vez de
