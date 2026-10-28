@@ -140,6 +140,7 @@ rodar "Recompensas"                      tests/recompensas_test.sh
 rodar "Grupos do menu"                    tests/menu_grupos_test.sh
 rodar "Rede social: Feed/Stories, Amigos e Chat privado" tests/rede_social_test.sh
 rodar "Moderação da rede social" tests/moderacao_social_test.sh
+rodar "Moderação: um cartão por alvo" tests/moderacao_agrupar_test.sh
 rodar "Central Master no celular" tests/central_responsiva_test.sh
 rodar "Registro de agentes" tests/agentes_registro_test.sh
 rodar "Agente de e-mail: triagem" tests/agentes_triagem_email_test.sh

@@ -15161,6 +15161,22 @@ function ExtratoPessoaView({ T, token }) {
 // NUNCA aparece (o painel não lê conversa de duas pessoas; decide-se pelo
 // motivo de quem denunciou). Remover apaga de verdade, então pede uma
 // segunda confirmação; só publicação e comentário se removem.
+// Uma denúncia por linha vinha do servidor; quem modera decide sobre o ALVO.
+// Agrupa por tipo + id do alvo, na ordem da denúncia mais recente de cada um.
+// Quem representa o grupo é a primeira PENDENTE (é com ela que se decide, e o
+// servidor encerra todas as pendentes do alvo de uma vez).
+function agruparDenuncias(lista) {
+  const grupos = [];
+  const porChave = {};
+  (lista || []).forEach((d) => {
+    const chave = d.tipo_alvo + "\u0000" + d.alvo_id;
+    let g = porChave[chave];
+    if (!g) { g = { rep: d, denuncias: [] }; porChave[chave] = g; grupos.push(g); }
+    else if (g.rep.status !== "pendente" && d.status === "pendente") g.rep = d;
+    g.denuncias.push({ id: d.id, denunciante_slug: d.denunciante_slug, motivo: d.motivo, criado_em: d.criado_em, status: d.status });
+  });
+  return grupos.map((g) => ({ ...g.rep, denuncias: g.denuncias }));
+}
 function acoesDaDenuncia(d) {
   if (!d || d.status !== "pendente") return [];
   const removivel = (d.tipo_alvo === "publicacao" || d.tipo_alvo === "comentario") && !!(d.alvo && d.alvo.existe);
@@ -15215,6 +15231,15 @@ function ModeracaoSocialView({ T, token }) {
     carregar(filtro);
   };
 
+  // A confirmação é destrutiva ("Não tem volta"): o motivo é cobrado ANTES de
+  // abri-la, não depois do segundo clique.
+  const pedirRemocao = (d) => {
+    const motivo = (motivos[d.id] || "").trim();
+    if (motivo.length < 3) { setErro("Diga o motivo da decisão — ele fica no registro."); return; }
+    setErro(""); setAviso("");
+    setConfirmando(d.id);
+  };
+
   const filtros = [["pendente", "Pendentes"], ["analisada", "Analisadas"], ["todas", "Todas"]];
   const botao = (cor, preenchido) => ({ background: preenchido ? cor : "none", border: `1px solid ${cor}`, borderRadius: T.raio.sm, padding: "6px 12px", color: preenchido ? "#fff" : cor, fontSize: T.tam.xs, cursor: "pointer" });
   return (
@@ -15232,19 +15257,25 @@ function ModeracaoSocialView({ T, token }) {
       {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginBottom: T.esp.md }}>{aviso}</div>}
       {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "12px 0" }}>Carregando…</div>}
       {dados && dados.denuncias.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs, padding: "8px 0" }}>{filtro === "pendente" ? "Nenhuma denúncia pendente. A fila está limpa." : "Nenhuma denúncia neste filtro."}</div>}
-      {dados && dados.denuncias.map((d) => {
+      {dados && agruparDenuncias(dados.denuncias).map((g) => {
+        const d = g;
         const acoes = acoesDaDenuncia(d);
         const a = d.alvo || { existe: false };
         return (
-          <div key={d.id} style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px", marginBottom: T.esp.sm }}>
+          <div key={d.tipo_alvo + ":" + d.alvo_id} style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px", marginBottom: T.esp.sm }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: T.esp.sm, flexWrap: "wrap", marginBottom: T.esp.xs }}>
               <span style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text }}>{ROTULO_ALVO_DENUNCIA[d.tipo_alvo] || d.tipo_alvo}{a.autor_slug ? " de " + a.autor_slug : ""}</span>
               <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted }}>{new Date(String(d.criado_em).replace(" ", "T")).toLocaleString("pt-BR")}</span>
             </div>
             <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm }}>
-              Denunciado por {d.denunciante_slug}{d.total_no_alvo > 1 ? " · " + d.total_no_alvo + " denúncias sobre o mesmo alvo" : ""}{d.status === "analisada" ? " · analisada" : ""}
+              {g.denuncias.length > 1 ? g.denuncias.length + " denúncias sobre este alvo" : "Denunciado por " + d.denunciante_slug}{d.status === "analisada" ? " · analisada" : ""}
             </div>
-            <div style={{ fontSize: T.tam.sm, color: T.text, marginBottom: T.esp.sm, lineHeight: 1.6 }}><span style={{ color: T.muted }}>Motivo: </span>{d.motivo}</div>
+            {g.denuncias.map((x) => (
+              <div key={x.id} style={{ fontSize: T.tam.sm, color: T.text, marginBottom: T.esp.xs, lineHeight: 1.6 }}>
+                {g.denuncias.length > 1 && <span style={{ color: T.muted }}>{x.denunciante_slug}: </span>}
+                {g.denuncias.length === 1 && <span style={{ color: T.muted }}>Motivo: </span>}{x.motivo}
+              </div>
+            ))}
             {a.existe && a.texto !== undefined && <div style={{ background: T.bg, border: `1px solid ${T.borderSoft}`, borderRadius: T.raio.sm, padding: "8px 10px", fontSize: T.tam.sm, color: T.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere", marginBottom: T.esp.sm }}>{a.texto || "(sem texto)"}{a.tem_midia ? " · com mídia" : ""}</div>}
             {a.conteudo_oculto && <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm }}>O conteúdo de mensagem privada não é exibido aqui.</div>}
             {!a.existe && <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm }}>Este conteúdo já não existe (foi apagado por quem o escreveu ou removido).</div>}
@@ -15259,7 +15290,7 @@ function ModeracaoSocialView({ T, token }) {
                   </div>
                 ) : (
                   <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap" }}>
-                    {acoes.includes("remover") && <button onClick={() => setConfirmando(d.id)} style={botao(T.error, false)}>Remover do ar</button>}
+                    {acoes.includes("remover") && <button onClick={() => pedirRemocao(d)} style={botao(T.error, false)}>Remover do ar</button>}
                     {acoes.includes("manter") && <button onClick={() => decidir(d, "manter")} disabled={processando === d.id} style={botao(T.successDot, false)}>Manter no ar</button>}
                     {acoes.includes("analisada") && <button onClick={() => decidir(d, "manter")} disabled={processando === d.id} style={botao(T.successDot, false)}>Marcar como analisada</button>}
                   </div>
