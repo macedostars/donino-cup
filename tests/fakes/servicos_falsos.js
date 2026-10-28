@@ -6,6 +6,7 @@
 // Uso: node servicos_falsos.js <porta> <estado.json> <log.txt>
 //   estado: { woo: 200|500|401, cameras: [true,false,...] | null (=derrubado, 503),
 //             make: 200, bling: 401, meta: 200|400 (resposta do envio de WhatsApp),
+//             agenda: { status, tipo, corpo } (calendário em /agenda.ics),
 //             concorrentes: { <id>: { html, status, tipo, location, gigante } } (páginas em /concorrente/<id>),
 //             llm: 200|500|401|402 (API de mensagens da Anthropic), llm_texto: "texto devolvido" }
 const http = require('http');
@@ -42,6 +43,12 @@ http.createServer((req, res) => {
       json(res, 200, { id: 'msg_falsa', type: 'message', role: 'assistant', content: [{ type: 'text', text: e.llm_texto === undefined ? 'Olá! Recebi a sua mensagem.' : e.llm_texto }], stop_reason: 'end_turn' });
     });
     return;
+  }
+  // Calendário iCal: GET /agenda.ics, descrito no estado.
+  if (req.method === 'GET' && u.pathname === '/agenda.ics') {
+    const a = e.agenda || {};
+    res.writeHead(a.status || 200, { 'Content-Type': a.tipo || 'text/calendar; charset=utf-8' });
+    return res.end(a.corpo || '');
   }
   // Páginas de "concorrentes": GET /concorrente/<id>, descritas no estado.
   if (req.method === 'GET' && /^\/concorrente\/[^/]+$/.test(u.pathname)) {

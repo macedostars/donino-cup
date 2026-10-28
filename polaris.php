@@ -1262,6 +1262,7 @@ $ACOES_NIVEL_MINIMO = [
     'funil_analisar' => 'admin',
     'funil_ver' => 'admin',
     'radar_ver' => 'admin',
+    'agenda_ver' => 'admin',
 ];
 // Guarda o padrão do código separado, ANTES de aplicar as reclassificações
 // da tela — a tela mostra "padrão" e "atual" lado a lado, e a validação de
@@ -9623,7 +9624,7 @@ const AGENTES_STATUS = ['planejado', 'ativo', 'pausado', 'erro'];
 const AGENTES_LOG_MAX = 50;
 // Ids dos agentes que já têm executor de verdade. Cada etapa de entrega
 // acrescenta o seu aqui; quem não está na lista fica "planejado".
-const AGENTES_COM_EXECUTOR = ['email-triagem', 'whatsapp-triagem', 'vigia-servicos', 'piloto-do-dia', 'rascunho-estilo', 'arquivador-comprovantes', 'fechamento-mensal', 'analisador-funil', 'radar-concorrentes'];
+const AGENTES_COM_EXECUTOR = ['email-triagem', 'whatsapp-triagem', 'vigia-servicos', 'piloto-do-dia', 'rascunho-estilo', 'arquivador-comprovantes', 'fechamento-mensal', 'analisador-funil', 'radar-concorrentes', 'briefing-agenda'];
 function polaris_agentes_catalogo() {
     $a = function ($id, $nome, $dep, $tipo, $gatilho, $desc, $aprov = 'externas') {
         return ['id' => $id, 'nome' => $nome, 'departamento' => $dep, 'tipo' => $tipo, 'gatilho' => $gatilho,
@@ -10825,7 +10826,9 @@ function polaris_radar_url_proibida($url) {
     return null;
 }
 // [html|null, erro|null, httpFinal]
-function polaris_radar_buscar($url) {
+function polaris_radar_buscar($url, array $opc = []) {
+    $tipoOk = $opc['tipo'] ?? 'html'; $max = $opc['max'] ?? RADAR_PAGINA_MAX;
+    $msgTipo = $opc['msg_tipo'] ?? 'A página não é HTML.'; $msgMax = $opc['msg_max'] ?? 'A página passa de 1,5 MB: não foi lida.';
     for ($salto = 0; $salto <= RADAR_REDIRECIONAMENTOS_MAX; $salto++) {
         if (($e = polaris_radar_url_proibida($url)) !== null) return [null, $salto > 0 ? 'Redirecionamento recusado: ' . $e : $e, 0];
         $corpo = ''; $tipo = ''; $local = '';
@@ -10838,13 +10841,13 @@ function polaris_radar_buscar($url) {
                 if (stripos($h, 'location:') === 0) $local = trim(substr($h, 9));
                 return strlen($h);
             },
-            CURLOPT_WRITEFUNCTION => function ($c, $d) use (&$corpo) { $corpo .= $d; return strlen($corpo) > RADAR_PAGINA_MAX ? 0 : strlen($d); },
+            CURLOPT_WRITEFUNCTION => function ($c, $d) use (&$corpo, $max) { $corpo .= $d; return strlen($corpo) > $max ? 0 : strlen($d); },
         ]);
         $ok = curl_exec($ch);
         $http = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $errno = curl_errno($ch);
         curl_close($ch);
-        if (strlen($corpo) > RADAR_PAGINA_MAX) return [null, 'A página passa de 1,5 MB: não foi lida.', $http];
+        if (strlen($corpo) > $max) return [null, $msgMax, $http];
         if (!$ok && $errno) return [null, 'Não consegui abrir a página (rede ou tempo esgotado).', $http];
         if ($http >= 300 && $http < 400 && $local !== '') {
             $base = parse_url($url);
@@ -10855,7 +10858,7 @@ function polaris_radar_buscar($url) {
             continue;
         }
         if ($http !== 200) return [null, "A página respondeu HTTP {$http}.", $http];
-        if (strpos($tipo, 'html') === false) return [null, 'A página não é HTML.', $http];
+        if (strpos($tipo, $tipoOk) === false) return [null, $msgTipo, $http];
         return [$corpo, null, $http];
     }
     return [null, 'Redirecionamentos demais.', 0];
@@ -10934,13 +10937,271 @@ function polaris_agente_exec_radar_concorrentes() {
     return ['ok' => $falharam < count($lista), 'resumo' => count($lista) . ' concorrente(s): ' . implode('; ', $partes) . '.'];
 }
 
+// ---------- Briefing de agenda (etapa 6) ----------
+// Lê o calendário pelo endereço iCal SECRETO do Google Agenda (POLARIS_AGENDA_ICS_URL): só leitura, sem
+// login nem OAuth. A cada rodada monta o briefing das próximas 48 h: o que está acontecendo, o próximo
+// compromisso com o contexto que importa (quando, onde, quantos participantes, mensagens recentes
+// dessas pessoas na triagem), conflitos de horário e avisos. Convites são conteúdo de TERCEIROS: título,
+// local e descrição são texto puro, com tamanho limitado, e nada disso vai para IA.
+// O endereço é um segredo (quem o tem lê a agenda): nunca aparece na tela, no log nem na auditoria.
+// Limites honestos: recorrências simples (diária, semanal com dias, mensal, anual, com intervalo/COUNT/
+// UNTIL/EXDATE) são expandidas; regras mais complexas (BYSETPOS, dia do mês em lista, "2ª segunda") aparecem só
+// na data original e vêm marcadas; fuso desconhecido (ex.: nomes do Outlook) cai no fuso configurado.
+if (!defined('AGENDA_FILE')) define('AGENDA_FILE', POLARIS_SECRETS_DIR . '/agenda-briefing.json');
+const AGENDA_JANELA_HORAS = 48;
+const AGENDA_AVISO_MIN = 30;
+const AGENDA_ICS_MAX = 5242880;     // 5 MB
+const AGENDA_EVENTOS_MAX = 5000;
+const AGENDA_LISTA_MAX = 30;
+const AGENDA_PASSOS_MAX = 20000;
+function polaris_agenda_fuso() {
+    $f = defined('POLARIS_AGENDA_FUSO') ? (string) POLARIS_AGENDA_FUSO : 'America/Sao_Paulo';
+    try { new DateTimeZone($f); return $f; } catch (\Throwable $e) { return 'America/Sao_Paulo'; }
+}
+function polaris_ics_texto($v) { return strtr((string) $v, ['\\n' => "\n", '\\N' => "\n", '\\,' => ',', '\;' => ';', '\\\\' => '\\']); }
+function polaris_agenda_limpar($s, $max) {
+    $s = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', (string) $s);
+    return mb_substr(trim(preg_replace('/[ \t]+/u', ' ', $s)), 0, $max);
+}
+// Valor de data/hora do iCal → [DateTimeImmutable|null, diaTodo, tzCaiu]
+function polaris_ics_data($valor, array $params, $fusoPadrao) {
+    $valor = trim((string) $valor);
+    $tzCaiu = false;
+    try {
+        if (preg_match('/^(\d{4})(\d{2})(\d{2})$/', $valor, $m)) return [new DateTimeImmutable("{$m[1]}-{$m[2]}-{$m[3]} 00:00:00", new DateTimeZone($fusoPadrao)), true, false];
+        if (preg_match('/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/', $valor, $m)) {
+            $tz = $m[7] === 'Z' ? 'UTC' : $fusoPadrao;
+            if ($m[7] !== 'Z' && !empty($params['TZID'])) { try { new DateTimeZone($params['TZID']); $tz = $params['TZID']; } catch (\Throwable $e) { $tzCaiu = true; } }
+            return [new DateTimeImmutable("{$m[1]}-{$m[2]}-{$m[3]} {$m[4]}:{$m[5]}:{$m[6]}", new DateTimeZone($tz)), false, $tzCaiu];
+        }
+    } catch (\Throwable $e) { return [null, false, false]; }
+    return [null, false, false];
+}
+function polaris_ics_duracao($v) {
+    if (!preg_match('/^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/', trim((string) $v), $m)) return null;
+    $s = ((int) ($m[2] ?? 0)) * 604800 + ((int) ($m[3] ?? 0)) * 86400 + ((int) ($m[4] ?? 0)) * 3600 + ((int) ($m[5] ?? 0)) * 60 + (int) ($m[6] ?? 0);
+    return ($m[1] ?? '') === '-' ? -$s : $s;
+}
+// Texto iCal → lista de eventos crus. Ignora alarmes e o que não for VEVENT.
+function polaris_ics_eventos($ics, $fusoPadrao, &$avisos) {
+    $linhas = explode("\n", preg_replace("/\r?\n[ \t]/", '', str_replace("\r\n", "\n", (string) $ics)));
+    $eventos = []; $atual = null; $alarme = 0;
+    foreach ($linhas as $l) {
+        $l = rtrim($l, "\r");
+        // Um BEGIN sem o END do anterior (arquivo truncado/mal formado): guarda o que já veio, em vez de perder o evento.
+        if ($l === 'BEGIN:VEVENT') { if ($atual !== null && count($eventos) < AGENDA_EVENTOS_MAX) $eventos[] = $atual; $atual = ['attendees' => [], 'exdate' => []]; $alarme = 0; continue; }
+        if ($l === 'END:VEVENT') { if ($atual !== null && count($eventos) < AGENDA_EVENTOS_MAX) $eventos[] = $atual; $atual = null; continue; }
+        if ($atual === null) continue;
+        if ($l === 'BEGIN:VALARM') { $alarme++; continue; }
+        if ($l === 'END:VALARM') { $alarme--; continue; }
+        if ($alarme > 0) continue;
+        if (!preg_match('/^([A-Za-z0-9-]+)((?:;[^:;=]+=(?:"[^"]*"|[^:;]*))*):(.*)$/', $l, $m)) continue;
+        $nome = strtoupper($m[1]); $valor = $m[3]; $params = [];
+        if ($m[2] !== '' && preg_match_all('/;([^:;=]+)=("[^"]*"|[^:;]*)/', $m[2], $ps, PREG_SET_ORDER)) foreach ($ps as $p) $params[strtoupper($p[1])] = trim($p[2], '"');
+        switch ($nome) {
+            case 'UID': $atual['uid'] = trim($valor); break;
+            case 'SUMMARY': $atual['titulo'] = polaris_ics_texto($valor); break;
+            case 'LOCATION': $atual['local'] = polaris_ics_texto($valor); break;
+            case 'DESCRIPTION': $atual['descricao'] = polaris_ics_texto($valor); break;
+            case 'STATUS': $atual['status'] = strtoupper(trim($valor)); break;
+            case 'RRULE': $atual['rrule'] = trim($valor); break;
+            case 'DTSTART': $atual['dtstart'] = polaris_ics_data($valor, $params, $fusoPadrao); break;
+            case 'DTEND': $atual['dtend'] = polaris_ics_data($valor, $params, $fusoPadrao); break;
+            case 'DURATION': $atual['duracao'] = polaris_ics_duracao($valor); break;
+            case 'RECURRENCE-ID': $atual['recid'] = polaris_ics_data($valor, $params, $fusoPadrao); break;
+            case 'EXDATE': foreach (explode(',', $valor) as $v) { $d = polaris_ics_data($v, $params, $fusoPadrao); if ($d[0]) $atual['exdate'][] = $d[0]->getTimestamp(); } break;
+            case 'ORGANIZER': $atual['organizador'] = ['nome' => $params['CN'] ?? '', 'email' => strtolower(preg_replace('/^mailto:/i', '', trim($valor)))]; break;
+            case 'ATTENDEE': $atual['attendees'][] = ['nome' => $params['CN'] ?? '', 'email' => strtolower(preg_replace('/^mailto:/i', '', trim($valor)))]; break;
+        }
+    }
+    return $eventos;
+}
+// Regra de recorrência → [regra|null (não suportada), erro]
+function polaris_ics_regra($rrule, $fusoPadrao) {
+    $r = [];
+    foreach (explode(';', (string) $rrule) as $par) { $kv = explode('=', $par, 2); if (count($kv) === 2) $r[strtoupper($kv[0])] = $kv[1]; }
+    $freq = $r['FREQ'] ?? '';
+    if (!in_array($freq, ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'], true)) return null;
+    foreach (array_keys($r) as $k) if (!in_array($k, ['FREQ', 'INTERVAL', 'COUNT', 'UNTIL', 'BYDAY', 'WKST'], true)) return null;
+    $byday = [];
+    if (isset($r['BYDAY'])) {
+        if ($freq !== 'WEEKLY') return null;
+        foreach (explode(',', $r['BYDAY']) as $d) { if (!in_array($d, ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'], true)) return null; $byday[] = array_search($d, ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'], true); }
+        sort($byday);
+    }
+    $until = null;
+    if (isset($r['UNTIL'])) { [$u] = polaris_ics_data($r['UNTIL'], [], $fusoPadrao); if (!$u) return null; $until = $u->getTimestamp() + (strlen($r['UNTIL']) === 8 ? 86399 : 0); }
+    return ['freq' => $freq, 'intervalo' => max(1, (int) ($r['INTERVAL'] ?? 1)), 'count' => isset($r['COUNT']) ? (int) $r['COUNT'] : null, 'until' => $until, 'byday' => $byday];
+}
+// Inícios (DateTimeImmutable) das ocorrências de um evento que podem tocar a janela [ini, fim).
+function polaris_agenda_ocorrencias(array $ev, $regra, $ini, $fim, $duracao) {
+    $base = $ev['dtstart'][0];
+    if ($regra === null) return [$base];
+    $tz = $base->getTimezone();
+    $horaBase = $base->format('H:i:s');
+    $saida = []; $n = 0; $passos = 0;
+    $aceita = function (DateTimeImmutable $o) use (&$saida, $ev, $ini, $duracao) {
+        $t = $o->getTimestamp();
+        if (in_array($t, $ev['exdate'], true)) return;
+        if ($t + $duracao > $ini) $saida[] = $o;
+    };
+    $parou = function ($t) use ($regra, $fim, &$n) { return ($regra['until'] !== null && $t > $regra['until']) || ($regra['count'] !== null && $n >= $regra['count']) || $t >= $fim; };
+    $semContar = $regra['count'] === null;
+    $intervalo = $regra['intervalo'];
+    if ($regra['freq'] === 'DAILY') {
+        $k = $semContar ? max(0, intdiv($ini - $duracao - $base->getTimestamp(), 86400 * $intervalo) - 1) : 0;
+        for (; $passos < AGENDA_PASSOS_MAX; $k++, $passos++) {
+            $o = $base->modify('+' . ($k * $intervalo) . ' days');
+            if ($parou($o->getTimestamp())) break;
+            $n = $k + 1; $aceita($o);
+        }
+    } elseif ($regra['freq'] === 'WEEKLY') {
+        $dias = $regra['byday'] ?: [((int) $base->format('N')) - 1];
+        $segunda = $base->modify('-' . (((int) $base->format('N')) - 1) . ' days');
+        $w = $semContar ? max(0, intdiv($ini - $duracao - $segunda->getTimestamp(), 604800 * $intervalo) - 1) : 0;
+        for (; $passos < AGENDA_PASSOS_MAX; $w++, $passos++) {
+            $semana = $segunda->modify('+' . ($w * $intervalo * 7) . ' days');
+            if ($semana->getTimestamp() >= $fim) break;
+            foreach ($dias as $d) {
+                $o = $semana->modify('+' . $d . ' days');
+                if ($o->getTimestamp() < $base->getTimestamp()) continue;
+                if ($parou($o->getTimestamp())) return $saida;   // os dias da semana vêm em ordem: depois do limite nada mais conta
+                $n++; $aceita($o);
+            }
+        }
+    } else {
+        $mesBase = ((int) $base->format('Y')) * 12 + ((int) $base->format('n')) - 1;
+        $passo = $regra['freq'] === 'YEARLY' ? 12 * $intervalo : $intervalo;
+        $dia = (int) $base->format('j');
+        $m = 0;
+        if ($semContar) { $alvo = ((int) date('Y', $ini)) * 12 + ((int) date('n', $ini)) - 1; $m = max(0, intdiv($alvo - $mesBase, $passo) - 1); }
+        for (; $passos < AGENDA_PASSOS_MAX; $m++, $passos++) {
+            $mm = $mesBase + $m * $passo; $ano = intdiv($mm, 12); $mes = $mm % 12 + 1;
+            if ($regra['freq'] === 'YEARLY') $mes = (int) $base->format('n');
+            if (!checkdate($mes, $dia, $ano)) continue;   // dia que não existe no mês (31, 29/02): a regra o ignora e não conta
+            $o = new DateTimeImmutable(sprintf('%04d-%02d-%02d %s', $ano, $mes, $dia, $horaBase), $tz);
+            if ($parou($o->getTimestamp())) break;
+            $n++; $aceita($o);
+        }
+    }
+    return $saida;
+}
+// Briefing das próximas 48 h a partir do texto iCal e do instante $agora. Não grava nada.
+function polaris_agenda_montar($ics, $agora) {
+    $fusoNome = polaris_agenda_fuso(); $fuso = new DateTimeZone($fusoNome);
+    $avisos = [];
+    $eventos = polaris_ics_eventos($ics, $fusoNome, $avisos);
+    $ini = $agora; $fim = $agora + AGENDA_JANELA_HORAS * 3600;
+    $mestres = []; foreach ($eventos as $e) if (!isset($e['recid']) && !empty($e['uid'])) $mestres[$e['uid']] = true;
+    $sobrescritas = [];   // uid|inicioOriginal => evento
+    foreach ($eventos as $e) if (isset($e['recid']) && $e['recid'][0] && !empty($e['uid'])) $sobrescritas[$e['uid'] . '|' . $e['recid'][0]->getTimestamp()] = $e;
+    $inst = []; $naoSuportadas = 0; $fusoCaiu = 0;
+    $instancia = function (array $e, DateTimeImmutable $o, $recorrente) use (&$fusoCaiu) {
+        if (($e['status'] ?? '') === 'CANCELLED') return null;
+        [$d0, $diaTodo, $tzCaiu] = $e['dtstart']; if ($tzCaiu) $fusoCaiu++;
+        $dur = polaris_agenda_duracao_seg($e);
+        $inicio = $o->getTimestamp();
+        return ['uid' => $e['uid'] ?? '', 'inicio' => $inicio, 'fim' => $inicio + $dur, 'dia_todo' => $diaTodo, 'recorrente' => $recorrente,
+                'titulo' => polaris_agenda_limpar($e['titulo'] ?? '(sem título)', 120), 'local' => polaris_agenda_limpar($e['local'] ?? '', 120),
+                'descricao' => polaris_agenda_limpar($e['descricao'] ?? '', 300), 'participantes' => count($e['attendees']),
+                'organizador' => polaris_agenda_limpar(($e['organizador']['nome'] ?? '') ?: ($e['organizador']['email'] ?? ''), 80),
+                'emails' => array_values(array_filter(array_merge(array_column($e['attendees'], 'email'), [$e['organizador']['email'] ?? '']), 'strlen'))];
+    };
+    foreach ($eventos as $e) {
+        if (!isset($e['dtstart']) || !$e['dtstart'][0]) continue;
+        if (isset($e['recid']) && !empty($e['uid']) && isset($mestres[$e['uid']])) continue;   // tratada junto do mestre
+        $regra = isset($e['rrule']) ? polaris_ics_regra($e['rrule'], $fusoNome) : null;
+        if (isset($e['rrule']) && $regra === null) $naoSuportadas++;
+        $dur = polaris_agenda_duracao_seg($e);
+        foreach (polaris_agenda_ocorrencias($e, $regra, $ini, $fim, $dur) as $o) {
+            $chave = ($e['uid'] ?? '') . '|' . $o->getTimestamp();
+            $ev = isset($sobrescritas[$chave]) ? $sobrescritas[$chave] : $e;
+            if (isset($sobrescritas[$chave])) $o = $ev['dtstart'][0];
+            $i = $instancia($ev, $o, isset($e['rrule']));
+            if ($i && $i['fim'] > $ini && $i['inicio'] < $fim) $inst[] = $i;
+        }
+    }
+    usort($inst, fn($a, $b) => $a['inicio'] <=> $b['inicio'] ?: strcmp($a['titulo'], $b['titulo']));
+    $fmt = function ($ts) use ($fuso) { $d = (new DateTimeImmutable('@' . $ts))->setTimezone($fuso); return ['iso' => $d->format('c'), 'hora' => $d->format('H:i'), 'dia' => $d->format('d/m')]; };
+    $lista = []; $agoraEm = []; $proximo = null; $comTempo = [];
+    foreach ($inst as $i) {
+        $linha = ['titulo' => $i['titulo'], 'local' => $i['local'], 'dia_todo' => $i['dia_todo'], 'recorrente' => $i['recorrente'], 'participantes' => $i['participantes'],
+                  'inicio' => $fmt($i['inicio']), 'fim' => $fmt($i['fim']), 'emandamento' => !$i['dia_todo'] && $i['inicio'] <= $agora && $i['fim'] > $agora];
+        if (!$i['dia_todo']) $comTempo[] = $i;
+        if ($linha['emandamento']) $agoraEm[] = $linha;
+        if (count($lista) < AGENDA_LISTA_MAX) $lista[] = $linha;
+        if ($proximo === null && !$i['dia_todo'] && $i['inicio'] > $agora) $proximo = $i;
+    }
+    $conflitos = [];
+    foreach ($comTempo as $a => $x) foreach (array_slice($comTempo, $a + 1) as $y) {
+        if ($y['inicio'] >= $x['fim']) break;
+        if ($x['fim'] > $x['inicio'] && $y['fim'] > $y['inicio']) $conflitos[] = ['a' => $x['titulo'], 'b' => $y['titulo'], 'quando' => $fmt($y['inicio'])['dia'] . ' ' . $fmt($y['inicio'])['hora']];
+        if (count($conflitos) >= 5) break 2;
+    }
+    if ($naoSuportadas) $avisos[] = "{$naoSuportadas} evento(s) com recorrência complexa aparecem só na data original.";
+    if ($fusoCaiu) $avisos[] = "{$fusoCaiu} evento(s) com fuso desconhecido foram lidos no fuso {$fusoNome}.";
+    return ['gerado_em' => date('c', $agora), 'fuso' => $fusoNome, 'janela_horas' => AGENDA_JANELA_HORAS, 'total_eventos' => count($eventos), 'total_na_janela' => count($inst),
+            'agora' => $agoraEm, 'lista' => $lista, 'conflitos' => $conflitos, 'avisos' => $avisos, 'proximo' => $proximo ? [
+                'titulo' => $proximo['titulo'], 'local' => $proximo['local'], 'descricao' => $proximo['descricao'], 'participantes' => $proximo['participantes'], 'organizador' => $proximo['organizador'],
+                'inicio' => $fmt($proximo['inicio']), 'fim' => $fmt($proximo['fim']), 'em_minutos' => (int) ceil(($proximo['inicio'] - $agora) / 60), 'duracao_min' => (int) round(($proximo['fim'] - $proximo['inicio']) / 60),
+                'recorrente' => $proximo['recorrente'], 'chave' => substr(sha1($proximo['uid'] . '|' . $proximo['inicio']), 0, 12), 'emails' => $proximo['emails']] : null];
+}
+function polaris_agenda_duracao_seg(array $e) {
+    [$d0, $diaTodo] = $e['dtstart'];
+    if (isset($e['dtend'][0]) && $e['dtend'][0]) return max(0, $e['dtend'][0]->getTimestamp() - $d0->getTimestamp());
+    if (isset($e['duracao']) && $e['duracao'] !== null) return max(0, $e['duracao']);
+    return $diaTodo ? 86400 : 0;
+}
+// Mensagens recentes da triagem de quem está no compromisso (por e-mail), só o que importa: canal, assunto, quem.
+function polaris_agenda_mensagens_relacionadas(array $emails) {
+    if (!$emails) return [];
+    [, $caixa] = polaris_json_transacao(CAIXA_TRIAGEM_FILE, function ($c) { return [null, $c]; }, []);
+    $out = [];
+    foreach (is_array($caixa) ? ($caixa['itens'] ?? []) : [] as $it) {
+        if (($it['canal'] ?? '') !== 'email') continue;
+        $de = strtolower((string) ($it['de'] ?? ''));
+        foreach ($emails as $em) if ($em !== '' && strpos($de, $em) !== false) { $out[] = ['canal' => 'email', 'assunto' => polaris_agenda_limpar($it['assunto'] ?? '', 100), 'de' => polaris_agenda_limpar(trim(preg_replace('/<[^>]*>/', '', (string) $it['de'])), 60)]; break; }
+        if (count($out) >= 3) break;
+    }
+    return $out;
+}
+function polaris_agenda_ler() {
+    [, $d] = polaris_json_transacao(AGENDA_FILE, function ($x) { return [null, $x]; }, []);
+    return is_array($d) ? $d : [];
+}
+function polaris_agente_exec_briefing_agenda() {
+    $url = defined('POLARIS_AGENDA_ICS_URL') ? trim((string) POLARIS_AGENDA_ICS_URL) : '';
+    if ($url === '') return ['ok' => false, 'resumo' => 'Defina POLARIS_AGENDA_ICS_URL no config.php (o endereço secreto em formato iCal do Google Agenda).'];
+    [$ics, $erro] = polaris_radar_buscar($url, ['tipo' => 'calendar', 'max' => AGENDA_ICS_MAX, 'msg_tipo' => 'O endereço não devolveu um calendário iCal (text/calendar).', 'msg_max' => 'O calendário passa de 5 MB: não foi lido.']);
+    if ($ics === null) return ['ok' => false, 'resumo' => 'Agenda: ' . $erro];
+    if (strpos($ics, 'BEGIN:VCALENDAR') === false) return ['ok' => false, 'resumo' => 'O endereço respondeu, mas não é um calendário iCal válido.'];
+    $agora = time();
+    $b = polaris_agenda_montar($ics, $agora);
+    if ($b['proximo']) $b['proximo']['mensagens'] = polaris_agenda_mensagens_relacionadas($b['proximo']['emails']);
+    if ($b['proximo']) unset($b['proximo']['emails']);
+    $aviso = null;
+    polaris_json_transacao(AGENDA_FILE, function ($d) use (&$b, $agora, &$aviso) {
+        $d = is_array($d) ? $d : [];
+        $avisados = array_filter($d['avisados'] ?? [], fn($t) => $t > $agora - 2 * 86400);
+        if ($b['proximo'] && $b['proximo']['em_minutos'] <= AGENDA_AVISO_MIN && !isset($avisados[$b['proximo']['chave']])) {
+            $avisados[$b['proximo']['chave']] = $agora; $aviso = $b['proximo'];
+        }
+        $b['avisados'] = $avisados;
+        return [$b, null];
+    }, null);
+    if ($aviso) polaris_agentes_notificar_master('Compromisso em ' . $aviso['em_minutos'] . ' min: ' . $aviso['titulo'], $aviso['inicio']['hora'] . ($aviso['local'] !== '' ? ' · ' . $aviso['local'] : ''), 'info', 'agenda:' . $aviso['chave']);
+    $p = $b['proximo'];
+    $txt = $p ? "Próximo: {$p['inicio']['hora']} {$p['titulo']} (em {$p['em_minutos']} min)." : 'Nenhum compromisso com horário nas próximas ' . AGENDA_JANELA_HORAS . ' h.';
+    return ['ok' => true, 'resumo' => $txt . " {$b['total_na_janela']} compromisso(s) na janela" . ($b['conflitos'] ? ', ' . count($b['conflitos']) . ' conflito(s) de horário' : '') . '.'];
+}
+
 // ---------- Motor: quem está vencido roda ----------
 function polaris_agentes_executores() {
     return ['email-triagem' => 'polaris_agente_exec_email_triagem', 'whatsapp-triagem' => 'polaris_agente_exec_whatsapp_triagem',
             'vigia-servicos' => 'polaris_agente_exec_vigia_servicos', 'piloto-do-dia' => 'polaris_agente_exec_piloto_do_dia',
             'rascunho-estilo' => 'polaris_agente_exec_rascunho_estilo', 'arquivador-comprovantes' => 'polaris_agente_exec_arquivador_comprovantes',
             'fechamento-mensal' => 'polaris_agente_exec_fechamento_mensal', 'analisador-funil' => 'polaris_agente_exec_analisador_funil',
-            'radar-concorrentes' => 'polaris_agente_exec_radar_concorrentes'];
+            'radar-concorrentes' => 'polaris_agente_exec_radar_concorrentes', 'briefing-agenda' => 'polaris_agente_exec_briefing_agenda'];
 }
 // Vencido = ativo (ou com erro: tenta de novo no próximo intervalo), proativo, e passou o
 // intervalo (ou o horário diário) desde a última TENTATIVA. 30 s de folga: o cron roda por minuto.
@@ -11286,6 +11547,14 @@ if ($acaoSolicitada === 'radar_ver') {
                     'mudancas' => array_reverse($c['mudancas'] ?? [])];
     }
     echo json_encode(['ok' => true, 'concorrentes' => $saida, 'configurado' => count($saida) > 0]);
+    exit;
+}
+if ($acaoSolicitada === 'agenda_ver') {
+    $acessoG = polaris_agentes_acesso($currentUserSlug, $currentUserIsMasterAdmin);
+    if (!in_array('comunicacao', $acessoG['deps'], true)) { echo json_encode(['ok' => false, 'erro' => AGENTES_SEM_PERMISSAO]); exit; }
+    $bG = polaris_agenda_ler();
+    unset($bG['avisados']);
+    echo json_encode(['ok' => true, 'configurado' => defined('POLARIS_AGENDA_ICS_URL') && trim((string) POLARIS_AGENDA_ICS_URL) !== '', 'briefing' => $bG ?: null]);
     exit;
 }
 if ($acaoSolicitada === 'agentes_log') {

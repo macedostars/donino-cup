@@ -416,6 +416,11 @@ define('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO', 500.00);
 // define('POLARIS_RADAR_CONCORRENTES', [
 //     'Loja Exemplo' => 'https://www.lojaexemplo.com.br/produto/camera-ip',
 // ]);
+// Briefing de agenda: o endereço SECRETO em formato iCal do seu Google Agenda (Configurações do calendário →
+// "Endereço secreto no formato iCal"). Só leitura; quem tem o endereço lê a agenda, então não o compartilhe.
+// POLARIS_AGENDA_FUSO (opcional) é o fuso dos horários sem fuso próprio; o padrão é America/Sao_Paulo.
+// define('POLARIS_AGENDA_ICS_URL', 'https://calendar.google.com/calendar/ical/SEU_EMAIL/private-XXXX/basic.ics');
+// define('POLARIS_AGENDA_FUSO', 'America/Sao_Paulo');
 // Opcional: acrescenta palavras e domínios às regras de triagem
 // (categorias: financeiro, clientes, fornecedores, licitacoes, marketplaces, pessoal, spam).
 // define('POLARIS_TRIAGEM_REGRAS', ['financeiro' => ['palavras' => ['seu termo'], 'dominios' => ['seubanco.com.br']]]);
