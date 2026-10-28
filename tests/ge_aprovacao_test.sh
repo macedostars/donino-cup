@@ -25,8 +25,11 @@ FONTE="$RAIZ/index-integrado.html"
 
 echo "=== A Central tem a tela, e ela fala com as quatro ações ==="
 check "a aba existe na Central Master"           "1" "$(grep -c 'key: "governedExecutor"' "$FONTE")"
+# Conta só dentro da própria tela: o Painel (aba de leitura) também lê o
+# status do kill switch, e isso não é a tela do Executor chamando duas vezes.
+TELA_GE="$(sed -n '/^function GovernedExecutorView/,/^}/p' "$FONTE")"
 for a in ge_aprovacoes_listar ge_aprovacao_decidir ge_kill_switch_status ge_kill_switch_alterar; do
-  check "a tela chama $a" "1" "$(grep -c "acao: \"$a\"" "$FONTE")"
+  check "a tela chama $a" "1" "$(echo "$TELA_GE" | grep -c "acao: \"$a\"")"
   check "$a é só do Master no polaris.php" "1" "$(grep -c "'$a' => 'master'" "$RAIZ/polaris.php")"
 done
 
