@@ -57,6 +57,20 @@ check "e devolve o conteúdo inteiro" "1" "$(echo "$R" | php -r '$d=json_decode(
   echo strpos($d["conteudo"] ?? "", "aniversário em março") !== false ? 1 : 0;')"
 
 echo
+echo "=== Ver e listar também ficam na auditoria (decisão do dono, 27/10) ==="
+# A prévia decifrada vai pra tela do Master, e a regra dele é que toda
+# visualização fique registrada. Só 'apagar' registrava: ler o perfil de
+# alguém não deixava rastro nenhum.
+check "listar ficou na auditoria" "sim" "$(auditoria_tem listar_perfis_secretos)"
+check "ver ficou na auditoria"    "sim" "$(auditoria_tem ver_perfil_secreto)"
+check "a auditoria de 'ver' diz QUAL perfil" "1" "$(php -r '$log=json_decode(file_get_contents($argv[1]),true);
+  foreach ((array)$log as $l) { if (($l["acao"] ?? "") === "ver_perfil_secreto" && strpos($l["detalhe"] ?? json_encode($l), "daniela") !== false) { echo 1; exit; } } echo 0;' "$SEGREDOS/auditoria.json")"
+# Só trechos ASCII: o JSON do log escapa acento, e procurar 'café' nunca
+# acharia um vazamento.
+check "mas o conteúdo do perfil NÃO vai pro log" "0" "$(php -r '$f=$argv[1]; $t=file_exists($f)?file_get_contents($f):"";
+  echo substr_count($t,"gosta de")+substr_count($t,"anivers");' "$SEGREDOS/auditoria.json")"
+
+echo
 echo "=== Quem não é Master não vê nada ==="
 for token in TOKEN_ADMIN TOKEN_COMUM; do
   for acao in listar_perfis_secretos ver_perfil_secreto apagar_perfil_secreto; do
