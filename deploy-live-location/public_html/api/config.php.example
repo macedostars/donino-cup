@@ -410,6 +410,12 @@ define('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO', 500.00);
 // a API da Anthropic (ANTHROPIC_API_KEY). Só mexa na base se for passar por um proxy; fora do
 // laço local exige https (a chave vai no cabeçalho).
 // define('POLARIS_AGENTES_LLM_BASE', 'https://api.anthropic.com');
+// Radar de concorrentes: as páginas que o agente lê (nome => endereço). Só https; o agente compara
+// com a leitura anterior e diz o que mudou (título, descrição, H1, preços em R$). Até 20 páginas.
+// Endereço interno (rede privada, localhost) é recusado. Não ponha endereço com senha ou token.
+// define('POLARIS_RADAR_CONCORRENTES', [
+//     'Loja Exemplo' => 'https://www.lojaexemplo.com.br/produto/camera-ip',
+// ]);
 // Opcional: acrescenta palavras e domínios às regras de triagem
 // (categorias: financeiro, clientes, fornecedores, licitacoes, marketplaces, pessoal, spam).
 // define('POLARIS_TRIAGEM_REGRAS', ['financeiro' => ['palavras' => ['seu termo'], 'dominios' => ['seubanco.com.br']]]);

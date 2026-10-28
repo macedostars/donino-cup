@@ -160,6 +160,24 @@ sinônimos de cabeçalho (conteúdo/criativo, alcance/views, clicks, conversões
 - Guarda só a **última** tabela (`funil-dados.json`); "Rodar agora" resume o funil dela.
 - Não lê Meta, Instagram ou analytics: os números entram por colagem.
 
+## Radar de concorrentes
+
+Agente sob demanda (Marketing). Você lista as páginas em `POLARIS_RADAR_CONCORRENTES` (nome => https://…,
+até 20). "Rodar agora" lê cada uma, compara com a leitura anterior e mostra o que mudou: **título,
+descrição, primeiro H1, preços em R$ novos/removidos** e, se nada disso mudou mas o texto sim, "o
+texto da página mudou". A primeira leitura vira a base (não é "mudança"). Falha numa página não
+derruba as outras e a última leitura boa é mantida.
+
+- **A página é conteúdo de terceiros**: nada vai para IA; o HTML vira texto puro, com tamanho limitado,
+  e a tela o mostra como texto.
+- **A busca se protege**: só https (http só para `127.0.0.1`/`localhost`, em teste); recusa endereço
+  interno ou reservado (inclusive `169.254.169.254` e `localhost` em https), usuário:senha na URL e
+  tipo que não é HTML; segue até 3 redirecionamentos e **valida cada um** (redirecionar para rede
+  interna ou `file:` é recusado); limite de 1,5 MB e 15 s por página.
+- **A URL não sai**: a tela, o log e a auditoria mostram só o host (a URL pode ter token).
+- **Limites**: páginas que montam o preço por JavaScript não aparecem (lê o HTML que o servidor
+  devolve); preço é qualquer "R$ x" no texto, então um frete ou parcela também conta.
+
 ## Regras que não mudam
 
 - E-mail e WhatsApp são conteúdo de terceiros: a triagem é por regras, sem IA.

@@ -6,6 +6,7 @@
 // Uso: node servicos_falsos.js <porta> <estado.json> <log.txt>
 //   estado: { woo: 200|500|401, cameras: [true,false,...] | null (=derrubado, 503),
 //             make: 200, bling: 401, meta: 200|400 (resposta do envio de WhatsApp),
+//             concorrentes: { <id>: { html, status, tipo, location, gigante } } (páginas em /concorrente/<id>),
 //             llm: 200|500|401|402 (API de mensagens da Anthropic), llm_texto: "texto devolvido" }
 const http = require('http');
 const fs = require('fs');
@@ -41,6 +42,14 @@ http.createServer((req, res) => {
       json(res, 200, { id: 'msg_falsa', type: 'message', role: 'assistant', content: [{ type: 'text', text: e.llm_texto === undefined ? 'Olá! Recebi a sua mensagem.' : e.llm_texto }], stop_reason: 'end_turn' });
     });
     return;
+  }
+  // Páginas de "concorrentes": GET /concorrente/<id>, descritas no estado.
+  if (req.method === 'GET' && /^\/concorrente\/[^/]+$/.test(u.pathname)) {
+    const c = (e.concorrentes || {})[u.pathname.split('/')[2]];
+    if (!c) return json(res, 404, {});
+    if (c.location) { res.writeHead(c.status || 302, { Location: c.location }); return res.end(); }
+    res.writeHead(c.status || 200, { 'Content-Type': c.tipo || 'text/html; charset=utf-8' });
+    return res.end(c.gigante ? '<html><body>' + 'x'.repeat(1700000) + '</body></html>' : (c.html || ''));
   }
   if (u.pathname === '/wp-json/wc/v3/products') return json(res, e.woo, e.woo === 200 ? [] : { message: 'erro de teste' });
   if (u.pathname === '/wp-json/wc/v3/orders') {

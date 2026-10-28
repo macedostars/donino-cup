@@ -157,6 +157,8 @@ rodar "Livro de lançamentos e fechamento mensal" tests/agentes_fechamento_test.
 rodar "Fechamento mensal na Central" tests/agentes_fechamento_tela_test.sh
 rodar "Analisador de ganchos e funil" tests/agentes_funil_test.sh
 rodar "Ganchos e funil na Central" tests/agentes_funil_tela_test.sh
+rodar "Radar de concorrentes" tests/agentes_radar_test.sh
+rodar "Radar de concorrentes na Central" tests/agentes_radar_tela_test.sh
 
 echo ""
 echo "================= RESUMO ================="
