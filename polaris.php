@@ -6768,8 +6768,12 @@ if (($body['acao'] ?? '') === 'meu_extrato') {
         ];
     }
 
+    $saldoExtratoUsd = round((float) polaris_saldo_extra_de($deQuem), 4);
+    // O saldo em real vai calculado aqui, como em mart_catalogo: a cotação
+    // mora num lugar só. Quem a copiava na tela corria o risco de divergir.
     $saida = ['ok' => true, 'usuario_id' => $deQuem, 'linhas' => $resp,
-              'saldo_usd' => round((float) polaris_saldo_extra_de($deQuem), 4)];
+              'saldo_usd' => $saldoExtratoUsd,
+              'saldo_brl' => round($saldoExtratoUsd * COTACAO_USD_BRL, 2)];
 
     // A conferência de integridade é cara (lê o livro inteiro), então só
     // roda a pedido. A tela do admin pede; a do cliente, não.

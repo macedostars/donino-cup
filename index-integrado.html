@@ -352,6 +352,7 @@ const TELAS_DO_PAINEL = {
   leadsview:             ["",         "Leads capturados"],
   meuperfil:             ["",         "Meu Perfil"],
   meuscontatos:          ["",         "Meus Contatos"],
+  extrato:               ["Saldo",    "Extrato"],
   recompensas:           ["Saldo",    "Recompensas"],
   cobrancas:             ["Negócio",  "Cobranças (Mercado Pago)"],
   monitoramento:         ["Negócio",  "Central de Monitoramento"],
@@ -7148,6 +7149,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
     { grupo: "comunidade", Icon: IconMultiusuario, nome: "Amigos", detalhe: "Pedidos recebidos e enviados, e gente nova pra adicionar", acao: () => setVista("amigos"), acaoLabel: "Ver amigos" },
     { grupo: "comunidade", Icon: IconChatPrivado, nome: "Chat privado", detalhe: "Conversa direta com cada amigo, separada do chat com o Polaris", acao: () => setVista("chatprivado"), acaoLabel: "Ver chat" },
     { grupo: "comunidade", Icon: IconSino, nome: "Notificações da comunidade", detalhe: "Pedido de amizade, curtida, comentário e mensagem nova — tudo num só lugar", acao: () => setVista("notificacoessociais"), acaoLabel: "Ver notificações" },
+    { grupo: "saldo", Icon: IconFinanceiro, nome: "Extrato", detalhe: "Onde foi seu dinheiro: entradas, saídas e custos, com o saldo depois de cada linha", acao: () => setVista("extrato"), acaoLabel: "Abrir" },
     { grupo: "saldo", Icon: IconFinanceiro, nome: "Recompensas", detalhe: "Seus pontos, seu código de indicação e o resgate por saldo extra", acao: () => setVista("recompensas"), acaoLabel: "Abrir" },
     { grupo: "operacao", Icon: IconFinanceiro, nome: "Minha tarefa", detalhe: "Inicia, pausa e conclui a tarefa que você está fazendo agora", acao: () => setVista("minhatarefa"), acaoLabel: "Abrir" },
     { grupo: "nucleo", Icon: IconMultiusuario, nome: "Sobre mim", detalhe: "Opcional e privado — só você e o seu Polaris veem isso, ninguém mais", acao: abrirSobreMim, acaoLabel: "Editar" },
@@ -7986,6 +7988,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
         {vista === "play" && <PlayView T={T} token={token} />}
         {vista === "acervo" && <AcervoView T={T} token={token} />}
         {vista === "monitoramento" && <MonitoramentoView T={T} token={token} />}
+        {vista === "extrato" && <ExtratoView T={T} token={token} />}
         {vista === "recompensas" && <RecompensasView T={T} token={token} souAdmin={souAdmin} />}
         {vista === "cobrancas" && <CobrancasView T={T} token={token} />}
         {vista === "aparencia" && <AparenciaView T={T} tema={tema} modo={modo} setTema={setTema} setModo={setModo} />}
@@ -11535,6 +11538,87 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
 // eu NÃO a repito aqui como número fixo: o valor vem calculado do
 // servidor a cada resgate. Duplicar a regra na tela é como ela e o
 // servidor passam a discordar sem ninguém perceber.
+// --- Extrato (app): "onde foi meu dinheiro" ---
+// meu_extrato devolve o livro-caixa da pessoa (ENTRADA, SAIDA e CUSTO) com o
+// saldo depois de cada linha, e nenhuma tela o mostrava. O custo de IA e a
+// recarga pendente NÃO mexem no saldo, e a tela diz isso em vez de mostrar um
+// "saldo depois" que não existe.
+function textoSaldoDepois(l) {
+  if (l && l.afeta_saldo && l.saldo_depois_usd != null) return "saldo depois US$ " + Number(l.saldo_depois_usd).toFixed(2);
+  if (l && l.status === "PENDENTE") return "ainda não entrou no saldo";
+  return "não mexeu no saldo";
+}
+function sinalDoLancamento(tipo) { return tipo === "ENTRADA" ? "+" : "−"; }
+const ROTULO_LANCAMENTO = { ENTRADA: "Entrada", SAIDA: "Saída", CUSTO: "Custo de IA" };
+function ExtratoView({ T, token }) {
+  const [filtro, setFiltro] = useState("TUDO");
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+
+  const carregar = async (f) => {
+    setErro("");
+    try {
+      const corpo = { acao: "meu_extrato", limite: 100 };
+      if (f !== "TUDO") corpo.apenas = f;
+      const resp = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify(corpo),
+      });
+      const data = await polarisJson(resp);
+      if (data.ok) setDados(data);
+      else { setDados(null); setErro(data.erro || data.error || "Não consegui abrir o extrato."); }
+    } catch (e) {
+      setDados(null);
+      setErro(e && e.message ? e.message : "Falha ao falar com o servidor.");
+    }
+  };
+  useEffect(() => { carregar(filtro); }, [token, filtro]);
+
+  const filtros = [["TUDO", "Tudo"], ["ENTRADA", "Entradas"], ["SAIDA", "Saídas"], ["CUSTO", "Custos"]];
+  const cor = (tipo) => (tipo === "ENTRADA" ? T.successDot : tipo === "SAIDA" ? T.error : T.muted);
+  return (
+    <div>
+      <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.lg, padding: "14px 16px", marginBottom: T.esp.md }}>
+        <div style={{ fontSize: T.tam.xs, color: T.muted, letterSpacing: "0.12em", textTransform: "uppercase" }}>Saldo Polaris Bank</div>
+        <div className="polaris-titulo-premium" style={{ fontSize: T.tam.xl, fontVariantNumeric: "tabular-nums", lineHeight: 1.15, color: T.text }}>{dados ? "US$ " + Number(dados.saldo_usd).toFixed(2) : "—"}</div>
+        <div style={{ fontSize: T.tam.xs, color: T.muted }}>{dados ? "cerca de R$ " + Number(dados.saldo_brl).toFixed(2) : ""}</div>
+      </div>
+      <div role="group" aria-label="Filtrar lançamentos" style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", marginBottom: T.esp.md }}>
+        {filtros.map(([k, nome]) => (
+          <button key={k} onClick={() => setFiltro(k)} aria-pressed={filtro === k} style={{ background: "none", border: `1px solid ${filtro === k ? T.accent : T.border2}`, borderRadius: T.raio.pill, padding: "5px 13px", color: filtro === k ? T.accentTexto : T.muted, fontSize: T.tam.sm, cursor: "pointer" }}>{nome}</button>
+        ))}
+      </div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.sm, marginBottom: T.esp.md }}>{erro}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "12px 0" }}>Carregando…</div>}
+      {dados && dados.linhas.length === 0 && (
+        <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "14px 0", lineHeight: 1.6 }}>
+          {filtro === "TUDO" ? "Nenhum lançamento ainda. Quando você recarregar saldo ou comprar no Mart, cada movimento aparece aqui." : "Nada neste filtro. Troque para ver os outros lançamentos."}
+        </div>
+      )}
+      {dados && dados.linhas.map((l) => (
+        <div key={l.id} style={{ background: T.panelAlt, border: `1px solid ${T.borderSoft}`, borderRadius: T.raio.md, padding: "10px 12px", marginBottom: T.esp.sm }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: T.esp.sm }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: T.tam.xs, color: cor(l.tipo) }}>{ROTULO_LANCAMENTO[l.tipo] || l.tipo}{l.status === "PENDENTE" ? " · pendente" : ""}</div>
+              <div style={{ fontSize: T.tam.sm, color: T.text, overflowWrap: "anywhere" }}>{l.descricao}</div>
+            </div>
+            <div style={{ textAlign: "right", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
+              <div style={{ fontSize: T.tam.sm, fontWeight: 600, color: cor(l.tipo) }}>{sinalDoLancamento(l.tipo)}US$ {Number(l.valor_usd).toFixed(2)}</div>
+              <div style={{ fontSize: T.tam.xs, color: T.muted }}>{sinalDoLancamento(l.tipo)}R$ {Number(l.valor_brl).toFixed(2)}</div>
+            </div>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, flexWrap: "wrap", marginTop: T.esp.xs, fontSize: T.tam.xs, color: T.muted }}>
+            <span className="polaris-mono">{l.ts ? new Date(l.ts * 1000).toLocaleString("pt-BR") : l.criado_em}{l.referencia ? " · " + l.referencia : ""}</span>
+            <span>{textoSaldoDepois(l)}</span>
+          </div>
+        </div>
+      ))}
+      {dados && dados.linhas.length > 0 && <div style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.6, marginTop: T.esp.md }}>Cada lançamento fica encadeado ao anterior por um selo. Se alguém mexer num lançamento antigo, a conferência do administrador acusa a linha.</div>}
+    </div>
+  );
+}
+
 function RecompensasView({ T, token, souAdmin }) {
   const [saldo, setSaldo] = useState(null);
   const [codigo, setCodigo] = useState(null);
