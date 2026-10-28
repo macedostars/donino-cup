@@ -67,3 +67,8 @@ chamada_token_agora
 #                           confirmação.)
 #     mart_salvar_produto-> o cadastro de produto, no painel do admin
 #                           (ganhou tela na Central: Mart · Catálogo).
+# agentes_registrar_execucao: quem chama é o EXECUTOR do agente (cron/worker,
+# com token de Master) para dizer "rodei, deu isto". Sem tela de propósito:
+# um botão no painel para registrar execução à mão falsificaria o histórico.
+# O painel de Agentes só LÊ o resultado (última execução e log).
+agentes_registrar_execucao

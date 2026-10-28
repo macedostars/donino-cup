@@ -1234,6 +1234,11 @@ $ACOES_NIVEL_MINIMO = [
     'ver_alertas_seguranca' => 'master',
     'moderacao_listar' => 'master',
     'moderacao_decidir' => 'master',
+    'agentes_listar' => 'master',
+    'agentes_salvar' => 'master',
+    'agentes_status' => 'master',
+    'agentes_log' => 'master',
+    'agentes_registrar_execucao' => 'master',
 ];
 // Guarda o padrão do código separado, ANTES de aplicar as reclassificações
 // da tela — a tela mostra "padrão" e "atual" lado a lado, e a validação de
@@ -9573,6 +9578,244 @@ if ($acaoSolicitada === 'denunciar_conteudo') {
 // Nos dois casos TODAS as denúncias pendentes sobre o mesmo alvo se
 // encerram juntas (senão a fila guardava denúncia de coisa que não existe
 // mais), e a decisão, o motivo e quem decidiu ficam na auditoria.
+// ============================================================
+// AGENTES — registro dos agentes PROATIVOS (rodam sozinhos) e SOB DEMANDA
+// (por voz ou comando), por departamento.
+// ============================================================
+// Este é o registro: o que existe, de que departamento, como é disparado,
+// em que estado está e o que fez por último. Quem EXECUTA cada agente vem
+// nas etapas seguintes; até lá o agente fica "planejado" e o painel diz isso
+// em vez de mostrar "ativo" para algo que não roda. O catálogo abaixo é do
+// código (nome, departamento, tipo, gatilho inicial, se já tem executor); o
+// que muda em operação (status, última execução, log, gatilho ajustado)
+// mora em agentes.json.
+if (!defined('AGENTES_FILE')) define('AGENTES_FILE', POLARIS_SECRETS_DIR . '/agentes.json');
+const AGENTES_DEPARTAMENTOS = [
+    'marketing' => 'Marketing', 'conteudo' => 'Conteúdo', 'financeiro' => 'Financeiro',
+    'vendas' => 'Vendas', 'comunicacao' => 'Comunicação', 'producao' => 'Produção/Técnica',
+];
+const AGENTES_TIPOS = ['proativo', 'sob_demanda'];
+const AGENTES_GATILHOS = ['intervalo', 'evento', 'diario', 'voz'];
+const AGENTES_STATUS = ['planejado', 'ativo', 'pausado', 'erro'];
+const AGENTES_LOG_MAX = 50;
+// Ids dos agentes que já têm executor de verdade. Cada etapa de entrega
+// acrescenta o seu aqui; quem não está na lista fica "planejado".
+const AGENTES_COM_EXECUTOR = [];
+function polaris_agentes_catalogo() {
+    $a = function ($id, $nome, $dep, $tipo, $gatilho, $desc, $aprov = 'externas') {
+        return ['id' => $id, 'nome' => $nome, 'departamento' => $dep, 'tipo' => $tipo, 'gatilho' => $gatilho,
+                'descricao' => $desc, 'aprovacao' => $aprov, 'implementado' => in_array($id, AGENTES_COM_EXECUTOR, true)];
+    };
+    return [
+        $a('email-triagem', 'Agente de e-mail', 'comunicacao', 'proativo', ['tipo' => 'intervalo', 'intervalo_min' => 15],
+            'Triagem da caixa de entrada em financeiro, clientes, fornecedores, B2G/licitações, marketplaces, pessoal e spam.'),
+        $a('whatsapp-triagem', 'Agente de WhatsApp', 'comunicacao', 'proativo', ['tipo' => 'intervalo', 'intervalo_min' => 5],
+            'Lê, classifica e prepara a resposta das mensagens. Não envia sozinho.', 'sempre'),
+        $a('briefing-agenda', 'Briefing de agenda', 'comunicacao', 'proativo', ['tipo' => 'intervalo', 'intervalo_min' => 15],
+            'Resumo do próximo compromisso, com o contexto que importa.', 'nenhuma'),
+        $a('piloto-do-dia', 'Piloto do dia', 'producao', 'proativo', ['tipo' => 'diario', 'hora' => '08:00'],
+            'Resumo diário de pendências, pedidos, produção, estoque e prazos.', 'nenhuma'),
+        $a('vigia-servicos', 'Vigia de serviços', 'producao', 'proativo', ['tipo' => 'intervalo', 'intervalo_min' => 5],
+            'Monitora Make.com, Bling, a loja WooCommerce e as câmeras/CFTV e alerta quando algo cair.', 'nenhuma'),
+        $a('pos-reuniao', 'Pós-reunião/ligação', 'comunicacao', 'proativo', ['tipo' => 'intervalo', 'intervalo_min' => 240],
+            'Gera as tarefas e o registro do que foi combinado.'),
+        $a('rascunho-estilo', 'Rascunho de resposta no meu estilo', 'comunicacao', 'sob_demanda', ['tipo' => 'voz', 'frase' => 'responde no meu estilo'],
+            'Aprende com mensagens reais e gera o texto. NUNCA envia sozinho: sempre aguarda aprovação.', 'sempre'),
+        $a('arquivador-comprovantes', 'Arquivador de comprovantes', 'financeiro', 'sob_demanda', ['tipo' => 'voz', 'frase' => 'arquiva os comprovantes'],
+            'Pega os PDFs da caixa de entrada e arquiva nas pastas do financeiro.'),
+        $a('fechamento-mensal', 'Fechamento mensal', 'financeiro', 'sob_demanda', ['tipo' => 'voz', 'frase' => 'fecha o mês'],
+            'Consolida pagamentos por peça, custos e vendas.', 'nenhuma'),
+        $a('radar-concorrentes', 'Radar de concorrentes', 'marketing', 'sob_demanda', ['tipo' => 'voz', 'frase' => 'radar de concorrentes'],
+            'Acompanha os concorrentes e traz o que mudou.', 'nenhuma'),
+        $a('analisador-funil', 'Analisador de ganchos e funil', 'conteudo', 'sob_demanda', ['tipo' => 'voz', 'frase' => 'analisa o funil'],
+            'O que segura o público nos primeiros segundos e onde o funil perde gente.', 'nenhuma'),
+    ];
+}
+// Valida e normaliza um gatilho. Devolve [gatilho, erro].
+function polaris_agentes_validar_gatilho($g) {
+    if (!is_array($g) || !in_array($g['tipo'] ?? '', AGENTES_GATILHOS, true)) {
+        return [null, 'Gatilho inválido: use intervalo, evento, diário ou voz.'];
+    }
+    $t = $g['tipo'];
+    if ($t === 'intervalo') {
+        $m = (int) ($g['intervalo_min'] ?? 0);
+        if ($m < 1 || $m > 1440) return [null, 'O intervalo tem que ficar entre 1 e 1440 minutos.'];
+        return [['tipo' => 'intervalo', 'intervalo_min' => $m], null];
+    }
+    if ($t === 'diario') {
+        $h = (string) ($g['hora'] ?? '');
+        if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $h)) return [null, 'A hora do gatilho diário tem que ser HH:MM.'];
+        return [['tipo' => 'diario', 'hora' => $h], null];
+    }
+    $txt = trim((string) ($g[$t === 'evento' ? 'evento' : 'frase'] ?? ''));
+    if ($t === 'evento' && $txt === '') return [null, 'Diga qual evento dispara o agente.'];
+    if (mb_strlen($txt) > 80) return [null, 'O texto do gatilho passa de 80 caracteres.'];
+    return [$t === 'evento' ? ['tipo' => 'evento', 'evento' => $txt] : ['tipo' => 'voz', 'frase' => $txt], null];
+}
+// Lê o registro. Cadastra o que falta do catálogo e sincroniza só o que é do
+// código (se tem executor). Devolve a lista indexada por id.
+function polaris_agentes_carregar() {
+    $catalogo = polaris_agentes_catalogo();
+    [, $todos] = polaris_json_transacao(AGENTES_FILE, function ($atual) use ($catalogo) {
+        $atual = is_array($atual) ? $atual : [];
+        $mudou = false;
+        foreach ($catalogo as $c) {
+            $id = $c['id'];
+            if (!isset($atual[$id])) {
+                $atual[$id] = $c + ['status' => $c['implementado'] ? 'pausado' : 'planejado', 'ultima_execucao' => null, 'log' => [],
+                                    'do_catalogo' => true, 'criado_em' => date('c'), 'atualizado_em' => date('c')];
+                $mudou = true;
+            } elseif (($atual[$id]['implementado'] ?? false) !== $c['implementado']) {
+                $atual[$id]['implementado'] = $c['implementado'];
+                if ($c['implementado'] && ($atual[$id]['status'] ?? '') === 'planejado') $atual[$id]['status'] = 'pausado';
+                if (!$c['implementado']) $atual[$id]['status'] = 'planejado';
+                $mudou = true;
+            }
+        }
+        return [$mudou ? $atual : null, $atual];
+    }, []);
+    return is_array($todos) ? $todos : [];
+}
+function polaris_agentes_publico($a) {
+    unset($a['log']);
+    return $a;
+}
+// Registra o resultado de uma execução. É o que cada executor chama ao
+// terminar. Devolve [ok, erro].
+function polaris_agente_registrar_execucao($id, $resultado, $resumo) {
+    polaris_agentes_carregar();
+    $erro = null;
+    polaris_json_transacao(AGENTES_FILE, function ($todos) use ($id, $resultado, $resumo, &$erro) {
+        if (!isset($todos[$id])) { $erro = 'Agente não encontrado.'; return [null, null]; }
+        $agora = date('c');
+        $todos[$id]['ultima_execucao'] = ['em' => $agora, 'resultado' => $resultado, 'resumo' => $resumo];
+        $todos[$id]['log'][] = ['em' => $agora, 'nivel' => $resultado === 'ok' ? 'info' : 'erro', 'texto' => $resumo];
+        $todos[$id]['log'] = array_slice($todos[$id]['log'], -AGENTES_LOG_MAX);
+        if ($resultado === 'erro') $todos[$id]['status'] = 'erro';
+        elseif (($todos[$id]['status'] ?? '') === 'erro') $todos[$id]['status'] = 'ativo';
+        $todos[$id]['atualizado_em'] = $agora;
+        return [$todos, null];
+    }, null);
+    return [$erro === null, $erro];
+}
+
+if ($acaoSolicitada === 'agentes_listar') {
+    $todos = polaris_agentes_carregar();
+    $deps = [];
+    foreach (AGENTES_DEPARTAMENTOS as $chave => $nome) {
+        $deps[$chave] = ['chave' => $chave, 'nome' => $nome, 'total' => 0, 'ativos' => 0, 'proativos' => 0, 'sob_demanda' => 0, 'planejados' => 0, 'com_erro' => 0];
+    }
+    $resumo = ['total' => 0, 'ativos' => 0, 'planejados' => 0, 'com_erro' => 0];
+    foreach ($todos as $a) {
+        $d = $a['departamento'] ?? '';
+        if (!isset($deps[$d])) continue;
+        $deps[$d]['total']++; $resumo['total']++;
+        $deps[$d][$a['tipo'] === 'proativo' ? 'proativos' : 'sob_demanda']++;
+        if ($a['status'] === 'ativo') { $deps[$d]['ativos']++; $resumo['ativos']++; }
+        if ($a['status'] === 'planejado') { $deps[$d]['planejados']++; $resumo['planejados']++; }
+        if ($a['status'] === 'erro') { $deps[$d]['com_erro']++; $resumo['com_erro']++; }
+    }
+    echo json_encode(['ok' => true, 'agentes' => array_values(array_map('polaris_agentes_publico', $todos)),
+                      'departamentos' => array_values($deps), 'resumo' => $resumo]);
+    exit;
+}
+
+if ($acaoSolicitada === 'agentes_salvar') {
+    $id = trim((string) ($body['id'] ?? ''));
+    $nome = trim((string) ($body['nome'] ?? ''));
+    $dep = (string) ($body['departamento'] ?? '');
+    $tipo = (string) ($body['tipo'] ?? '');
+    $descricao = trim((string) ($body['descricao'] ?? ''));
+    if (!preg_match('/^[a-z0-9][a-z0-9-]{1,39}$/', $id)) {
+        echo json_encode(['ok' => false, 'erro' => 'O id do agente usa letras minúsculas, números e hífen (2 a 40 caracteres).']); exit;
+    }
+    if ($nome === '' || mb_strlen($nome) > 80) {
+        echo json_encode(['ok' => false, 'erro' => 'Dê um nome ao agente (até 80 caracteres).']); exit;
+    }
+    if (!isset(AGENTES_DEPARTAMENTOS[$dep])) {
+        echo json_encode(['ok' => false, 'erro' => 'Departamento inválido.']); exit;
+    }
+    if (!in_array($tipo, AGENTES_TIPOS, true)) {
+        echo json_encode(['ok' => false, 'erro' => "Tipo tem que ser 'proativo' ou 'sob_demanda'."]); exit;
+    }
+    [$gatilho, $erroGatilho] = polaris_agentes_validar_gatilho($body['gatilho'] ?? null);
+    if ($erroGatilho !== null) { echo json_encode(['ok' => false, 'erro' => $erroGatilho]); exit; }
+    if (mb_strlen($descricao) > 300) {
+        echo json_encode(['ok' => false, 'erro' => 'A descrição passa de 300 caracteres.']); exit;
+    }
+    // Proativo roda sozinho: gatilho de voz não faz sentido. Sob demanda é o contrário.
+    if (($tipo === 'proativo') === ($gatilho['tipo'] === 'voz')) {
+        echo json_encode(['ok' => false, 'erro' => $tipo === 'proativo' ? 'Agente proativo roda sozinho: use intervalo, diário ou evento.' : 'Agente sob demanda é chamado por voz ou comando: use o gatilho de voz.']); exit;
+    }
+    polaris_agentes_carregar();
+    $erro = null;
+    polaris_json_transacao(AGENTES_FILE, function ($todos) use ($id, $nome, $dep, $tipo, $gatilho, $descricao, &$erro) {
+        $agora = date('c');
+        if (isset($todos[$id])) {
+            // O que é do código (executor, aprovação, origem) não se edita por aqui.
+            $todos[$id] = array_merge($todos[$id], ['nome' => $nome, 'departamento' => $dep, 'tipo' => $tipo, 'gatilho' => $gatilho,
+                                                    'descricao' => $descricao, 'atualizado_em' => $agora]);
+        } else {
+            $todos[$id] = ['id' => $id, 'nome' => $nome, 'departamento' => $dep, 'tipo' => $tipo, 'gatilho' => $gatilho, 'descricao' => $descricao,
+                           'aprovacao' => 'externas', 'implementado' => false, 'status' => 'planejado', 'ultima_execucao' => null, 'log' => [],
+                           'do_catalogo' => false, 'criado_em' => $agora, 'atualizado_em' => $agora];
+        }
+        return [$todos, null];
+    }, null);
+    polaris_registrar_auditoria($currentUserSlug, 'agentes_salvar', "agente {$id} ({$dep}, {$tipo})");
+    echo json_encode(['ok' => true, 'id' => $id]);
+    exit;
+}
+
+if ($acaoSolicitada === 'agentes_status') {
+    $id = trim((string) ($body['id'] ?? ''));
+    $novo = (string) ($body['status'] ?? '');
+    if (!in_array($novo, ['ativo', 'pausado'], true)) {
+        echo json_encode(['ok' => false, 'erro' => "Status tem que ser 'ativo' ou 'pausado'."]); exit;
+    }
+    polaris_agentes_carregar();
+    $erro = null; $anterior = null;
+    polaris_json_transacao(AGENTES_FILE, function ($todos) use ($id, $novo, &$erro, &$anterior) {
+        if (!isset($todos[$id])) { $erro = 'Agente não encontrado.'; return [null, null]; }
+        if (empty($todos[$id]['implementado'])) {
+            $erro = 'Este agente ainda não tem executor: fica como planejado até o executor existir.'; return [null, null];
+        }
+        $anterior = $todos[$id]['status'];
+        $todos[$id]['status'] = $novo;
+        $todos[$id]['atualizado_em'] = date('c');
+        $todos[$id]['log'][] = ['em' => date('c'), 'nivel' => 'info', 'texto' => "status: {$anterior} → {$novo}"];
+        $todos[$id]['log'] = array_slice($todos[$id]['log'], -AGENTES_LOG_MAX);
+        return [$todos, null];
+    }, null);
+    if ($erro !== null) { echo json_encode(['ok' => false, 'erro' => $erro]); exit; }
+    polaris_registrar_auditoria($currentUserSlug, 'agentes_status', "agente {$id}: {$anterior} → {$novo}");
+    echo json_encode(['ok' => true, 'id' => $id, 'status' => $novo]);
+    exit;
+}
+
+if ($acaoSolicitada === 'agentes_log') {
+    $id = trim((string) ($body['id'] ?? ''));
+    $limite = max(1, min(AGENTES_LOG_MAX, (int) ($body['limite'] ?? 20)));
+    $todos = polaris_agentes_carregar();
+    if (!isset($todos[$id])) { echo json_encode(['ok' => false, 'erro' => 'Agente não encontrado.']); exit; }
+    echo json_encode(['ok' => true, 'id' => $id, 'log' => array_reverse(array_slice($todos[$id]['log'] ?? [], -$limite))]);
+    exit;
+}
+
+if ($acaoSolicitada === 'agentes_registrar_execucao') {
+    $id = trim((string) ($body['id'] ?? ''));
+    $resultado = (string) ($body['resultado'] ?? '');
+    $resumo = trim((string) ($body['resumo'] ?? ''));
+    if (!in_array($resultado, ['ok', 'erro'], true) || $resumo === '' || mb_strlen($resumo) > 300) {
+        echo json_encode(['ok' => false, 'erro' => "Informe resultado ('ok' ou 'erro') e um resumo de até 300 caracteres."]); exit;
+    }
+    [$ok, $erro] = polaris_agente_registrar_execucao($id, $resultado, $resumo);
+    if (!$ok) { echo json_encode(['ok' => false, 'erro' => $erro]); exit; }
+    polaris_registrar_auditoria($currentUserSlug, 'agentes_registrar_execucao', "agente {$id}: {$resultado}");
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
 if ($acaoSolicitada === 'moderacao_listar') {
     $statusModeracao = $body['status'] ?? 'pendente';
     if (!in_array($statusModeracao, ['pendente', 'analisada', 'todas'], true)) $statusModeracao = 'pendente';
