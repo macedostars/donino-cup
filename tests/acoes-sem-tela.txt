@@ -68,6 +68,7 @@ ver_steam_perfil
 #                           saldo da pessoa no topo.
 #     mart_comprar       -> o botão "Pagar com Saldo Polaris Bank", que
 #                           precisa de confirmação explícita: é dinheiro.
+#                           (Ganhou tela no app: Polaris Mart, com o passo de
+#                           confirmação.)
 #     mart_salvar_produto-> o cadastro de produto, no painel do admin
 #                           (ganhou tela na Central: Mart · Catálogo).
-mart_comprar
