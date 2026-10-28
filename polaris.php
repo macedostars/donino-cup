@@ -4920,6 +4920,36 @@ function polaris_google_sheets_token() {
     return $dados['access_token'] ?? null;
 }
 
+// --- Validação do que vai no caminho da API do Google Sheets ---
+// ler_planilha e escrever_planilha montavam a URL assim:
+//   .../spreadsheets/{sheet_id}/values/{intervalo}
+// com os dois pedaços vindos de fora e sem conferência. O cURL normaliza
+// "../" no caminho, então um intervalo como "../../OUTRO_ID/values/A1"
+// virava uma chamada a OUTRA planilha — e como toda pessoa compartilha a sua
+// com a MESMA conta de serviço, essa conta alcança a planilha de todo mundo.
+// Basta saber o ID de uma planilha alheia para lê-la ou sobrescrevê-la.
+// Aqui os dois são conferidos contra o formato real antes de qualquer
+// chamada de rede, e o intervalo vai codificado.
+function polaris_planilha_id_valido($id) {
+    return is_string($id) && preg_match('/^[A-Za-z0-9_-]{20,100}$/', $id) === 1;
+}
+function polaris_planilha_intervalo_valido($intervalo) {
+    // Notação A1, com nome de aba opcional: "A1", "A1:Z100", "B:B", "Estoque!A1:C9".
+    return is_string($intervalo) && strlen($intervalo) <= 60
+        && preg_match('/^(?:[A-Za-z0-9_ ]{1,40}!)?[A-Za-z]{1,3}[0-9]{0,7}(?::[A-Za-z]{1,3}[0-9]{0,7})?$/', $intervalo) === 1;
+}
+function polaris_planilha_valores_validos($valores) {
+    if (!is_array($valores) || count($valores) < 1 || count($valores) > 1000) return false;
+    foreach ($valores as $linha) {
+        if (!is_array($linha) || count($linha) > 50) return false;
+        foreach ($linha as $celula) {
+            if (!(is_string($celula) || is_int($celula) || is_float($celula) || is_bool($celula) || $celula === null)) return false;
+            if (is_string($celula) && strlen($celula) > 2000) return false;
+        }
+    }
+    return true;
+}
+
 if (($body['acao'] ?? '') === 'ler_planilha') {
     $todosConectores = polaris_ler_conectores_pessoais();
     $sheetId = $todosConectores[$currentUserSlug]['google_sheets']['sheet_id'] ?? null;
@@ -4927,13 +4957,21 @@ if (($body['acao'] ?? '') === 'ler_planilha') {
         echo json_encode(['ok' => false, 'erro' => 'Você ainda não conectou uma planilha. Adicione o ID dela no conector "Google Sheets".']);
         exit;
     }
+    $intervalo = $body['intervalo'] ?? 'A1:Z100';
+    if (!polaris_planilha_id_valido($sheetId)) {
+        echo json_encode(['ok' => false, 'erro' => 'O ID da planilha no conector não parece válido. Copie de novo o ID da URL do Google Sheets.']);
+        exit;
+    }
+    if (!polaris_planilha_intervalo_valido($intervalo)) {
+        echo json_encode(['ok' => false, 'erro' => 'Intervalo inválido. Use o formato A1:Z100 (ou Aba!A1:C9).']);
+        exit;
+    }
     $tokenGoogle = polaris_google_sheets_token();
     if (!$tokenGoogle) {
         echo json_encode(['ok' => false, 'erro' => 'A conta de serviço do Google Sheets ainda não foi configurada pelo admin.']);
         exit;
     }
-    $intervalo = $body['intervalo'] ?? 'A1:Z100';
-    $ch = curl_init("https://sheets.googleapis.com/v4/spreadsheets/{$sheetId}/values/{$intervalo}");
+    $ch = curl_init('https://sheets.googleapis.com/v4/spreadsheets/' . rawurlencode($sheetId) . '/values/' . rawurlencode($intervalo));
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $tokenGoogle],
@@ -4956,14 +4994,26 @@ if (($body['acao'] ?? '') === 'escrever_planilha') {
         echo json_encode(['ok' => false, 'erro' => 'Você ainda não conectou uma planilha.']);
         exit;
     }
+    $intervalo = $body['intervalo'] ?? 'A1';
+    $valores = $body['valores'] ?? [[]];
+    if (!polaris_planilha_id_valido($sheetId)) {
+        echo json_encode(['ok' => false, 'erro' => 'O ID da planilha no conector não parece válido. Copie de novo o ID da URL do Google Sheets.']);
+        exit;
+    }
+    if (!polaris_planilha_intervalo_valido($intervalo)) {
+        echo json_encode(['ok' => false, 'erro' => 'Intervalo inválido. Use o formato A1 ou A1:C9 (ou Aba!A1).']);
+        exit;
+    }
+    if (!polaris_planilha_valores_validos($valores)) {
+        echo json_encode(['ok' => false, 'erro' => 'Valores inválidos: mande uma lista de linhas, cada uma com até 50 células de texto ou número.']);
+        exit;
+    }
     $tokenGoogle = polaris_google_sheets_token();
     if (!$tokenGoogle) {
         echo json_encode(['ok' => false, 'erro' => 'A conta de serviço do Google Sheets ainda não foi configurada pelo admin.']);
         exit;
     }
-    $intervalo = $body['intervalo'] ?? 'A1';
-    $valores = $body['valores'] ?? [[]];
-    $ch = curl_init("https://sheets.googleapis.com/v4/spreadsheets/{$sheetId}/values/{$intervalo}?valueInputOption=USER_ENTERED");
+    $ch = curl_init('https://sheets.googleapis.com/v4/spreadsheets/' . rawurlencode($sheetId) . '/values/' . rawurlencode($intervalo) . '?valueInputOption=USER_ENTERED');
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => 'PUT',
         CURLOPT_POSTFIELDS => json_encode(['values' => $valores]),
