@@ -1537,7 +1537,9 @@ function polaris_stars_polaris_token() {
         CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode([
             'email' => STARS_POLARIS_SERVICE_EMAIL,
-            'senha' => STARS_POLARIS_SERVICE_SENHA,
+            // O VMS lê 'password' (AuthController::login). Com 'senha' o login
+            // dava 422 e a sincronização nunca autenticava.
+            'password' => STARS_POLARIS_SERVICE_SENHA,
         ]),
         CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
         CURLOPT_TIMEOUT => 8,
