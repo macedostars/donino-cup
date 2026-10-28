@@ -5,15 +5,18 @@
 // NÃO é o Gmail: prova o cliente contra o protocolo, não contra o provedor.
 //
 // Uso: node imap_falso.js <porta> <mensagens.json> <log.txt>
+// mensagens.json: uma lista (= INBOX) ou { "INBOX": [...], "[Gmail]/Sent Mail": [...] }.
 const net = require('net');
 const fs = require('fs');
 const [porta, arqMsgs, arqLog] = process.argv.slice(2);
 const USER = 'caixa@exemplo.com', PASS = 'senhadeapp';
-const msgs = JSON.parse(fs.readFileSync(arqMsgs, 'utf8'));
+const lido = JSON.parse(fs.readFileSync(arqMsgs, 'utf8'));
+const pastas = Array.isArray(lido) ? { INBOX: lido } : lido;
 const log = (l) => fs.appendFileSync(arqLog, l.split(PASS).join('***') + '\n');
 const literal = (s) => `{${Buffer.byteLength(s)}}\r\n${s}`;
 function tratar(sock, linha) {
   log(linha);
+  const msgs = pastas[sock.pasta || 'INBOX'] || [];
   const m = /^(\S+) (\S+)(?: (.*))?$/.exec(linha);
   if (!m) return;
   const [, tag, cmd, resto = ''] = m;
@@ -22,12 +25,19 @@ function tratar(sock, linha) {
     const q = [...resto.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((x) => x[1].replace(/\\(.)/g, '$1'));
     return sock.write(q[0] === USER && q[1] === PASS ? `${tag} OK LOGIN completed\r\n` : `${tag} NO [AUTHENTICATIONFAILED] Invalid credentials\r\n`);
   }
-  if (c === 'SELECT') return sock.write(`* ${msgs.length} EXISTS\r\n* OK [UIDVALIDITY 1] ok\r\n${tag} OK [READ-WRITE] SELECT completed\r\n`);
+  if (c === 'SELECT' || c === 'EXAMINE') {
+    const nome = ((/^"((?:[^"\\]|\\.)*)"/.exec(resto.trim()) || [])[1] || resto.trim()).replace(/\\(.)/g, '$1');
+    if (!pastas[nome]) return sock.write(`${tag} NO [NONEXISTENT] pasta inexistente\r\n`);
+    sock.pasta = nome;
+    const n = pastas[nome].length;
+    return sock.write(`* ${n} EXISTS\r\n* OK [UIDVALIDITY 1] ok\r\n${tag} OK [${c === 'SELECT' ? 'READ-WRITE' : 'READ-ONLY'}] ${c} completed\r\n`);
+  }
   if (c === 'LOGOUT') { sock.write(`* BYE\r\n${tag} OK LOGOUT completed\r\n`); return sock.end(); }
   if (c === 'UID') {
     const [sub, ...r] = resto.split(' ');
     if (sub.toUpperCase() === 'SEARCH') {
-      const uids = msgs.filter((x) => !x.seen).map((x) => x.uid);
+      const todos = /\bALL\b/i.test(r.join(' '));
+      const uids = msgs.filter((x) => todos || !x.seen).map((x) => x.uid);
       return sock.write(`* SEARCH ${uids.join(' ')}\r\n${tag} OK SEARCH completed\r\n`);
     }
     if (sub.toUpperCase() === 'FETCH') {

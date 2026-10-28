@@ -5,7 +5,8 @@
 //
 // Uso: node servicos_falsos.js <porta> <estado.json> <log.txt>
 //   estado: { woo: 200|500|401, cameras: [true,false,...] | null (=derrubado, 503),
-//             make: 200, bling: 401, meta: 200|400 (resposta do envio de WhatsApp) }
+//             make: 200, bling: 401, meta: 200|400 (resposta do envio de WhatsApp),
+//             llm: 200|500|401|402 (API de mensagens da Anthropic), llm_texto: "texto devolvido" }
 const http = require('http');
 const fs = require('fs');
 const [porta, arqEstado, arqLog] = process.argv.slice(2);
@@ -25,6 +26,19 @@ http.createServer((req, res) => {
       const meta = e.meta === undefined ? 200 : e.meta;
       if (meta !== 200) return json(res, meta, { error: { message: 'recusado de teste' } });
       json(res, 200, { messaging_product: 'whatsapp', messages: [{ id: 'wamid.OUT' + Date.now() }] });
+    });
+    return;
+  }
+  // API de mensagens (Anthropic): POST /v1/messages. Grava o pedido inteiro (uma linha, JSON) e se
+  // a chave chegou no cabeçalho certo, para o teste conferir o que o modelo RECEBE.
+  if (req.method === 'POST' && u.pathname === '/v1/messages') {
+    let corpo = '';
+    req.on('data', (d) => { corpo += d; });
+    req.on('end', () => {
+      fs.appendFileSync(arqLog, `LLM_PEDIDO chave=${req.headers['x-api-key'] === 'chave-de-teste-nunca-usada' ? 'ok' : 'errada'} corpo=${corpo}\n`);
+      const llm = e.llm === undefined ? 200 : e.llm;
+      if (llm !== 200) return json(res, llm, { type: 'error', error: { type: 'api_error', message: 'recusado de teste' } });
+      json(res, 200, { id: 'msg_falsa', type: 'message', role: 'assistant', content: [{ type: 'text', text: e.llm_texto === undefined ? 'Olá! Recebi a sua mensagem.' : e.llm_texto }], stop_reason: 'end_turn' });
     });
     return;
   }

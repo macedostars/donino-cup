@@ -402,6 +402,14 @@ define('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO', 500.00);
 // Resposta do WhatsApp (envio das respostas aprovadas): só mexa se for passar por um proxy.
 // O padrão é a Graph API da Meta. Fora do laço local exige https (o token vai no cabeçalho).
 // define('WHATSAPP_API_BASE', 'https://graph.facebook.com/v21.0');
+// Pasta de e-mails enviados de onde o agente "Rascunho no meu estilo" aprende o seu jeito
+// de escrever (somente leitura). O padrão serve ao Gmail em inglês; em português costuma
+// ser '[Gmail]/E-mails enviados'.
+// define('POLARIS_IMAP_PASTA_ENVIADOS', '[Gmail]/Sent Mail');
+// Rascunho no meu estilo: o texto da mensagem recebida e alguns e-mails seus enviados vão para
+// a API da Anthropic (ANTHROPIC_API_KEY). Só mexa na base se for passar por um proxy; fora do
+// laço local exige https (a chave vai no cabeçalho).
+// define('POLARIS_AGENTES_LLM_BASE', 'https://api.anthropic.com');
 // Opcional: acrescenta palavras e domínios às regras de triagem
 // (categorias: financeiro, clientes, fornecedores, licitacoes, marketplaces, pessoal, spam).
 // define('POLARIS_TRIAGEM_REGRAS', ['financeiro' => ['palavras' => ['seu termo'], 'dominios' => ['seubanco.com.br']]]);
