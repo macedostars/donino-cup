@@ -16109,6 +16109,103 @@ function BriefingAgenda({ T, token, versao }) {
     </section>
   );
 }
+// Pós-reunião/ligação: cola as anotações; a IA propõe resumo, decisões e tarefas. É só registro: nada sai do Polaris.
+function PosReuniao({ T, token, versao }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [titulo, setTitulo] = useState("");
+  const [data, setData] = useState(dataLocalISO(new Date()));
+  const [notas, setNotas] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [tick, setTick] = useState(0);
+  const [apagando, setApagando] = useState(null);
+  const chamar = async (corpo) => polarisJson(await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify(corpo) }));
+  useEffect(() => {
+    let vivo = true;
+    chamar({ acao: "reunioes_listar" })
+      .then((d) => { if (!vivo) return; if (d.ok) { setDados(d); setErro(""); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar os registros."); } })
+      .catch((e) => { if (vivo) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); } });
+    return () => { vivo = false; };
+  }, [token, versao, tick]);
+  const registrar = async (e) => {
+    e.preventDefault();
+    if (enviando) return;
+    if (!titulo.trim()) { setErro("Dê um título à reunião (até 120 caracteres)."); setAviso(""); return; }
+    if (notas.trim().length < 20) { setErro("As anotações têm que ter de 20 a 8000 caracteres."); setAviso(""); return; }
+    setEnviando(true); setErro(""); setAviso("");
+    try {
+      const d = await chamar({ acao: "reuniao_registrar", titulo, data, notas });
+      if (!d.ok) setErro(d.erro || d.error || "Não consegui registrar.");
+      else { setTitulo(""); setNotas(""); setAviso(d.gerado ? "Registro gerado." : "As anotações ficaram guardadas, mas o registro ainda não foi gerado: " + d.aviso + " O agente tenta de novo, ou use \"Tentar de novo\"."); setTick((t) => t + 1); }
+    } catch (er) { setErro(er && er.message ? er.message : "Falha ao falar com o servidor."); }
+    setEnviando(false);
+  };
+  const agir = async (corpo, ok) => {
+    setErro(""); setAviso("");
+    try { const d = await chamar(corpo); if (d.ok) { if (ok) setAviso(ok); setTick((t) => t + 1); } else setErro(d.erro || d.error || "Não consegui concluir."); }
+    catch (er) { setErro(er && er.message ? er.message : "Falha ao falar com o servidor."); }
+  };
+  const campo = { width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "8px 10px", color: T.text, fontSize: T.tam.sm };
+  const rotulo = { fontSize: T.tam.xs, color: T.muted, display: "block", marginBottom: 4 };
+  return (
+    <section aria-label="Pós-reunião" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Pós-reunião</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>Cole as anotações (ou a transcrição) de uma reunião ou ligação. A IA propõe um resumo, as decisões e as tarefas; nada é enviado nem agendado fora do Polaris, e as tarefas ficam aqui para você marcar. As anotações vão para a API da Anthropic. Se a IA falhar, as anotações ficam guardadas e o agente tenta de novo.</div>
+      <form onSubmit={registrar} aria-label="Nova reunião" style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: T.esp.sm }}>
+          <div style={{ gridColumn: "span 2" }}><label htmlFor="reuniao-titulo" style={rotulo}>Título</label><input id="reuniao-titulo" value={titulo} onChange={(e) => setTitulo(e.target.value)} maxLength={120} style={campo} /></div>
+          <div><label htmlFor="reuniao-data" style={rotulo}>Data</label><input id="reuniao-data" type="date" value={data} onChange={(e) => setData(e.target.value)} style={campo} /></div>
+        </div>
+        <label htmlFor="reuniao-notas" style={{ ...rotulo, marginTop: T.esp.sm }}>Anotações</label>
+        <textarea id="reuniao-notas" value={notas} onChange={(e) => setNotas(e.target.value)} rows={6} maxLength={8000} style={{ ...campo, resize: "vertical" }} />
+        <div style={{ fontSize: T.tam.xs, color: T.faint, marginTop: 4 }}>{notas.length} / 8000</div>
+        <div style={{ marginTop: T.esp.sm }}><button type="submit" disabled={enviando} style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), cursor: enviando ? "default" : "pointer", opacity: enviando ? 0.6 : 1 }}>{enviando ? "Gerando…" : "Gerar registro"}</button></div>
+      </form>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginTop: T.esp.sm, overflowWrap: "anywhere" }}>{erro}</div>}
+      {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginTop: T.esp.sm, overflowWrap: "anywhere" }}>{aviso}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm, marginTop: T.esp.sm }}>Carregando…</div>}
+      {dados && dados.registros.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs, marginTop: T.esp.sm }}>Nenhuma reunião registrada ainda.</div>}
+      {dados && dados.registros.map((r) => (
+        <div key={r.id} style={{ background: T.panelAlt, border: `1px solid ${r.status === "pendente" ? T.warn : T.border}`, borderRadius: T.raio.md, padding: "10px 14px", marginTop: T.esp.sm }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, flexWrap: "wrap", alignItems: "baseline" }}>
+            <span style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, overflowWrap: "anywhere" }}>{r.titulo}</span>
+            <span style={{ fontSize: T.tam.xs, color: T.muted }}>{r.data.slice(8)}/{r.data.slice(5, 7)}/{r.data.slice(0, 4)}{r.status === "pendente" ? " · aguardando a IA" : ""}</span>
+          </div>
+          {r.status === "pendente" ? (
+            <div style={{ marginTop: T.esp.xs }}>
+              <div role="alert" style={{ fontSize: T.tam.xs, color: T.warn, overflowWrap: "anywhere" }}>Ainda sem registro{r.erro ? ": " + r.erro : "."} As anotações ({r.notas_caracteres} caracteres) estão guardadas.</div>
+              <div style={{ fontSize: T.tam.xs, color: T.faint, marginTop: 2, overflowWrap: "anywhere" }}>{r.notas_previa}{r.notas_caracteres > 300 ? "…" : ""}</div>
+              <button onClick={() => agir({ acao: "reuniao_reprocessar", id: r.id }, "Registro gerado.")} style={{ marginTop: T.esp.xs, background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.text, fontSize: T.tam.xs, cursor: "pointer" }}>Tentar de novo</button>
+            </div>
+          ) : (
+            <>
+              {r.resumo && <div style={{ fontSize: T.tam.sm, color: T.text, marginTop: T.esp.xs, lineHeight: 1.6, overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{r.resumo}</div>}
+              {r.decisoes.length > 0 && <div style={{ marginTop: T.esp.sm }}><div style={{ fontSize: T.tam.xs, color: T.muted }}>Decisões</div>{r.decisoes.map((d, i) => <div key={i} style={{ fontSize: T.tam.xs, color: T.text, overflowWrap: "anywhere" }}>• {d}</div>)}</div>}
+              {r.tarefas.length > 0 && (
+                <div style={{ marginTop: T.esp.sm }}>
+                  <div style={{ fontSize: T.tam.xs, color: T.muted }}>Tarefas · {r.tarefas.filter((t) => !t.feita).length} em aberto</div>
+                  {r.tarefas.map((t) => (
+                    <label key={t.id} style={{ display: "flex", gap: T.esp.sm, alignItems: "flex-start", fontSize: T.tam.xs, color: t.feita ? T.faint : T.text, padding: "3px 0", overflowWrap: "anywhere" }}>
+                      <input type="checkbox" checked={t.feita} onChange={(e) => agir({ acao: "reuniao_tarefa_marcar", id: r.id, tarefa_id: t.id, feita: e.target.checked })} />
+                      <span style={{ textDecoration: t.feita ? "line-through" : "none" }}>{t.texto}{t.responsavel ? " — " + t.responsavel : ""}{t.prazo ? " (até " + t.prazo + ")" : ""}{t.feita && t.feita_por ? " · feita por " + t.feita_por : ""}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+          {dados.pode_apagar && (apagando === r.id ? (
+            <div style={{ display: "flex", gap: T.esp.sm, marginTop: T.esp.sm, alignItems: "center" }}>
+              <button onClick={() => { setApagando(null); agir({ acao: "reuniao_apagar", id: r.id }, "Registro apagado."); }} style={{ background: "none", border: `1px solid ${T.error}`, borderRadius: T.raio.sm, padding: "5px 10px", color: T.error, fontSize: T.tam.xs, cursor: "pointer" }}>Confirmar: apagar registro e anotações</button>
+              <button onClick={() => setApagando(null)} style={{ background: "none", border: "none", color: T.faint, fontSize: T.tam.xs, cursor: "pointer" }}>Voltar</button>
+            </div>
+          ) : <button onClick={() => setApagando(r.id)} aria-label={"Apagar o registro " + r.titulo} style={{ marginTop: T.esp.xs, background: "none", border: "none", color: T.muted, fontSize: T.tam.xs, cursor: "pointer", padding: "2px 0", textDecoration: "underline" }}>Apagar</button>)}
+        </div>
+      ))}
+    </section>
+  );
+}
 function AgentesView({ T, token }) {
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState("");
@@ -16340,6 +16437,7 @@ function AgentesView({ T, token }) {
             </section>
           ))}
           {veComunicacao && <BriefingAgenda T={T} token={token} versao={versaoCaixa} />}
+          {veComunicacao && <PosReuniao T={T} token={token} versao={versaoCaixa} />}
           {veComunicacao && <EstiloAgentes T={T} token={token} versao={versaoCaixa} />}
           {veComunicacao && <CaixaTriagem T={T} token={token} versao={versaoCaixa} onMudou={() => setVersaoCaixa((v) => v + 1)} />}
           {veFinanceiro && <FechamentoFinanceiro T={T} token={token} versao={versaoCaixa} />}
