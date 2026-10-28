@@ -1870,7 +1870,21 @@ function polaris_checar_rate_limit($slug, $maxRequests = 20, $window = 60) {
     }, true); // se não conseguir nem abrir/travar o arquivo, não bloqueia por causa disso
     return $liberado;
 }
-if (!polaris_checar_rate_limit($currentUserSlug)) {
+// O painel da Central Master lê ~13 fontes de uma vez a cada atualização,
+// e o teto de 20/60s é por PESSOA: uma atualização gastava 70% da cota, e
+// duas seguidas (ou uma atualização com o app aberto em outra aba) davam
+// 429 em metade dos cartões. Estas são leituras só de consulta, sem custo
+// de IA nem chamada a provedor — e só o Master as faz sem teto. Admin e
+// pessoa comum seguem sob o teto de sempre nestas mesmas ações, e a ação
+// de saldos nos provedores (que chama API de terceiros) continua contada.
+const POLARIS_ACOES_PAINEL_SEM_LIMITE = [
+    'ver_metricas', 'master_kill_switch_status', 'master_modo_status', 'ge_kill_switch_status',
+    'ver_alertas_seguranca', 'ver_quem_esta_online', 'historico_gastos', 'ver_status_uso',
+    'agentes_listar', 'aprovacoes_listar', 'agentes_atividade', 'moderacao_listar', 'dashboard_executivo',
+];
+$leituraDePainelDoMaster = $currentUserIsMasterAdmin
+    && in_array((string) ($corpoBrutoKillSwitch['acao'] ?? ''), POLARIS_ACOES_PAINEL_SEM_LIMITE, true);
+if (!$leituraDePainelDoMaster && !polaris_checar_rate_limit($currentUserSlug)) {
     http_response_code(429);
     echo json_encode(['error' => 'Muitas requisições. Aguarde um momento.']);
     exit;

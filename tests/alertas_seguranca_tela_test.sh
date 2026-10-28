@@ -24,7 +24,8 @@ FONTE="$RAIZ/index-integrado.html"
 
 echo "=== A aba existe e chama a ação ==="
 check "a aba está registrada na Central Master" "1" "$(grep -c 'key: "alertasSeguranca"' "$FONTE")"
-check "a tela chama ver_alertas_seguranca"      "1" "$(grep -c 'acao: "ver_alertas_seguranca"' "$FONTE")"
+# Dentro da própria tela: o Painel (leitura) também conta os alertas.
+check "a tela chama ver_alertas_seguranca"      "1" "$(sed -n '/^function AlertasSegurancaView/,/^}/p' "$FONTE" | grep -c 'acao: "ver_alertas_seguranca"')"
 check "a ação saiu da lista de ações sem tela"  "0" "$(grep -c '^ver_alertas_seguranca$' "$RAIZ/tests/acoes-sem-tela.txt")"
 check "a tela lê o erro do servidor (não engole)" "1" "$(sed -n '/^function AlertasSegurancaView/,/^}/p' "$FONTE" | grep -c 'polarisJson(resp)')"
 

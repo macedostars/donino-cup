@@ -150,6 +150,34 @@
   }
   .polaris-central-marca { padding: 0 10px 18px; }
   .polaris-central-main { flex: 1; min-width: 0; padding: 26px 32px; overflow-y: auto; }
+
+  /* Painel em vidro (Central Master). O vidro é só pintura: cada cartão
+     diz o estado em TEXTO, não só em cor, e sem backdrop-filter (navegador
+     antigo) o cartão cai num fundo sólido quase opaco, legível igual. */
+  .polaris-glass { position: relative; isolation: isolate; border-radius: 22px; padding: 22px; overflow: hidden; }
+  .polaris-glass::before {
+    content: ""; position: absolute; inset: -20%; z-index: -1; pointer-events: none;
+    background:
+      radial-gradient(34% 30% at 14% 14%, rgba(79,195,247,0.55), transparent 70%),
+      radial-gradient(32% 28% at 88% 18%, rgba(131,84,232,0.45), transparent 70%),
+      radial-gradient(36% 32% at 52% 56%, rgba(79,195,247,0.18), transparent 70%),
+      radial-gradient(38% 34% at 76% 94%, rgba(95,211,168,0.34), transparent 70%),
+      radial-gradient(30% 26% at 6% 86%, rgba(131,84,232,0.30), transparent 70%);
+    filter: blur(22px);
+  }
+  .polaris-glass-grade { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+  .polaris-vidro {
+    background: rgba(16,26,40,0.92);
+    border: 1px solid rgba(255,255,255,0.10); border-radius: 18px; padding: 16px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.16), inset 0 0 0 1px rgba(255,255,255,0.02), 0 14px 36px -14px rgba(0,0,0,0.7);
+    min-width: 0;
+  }
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .polaris-vidro { background: linear-gradient(145deg, rgba(255,255,255,0.10), rgba(255,255,255,0.03) 60%), rgba(14,22,36,0.42); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); }
+  }
+  .polaris-vidro-largo { grid-column: 1 / -1; }
+  .polaris-pilula { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 11px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.05); white-space: nowrap; }
+  .polaris-pilula i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
   @media (max-width: 760px) {
     .polaris-central { flex-direction: column; }
     .polaris-central-nav {
@@ -16507,7 +16535,314 @@ function AgentesView({ T, token }) {
   );
 }
 
+// --- Painel em vidro ----------------------------------------------------
+// Primeira aba da Central Master: o retrato do ecossistema agora, em vidro.
+// Regra da tela inteira: cada número é a resposta de uma ação do servidor,
+// lida na hora. Fonte que falha mostra a mensagem dela; dado que o servidor
+// não tem mostra "sem dado". Nada aqui é estimado, arredondado para parecer
+// bom nem guardado de uma visita anterior.
+const GLASS_FONTES = [
+  ["metricas", { acao: "ver_metricas" }],
+  ["kill", { acao: "master_kill_switch_status" }],
+  ["modo", { acao: "master_modo_status" }],
+  ["ge", { acao: "ge_kill_switch_status" }],
+  ["alertas", { acao: "ver_alertas_seguranca" }],
+  ["online", { acao: "ver_quem_esta_online" }],
+  ["saldos", { acao: "saldos_apis" }],
+  ["gastos", { acao: "historico_gastos", dias: 14 }],
+  ["uso", { acao: "ver_status_uso" }],
+  ["agentes", { acao: "agentes_listar" }],
+  ["aprovacoes", { acao: "aprovacoes_listar" }],
+  ["atividade", { acao: "agentes_atividade", limite: 6 }],
+  ["denuncias", { acao: "moderacao_listar", status: "pendente", limite: 1 }],
+  ["kpis", { acao: "dashboard_executivo" }],
+];
+const GLASS_INTERVALO_MS = 60000;
+
+function glassMensagemDeErro(d) {
+  if (!d || typeof d !== "object") return "Resposta vazia do servidor.";
+  if (d.ok === false) return d.erro || d.error || "O servidor recusou.";
+  if (d.error || d.erro) return d.error || d.erro;
+  return "";
+}
+
+function PainelGlassView({ T, token }) {
+  const [res, setRes] = useState({}); // chave -> { dados } | { erro }
+  const [carregando, setCarregando] = useState(true);
+  const [quando, setQuando] = useState(null);
+  const [rodada, setRodada] = useState(0);
+
+  useEffect(() => {
+    let vivo = true;
+    setCarregando(true);
+    Promise.all(GLASS_FONTES.map(([chave, corpo]) =>
+      fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify(corpo),
+      })
+        .then((r) => polarisJson(r))
+        .then((d) => { const e = glassMensagemDeErro(d); return [chave, e ? { erro: e } : { dados: d }]; })
+        .catch((e) => [chave, { erro: e && e.message ? e.message : "Falha ao falar com o servidor." }])
+    )).then((pares) => {
+      if (!vivo) return;
+      setRes(Object.fromEntries(pares));
+      setQuando(new Date());
+      setCarregando(false);
+    });
+    return () => { vivo = false; };
+  }, [token, rodada]);
+
+  // Atualiza sozinho, mas só com a aba à vista: ninguém gasta chamada à toa.
+  useEffect(() => {
+    const id = setInterval(() => { if (document.visibilityState === "visible") setRodada((r) => r + 1); }, GLASS_INTERVALO_MS);
+    return () => clearInterval(id);
+  }, []);
+
+  const f = (k) => res[k] || null;
+  const dadosDe = (k) => (f(k) && f(k).dados) || null;
+  const erroDe = (k) => (f(k) && f(k).erro) || "";
+  const num = (v) => (v === null || v === undefined ? "sem dado" : Number(v).toLocaleString("pt-BR"));
+
+  const Rotulo = ({ children }) => (
+    <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", textTransform: "uppercase", color: T.muted, marginBottom: T.esp.sm }}>{children}</div>
+  );
+  const Pilula = ({ tom, children }) => (
+    <span className="polaris-pilula" style={{ color: tom }}><i style={{ background: tom }} aria-hidden="true" />{children}</span>
+  );
+  const Medida = ({ valor, rotulo, sub }) => (
+    <div style={{ minWidth: 0 }}>
+      <div style={{ fontSize: T.tam.xl, fontWeight: 700, color: T.text, fontVariantNumeric: "tabular-nums", lineHeight: 1.1, overflowWrap: "anywhere" }}>{valor}</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: 4 }}>{rotulo}</div>
+      {sub ? <div style={{ fontSize: T.tam.xs, color: T.faint, marginTop: 2 }}>{sub}</div> : null}
+    </div>
+  );
+  const Falha = ({ k }) => (
+    <div role="alert" style={{ fontSize: T.tam.xs, color: T.error, overflowWrap: "anywhere" }}>Não consegui ler: {erroDe(k)}</div>
+  );
+  const Esperando = () => <div style={{ fontSize: T.tam.xs, color: T.faint }}>Lendo…</div>;
+  // Cada bloco decide por si: lendo, falha, ou o conteúdo.
+  const Fonte = ({ k, children }) => {
+    if (!f(k)) return <Esperando />;
+    if (erroDe(k)) return <Falha k={k} />;
+    return children(dadosDe(k));
+  };
+
+  const serie = (dadosDe("gastos") && dadosDe("gastos").serie) || [];
+  const Linha = () => {
+    if (serie.length < 2) return <div style={{ fontSize: T.tam.xs, color: T.faint }}>Sem série de gastos ainda.</div>;
+    const W = 260, H = 64, max = Math.max(...serie.map((p) => p.total_usd), 0.0001);
+    const pts = serie.map((p, i) => [4 + (i / (serie.length - 1)) * (W - 8), H - 4 - (p.total_usd / max) * (H - 12)]);
+    const d = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+    const ult = pts[pts.length - 1];
+    return (
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Gasto por dia, ${serie.length} dias, de US$ 0 a US$ ${max.toFixed(2)}`} style={{ width: "100%", height: "auto", display: "block" }}>
+        <defs><linearGradient id="glass-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={T.accent} stopOpacity="0.35" /><stop offset="100%" stopColor={T.accent} stopOpacity="0" /></linearGradient></defs>
+        <path d={`${d} L ${W} ${H} L 0 ${H} Z`} fill="url(#glass-area)" />
+        <path d={d} fill="none" stroke={T.accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx={ult[0]} cy={ult[1]} r="3.5" fill={T.accent} />
+      </svg>
+    );
+  };
+  const LegendaLinha = () => {
+    if (serie.length < 2) return null;
+    const pico = serie.reduce((m, p) => (p.total_usd > m.total_usd ? p : m), serie[0]);
+    const dm = (d) => String(d).slice(8, 10) + "/" + String(d).slice(5, 7);
+    return <div style={{ fontSize: T.tam.xs, color: T.faint, marginTop: 4 }}>{dm(serie[0].data)} a {dm(serie[serie.length - 1].data)} · pico US$ {Number(pico.total_usd).toFixed(2)} em {dm(pico.data)}</div>;
+  };
+
+  const agentes = (dadosDe("agentes") && dadosDe("agentes").agentes) || [];
+  const contaStatus = (s) => agentes.filter((a) => a.status === s).length;
+  const online = (dadosDe("online") && dadosDe("online").pessoas) || [];
+  const pend = (dadosDe("aprovacoes") && dadosDe("aprovacoes").aprovacoes) || [];
+  const pendentes = pend.filter((a) => a.status === "pendente");
+  const kpis = (dadosDe("kpis") && dadosDe("kpis").kpis) || [];
+  const kpisLigados = kpis.filter((k) => k.status !== "aguardando_conexao").length;
+  const m = (dadosDe("metricas") && dadosDe("metricas").metricas) || null;
+  const uso = ((dadosDe("uso") && dadosDe("uso").status) || []).slice().sort((a, b) => (b.percentual || 0) - (a.percentual || 0)).slice(0, 3);
+  const eventos = (dadosDe("atividade") && dadosDe("atividade").eventos) || [];
+  const hora = quando ? quando.toLocaleTimeString("pt-BR") : "";
+
+  return (
+    <div className="polaris-glass" style={{ background: "#070B12" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: T.esp.md, flexWrap: "wrap", marginBottom: T.esp.md }}>
+        <div>
+          <div className="polaris-titulo-premium" style={{ fontSize: T.tam.lg, fontWeight: 700, color: T.text }}>Painel</div>
+          <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: 2 }}>
+            {carregando && !quando ? "Lendo o servidor…" : `Lido ao vivo às ${hora}. Atualiza a cada minuto com a aba à vista.`}
+          </div>
+        </div>
+        <button type="button" onClick={() => setRodada((r) => r + 1)} disabled={carregando} style={{
+          minHeight: 44, padding: "0 16px", borderRadius: T.raio.md, cursor: carregando ? "default" : "pointer",
+          border: `1px solid ${T.border}`, background: "rgba(255,255,255,0.06)", color: T.text, fontSize: T.tam.sm, opacity: carregando ? 0.6 : 1,
+        }}>{carregando ? "Atualizando…" : "Atualizar agora"}</button>
+      </div>
+
+      <div className="polaris-glass-grade">
+        <section className="polaris-vidro" aria-label="Saúde do sistema">
+          <Rotulo>Saúde</Rotulo>
+          <div style={{ display: "grid", gap: T.esp.sm }}>
+            <Fonte k="kill">{(d) => (
+              <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, alignItems: "center" }}>
+                <span style={{ fontSize: T.tam.sm, color: T.text }}>Kill switch do sistema</span>
+                {d.ativo ? <Pilula tom={T.error}>LIGADO · app fora para todos</Pilula> : <Pilula tom={T.success}>desligado</Pilula>}
+              </div>
+            )}</Fonte>
+            <Fonte k="modo">{(d) => (
+              <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, alignItems: "center" }}>
+                <span style={{ fontSize: T.tam.sm, color: T.text }}>Modo</span>
+                <Pilula tom={d.modo === "live" ? T.success : T.warn}>{d.modo === "live" ? "produção (live)" : String(d.modo)}</Pilula>
+              </div>
+            )}</Fonte>
+            <Fonte k="ge">{(d) => (
+              <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, alignItems: "center" }}>
+                <span style={{ fontSize: T.tam.sm, color: T.text }}>Kill switch do Executor</span>
+                {d.ativo ? <Pilula tom={T.error}>LIGADO</Pilula> : <Pilula tom={T.success}>desligado</Pilula>}
+              </div>
+            )}</Fonte>
+            <Fonte k="alertas">{(d) => {
+              const n = (d.alertas || []).length;
+              return (
+                <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, alignItems: "center" }}>
+                  <span style={{ fontSize: T.tam.sm, color: T.text }}>Alertas de segurança</span>
+                  {n ? <Pilula tom={T.warn}>{n} {n === 1 ? "alerta" : "alertas"}</Pilula> : <Pilula tom={T.success}>nenhum</Pilula>}
+                </div>
+              );
+            }}</Fonte>
+          </div>
+        </section>
+
+        <section className="polaris-vidro" aria-label="Pessoas">
+          <Rotulo>Pessoas</Rotulo>
+          {!f("metricas") ? <Esperando /> : erroDe("metricas") ? <Falha k="metricas" /> : !m ? <div style={{ fontSize: T.tam.xs, color: T.faint }}>sem dado</div> : (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: T.esp.md }}>
+              <Medida valor={num(m.total_pessoas)} rotulo="contas" sub={`${num(m.total_nao_admin)} não-admin · ${num(m.total_criancas)} de criança`} />
+              <Medida valor={f("online") && !erroDe("online") ? num(online.filter((p) => p.online).length) : "sem dado"} rotulo="online agora" />
+              <Medida valor={num(m.mensagens_hoje)} rotulo="mensagens hoje" />
+              <Medida valor={num(m.midias_hoje)} rotulo="mídias hoje" />
+            </div>
+          )}
+        </section>
+
+        <section className="polaris-vidro" aria-label="Fila de decisão">
+          <Rotulo>Esperando você</Rotulo>
+          <div style={{ display: "grid", gap: T.esp.sm }}>
+            <Fonte k="aprovacoes">{() => (
+              <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, alignItems: "center" }}>
+                <span style={{ fontSize: T.tam.sm, color: T.text }}>Aprovações dos agentes</span>
+                {pendentes.length ? <Pilula tom={T.warn}>{pendentes.length} pendente{pendentes.length === 1 ? "" : "s"}</Pilula> : <Pilula tom={T.success}>fila vazia</Pilula>}
+              </div>
+            )}</Fonte>
+            <Fonte k="denuncias">{(d) => (
+              <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, alignItems: "center" }}>
+                <span style={{ fontSize: T.tam.sm, color: T.text }}>Denúncias da rede social</span>
+                {d.pendentes ? <Pilula tom={T.warn}>{d.pendentes} pendente{d.pendentes === 1 ? "" : "s"}</Pilula> : <Pilula tom={T.success}>nenhuma</Pilula>}
+              </div>
+            )}</Fonte>
+            {m ? (
+              <>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, alignItems: "center" }}>
+                  <span style={{ fontSize: T.tam.sm, color: T.text }}>Pré-cadastros</span>
+                  {m.precadastros_pendentes ? <Pilula tom={T.warn}>{m.precadastros_pendentes} pendente{m.precadastros_pendentes === 1 ? "" : "s"}</Pilula> : <Pilula tom={T.success}>nenhum</Pilula>}
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, alignItems: "center" }}>
+                  <span style={{ fontSize: T.tam.sm, color: T.text }}>Pedidos de livro</span>
+                  {m.livros_pendentes ? <Pilula tom={T.warn}>{m.livros_pendentes} pendente{m.livros_pendentes === 1 ? "" : "s"}</Pilula> : <Pilula tom={T.success}>nenhum</Pilula>}
+                </div>
+              </>
+            ) : null}
+          </div>
+        </section>
+
+        <section className="polaris-vidro polaris-vidro-largo" aria-label="Dinheiro">
+          <Rotulo>Dinheiro</Rotulo>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: T.esp.lg }}>
+            <div>
+              <Fonte k="gastos">{(d) => (
+                <>
+                  <Medida valor={`US$ ${Number(d.total_periodo_usd || 0).toFixed(2)}`} rotulo={`gasto de IA em ${d.dias} dias`}
+                    sub={m ? `hoje: US$ ${Number(m.gasto_hoje || 0).toFixed(2)}` : undefined} />
+                  <div style={{ marginTop: T.esp.sm }}><Linha /><LegendaLinha /></div>
+                </>
+              )}</Fonte>
+            </div>
+            <div>
+              <Rotulo>Saldos nos provedores</Rotulo>
+              <Fonte k="saldos">{(d) => (
+                <div style={{ display: "grid", gap: T.esp.sm }}>
+                  {Object.entries(d.saldos || {}).map(([prov, info]) => (
+                    <div key={prov} style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, alignItems: "baseline" }}>
+                      <span style={{ fontSize: T.tam.sm, color: T.text }}>{NOMES_PROVEDOR_SALDO[prov] || prov}</span>
+                      {info.disponivel
+                        ? <span style={{ fontSize: T.tam.sm, color: T.text, fontVariantNumeric: "tabular-nums" }}>
+                            {info.tipo === "saldo_conta"
+                              ? `${info.moeda || ""} ${Number(info.saldo_disponivel ?? 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`
+                              : `${(info.caracteres_restantes ?? 0).toLocaleString("pt-BR")} caracteres`}
+                          </span>
+                        : <span title={info.motivo || ""} style={{ fontSize: T.tam.xs, color: T.faint }}>indisponível</span>}
+                    </div>
+                  ))}
+                </div>
+              )}</Fonte>
+            </div>
+            <div>
+              <Rotulo>Mais perto do limite diário</Rotulo>
+              <Fonte k="uso">{() => (
+                uso.length ? (
+                  <div style={{ display: "grid", gap: T.esp.sm }}>
+                    {uso.map((u) => (
+                      <div key={u.slug}>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: T.tam.sm, color: T.text }}>
+                          <span>{u.nome}</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{Math.round(u.percentual || 0)}%{u.limite_atingido ? " · atingido" : ""}</span>
+                        </div>
+                        <div style={{ height: 6, borderRadius: 3, background: "rgba(255,255,255,0.08)", marginTop: 4, overflow: "hidden" }}>
+                          <div style={{ width: `${Math.min(100, Math.round(u.percentual || 0))}%`, height: "100%", background: u.limite_atingido ? T.error : T.accent }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : <div style={{ fontSize: T.tam.xs, color: T.faint }}>Nenhuma conta com plano com limite.</div>
+              )}</Fonte>
+            </div>
+            <div>
+              <Rotulo>Dashboard Executivo</Rotulo>
+              <Fonte k="kpis">{() => (
+                <>
+                  <Medida valor={`${kpisLigados} de ${kpis.length}`} rotulo="indicadores com fonte conectada" />
+                  <div style={{ fontSize: T.tam.xs, color: T.faint, marginTop: 6 }}>Os demais esperam a integração (Bling, WooCommerce, Make.com) e não mostram número.</div>
+                </>
+              )}</Fonte>
+            </div>
+          </div>
+        </section>
+
+        <section className="polaris-vidro polaris-vidro-largo" aria-label="Agentes">
+          <Rotulo>Agentes</Rotulo>
+          <Fonte k="agentes">{() => (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: T.esp.lg }}>
+              <div style={{ display: "flex", gap: T.esp.lg, flexWrap: "wrap" }}>
+                <Medida valor={num(contaStatus("ativo"))} rotulo="ativos" />
+                <Medida valor={num(contaStatus("pausado"))} rotulo="pausados" />
+                <Medida valor={num(contaStatus("erro"))} rotulo="com erro" />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <Rotulo>Últimos eventos</Rotulo>
+                {!f("atividade") ? <Esperando /> : erroDe("atividade") ? <Falha k="atividade" /> : eventos.length ? eventos.map((e, i) => (
+                  <div key={i} style={{ fontSize: T.tam.xs, color: e.nivel === "erro" ? T.error : T.muted, lineHeight: 1.7, overflowWrap: "anywhere", borderBottom: `1px solid ${T.borderSoft}`, padding: "3px 0" }}>
+                    {new Date(e.em).toLocaleString("pt-BR")} · <span style={{ color: T.text }}>{e.nome}</span> · {e.texto}
+                  </div>
+                )) : <div style={{ fontSize: T.tam.xs, color: T.faint }}>Nenhum evento registrado.</div>}
+              </div>
+            </div>
+          )}</Fonte>
+        </section>
+      </div>
+    </div>
+  );
+}
+
 const CENTRAL_MASTER_ABAS = [
+  { key: "painelGlass", nome: "Painel", Icon: IconVisao, Comp: PainelGlassView },
   { key: "diagnostico", nome: "Diagnóstico", Icon: IconVisao, Comp: DiagnosticoView },
   { key: "dashboardExecutivo", nome: "Dashboard Executivo", Icon: IconFinanceiro, Comp: DashboardExecutivoView },
   { key: "gastosContinuos", nome: "Gastos Contínuos", Icon: IconCusto, Comp: GastosContinuosView },
@@ -16568,7 +16903,7 @@ function CentralMasterView({ token, onSair }) {
         </button>
       </nav>
       <main className="polaris-central-main">
-        <div style={{ maxWidth: 960 }}>
+        <div style={{ maxWidth: abaAtiva === "painelGlass" ? 1180 : 960 }}>
           <div className="polaris-mono" style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", marginBottom: T.esp.md }}>{abaAtual.nome}</div>
           <CompAtual T={T} token={token} {...propsExtra} />
         </div>
