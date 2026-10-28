@@ -138,6 +138,30 @@
      Sem esta linha o cabeçalho fica atrás do relógio. */
   .polaris-topo-seguro { padding-top: env(safe-area-inset-top, 0px); }
 
+  /* Central Master: barra lateral de 236px no computador; no celular ela
+     vira uma faixa rolável no topo e o conteúdo ocupa a largura toda. Com
+     os 236px fixos sobravam ~130px para as abas, e Mart, Extrato e
+     Moderação viravam uma palavra por linha. A cor segue inline (tema). */
+  .polaris-central { display: flex; min-height: 100vh; }
+  .polaris-central-nav {
+    width: 236px; flex-shrink: 0; padding: 22px 12px;
+    display: flex; flex-direction: column;
+    border-style: solid; border-width: 0 1px 0 0;
+  }
+  .polaris-central-marca { padding: 0 10px 18px; }
+  .polaris-central-main { flex: 1; min-width: 0; padding: 26px 32px; overflow-y: auto; }
+  @media (max-width: 760px) {
+    .polaris-central { flex-direction: column; }
+    .polaris-central-nav {
+      width: auto; flex-direction: row; align-items: center;
+      overflow-x: auto; padding: 8px 12px;
+      border-width: 0 0 1px 0;
+    }
+    .polaris-central-nav > * { white-space: nowrap; flex-shrink: 0; }
+    .polaris-central-marca { display: none; }
+    .polaris-central-main { padding: 18px 16px; }
+  }
+
   /* Alvo de toque: 44px é o mínimo que o dedo acerta sem erro. Vale
      pra botão de verdade — selo e etiqueta continuam pequenos, que
      ninguém toca neles. */
@@ -15137,6 +15161,22 @@ function ExtratoPessoaView({ T, token }) {
 // NUNCA aparece (o painel não lê conversa de duas pessoas; decide-se pelo
 // motivo de quem denunciou). Remover apaga de verdade, então pede uma
 // segunda confirmação; só publicação e comentário se removem.
+// Uma denúncia por linha vinha do servidor; quem modera decide sobre o ALVO.
+// Agrupa por tipo + id do alvo, na ordem da denúncia mais recente de cada um.
+// Quem representa o grupo é a primeira PENDENTE (é com ela que se decide, e o
+// servidor encerra todas as pendentes do alvo de uma vez).
+function agruparDenuncias(lista) {
+  const grupos = [];
+  const porChave = {};
+  (lista || []).forEach((d) => {
+    const chave = d.tipo_alvo + "\u0000" + d.alvo_id;
+    let g = porChave[chave];
+    if (!g) { g = { rep: d, denuncias: [] }; porChave[chave] = g; grupos.push(g); }
+    else if (g.rep.status !== "pendente" && d.status === "pendente") g.rep = d;
+    g.denuncias.push({ id: d.id, denunciante_slug: d.denunciante_slug, motivo: d.motivo, criado_em: d.criado_em, status: d.status });
+  });
+  return grupos.map((g) => ({ ...g.rep, denuncias: g.denuncias }));
+}
 function acoesDaDenuncia(d) {
   if (!d || d.status !== "pendente") return [];
   const removivel = (d.tipo_alvo === "publicacao" || d.tipo_alvo === "comentario") && !!(d.alvo && d.alvo.existe);
@@ -15191,6 +15231,15 @@ function ModeracaoSocialView({ T, token }) {
     carregar(filtro);
   };
 
+  // A confirmação é destrutiva ("Não tem volta"): o motivo é cobrado ANTES de
+  // abri-la, não depois do segundo clique.
+  const pedirRemocao = (d) => {
+    const motivo = (motivos[d.id] || "").trim();
+    if (motivo.length < 3) { setErro("Diga o motivo da decisão — ele fica no registro."); return; }
+    setErro(""); setAviso("");
+    setConfirmando(d.id);
+  };
+
   const filtros = [["pendente", "Pendentes"], ["analisada", "Analisadas"], ["todas", "Todas"]];
   const botao = (cor, preenchido) => ({ background: preenchido ? cor : "none", border: `1px solid ${cor}`, borderRadius: T.raio.sm, padding: "6px 12px", color: preenchido ? "#fff" : cor, fontSize: T.tam.xs, cursor: "pointer" });
   return (
@@ -15208,19 +15257,25 @@ function ModeracaoSocialView({ T, token }) {
       {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginBottom: T.esp.md }}>{aviso}</div>}
       {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "12px 0" }}>Carregando…</div>}
       {dados && dados.denuncias.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs, padding: "8px 0" }}>{filtro === "pendente" ? "Nenhuma denúncia pendente. A fila está limpa." : "Nenhuma denúncia neste filtro."}</div>}
-      {dados && dados.denuncias.map((d) => {
+      {dados && agruparDenuncias(dados.denuncias).map((g) => {
+        const d = g;
         const acoes = acoesDaDenuncia(d);
         const a = d.alvo || { existe: false };
         return (
-          <div key={d.id} style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px", marginBottom: T.esp.sm }}>
+          <div key={d.tipo_alvo + ":" + d.alvo_id} style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px", marginBottom: T.esp.sm }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: T.esp.sm, flexWrap: "wrap", marginBottom: T.esp.xs }}>
               <span style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text }}>{ROTULO_ALVO_DENUNCIA[d.tipo_alvo] || d.tipo_alvo}{a.autor_slug ? " de " + a.autor_slug : ""}</span>
               <span className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted }}>{new Date(String(d.criado_em).replace(" ", "T")).toLocaleString("pt-BR")}</span>
             </div>
             <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm }}>
-              Denunciado por {d.denunciante_slug}{d.total_no_alvo > 1 ? " · " + d.total_no_alvo + " denúncias sobre o mesmo alvo" : ""}{d.status === "analisada" ? " · analisada" : ""}
+              {g.denuncias.length > 1 ? g.denuncias.length + " denúncias sobre este alvo" : "Denunciado por " + d.denunciante_slug}{d.status === "analisada" ? " · analisada" : ""}
             </div>
-            <div style={{ fontSize: T.tam.sm, color: T.text, marginBottom: T.esp.sm, lineHeight: 1.6 }}><span style={{ color: T.muted }}>Motivo: </span>{d.motivo}</div>
+            {g.denuncias.map((x) => (
+              <div key={x.id} style={{ fontSize: T.tam.sm, color: T.text, marginBottom: T.esp.xs, lineHeight: 1.6 }}>
+                {g.denuncias.length > 1 && <span style={{ color: T.muted }}>{x.denunciante_slug}: </span>}
+                {g.denuncias.length === 1 && <span style={{ color: T.muted }}>Motivo: </span>}{x.motivo}
+              </div>
+            ))}
             {a.existe && a.texto !== undefined && <div style={{ background: T.bg, border: `1px solid ${T.borderSoft}`, borderRadius: T.raio.sm, padding: "8px 10px", fontSize: T.tam.sm, color: T.text, whiteSpace: "pre-wrap", overflowWrap: "anywhere", marginBottom: T.esp.sm }}>{a.texto || "(sem texto)"}{a.tem_midia ? " · com mídia" : ""}</div>}
             {a.conteudo_oculto && <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm }}>O conteúdo de mensagem privada não é exibido aqui.</div>}
             {!a.existe && <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm }}>Este conteúdo já não existe (foi apagado por quem o escreveu ou removido).</div>}
@@ -15235,7 +15290,7 @@ function ModeracaoSocialView({ T, token }) {
                   </div>
                 ) : (
                   <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap" }}>
-                    {acoes.includes("remover") && <button onClick={() => setConfirmando(d.id)} style={botao(T.error, false)}>Remover do ar</button>}
+                    {acoes.includes("remover") && <button onClick={() => pedirRemocao(d)} style={botao(T.error, false)}>Remover do ar</button>}
                     {acoes.includes("manter") && <button onClick={() => decidir(d, "manter")} disabled={processando === d.id} style={botao(T.successDot, false)}>Manter no ar</button>}
                     {acoes.includes("analisada") && <button onClick={() => decidir(d, "manter")} disabled={processando === d.id} style={botao(T.successDot, false)}>Marcar como analisada</button>}
                   </div>
@@ -16479,18 +16534,24 @@ function CentralMasterView({ token, onSair }) {
   const abaAtual = CENTRAL_MASTER_ABAS.find((a) => a.key === abaAtiva) || CENTRAL_MASTER_ABAS[0];
   const CompAtual = abaAtual.Comp;
   const propsExtra = abaAtiva === "controleSistema" ? { onStatusKillSwitchMudou: () => {} } : {};
+  // No celular a barra é uma faixa rolável: leva a aba ativa para a vista,
+  // senão a pessoa troca de aba e não vê qual está aberta.
+  useEffect(() => {
+    const ativa = document.querySelector(".polaris-central-nav [aria-current='page']");
+    if (ativa && ativa.scrollIntoView) ativa.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [abaAtiva]);
 
   return (
-    <div style={{ minHeight: "100vh", display: "flex", background: T.bg, color: T.text }}>
-      <nav style={{ width: 236, flexShrink: 0, borderRight: `1px solid ${T.border}`, padding: "22px 12px", display: "flex", flexDirection: "column", gap: T.esp.xs }}>
-        <div style={{ padding: "0 10px 18px" }}>
+    <div className="polaris-central" style={{ background: T.bg, color: T.text }}>
+      <nav className="polaris-central-nav" style={{ borderColor: T.border, gap: T.esp.xs }}>
+        <div className="polaris-central-marca">
           <div className="polaris-titulo-premium" style={{ fontSize: T.tam.lg, fontWeight: 700, letterSpacing: "0.04em" }}>CENTRAL MASTER</div>
           <div className="polaris-mono" style={{ fontSize: T.tam.xs, letterSpacing: "0.18em", color: T.muted, textTransform: "uppercase", marginTop: T.esp.xs }}>StarsPolaris{versaoServidorMaster ? ` · ${versaoServidorMaster.versao}` : ""}</div>
         </div>
         {CENTRAL_MASTER_ABAS.map((a) => {
           const ativa = a.key === abaAtiva;
           return (
-            <button key={a.key} onClick={() => setAbaAtiva(a.key)} className="polaris-mono" style={{
+            <button key={a.key} onClick={() => setAbaAtiva(a.key)} aria-current={ativa ? "page" : undefined} className="polaris-mono" style={{
               display: "flex", alignItems: "center", gap: T.esp.sm, padding: "11px 12px", borderRadius: T.raio.md,
               border: "none", cursor: "pointer", fontSize: T.tam.sm, textAlign: "left",
               background: ativa ? "rgba(184,147,90,0.14)" : "transparent",
@@ -16506,7 +16567,7 @@ function CentralMasterView({ token, onSair }) {
           ‹ Sair
         </button>
       </nav>
-      <main style={{ flex: 1, minWidth: 0, padding: "26px 32px", overflowY: "auto" }}>
+      <main className="polaris-central-main">
         <div style={{ maxWidth: 960 }}>
           <div className="polaris-mono" style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", marginBottom: T.esp.md }}>{abaAtual.nome}</div>
           <CompAtual T={T} token={token} {...propsExtra} />

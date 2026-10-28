@@ -34,7 +34,7 @@ check "a tela decide"                           "1" "$(echo "$VIEW" | grep -c 'a
 check "lê o erro do servidor (não engole)"      "1" "$(echo "$VIEW" | grep -c 'return polarisJson(resp)')"
 check "as duas ações são só do Master no polaris.php" "2" "$(grep -cE "'moderacao_(listar|decidir)' => 'master'" "$RAIZ/polaris.php")"
 check "remover pede segunda confirmação antes de chamar" "1" "$(echo "$VIEW" | grep -c 'Confirmar remoção')"
-check "o botão que abre a confirmação NÃO decide"   "1" "$(echo "$VIEW" | grep 'Remover do ar' | grep -c 'setConfirmando(d.id)')"
+check "o botão que abre a confirmação NÃO decide"   "1" "$(echo "$VIEW" | grep 'Remover do ar' | grep -c 'pedirRemocao(d)')"
 check "a decisão 'remover' só é chamada de dentro da confirmação" "1" "$(echo "$VIEW" | grep -c 'decidir(d, "remover")')"
 
 echo ""
