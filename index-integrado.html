@@ -15380,9 +15380,22 @@ function VigiaServicos({ T, token, versao }) {
 }
 // Caixa de triagem: o que os agentes de e-mail e de WhatsApp já separaram.
 // O rascunho de resposta mostra "não enviado": quem envia é a fila de aprovação.
-function CaixaTriagem({ T, token, versao }) {
+function CaixaTriagem({ T, token, versao, onMudou }) {
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState("");
+  const [gerando, setGerando] = useState(null);
+  const [retorno, setRetorno] = useState({});
+  const responderNoEstilo = async (it) => {
+    if (gerando) return;
+    setGerando(it.id); setRetorno((r) => ({ ...r, [it.id]: null }));
+    try {
+      const resp = await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "rascunho_estilo_gerar", item_id: it.id }) });
+      const d = await polarisJson(resp);
+      setRetorno((r) => ({ ...r, [it.id]: d.ok ? { ok: true, avisos: d.avisos || [] } : { ok: false, erro: d.erro || d.error || "Não consegui gerar o rascunho." } }));
+      if (d.ok && onMudou) onMudou();
+    } catch (e) { setRetorno((r) => ({ ...r, [it.id]: { ok: false, erro: e && e.message ? e.message : "Falha ao falar com o servidor." } })); }
+    setGerando(null);
+  };
   const [canal, setCanal] = useState("");
   const [categoria, setCategoria] = useState("");
   useEffect(() => {
@@ -15426,6 +15439,14 @@ function CaixaTriagem({ T, token, versao }) {
                 <div style={{ marginTop: T.esp.sm, background: T.bg, border: `1px solid ${T.borderSoft}`, borderRadius: T.raio.sm, padding: "8px 10px" }}>
                   <div style={{ fontSize: T.tam.xs, color: it.rascunho.status === "enviada" ? T.successDot : T.warn, marginBottom: T.esp.xs }}>{it.rascunho.status === "enviada" ? "Rascunho aprovado · enviado" : it.rascunho.status === "recusada" ? "Rascunho recusado · não enviado" : "Rascunho aguardando aprovação · não enviado"}</div>
                   <div style={{ fontSize: T.tam.sm, color: T.text, overflowWrap: "anywhere" }}>{it.rascunho.texto}</div>
+                </div>
+              )}
+              {it.categoria !== "spam" && (!it.rascunho || it.rascunho.status === "pendente") && (
+                <div style={{ marginTop: T.esp.sm }}>
+                  <button onClick={() => responderNoEstilo(it)} disabled={gerando === it.id} style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.text, fontSize: T.tam.xs, cursor: gerando === it.id ? "default" : "pointer", opacity: gerando === it.id ? 0.6 : 1 }}>{gerando === it.id ? "Escrevendo…" : it.rascunho && it.rascunho.gerado_por === "estilo" ? "Refazer no meu estilo" : "Responder no meu estilo"}</button>
+                  {retorno[it.id] && retorno[it.id].ok && <div role="status" style={{ fontSize: T.tam.xs, color: T.successDot, marginTop: T.esp.xs }}>Rascunho criado. Ele aguarda a sua aprovação em "Aprovações"; nada foi enviado.</div>}
+                  {retorno[it.id] && retorno[it.id].ok && retorno[it.id].avisos.map((a, i) => <div key={i} role="alert" style={{ fontSize: T.tam.xs, color: T.warn, marginTop: T.esp.xs }}>{a}</div>)}
+                  {retorno[it.id] && !retorno[it.id].ok && <div role="alert" style={{ fontSize: T.tam.xs, color: T.error, marginTop: T.esp.xs, overflowWrap: "anywhere" }}>{retorno[it.id].erro}</div>}
                 </div>
               )}
             </div>
@@ -15606,6 +15627,61 @@ function AtividadeAgentes({ T, token, versao }) {
     </section>
   );
 }
+// "Meu estilo": o que o agente aprendeu do jeito do dono escrever. O dono vê os exemplos e o Master pode apagar tudo.
+function EstiloAgentes({ T, token, versao }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  const [aberto, setAberto] = useState(false);
+  const [confirmando, setConfirmando] = useState(false);
+  const [aviso, setAviso] = useState("");
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let vivo = true;
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "estilo_ver" }) })
+      .then(polarisJson)
+      .then((d) => { if (!vivo) return; if (d.ok) { setDados(d); setErro(""); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar o estilo."); } })
+      .catch((e) => { if (vivo) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); } });
+    return () => { vivo = false; };
+  }, [token, versao, tick]);
+  const esquecer = async () => {
+    try {
+      const resp = await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "estilo_esquecer" }) });
+      const d = await polarisJson(resp);
+      if (d.ok) { setAviso(d.apagados + " exemplo(s) apagado(s)."); setAberto(false); } else setErro(d.erro || d.error || "Não consegui apagar.");
+    } catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+    setConfirmando(false);
+    setTick((t) => t + 1);
+  };
+  const ROTULO_ORIGEM = { enviados: "dos e-mails enviados", edicao: "das suas edições" };
+  return (
+    <section aria-label="Meu estilo" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Meu estilo</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>O agente "Rascunho de resposta no meu estilo" aprende com os seus e-mails enviados e com o que você ajusta antes de aprovar. Para escrever, a mensagem recebida e alguns exemplos vão para a IA; o resultado sempre cai nas Aprovações.</div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.sm }}>{erro}</div>}
+      {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginBottom: T.esp.sm }}>{aviso}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && (
+        <>
+          <div style={{ fontSize: T.tam.sm, color: T.text }}>{dados.total === 0 ? "Ainda não há exemplos. Rode o agente (Rodar agora) para ler os e-mails enviados." : dados.total + " exemplo(s): " + Object.keys(dados.por_origem).map((k) => dados.por_origem[k] + " " + (ROTULO_ORIGEM[k] || k)).join(", ") + "."}</div>
+          {dados.total > 0 && (
+            <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center", marginTop: T.esp.sm }}>
+              <button onClick={() => setAberto((a) => !a)} aria-expanded={aberto} style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.text, fontSize: T.tam.xs, cursor: "pointer" }}>{aberto ? "Esconder exemplos" : "Ver exemplos"}</button>
+              {dados.pode_esquecer && (confirmando ? (
+                <>
+                  <button onClick={esquecer} style={{ background: "none", border: `1px solid ${T.error}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.error, fontSize: T.tam.xs, cursor: "pointer" }}>Confirmar: apagar os {dados.total} exemplos</button>
+                  <button onClick={() => setConfirmando(false)} style={{ background: "none", border: "none", color: T.faint, fontSize: T.tam.xs, cursor: "pointer" }}>Voltar</button>
+                </>
+              ) : <button onClick={() => setConfirmando(true)} style={{ background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.muted, fontSize: T.tam.xs, cursor: "pointer" }}>Esquecer tudo</button>)}
+            </div>
+          )}
+          {aberto && dados.exemplos.map((e, i) => (
+            <div key={i} style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.7, overflowWrap: "anywhere", borderBottom: `1px solid ${T.borderSoft}`, padding: "4px 0", whiteSpace: "pre-wrap" }}><span style={{ color: T.faint }}>{e.canal === "email" ? "E-mail" : "WhatsApp"} · {ROTULO_ORIGEM[e.origem] || e.origem}</span>{"\n"}<span style={{ color: T.text }}>{e.texto}</span></div>
+          ))}
+        </>
+      )}
+    </section>
+  );
+}
 function AgentesView({ T, token }) {
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState("");
@@ -15622,6 +15698,10 @@ function AgentesView({ T, token }) {
   const [imgOff, setImgOff] = useState({});
   const [rodando, setRodando] = useState(null);
   const [versaoCaixa, setVersaoCaixa] = useState(0);
+  // Cada bloco só aparece para quem enxerga o departamento dele (o servidor também recusa).
+  const veDepartamento = (k) => !!dados && dados.departamentos.some((d) => d.chave === k);
+  const veProducao = veDepartamento("producao");
+  const veComunicacao = veDepartamento("comunicacao");
 
   const chamar = async (corpo) => {
     const resp = await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify(corpo) });
@@ -15725,10 +15805,12 @@ function AgentesView({ T, token }) {
             <span style={{ fontSize: T.tam.sm, color: T.muted }}>{dados.resumo.pausados} {dados.resumo.pausados === 1 ? "pausado" : "pausados"}</span>
             <span style={{ fontSize: T.tam.sm, color: dados.resumo.com_erro > 0 ? T.error : T.muted }}>{dados.resumo.com_erro} com erro</span>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: T.esp.md, marginBottom: T.esp.md }}>
-            <PilotoDoDia T={T} token={token} versao={versaoCaixa} />
-            <VigiaServicos T={T} token={token} versao={versaoCaixa} />
-          </div>
+          {veProducao && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: T.esp.md, marginBottom: T.esp.md }}>
+              <PilotoDoDia T={T} token={token} versao={versaoCaixa} />
+              <VigiaServicos T={T} token={token} versao={versaoCaixa} />
+            </div>
+          )}
           <AprovacoesAgentes T={T} token={token} versao={versaoCaixa} onMudou={() => setVersaoCaixa((v) => v + 1)} />
           <div role="group" aria-label="Filtrar por departamento" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: T.esp.sm, marginBottom: T.esp.md }}>
             {dados.departamentos.map((d) => {
@@ -15827,7 +15909,8 @@ function AgentesView({ T, token }) {
               ))}
             </section>
           ))}
-          <CaixaTriagem T={T} token={token} versao={versaoCaixa} />
+          {veComunicacao && <EstiloAgentes T={T} token={token} versao={versaoCaixa} />}
+          {veComunicacao && <CaixaTriagem T={T} token={token} versao={versaoCaixa} onMudou={() => setVersaoCaixa((v) => v + 1)} />}
           <AtividadeAgentes T={T} token={token} versao={versaoCaixa} />
           {dados.acesso && dados.acesso.master && <PermissoesAgentes T={T} token={token} onMudou={() => setVersaoCaixa((v) => v + 1)} />}
         </>

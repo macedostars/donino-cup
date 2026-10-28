@@ -149,6 +149,8 @@ rodar "Piloto do dia com banco" tests/agentes_piloto_db_test.sh
 rodar "Piloto e Vigia na Central" tests/agentes_piloto_vigia_tela_test.sh
 rodar "Fila de aprovações e permissões" tests/agentes_aprovacao_test.sh
 rodar "Aprovações e permissões na Central" tests/agentes_aprovacao_tela_test.sh
+rodar "Rascunho no meu estilo" tests/agentes_estilo_test.sh
+rodar "Responder no meu estilo na Central" tests/agentes_estilo_tela_test.sh
 
 echo ""
 echo "================= RESUMO ================="
