@@ -353,6 +353,7 @@ const TELAS_DO_PAINEL = {
   meuperfil:             ["",         "Meu Perfil"],
   meuscontatos:          ["",         "Meus Contatos"],
   extrato:               ["Saldo",    "Extrato"],
+  mart:                  ["Saldo",    "Polaris Mart"],
   recompensas:           ["Saldo",    "Recompensas"],
   cobrancas:             ["Negócio",  "Cobranças (Mercado Pago)"],
   monitoramento:         ["Negócio",  "Central de Monitoramento"],
@@ -7150,6 +7151,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
     { grupo: "comunidade", Icon: IconChatPrivado, nome: "Chat privado", detalhe: "Conversa direta com cada amigo, separada do chat com o Polaris", acao: () => setVista("chatprivado"), acaoLabel: "Ver chat" },
     { grupo: "comunidade", Icon: IconSino, nome: "Notificações da comunidade", detalhe: "Pedido de amizade, curtida, comentário e mensagem nova — tudo num só lugar", acao: () => setVista("notificacoessociais"), acaoLabel: "Ver notificações" },
     { grupo: "saldo", Icon: IconFinanceiro, nome: "Extrato", detalhe: "Onde foi seu dinheiro: entradas, saídas e custos, com o saldo depois de cada linha", acao: () => setVista("extrato"), acaoLabel: "Abrir" },
+    { grupo: "saldo", Icon: IconFinanceiro, nome: "Polaris Mart", detalhe: "Compre com o saldo do Polaris Bank, ou siga para a loja de um parceiro", acao: () => setVista("mart"), acaoLabel: "Abrir" },
     { grupo: "saldo", Icon: IconFinanceiro, nome: "Recompensas", detalhe: "Seus pontos, seu código de indicação e o resgate por saldo extra", acao: () => setVista("recompensas"), acaoLabel: "Abrir" },
     { grupo: "operacao", Icon: IconFinanceiro, nome: "Minha tarefa", detalhe: "Inicia, pausa e conclui a tarefa que você está fazendo agora", acao: () => setVista("minhatarefa"), acaoLabel: "Abrir" },
     { grupo: "nucleo", Icon: IconMultiusuario, nome: "Sobre mim", detalhe: "Opcional e privado — só você e o seu Polaris veem isso, ninguém mais", acao: abrirSobreMim, acaoLabel: "Editar" },
@@ -7989,6 +7991,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
         {vista === "acervo" && <AcervoView T={T} token={token} />}
         {vista === "monitoramento" && <MonitoramentoView T={T} token={token} />}
         {vista === "extrato" && <ExtratoView T={T} token={token} />}
+        {vista === "mart" && <MartView T={T} token={token} />}
         {vista === "recompensas" && <RecompensasView T={T} token={token} souAdmin={souAdmin} />}
         {vista === "cobrancas" && <CobrancasView T={T} token={token} />}
         {vista === "aparencia" && <AparenciaView T={T} tema={tema} modo={modo} setTema={setTema} setModo={setModo} />}
@@ -11615,6 +11618,174 @@ function ExtratoView({ T, token }) {
         </div>
       ))}
       {dados && dados.linhas.length > 0 && <div style={{ fontSize: T.tam.xs, color: T.muted, lineHeight: 1.6, marginTop: T.esp.md }}>Cada lançamento fica encadeado ao anterior por um selo. Se alguém mexer num lançamento antigo, a conferência do administrador acusa a linha.</div>}
+    </div>
+  );
+}
+
+// --- Polaris Mart (app): vitrine e compra com o saldo do Polaris Bank ---
+// mart_catalogo e mart_comprar existiam e nenhuma tela os usava. Comprar
+// DEBITA a carteira, então:
+//  - o botão que paga só existe no passo de confirmação, com o valor escrito
+//    nele, e a única chamada de mart_comprar fica na função pagar();
+//  - enquanto o pagamento está em andamento o botão fica travado (o servidor
+//    não tem chave de idempotência, então duplo toque seria duas compras);
+//  - quem manda no preço, no estoque e no saldo é o servidor: a conta aqui só
+//    mostra o que vai acontecer, e o resultado mostrado depois é o dele.
+// Produto de afiliado não se paga aqui: o botão leva à loja do parceiro.
+function calcularCompra(produto, quantidade, saldoUsd) {
+  const afiliado = !!(produto && produto.tipo === "afiliado");
+  const maxQtd = afiliado ? 0 : Math.max(0, Math.min(50, parseInt(produto && produto.estoque, 10) || 0));
+  const qtd = Math.max(1, Math.min(maxQtd || 1, parseInt(quantidade, 10) || 1));
+  const arred = (n) => Math.round(n * 10000) / 10000;
+  const total = arred((Number(produto && produto.preco_usd) || 0) * qtd);
+  const saldoDepois = arred((Number(saldoUsd) || 0) - total);
+  return { qtd, maxQtd, total, saldoDepois, falta: saldoDepois < 0 ? arred(-saldoDepois) : 0, podePagar: maxQtd > 0 && saldoDepois >= 0 && total > 0 };
+}
+function linkDoParceiro(produto) {
+  const url = String((produto && produto.url_afiliado) || "").trim();
+  return /^https:\/\/\S+$/i.test(url) ? url : "";
+}
+function MartView({ T, token }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  const [compra, setCompra] = useState(null); // { produto, qtd, passo: "detalhe"|"confirmar"|"ok"|"erro", resultado, mensagem }
+  const [pagando, setPagando] = useState(false);
+  const botaoFoco = useRef(null);
+
+  const chamar = async (corpo) => {
+    const resp = await fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify(corpo),
+    });
+    return polarisJson(resp);
+  };
+  const carregar = async () => {
+    try {
+      const data = await chamar({ acao: "mart_catalogo" });
+      if (data.ok) { setDados(data); setErro(""); }
+      else { setDados(null); setErro(data.erro || data.error || "Não consegui abrir a vitrine."); }
+    } catch (e) {
+      setDados(null);
+      setErro(e && e.message ? e.message : "Falha ao falar com o servidor.");
+    }
+  };
+  useEffect(() => { carregar(); }, [token]);
+  useEffect(() => { if (compra && botaoFoco.current) botaoFoco.current.focus(); }, [compra && compra.passo]);
+
+  const fechar = () => { if (!pagando) setCompra(null); };
+  // A ÚNICA chamada de mart_comprar do app. Só o botão do passo "confirmar" chega aqui.
+  const pagar = async () => {
+    if (pagando || !compra || compra.passo !== "confirmar") return;
+    setPagando(true);
+    try {
+      const data = await chamar({ acao: "mart_comprar", produto_id: compra.produto.id, quantidade: compra.qtd });
+      if (data.ok) setCompra({ ...compra, passo: "ok", resultado: data });
+      else setCompra({ ...compra, passo: "erro", mensagem: data.erro || data.error || "Não deu para pagar.", faltam: data.faltam_usd });
+    } catch (e) {
+      setCompra({ ...compra, passo: "erro", mensagem: e && e.message ? e.message : "Falha ao falar com o servidor." });
+    }
+    setPagando(false);
+    carregar();
+  };
+
+  const saldo = dados ? Number(dados.saldo_usd) : 0;
+  const itens = dados ? dados.itens : [];
+  const botaoSec = { background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "9px 14px", color: T.text, fontSize: T.tam.sm, cursor: "pointer", textDecoration: "none", display: "inline-block" };
+  const calc = compra ? calcularCompra(compra.produto, compra.qtd, saldo) : null;
+  const linhaVal = (rotulo, valor, forte) => (
+    <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.md, padding: "4px 0", fontWeight: forte ? 600 : 400, borderTop: forte ? `1px solid ${T.border}` : "none", marginTop: forte ? T.esp.xs : 0 }}>
+      <span>{rotulo}</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{valor}</span>
+    </div>
+  );
+  return (
+    <div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: T.esp.md, background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px 14px", marginBottom: T.esp.md }}>
+        <div>
+          <div style={{ fontSize: T.tam.xs, color: T.muted }}>Seu saldo</div>
+          <div style={{ fontSize: T.tam.md, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{dados ? "US$ " + saldo.toFixed(2) : "—"}</div>
+        </div>
+        <div style={{ fontSize: T.tam.xs, color: T.muted }}>{dados ? "cerca de R$ " + Number(dados.saldo_brl).toFixed(2) : ""}</div>
+      </div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.sm, marginBottom: T.esp.md }}>{erro}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "12px 0" }}>Carregando…</div>}
+      {dados && itens.length === 0 && <div style={{ color: T.muted, fontSize: T.tam.sm, padding: "14px 0", lineHeight: 1.6 }}>A vitrine está vazia. Quando o admin cadastrar um produto, ele aparece aqui.</div>}
+      {itens.map((p) => {
+        const parceiro = p.tipo === "afiliado";
+        const link = linkDoParceiro(p);
+        return (
+          <div key={p.id} style={{ background: T.panelAlt, border: `1px solid ${T.borderSoft}`, borderRadius: T.raio.lg, padding: "14px", marginBottom: T.esp.md }}>
+            <div style={{ fontSize: T.tam.md, fontWeight: 600, color: T.text }}>{p.nome}</div>
+            {p.descricao && <div style={{ fontSize: T.tam.sm, color: T.muted, marginTop: T.esp.xs, lineHeight: 1.5 }}>{p.descricao}</div>}
+            <div style={{ display: "flex", alignItems: "baseline", gap: T.esp.sm, flexWrap: "wrap", marginTop: T.esp.sm }}>
+              <span className="polaris-titulo-premium" style={{ fontSize: T.tam.lg, fontVariantNumeric: "tabular-nums" }}>US$ {Number(p.preco_usd).toFixed(2)}</span>
+              <span style={{ fontSize: T.tam.sm, color: T.muted, fontVariantNumeric: "tabular-nums" }}>R$ {Number(p.preco_brl).toFixed(2)}</span>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: T.esp.sm, flexWrap: "wrap", marginTop: T.esp.sm }}>
+              <span style={{ fontSize: T.tam.xs, color: parceiro ? T.accentTexto : p.estoque > 0 ? T.successDot : T.error }}>{parceiro ? "Vendido pelo parceiro" : p.estoque > 0 ? p.estoque + " em estoque" : "Esgotado"}</span>
+              {parceiro
+                ? (link ? <a href={link} target="_blank" rel="noopener noreferrer" style={botaoSec}>Ver na loja do parceiro</a> : <span style={{ fontSize: T.tam.xs, color: T.muted }}>Link do parceiro indisponível</span>)
+                : <button onClick={() => setCompra({ produto: p, qtd: 1, passo: "detalhe" })} disabled={p.estoque <= 0} style={{ ...estiloBotaoPrincipal(T), opacity: p.estoque > 0 ? 1 : 0.5, cursor: p.estoque > 0 ? "pointer" : "default" }}>{p.estoque > 0 ? "Comprar" : "Esgotado"}</button>}
+            </div>
+          </div>
+        );
+      })}
+
+      {compra && (
+        <div onClick={fechar} style={{ position: "fixed", inset: 0, background: "rgba(5,8,14,0.72)", zIndex: 1000, display: "flex", alignItems: "flex-end", justifyContent: "center" }}
+          onKeyDown={(e) => { if (e.key === "Escape") fechar(); }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="mart-dlg-t" onClick={(e) => e.stopPropagation()} style={{ background: T.panel, border: `1px solid ${T.border}`, borderRadius: `${T.raio.lg}px ${T.raio.lg}px 0 0`, width: "100%", maxWidth: 480, padding: "20px 18px", maxHeight: "92vh", overflowY: "auto", color: T.text }}>
+            {compra.passo === "detalhe" && (
+              <div>
+                <div id="mart-dlg-t" style={{ fontSize: T.tam.md, fontWeight: 600, marginBottom: T.esp.md }}>{compra.produto.nome}</div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: T.esp.sm }}>
+                  <span>Quantidade</span>
+                  <span style={{ display: "inline-flex", alignItems: "center", border: `1px solid ${T.border2}`, borderRadius: T.raio.md }}>
+                    <button ref={botaoFoco} aria-label="Diminuir quantidade" onClick={() => setCompra({ ...compra, qtd: Math.max(1, compra.qtd - 1) })} style={{ background: "none", border: "none", width: ALVO, height: ALVO, fontSize: T.tam.lg, color: T.text, cursor: "pointer" }}>−</button>
+                    <output aria-live="polite" style={{ minWidth: 34, textAlign: "center", fontVariantNumeric: "tabular-nums" }}>{calc.qtd}</output>
+                    <button aria-label="Aumentar quantidade" onClick={() => setCompra({ ...compra, qtd: Math.min(calc.maxQtd, compra.qtd + 1) })} disabled={calc.qtd >= calc.maxQtd} style={{ background: "none", border: "none", width: ALVO, height: ALVO, fontSize: T.tam.lg, color: T.text, cursor: "pointer", opacity: calc.qtd >= calc.maxQtd ? 0.4 : 1 }}>+</button>
+                  </span>
+                </div>
+                {linhaVal("Preço unitário", "US$ " + Number(compra.produto.preco_usd).toFixed(2))}
+                {linhaVal("Total", "US$ " + calc.total.toFixed(2) + " (cerca de R$ " + (Number(compra.produto.preco_brl) * calc.qtd).toFixed(2) + ")", true)}
+                {linhaVal("Seu saldo", "US$ " + saldo.toFixed(2))}
+                {linhaVal("Saldo depois", calc.saldoDepois < 0 ? "faltam US$ " + calc.falta.toFixed(2) : "US$ " + calc.saldoDepois.toFixed(2))}
+                {calc.saldoDepois < 0 && <div role="alert" style={{ color: T.error, fontSize: T.tam.sm, marginTop: T.esp.sm }}>Saldo insuficiente para esta compra. Recarregue pelo Extrato ou escolha uma quantidade menor.</div>}
+                <button onClick={() => setCompra({ ...compra, qtd: calc.qtd, passo: "confirmar" })} disabled={!calc.podePagar} style={{ ...estiloBotaoPrincipal(T), width: "100%", marginTop: T.esp.md, opacity: calc.podePagar ? 1 : 0.5, cursor: calc.podePagar ? "pointer" : "default" }}>Pagar com Saldo Polaris Bank</button>
+                <button onClick={fechar} style={{ ...botaoSec, width: "100%", marginTop: T.esp.sm }}>Cancelar</button>
+              </div>
+            )}
+            {compra.passo === "confirmar" && (
+              <div>
+                <div id="mart-dlg-t" style={{ fontSize: T.tam.md, fontWeight: 600, marginBottom: T.esp.md }}>Confirmar pagamento</div>
+                <div style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px 12px", fontSize: T.tam.sm, color: T.muted, lineHeight: 1.6 }}>
+                  Isto debita <b style={{ color: T.text }}>US$ {calc.total.toFixed(2)}</b> do seu saldo agora. Não há como desfazer pelo app.
+                </div>
+                {linhaVal(compra.produto.nome + " × " + calc.qtd, "US$ " + calc.total.toFixed(2))}
+                <button ref={botaoFoco} onClick={pagar} disabled={pagando} style={{ ...estiloBotaoPrincipal(T), width: "100%", marginTop: T.esp.md, opacity: pagando ? 0.6 : 1, cursor: pagando ? "default" : "pointer" }}>{pagando ? "Pagando…" : "Confirmar pagamento de US$ " + calc.total.toFixed(2)}</button>
+                <button onClick={() => setCompra({ ...compra, passo: "detalhe" })} disabled={pagando} style={{ ...botaoSec, width: "100%", marginTop: T.esp.sm }}>Voltar</button>
+              </div>
+            )}
+            {compra.passo === "ok" && (
+              <div>
+                <div id="mart-dlg-t" style={{ fontSize: T.tam.md, fontWeight: 600, marginBottom: T.esp.md }}>Pedido pago</div>
+                <div role="status" style={{ border: `1px solid ${T.successDot}`, borderRadius: T.raio.md, padding: "10px 12px", color: T.successDot, fontSize: T.tam.sm, lineHeight: 1.6 }}>
+                  {compra.resultado.produto} × {compra.resultado.quantidade} por US$ {Number(compra.resultado.total_usd).toFixed(2)} (R$ {Number(compra.resultado.total_brl).toFixed(2)}). Pedido {compra.resultado.pedido_id}.
+                </div>
+                {linhaVal("Saldo agora", "US$ " + Number(compra.resultado.saldo_usd).toFixed(2))}
+                <button ref={botaoFoco} onClick={() => setCompra(null)} style={{ ...estiloBotaoPrincipal(T), width: "100%", marginTop: T.esp.md }}>Fechar</button>
+              </div>
+            )}
+            {compra.passo === "erro" && (
+              <div>
+                <div id="mart-dlg-t" style={{ fontSize: T.tam.md, fontWeight: 600, marginBottom: T.esp.md }}>Não deu para pagar</div>
+                <div role="alert" style={{ border: `1px solid ${T.error}`, borderRadius: T.raio.md, padding: "10px 12px", color: T.error, fontSize: T.tam.sm, lineHeight: 1.6 }}>{compra.mensagem}{compra.faltam > 0 ? " Faltam US$ " + Number(compra.faltam).toFixed(2) + "." : ""}</div>
+                <button ref={botaoFoco} onClick={() => setCompra({ ...compra, passo: "detalhe" })} style={{ ...botaoSec, width: "100%", marginTop: T.esp.md }}>Voltar</button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
