@@ -314,7 +314,13 @@ function polaris_conector_whatsapp_enviar($paraNumero, $mensagem) {
     if (!polaris_conector_configurado('WHATSAPP_TOKEN') || !polaris_conector_configurado('WHATSAPP_PHONE_ID')) {
         return ['ok' => false, 'erro' => 'WhatsApp Business ainda não configurado — adicione WHATSAPP_TOKEN e WHATSAPP_PHONE_ID no config.php'];
     }
-    $ch = curl_init("https://graph.facebook.com/v21.0/" . WHATSAPP_PHONE_ID . "/messages");
+    // WHATSAPP_API_BASE é opcional: só serve a um proxy ou a um servidor de teste. O padrão é a
+    // Graph API de verdade; fora do laço local, só aceita https (o token viaja no cabeçalho).
+    $baseWpp = defined('WHATSAPP_API_BASE') ? rtrim((string) WHATSAPP_API_BASE, '/') : 'https://graph.facebook.com/v21.0';
+    if (stripos($baseWpp, 'https://') !== 0 && !preg_match('#^http://(127\.0\.0\.1|localhost)(:\d+)?(/|$)#i', $baseWpp)) {
+        return ['ok' => false, 'erro' => 'WHATSAPP_API_BASE precisa começar com https:// (o token viaja no cabeçalho).'];
+    }
+    $ch = curl_init($baseWpp . '/' . WHATSAPP_PHONE_ID . '/messages');
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode(['messaging_product' => 'whatsapp', 'to' => $paraNumero, 'text' => ['body' => $mensagem]]),

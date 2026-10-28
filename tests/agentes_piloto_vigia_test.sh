@@ -34,7 +34,7 @@ for _ in $(seq 1 30); do grep -q pronto "$TMP/fake.out" 2>/dev/null && break; sl
 echo "=== Antes de configurar nada ==="
 pg TOKEN_MASTER '{"acao":"agentes_listar"}' > /dev/null
 check "vigia e piloto já têm executor"       "pausado|pausado" "$(pg TOKEN_MASTER '{"acao":"agentes_listar"}' | php_json 'foreach ($d["agentes"] as $a) if (in_array($a["id"], ["vigia-servicos","piloto-do-dia"])) $o[]=$a["status"]; echo implode("|",$o);')"
-check "só o Master vê o vigia e o piloto"     "Restrito ao Master Admin.|Restrito ao Master Admin." "$(pg TOKEN_ADMIN '{"acao":"vigia_ver"}' | jp erro)|$(pg TOKEN_COMUM '{"acao":"piloto_ver"}' | jp erro)"
+check "admin sem permissão e comum não veem vigia/piloto" "Você não tem permissão para os agentes. Peça ao Master.|Só o admin pode fazer isso." "$(pg TOKEN_ADMIN '{"acao":"vigia_ver"}' | jp erro)|$(pg TOKEN_COMUM '{"acao":"piloto_ver"}' | jp erro)"
 R="$(rodar vigia-servicos)"
 check "sem nada configurado: roda ok"        "ok" "$(echo "$R" | jp resultado)"
 check "os 4 aparecem como 'sem integração' (nunca 'no ar')" "nao_configurado|nao_configurado|nao_configurado|nao_configurado" "$(for s in woocommerce cftv make bling; do estado_de $s estado; echo -n '|'; done | sed 's/|$//')"

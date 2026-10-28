@@ -147,6 +147,8 @@ rodar "Caixa de triagem na Central" tests/agentes_triagem_tela_test.sh
 rodar "Vigia de serviços e Piloto do dia" tests/agentes_piloto_vigia_test.sh
 rodar "Piloto do dia com banco" tests/agentes_piloto_db_test.sh
 rodar "Piloto e Vigia na Central" tests/agentes_piloto_vigia_tela_test.sh
+rodar "Fila de aprovações e permissões" tests/agentes_aprovacao_test.sh
+rodar "Aprovações e permissões na Central" tests/agentes_aprovacao_tela_test.sh
 
 echo ""
 echo "================= RESUMO ================="

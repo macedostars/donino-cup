@@ -15424,7 +15424,7 @@ function CaixaTriagem({ T, token, versao }) {
               <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs, lineHeight: 1.6, overflowWrap: "anywhere" }}>{it.trecho || "(sem texto)"}</div>
               {it.rascunho && (
                 <div style={{ marginTop: T.esp.sm, background: T.bg, border: `1px solid ${T.borderSoft}`, borderRadius: T.raio.sm, padding: "8px 10px" }}>
-                  <div style={{ fontSize: T.tam.xs, color: T.warn, marginBottom: T.esp.xs }}>Rascunho aguardando aprovação · não enviado</div>
+                  <div style={{ fontSize: T.tam.xs, color: it.rascunho.status === "enviada" ? T.successDot : T.warn, marginBottom: T.esp.xs }}>{it.rascunho.status === "enviada" ? "Rascunho aprovado · enviado" : it.rascunho.status === "recusada" ? "Rascunho recusado · não enviado" : "Rascunho aguardando aprovação · não enviado"}</div>
                   <div style={{ fontSize: T.tam.sm, color: T.text, overflowWrap: "anywhere" }}>{it.rascunho.texto}</div>
                 </div>
               )}
@@ -15432,6 +15432,177 @@ function CaixaTriagem({ T, token, versao }) {
           ))}
         </>
       )}
+    </section>
+  );
+}
+// Fila de aprovações: nada sai para o mundo sem um humano aprovar. O destino é do pedido
+// (a tela só ajusta o TEXTO) e o envio pede um segundo passo, com o destinatário escrito.
+const APROVACAO_ROTULO = { pendente: "Aguardando", enviando: "Enviando…", falhou: "Falhou", enviada: "Enviada", recusada: "Recusada" };
+function AprovacoesAgentes({ T, token, versao, onMudou }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [filtro, setFiltro] = useState("pendente");
+  const [textos, setTextos] = useState({});
+  const [motivos, setMotivos] = useState({});
+  const [confirmando, setConfirmando] = useState(null);
+  const [enviando, setEnviando] = useState(null);
+  const chamar = async (corpo) => {
+    const resp = await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify(corpo) });
+    return polarisJson(resp);
+  };
+  const carregar = async () => {
+    try {
+      const d = await chamar({ acao: "aprovacoes_listar", status: filtro });
+      if (d.ok) { setDados(d); setErro(""); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar as aprovações."); }
+    } catch (e) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+  };
+  useEffect(() => { carregar(); }, [token, filtro, versao]);
+  const decidir = async (a, decisao) => {
+    if (enviando) return;
+    setEnviando(a.id); setErro(""); setAviso("");
+    try {
+      const corpo = { acao: "aprovacao_decidir", id: a.id, decisao };
+      if (decisao === "aprovar" && textos[a.id] !== undefined) corpo.texto = textos[a.id];
+      if (decisao === "recusar") corpo.motivo = motivos[a.id] || "";
+      const d = await chamar(corpo);
+      if (d.ok) setAviso(decisao === "aprovar" ? "Enviado para " + a.destino_mascarado + "." : "Pedido recusado. Nada foi enviado.");
+      else setErro(d.erro || d.error || "Não consegui concluir.");
+      setConfirmando(null);
+    } catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+    setEnviando(null);
+    await carregar();
+    if (onMudou) onMudou();
+  };
+  const chip = (ativo) => ({ background: "none", border: `1px solid ${ativo ? T.accent : T.border2}`, borderRadius: T.raio.pill, padding: "4px 11px", color: ativo ? T.accentTexto : T.muted, fontSize: T.tam.xs, cursor: "pointer" });
+  const botaoFino = { background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.text, fontSize: T.tam.xs, cursor: "pointer" };
+  return (
+    <section aria-label="Aprovações" style={{ marginBottom: T.esp.md }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Aprovações{dados && dados.aprovacoes.length ? " · " + dados.aprovacoes.length : ""}</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>Toda mensagem que um agente quer enviar espera aqui. O destinatário vem do pedido e não muda; você pode ajustar o texto. Nada sai sem a sua aprovação.{dados && !dados.pode_aprovar ? " Você pode ver, mas não aprovar." : ""}</div>
+      <div role="group" aria-label="Filtrar aprovações" style={{ display: "flex", gap: T.esp.xs, flexWrap: "wrap", marginBottom: T.esp.sm }}>
+        {[["pendente", "Aguardando"], ["enviada", "Enviadas"], ["recusada", "Recusadas"], ["todas", "Todas"]].map(([k, n]) => <button key={k} onClick={() => setFiltro(k)} aria-pressed={filtro === k} style={chip(filtro === k)}>{n}</button>)}
+      </div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.sm }}>{erro}</div>}
+      {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginBottom: T.esp.sm }}>{aviso}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && dados.aprovacoes.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs }}>{filtro === "pendente" ? "Nenhuma mensagem aguardando aprovação." : "Nada neste filtro."}</div>}
+      {dados && dados.aprovacoes.map((a) => {
+        const aberta = a.status === "pendente" || a.status === "falhou";
+        const texto = textos[a.id] !== undefined ? textos[a.id] : a.texto;
+        return (
+          <div key={a.id} style={{ background: T.panelAlt, border: `1px solid ${a.status === "falhou" ? T.error : T.border}`, borderRadius: T.raio.md, padding: "10px 14px", marginBottom: T.esp.sm }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: T.esp.sm, flexWrap: "wrap", alignItems: "baseline" }}>
+              <span style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, overflowWrap: "anywhere" }}>{a.canal === "email" ? "E-mail" : "WhatsApp"} para {a.nome || a.destino_mascarado} <span style={{ color: T.muted, fontWeight: 400 }}>({a.destino_mascarado})</span></span>
+              <span style={{ fontSize: T.tam.xs, color: a.status === "enviada" ? T.successDot : a.status === "falhou" ? T.error : T.muted }}>{APROVACAO_ROTULO[a.status] || a.status}{a.decidido_por ? " · " + a.decidido_por : ""}</span>
+            </div>
+            {a.assunto && <div style={{ fontSize: T.tam.sm, color: T.text, marginTop: T.esp.xs, overflowWrap: "anywhere" }}>{a.assunto}</div>}
+            {aberta && dados.pode_aprovar ? (
+              <textarea aria-label={"Texto da mensagem para " + (a.nome || a.destino_mascarado)} value={texto} onChange={(e) => setTextos((t) => ({ ...t, [a.id]: e.target.value }))} rows={3} maxLength={1500} style={{ width: "100%", boxSizing: "border-box", marginTop: T.esp.sm, background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "8px 10px", color: T.text, fontSize: T.tam.sm, resize: "vertical" }} />
+            ) : (
+              <div style={{ fontSize: T.tam.sm, color: T.text, marginTop: T.esp.sm, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{a.texto}</div>
+            )}
+            {a.status === "falhou" && <div role="alert" style={{ fontSize: T.tam.xs, color: T.error, marginTop: T.esp.xs, overflowWrap: "anywhere" }}>{a.resultado || "O envio falhou."} Dá para tentar de novo.</div>}
+            {a.status === "recusada" && a.motivo && <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs }}>Motivo: {a.motivo}</div>}
+            {aberta && dados.pode_aprovar && (
+              <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center", marginTop: T.esp.sm }}>
+                {confirmando === a.id ? (
+                  <>
+                    <button onClick={() => decidir(a, "aprovar")} disabled={enviando === a.id || !texto.trim()} style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), cursor: enviando === a.id ? "default" : "pointer", opacity: enviando === a.id ? 0.6 : 1 }}>{enviando === a.id ? "Enviando…" : "Confirmar envio para " + a.destino_mascarado}</button>
+                    <button onClick={() => setConfirmando(null)} style={{ background: "none", border: "none", color: T.faint, fontSize: T.tam.xs, cursor: "pointer" }}>Voltar</button>
+                  </>
+                ) : (
+                  <>
+                    <button onClick={() => (texto.trim() ? setConfirmando(a.id) : setErro("O texto não pode ficar vazio."))} style={botaoFino}>{a.status === "falhou" ? "Tentar de novo" : "Aprovar e enviar"}</button>
+                    <input value={motivos[a.id] || ""} onChange={(e) => setMotivos((m) => ({ ...m, [a.id]: e.target.value }))} aria-label="Motivo da recusa (opcional)" placeholder="Motivo da recusa (opcional)" style={{ background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "6px 10px", color: T.text, fontSize: T.tam.xs, minWidth: 160 }} />
+                    <button onClick={() => decidir(a, "recusar")} disabled={enviando === a.id} style={{ ...botaoFino, color: T.error, borderColor: T.error }}>Recusar</button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+// Permissões (só o Master): quem vê e quem aprova, por pessoa e por departamento.
+function PermissoesAgentes({ T, token, onMudou }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [edit, setEdit] = useState({});
+  const [salvando, setSalvando] = useState(null);
+  const chamar = async (corpo) => {
+    const resp = await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify(corpo) });
+    return polarisJson(resp);
+  };
+  const carregar = async () => {
+    try {
+      const d = await chamar({ acao: "agentes_permissoes_ver" });
+      if (d.ok) { setDados(d); setErro(""); setEdit({}); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar as permissões."); }
+    } catch (e) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+  };
+  useEffect(() => { carregar(); }, [token]);
+  const atual = (ad) => edit[ad.slug] || { departamentos: ad.departamentos, pode_aprovar: ad.pode_aprovar };
+  const mudar = (ad, parte) => setEdit((e) => ({ ...e, [ad.slug]: { ...atual(ad), ...parte } }));
+  const alternarDep = (ad, k) => { const a = atual(ad); mudar(ad, { departamentos: a.departamentos.includes(k) ? a.departamentos.filter((x) => x !== k) : [...a.departamentos, k] }); };
+  const salvar = async (ad) => {
+    const a = atual(ad);
+    setSalvando(ad.slug); setErro(""); setAviso("");
+    try {
+      const d = await chamar({ acao: "agentes_permissoes_salvar", slug: ad.slug, departamentos: a.departamentos, pode_aprovar: a.pode_aprovar && a.departamentos.length > 0 });
+      if (d.ok) { setAviso("Permissões de " + ad.nome + " salvas."); await carregar(); if (onMudou) onMudou(); } else setErro(d.erro || d.error || "Não consegui salvar.");
+    } catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+    setSalvando(null);
+  };
+  return (
+    <section aria-label="Permissões dos agentes" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Permissões</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>Quem pode ver os agentes de cada departamento e quem pode aprovar o que eles pedem. O Master vê e aprova tudo. Admin sem liberação não vê nada.</div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginBottom: T.esp.sm }}>{erro}</div>}
+      {aviso && <div role="status" style={{ color: T.successDot, fontSize: T.tam.xs, marginBottom: T.esp.sm }}>{aviso}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && dados.admins.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs }}>Não há admins além do Master.</div>}
+      {dados && dados.admins.map((ad) => {
+        const a = atual(ad);
+        return (
+          <div key={ad.slug} style={{ background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "10px 14px", marginBottom: T.esp.sm }}>
+            <div style={{ fontSize: T.tam.sm, fontWeight: 600, color: T.text, marginBottom: T.esp.xs }}>{ad.nome} <span style={{ color: T.muted, fontWeight: 400 }}>({ad.slug})</span></div>
+            <div style={{ display: "flex", gap: T.esp.md, flexWrap: "wrap", marginBottom: T.esp.sm }}>
+              {Object.keys(dados.departamentos).map((k) => (
+                <label key={k} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: T.tam.sm, color: T.text }}><input type="checkbox" checked={a.departamentos.includes(k)} onChange={() => alternarDep(ad, k)} /> {dados.departamentos[k]}</label>
+              ))}
+            </div>
+            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: T.tam.sm, color: a.departamentos.length ? T.text : T.faint }}><input type="checkbox" checked={a.pode_aprovar && a.departamentos.length > 0} disabled={a.departamentos.length === 0} onChange={(e) => mudar(ad, { pode_aprovar: e.target.checked })} /> Pode aprovar o que os agentes pedem</label>
+            <div style={{ marginTop: T.esp.sm }}><button onClick={() => salvar(ad)} disabled={salvando === ad.slug} style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), cursor: salvando === ad.slug ? "default" : "pointer", opacity: salvando === ad.slug ? 0.6 : 1 }}>{salvando === ad.slug ? "Salvando…" : "Salvar"}</button></div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+// Linha do tempo: o que cada agente fez, do mais recente para o mais antigo.
+function AtividadeAgentes({ T, token, versao }) {
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  useEffect(() => {
+    let vivo = true;
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "agentes_atividade", limite: 30 }) })
+      .then(polarisJson)
+      .then((d) => { if (!vivo) return; if (d.ok) { setDados(d); setErro(""); } else { setDados(null); setErro(d.erro || d.error || "Não consegui carregar a atividade."); } })
+      .catch((e) => { if (vivo) { setDados(null); setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); } });
+    return () => { vivo = false; };
+  }, [token, versao]);
+  return (
+    <section aria-label="Atividade dos agentes" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Atividade dos agentes</div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs }}>{erro}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm }}>Carregando…</div>}
+      {dados && dados.eventos.length === 0 && <div style={{ color: T.faint, fontSize: T.tam.xs }}>Nada registrado ainda.</div>}
+      {dados && dados.eventos.map((e, i) => (
+        <div key={i} style={{ fontSize: T.tam.xs, color: e.nivel === "erro" ? T.error : T.muted, lineHeight: 1.7, overflowWrap: "anywhere", borderBottom: `1px solid ${T.borderSoft}`, padding: "3px 0" }}>{new Date(e.em).toLocaleString("pt-BR")} · <span style={{ color: T.text }}>{e.nome}</span> · {e.texto}</div>
+      ))}
     </section>
   );
 }
@@ -15558,6 +15729,7 @@ function AgentesView({ T, token }) {
             <PilotoDoDia T={T} token={token} versao={versaoCaixa} />
             <VigiaServicos T={T} token={token} versao={versaoCaixa} />
           </div>
+          <AprovacoesAgentes T={T} token={token} versao={versaoCaixa} onMudou={() => setVersaoCaixa((v) => v + 1)} />
           <div role="group" aria-label="Filtrar por departamento" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: T.esp.sm, marginBottom: T.esp.md }}>
             {dados.departamentos.map((d) => {
               const v = AGENTES_VISUAL[d.chave] || {};
@@ -15656,6 +15828,8 @@ function AgentesView({ T, token }) {
             </section>
           ))}
           <CaixaTriagem T={T} token={token} versao={versaoCaixa} />
+          <AtividadeAgentes T={T} token={token} versao={versaoCaixa} />
+          {dados.acesso && dados.acesso.master && <PermissoesAgentes T={T} token={token} onMudou={() => setVersaoCaixa((v) => v + 1)} />}
         </>
       )}
     </div>
