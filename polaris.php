@@ -1261,6 +1261,7 @@ $ACOES_NIVEL_MINIMO = [
     'fechamento_fechar' => 'admin',
     'funil_analisar' => 'admin',
     'funil_ver' => 'admin',
+    'radar_ver' => 'admin',
 ];
 // Guarda o padrão do código separado, ANTES de aplicar as reclassificações
 // da tela — a tela mostra "padrão" e "atual" lado a lado, e a validação de
@@ -9622,7 +9623,7 @@ const AGENTES_STATUS = ['planejado', 'ativo', 'pausado', 'erro'];
 const AGENTES_LOG_MAX = 50;
 // Ids dos agentes que já têm executor de verdade. Cada etapa de entrega
 // acrescenta o seu aqui; quem não está na lista fica "planejado".
-const AGENTES_COM_EXECUTOR = ['email-triagem', 'whatsapp-triagem', 'vigia-servicos', 'piloto-do-dia', 'rascunho-estilo', 'arquivador-comprovantes', 'fechamento-mensal', 'analisador-funil'];
+const AGENTES_COM_EXECUTOR = ['email-triagem', 'whatsapp-triagem', 'vigia-servicos', 'piloto-do-dia', 'rascunho-estilo', 'arquivador-comprovantes', 'fechamento-mensal', 'analisador-funil', 'radar-concorrentes'];
 function polaris_agentes_catalogo() {
     $a = function ($id, $nome, $dep, $tipo, $gatilho, $desc, $aprov = 'externas') {
         return ['id' => $id, 'nome' => $nome, 'departamento' => $dep, 'tipo' => $tipo, 'gatilho' => $gatilho,
@@ -10793,12 +10794,153 @@ function polaris_agente_exec_analisador_funil() {
     return ['ok' => true, 'resumo' => polaris_funil_resumo_texto(polaris_funil_analisar($d['linhas']))];
 }
 
+// ---------- Radar de concorrentes (etapa 6) ----------
+// Lê as páginas que o dono listou no config (POLARIS_RADAR_CONCORRENTES), compara com a leitura
+// anterior e diz o que mudou: título, descrição, primeiro H1, preços em R$ e (se nada disso mudou)
+// que o texto mudou. Páginas são conteúdo de TERCEIROS: nada vai para IA, o texto é guardado como
+// texto puro e a tela o mostra escapado. A busca só sai para https (ou http de laço local, para
+// teste), recusa endereço interno/reservado (inclusive em cada redirecionamento) e limita
+// tamanho, tempo e número de redirecionamentos. Só a lista do config manda no destino.
+if (!defined('RADAR_FILE')) define('RADAR_FILE', POLARIS_SECRETS_DIR . '/radar-concorrentes.json');
+const RADAR_CONCORRENTES_MAX = 20;
+const RADAR_PAGINA_MAX = 1572864;      // 1,5 MB
+const RADAR_REDIRECIONAMENTOS_MAX = 3;
+const RADAR_MUDANCAS_MAX = 20;
+const RADAR_PRECOS_MAX = 30;
+function polaris_radar_lista() {
+    $l = defined('POLARIS_RADAR_CONCORRENTES') && is_array(POLARIS_RADAR_CONCORRENTES) ? POLARIS_RADAR_CONCORRENTES : [];
+    return array_slice($l, 0, RADAR_CONCORRENTES_MAX, true);
+}
+// Valida o destino de UMA requisição. Devolve mensagem de erro ou null.
+function polaris_radar_url_proibida($url) {
+    $p = parse_url((string) $url);
+    if (!$p || empty($p['host']) || empty($p['scheme']) || isset($p['user']) || isset($p['pass'])) return 'URL inválida (precisa de endereço, sem usuário e senha).';
+    $host = strtolower($p['host']);
+    $esquema = strtolower($p['scheme']);
+    $local = in_array($host, ['127.0.0.1', 'localhost'], true);
+    if ($esquema === 'http' && $local) return null;   // só para teste local
+    if ($esquema !== 'https') return 'URL não permitida: só https (ou http local de teste).';
+    $ip = filter_var($host, FILTER_VALIDATE_IP) ? $host : gethostbyname($host);
+    if (!filter_var($ip, FILTER_VALIDATE_IP) || !filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) return 'O endereço da página é interno ou não resolve: não é permitido.';
+    return null;
+}
+// [html|null, erro|null, httpFinal]
+function polaris_radar_buscar($url) {
+    for ($salto = 0; $salto <= RADAR_REDIRECIONAMENTOS_MAX; $salto++) {
+        if (($e = polaris_radar_url_proibida($url)) !== null) return [null, $salto > 0 ? 'Redirecionamento recusado: ' . $e : $e, 0];
+        $corpo = ''; $tipo = ''; $local = '';
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => false, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 15, CURLOPT_CONNECTTIMEOUT => 8,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS, CURLOPT_USERAGENT => 'PolarisRadar/1.0', CURLOPT_ENCODING => '',
+            CURLOPT_HEADERFUNCTION => function ($c, $h) use (&$tipo, &$local) {
+                if (stripos($h, 'content-type:') === 0) $tipo = strtolower(trim(substr($h, 13)));
+                if (stripos($h, 'location:') === 0) $local = trim(substr($h, 9));
+                return strlen($h);
+            },
+            CURLOPT_WRITEFUNCTION => function ($c, $d) use (&$corpo) { $corpo .= $d; return strlen($corpo) > RADAR_PAGINA_MAX ? 0 : strlen($d); },
+        ]);
+        $ok = curl_exec($ch);
+        $http = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $errno = curl_errno($ch);
+        curl_close($ch);
+        if (strlen($corpo) > RADAR_PAGINA_MAX) return [null, 'A página passa de 1,5 MB: não foi lida.', $http];
+        if (!$ok && $errno) return [null, 'Não consegui abrir a página (rede ou tempo esgotado).', $http];
+        if ($http >= 300 && $http < 400 && $local !== '') {
+            $base = parse_url($url);
+            // Location com esquema próprio (file:, gopher:, http:...) é absoluto e vai para a validação; "//host/x" herda o esquema.
+            if (preg_match('#^[a-z][a-z0-9+.-]*:#i', $local)) $url = $local;
+            elseif (strpos($local, '//') === 0) $url = $base['scheme'] . ':' . $local;
+            else $url = $base['scheme'] . '://' . $base['host'] . (isset($base['port']) ? ':' . $base['port'] : '') . ($local[0] === '/' ? '' : '/') . $local;
+            continue;
+        }
+        if ($http !== 200) return [null, "A página respondeu HTTP {$http}.", $http];
+        if (strpos($tipo, 'html') === false) return [null, 'A página não é HTML.', $http];
+        return [$corpo, null, $http];
+    }
+    return [null, 'Redirecionamentos demais.', 0];
+}
+function polaris_radar_texto($html_fragmento) {
+    $t = html_entity_decode(strip_tags((string) $html_fragmento), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    return trim(preg_replace('/\s+/u', ' ', $t));
+}
+// Extrai o que interessa. Tudo vira texto puro e com tamanho limitado.
+function polaris_radar_extrair($html) {
+    if (!mb_check_encoding($html, 'UTF-8')) $html = mb_convert_encoding($html, 'UTF-8', 'ISO-8859-1');
+    $limpo = preg_replace('#<(script|style|noscript|template)\b[^>]*>.*?</\1>|<!--.*?-->#is', ' ', $html);
+    $titulo = preg_match('#<title[^>]*>(.*?)</title>#is', $limpo, $m) ? polaris_radar_texto($m[1]) : '';
+    $desc = '';
+    if (preg_match_all('#<meta\b[^>]*>#i', $limpo, $metas)) foreach ($metas[0] as $mt) if (preg_match('#name\s*=\s*["\']description["\']#i', $mt) && preg_match('#content\s*=\s*("([^"]*)"|\'([^\']*)\')#i', $mt, $c)) { $desc = polaris_radar_texto($c[2] !== '' ? $c[2] : ($c[3] ?? '')); break; }
+    $h1 = preg_match('#<h1\b[^>]*>(.*?)</h1>#is', $limpo, $m) ? polaris_radar_texto($m[1]) : '';
+    $texto = mb_strtolower(polaris_radar_texto($limpo));
+    $precos = [];
+    if (preg_match_all('/R\$\s?\d{1,3}(?:\.\d{3})*(?:,\d{2})?|R\$\s?\d+(?:,\d{2})?/u', $texto === '' ? '' : html_entity_decode(strip_tags($limpo), ENT_QUOTES | ENT_HTML5, 'UTF-8'), $ps)) {
+        foreach ($ps[0] as $pr) { $c = polaris_financeiro_centavos($pr); if ($c !== null && $c > 0) $precos[$c] = true; if (count($precos) >= RADAR_PRECOS_MAX) break; }
+    }
+    $precos = array_keys($precos); sort($precos);
+    return ['titulo' => mb_substr($titulo, 0, 200), 'descricao' => mb_substr($desc, 0, 300), 'h1' => mb_substr($h1, 0, 200), 'precos_centavos' => $precos, 'hash' => sha1($texto)];
+}
+// O que mudou entre a leitura anterior e a nova (lista de frases).
+function polaris_radar_comparar(array $a, array $n) {
+    $m = [];
+    foreach (['titulo' => 'Título', 'descricao' => 'Descrição', 'h1' => 'Título principal (H1)'] as $k => $rotulo)
+        if ($a[$k] !== $n[$k]) $m[] = "{$rotulo} mudou: \"" . mb_substr($a[$k], 0, 80) . '" → "' . mb_substr($n[$k], 0, 80) . '"';
+    foreach (array_diff($n['precos_centavos'], $a['precos_centavos']) as $c) $m[] = 'Preço novo: ' . polaris_financeiro_brl($c);
+    foreach (array_diff($a['precos_centavos'], $n['precos_centavos']) as $c) $m[] = 'Preço removido: ' . polaris_financeiro_brl($c);
+    if (!$m && $a['hash'] !== $n['hash']) $m[] = 'O texto da página mudou (sem alteração de título, descrição ou preços).';
+    return array_slice($m, 0, 12);
+}
+function polaris_radar_ler() {
+    [, $d] = polaris_json_transacao(RADAR_FILE, function ($x) { return [null, $x]; }, []);
+    return is_array($d) ? $d : [];
+}
+function polaris_agente_exec_radar_concorrentes() {
+    $lista = polaris_radar_lista();
+    if (!$lista) return ['ok' => false, 'resumo' => 'Defina POLARIS_RADAR_CONCORRENTES no config.php (nome => endereço da página).'];
+    $mudaram = []; $falharam = 0; $primeira = 0; $iguais = 0;
+    $primeiraDeste = false;
+    foreach ($lista as $nome => $url) {
+        $nome = mb_substr(trim((string) $nome), 0, 60);
+        if ($nome === '') continue;
+        $id = substr(sha1($nome), 0, 10);
+        [$html, $erro] = polaris_radar_buscar((string) $url);
+        $snap = $html !== null ? polaris_radar_extrair($html) : null;
+        $host = (string) (parse_url((string) $url, PHP_URL_HOST) ?: '?');
+        $mudancas = []; $primeiraDeste = false;
+        polaris_json_transacao(RADAR_FILE, function ($d) use ($id, $nome, $host, $snap, $erro, &$mudancas, &$primeira, &$primeiraDeste) {
+            $d = is_array($d) ? $d : [];
+            $c = $d[$id] ?? ['nome' => $nome, 'snapshot' => null, 'mudancas' => []];
+            $c['nome'] = $nome; $c['host'] = $host; $c['verificado_em'] = date('c');
+            if ($snap === null) { $c['erro'] = $erro; }
+            else {
+                $c['erro'] = null;
+                if ($c['snapshot'] === null) { $primeira++; $primeiraDeste = true; }
+                else {
+                    $mudancas = polaris_radar_comparar($c['snapshot'], $snap);
+                    if ($mudancas) { $c['mudancas'][] = ['em' => date('c'), 'itens' => $mudancas]; $c['mudancas'] = array_slice($c['mudancas'], -RADAR_MUDANCAS_MAX); }
+                }
+                $c['snapshot'] = $snap + ['verificado_em' => date('c')];
+            }
+            $d[$id] = $c;
+            return [$d, null];
+        }, null);
+        if ($snap === null) $falharam++; elseif ($mudancas) $mudaram[] = $nome; elseif (!$primeiraDeste) $iguais++;
+    }
+    $partes = [];
+    if ($primeira) $partes[] = "primeira leitura de {$primeira}";
+    if ($mudaram) $partes[] = count($mudaram) . ' mudou (' . implode(', ', $mudaram) . ')';
+    if ($iguais) $partes[] = "{$iguais} sem mudança";
+    if ($falharam) $partes[] = "{$falharam} falhou";
+    return ['ok' => $falharam < count($lista), 'resumo' => count($lista) . ' concorrente(s): ' . implode('; ', $partes) . '.'];
+}
+
 // ---------- Motor: quem está vencido roda ----------
 function polaris_agentes_executores() {
     return ['email-triagem' => 'polaris_agente_exec_email_triagem', 'whatsapp-triagem' => 'polaris_agente_exec_whatsapp_triagem',
             'vigia-servicos' => 'polaris_agente_exec_vigia_servicos', 'piloto-do-dia' => 'polaris_agente_exec_piloto_do_dia',
             'rascunho-estilo' => 'polaris_agente_exec_rascunho_estilo', 'arquivador-comprovantes' => 'polaris_agente_exec_arquivador_comprovantes',
-            'fechamento-mensal' => 'polaris_agente_exec_fechamento_mensal', 'analisador-funil' => 'polaris_agente_exec_analisador_funil'];
+            'fechamento-mensal' => 'polaris_agente_exec_fechamento_mensal', 'analisador-funil' => 'polaris_agente_exec_analisador_funil',
+            'radar-concorrentes' => 'polaris_agente_exec_radar_concorrentes'];
 }
 // Vencido = ativo (ou com erro: tenta de novo no próximo intervalo), proativo, e passou o
 // intervalo (ou o horário diário) desde a última TENTATIVA. 30 s de folga: o cron roda por minuto.
@@ -11131,6 +11273,21 @@ if ($acaoSolicitada === 'funil_analisar' || $acaoSolicitada === 'funil_ver') {
     exit;
 }
 
+if ($acaoSolicitada === 'radar_ver') {
+    $acessoR = polaris_agentes_acesso($currentUserSlug, $currentUserIsMasterAdmin);
+    if (!in_array('marketing', $acessoR['deps'], true)) { echo json_encode(['ok' => false, 'erro' => AGENTES_SEM_PERMISSAO]); exit; }
+    $dadosR = polaris_radar_ler();
+    $saida = [];
+    // Só o que está no config aparece (quem saiu da lista não fica como fantasma); a URL nunca sai: só o host.
+    foreach (polaris_radar_lista() as $nomeR => $urlR) {
+        $c = $dadosR[substr(sha1(mb_substr(trim((string) $nomeR), 0, 60)), 0, 10)] ?? null;
+        $saida[] = ['nome' => mb_substr(trim((string) $nomeR), 0, 60), 'host' => (string) (parse_url((string) $urlR, PHP_URL_HOST) ?: '?'),
+                    'verificado_em' => $c['verificado_em'] ?? null, 'erro' => $c['erro'] ?? null, 'snapshot' => $c['snapshot'] ?? null,
+                    'mudancas' => array_reverse($c['mudancas'] ?? [])];
+    }
+    echo json_encode(['ok' => true, 'concorrentes' => $saida, 'configurado' => count($saida) > 0]);
+    exit;
+}
 if ($acaoSolicitada === 'agentes_log') {
     $id = trim((string) ($body['id'] ?? ''));
     $limite = max(1, min(AGENTES_LOG_MAX, (int) ($body['limite'] ?? 20)));
