@@ -7908,6 +7908,9 @@ if (($body['acao'] ?? '') === 'listar_perfis_secretos') {
         }
         usort($listaPerfisSecretos, fn($a, $b) => strcmp($a['nome'], $b['nome']));
     }
+    // A lista leva a prévia decifrada de cada perfil: ver isso é ler dado
+    // confidencial, então fica registrado (quantos, nunca o conteúdo).
+    polaris_registrar_auditoria($currentUserSlug, 'listar_perfis_secretos', 'listou ' . count($listaPerfisSecretos) . ' perfil(is) secreto(s), com prévia');
     echo json_encode(['ok' => true, 'perfis' => $listaPerfisSecretos]);
     exit;
 }
@@ -7921,6 +7924,7 @@ if (($body['acao'] ?? '') === 'ver_perfil_secreto') {
         echo json_encode(['ok' => false, 'erro' => 'Perfil não encontrado.']);
         exit;
     }
+    polaris_registrar_auditoria($currentUserSlug, 'ver_perfil_secreto', "abriu perfil secreto: {$slugVerPerfilSecreto}");
     echo json_encode([
         'ok' => true,
         'slug' => $slugVerPerfilSecreto,
