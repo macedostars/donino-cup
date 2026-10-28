@@ -15927,6 +15927,74 @@ function FechamentoFinanceiro({ T, token, versao }) {
     </section>
   );
 }
+// Analisador de ganchos e funil: o dono cola a tabela, o servidor faz a conta (sem IA).
+const FUNIL_DIAGNOSTICO = { bom: "Atrai e vende", atrai_nao_vende: "Atrai, mas não vende", vende_pouca_gente_clica: "Vende, mas poucos clicam", fraco: "Fraco nos dois", amostra_pequena: "Amostra pequena (não julgado)" };
+const FUNIL_EXEMPLO = "gancho;impressões;cliques;vendas;receita\nFrete grátis hoje;10.000;500;50;4.950,00\nAntes e depois;8.000;160;3;297,00\nDepoimento;12.000;600;12;1.188,00";
+const pctFunil = (x) => (x * 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%";
+function FunilConteudo({ T, token }) {
+  const [csv, setCsv] = useState("");
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const chamar = async (corpo) => polarisJson(await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify(corpo) }));
+  useEffect(() => {
+    let vivo = true;
+    chamar({ acao: "funil_ver" })
+      .then((d) => { if (!vivo) return; if (d.ok) { setDados(d); setErro(""); } else setErro(d.erro || d.error || "Não consegui carregar o funil."); })
+      .catch((e) => { if (vivo) setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); });
+    return () => { vivo = false; };
+  }, [token]);
+  const analisar = async () => {
+    if (enviando) return;
+    if (!csv.trim()) { setErro("Cole a tabela primeiro."); return; }
+    setEnviando(true); setErro("");
+    try {
+      const d = await chamar({ acao: "funil_analisar", csv });
+      if (d.ok) setDados({ ok: true, analise: d.analise, resumo: d.resumo, guardado: { por: "você", em: new Date().toISOString() } });
+      else setErro(d.erro || d.error || "Não consegui analisar.");
+    } catch (e) { setErro(e && e.message ? e.message : "Falha ao falar com o servidor."); }
+    setEnviando(false);
+  };
+  const a = dados && dados.analise;
+  const th = { textAlign: "right", fontWeight: 600, color: T.muted, fontSize: T.tam.xs, padding: "4px 8px", whiteSpace: "nowrap" };
+  const td = { textAlign: "right", fontSize: T.tam.xs, color: T.text, padding: "5px 8px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
+  return (
+    <section aria-label="Analisador de ganchos e funil" style={{ marginTop: T.esp.lg }}>
+      <div style={{ fontSize: T.tam.xs, letterSpacing: "0.14em", color: T.muted, textTransform: "uppercase", margin: `${T.esp.md}px 0 ${T.esp.xs}px` }}>Ganchos e funil</div>
+      <div style={{ fontSize: T.tam.xs, color: T.muted, marginBottom: T.esp.sm, lineHeight: 1.7 }}>Cole uma tabela com as colunas gancho, impressões, cliques e vendas (receita é opcional), separada por ponto e vírgula, vírgula ou tab. A conta é feita pelo servidor, sem IA. Ganchos com poucas impressões ou cliques não são julgados: a taxa deles ainda não é confiável.</div>
+      <label htmlFor="funil-csv" style={{ fontSize: T.tam.xs, color: T.muted, display: "block", marginBottom: 4 }}>Tabela</label>
+      <textarea id="funil-csv" value={csv} onChange={(e) => setCsv(e.target.value)} rows={6} maxLength={100000} placeholder={"gancho;impressões;cliques;vendas\nMeu gancho;10.000;500;50"} style={{ width: "100%", boxSizing: "border-box", background: T.input, border: `1px solid ${T.border2}`, borderRadius: T.raio.sm, padding: "8px 10px", color: T.text, fontSize: T.tam.sm, resize: "vertical" }} />
+      <div style={{ display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center", marginTop: T.esp.sm }}>
+        <button onClick={analisar} disabled={enviando} style={{ ...estiloBotaoPrincipal(T, { pequeno: true }), cursor: enviando ? "default" : "pointer", opacity: enviando ? 0.6 : 1 }}>{enviando ? "Analisando…" : "Analisar"}</button>
+        <button onClick={() => setCsv(FUNIL_EXEMPLO)} style={{ background: "none", border: "none", color: T.faint, fontSize: T.tam.xs, cursor: "pointer", textDecoration: "underline" }}>Preencher com um exemplo</button>
+      </div>
+      {erro && <div role="alert" style={{ color: T.error, fontSize: T.tam.xs, marginTop: T.esp.sm, overflowWrap: "anywhere" }}>{erro}</div>}
+      {!erro && dados === null && <div style={{ color: T.muted, fontSize: T.tam.sm, marginTop: T.esp.sm }}>Carregando…</div>}
+      {dados && !a && <div style={{ color: T.faint, fontSize: T.tam.xs, marginTop: T.esp.sm }}>Ainda não há dados de funil guardados.</div>}
+      {a && (
+        <div style={{ marginTop: T.esp.md }}>
+          <div style={{ fontSize: T.tam.sm, color: T.text, lineHeight: 1.6 }}>{dados.resumo}</div>
+          <div style={{ fontSize: T.tam.xs, color: T.faint, margin: `${T.esp.xs}px 0 ${T.esp.sm}px` }}>Última tabela guardada por {dados.guardado.por}, em {new Date(dados.guardado.em).toLocaleString("pt-BR")}. Mínimo para julgar: {a.amostra.impressoes_min} impressões e {a.amostra.cliques_min} cliques.</div>
+          <div style={{ overflowX: "auto", border: `1px solid ${T.border}`, borderRadius: T.raio.md, background: T.panelAlt }}>
+            <table style={{ borderCollapse: "collapse", width: "100%" }}>
+              <thead><tr><th style={{ ...th, textAlign: "left" }}>Gancho</th><th style={th}>Impressões</th><th style={th}>Cliques</th><th style={th}>Taxa de clique</th><th style={th}>Vendas</th><th style={th}>Clique → venda</th><th style={{ ...th, textAlign: "left" }}>Leitura</th></tr></thead>
+              <tbody>
+                {a.ganchos.map((g) => (
+                  <tr key={g.gancho} style={{ borderTop: `1px solid ${T.borderSoft}` }}>
+                    <td style={{ ...td, textAlign: "left", whiteSpace: "normal", overflowWrap: "anywhere", minWidth: 140 }}>{g.gancho}</td>
+                    <td style={td}>{g.impressoes.toLocaleString("pt-BR")}</td><td style={td}>{g.cliques.toLocaleString("pt-BR")}</td><td style={td}>{pctFunil(g.ctr)}</td>
+                    <td style={td}>{g.vendas.toLocaleString("pt-BR")}</td><td style={td}>{pctFunil(g.conv_clique_venda)}</td>
+                    <td style={{ ...td, textAlign: "left", color: g.diagnostico === "bom" ? T.successDot : g.diagnostico === "amostra_pequena" ? T.faint : T.text }}>{FUNIL_DIAGNOSTICO[g.diagnostico]}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
 function AgentesView({ T, token }) {
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState("");
@@ -15948,6 +16016,7 @@ function AgentesView({ T, token }) {
   const veProducao = veDepartamento("producao");
   const veComunicacao = veDepartamento("comunicacao");
   const veFinanceiro = veDepartamento("financeiro");
+  const veConteudo = veDepartamento("conteudo");
 
   const chamar = async (corpo) => {
     const resp = await fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify(corpo) });
@@ -16159,6 +16228,7 @@ function AgentesView({ T, token }) {
           {veComunicacao && <CaixaTriagem T={T} token={token} versao={versaoCaixa} onMudou={() => setVersaoCaixa((v) => v + 1)} />}
           {veFinanceiro && <FechamentoFinanceiro T={T} token={token} versao={versaoCaixa} />}
           {veFinanceiro && <ComprovantesFinanceiro T={T} token={token} versao={versaoCaixa} />}
+          {veConteudo && <FunilConteudo T={T} token={token} />}
           <AtividadeAgentes T={T} token={token} versao={versaoCaixa} />
           {dados.acesso && dados.acesso.master && <PermissoesAgentes T={T} token={token} onMudou={() => setVersaoCaixa((v) => v + 1)} />}
         </>

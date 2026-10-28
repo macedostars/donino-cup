@@ -144,6 +144,22 @@ lançados no painel (Financeiro). Arquivos: `financeiro-lancamentos.json` e `fec
   vira "fechado": dá erro explicando, para a falta de lançamentos não passar por mês zerado.
 - Não há importação de planilha, Woo ou Bling: tudo entra por lançamento manual.
 
+## Analisador de ganchos e funil
+
+Agente sob demanda (Conteúdo). Você cola uma tabela com `gancho, impressões, cliques, vendas` (e,
+se quiser, `receita`), separada por `;`, `,` ou tab; aceita BOM, milhar com ponto ("10.000") e
+sinônimos de cabeçalho (conteúdo/criativo, alcance/views, clicks, conversões/pedidos).
+
+- **É conta, não opinião**: o servidor calcula a taxa de clique, a conversão clique→venda e a
+  conversão total, sem IA e sem chamada externa.
+- **Leitura por gancho**, em texto: "Atrai e vende", "Atrai, mas não vende", "Vende, mas poucos
+  clicam", "Fraco nos dois", ou "Amostra pequena (não julgado)" (menos de 500 impressões ou 30
+  cliques: a taxa ainda não é confiável).
+- **Dado incoerente é recusado** com a linha (mais cliques que impressões, mais vendas que
+  cliques, número que não é inteiro). Gancho repetido é somado. Até 500 linhas e 100 mil caracteres.
+- Guarda só a **última** tabela (`funil-dados.json`); "Rodar agora" resume o funil dela.
+- Não lê Meta, Instagram ou analytics: os números entram por colagem.
+
 ## Regras que não mudam
 
 - E-mail e WhatsApp são conteúdo de terceiros: a triagem é por regras, sem IA.

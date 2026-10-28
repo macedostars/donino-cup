@@ -1259,6 +1259,8 @@ $ACOES_NIVEL_MINIMO = [
     'lancamento_remover' => 'admin',
     'fechamento_ver' => 'admin',
     'fechamento_fechar' => 'admin',
+    'funil_analisar' => 'admin',
+    'funil_ver' => 'admin',
 ];
 // Guarda o padrão do código separado, ANTES de aplicar as reclassificações
 // da tela — a tela mostra "padrão" e "atual" lado a lado, e a validação de
@@ -9620,7 +9622,7 @@ const AGENTES_STATUS = ['planejado', 'ativo', 'pausado', 'erro'];
 const AGENTES_LOG_MAX = 50;
 // Ids dos agentes que já têm executor de verdade. Cada etapa de entrega
 // acrescenta o seu aqui; quem não está na lista fica "planejado".
-const AGENTES_COM_EXECUTOR = ['email-triagem', 'whatsapp-triagem', 'vigia-servicos', 'piloto-do-dia', 'rascunho-estilo', 'arquivador-comprovantes', 'fechamento-mensal'];
+const AGENTES_COM_EXECUTOR = ['email-triagem', 'whatsapp-triagem', 'vigia-servicos', 'piloto-do-dia', 'rascunho-estilo', 'arquivador-comprovantes', 'fechamento-mensal', 'analisador-funil'];
 function polaris_agentes_catalogo() {
     $a = function ($id, $nome, $dep, $tipo, $gatilho, $desc, $aprov = 'externas') {
         return ['id' => $id, 'nome' => $nome, 'departamento' => $dep, 'tipo' => $tipo, 'gatilho' => $gatilho,
@@ -10681,12 +10683,122 @@ function polaris_agente_exec_fechamento_mensal() {
     return ['ok' => true, 'resumo' => polaris_fechamento_resumo_texto(polaris_fechamento_fechar($mes, 'agente fechamento-mensal'))];
 }
 
+// ---------- Analisador de ganchos e funil (etapa 6) ----------
+// O dono cola uma tabela (gancho, impressões, cliques, vendas[, receita]); o agente calcula as taxas
+// do funil e diz quais ganchos atraem, quais vendem e quais não fazem nenhuma das duas. É CONTA, não
+// opinião: sem IA, sem chamada externa. Dado inconsistente (mais cliques que impressões) é recusado,
+// com a linha, em vez de produzir taxa sem sentido.
+if (!defined('FUNIL_DADOS_FILE')) define('FUNIL_DADOS_FILE', POLARIS_SECRETS_DIR . '/funil-dados.json');
+const FUNIL_CSV_MAX = 100000;
+const FUNIL_LINHAS_MAX = 500;
+const FUNIL_AMOSTRA_IMPRESSOES = 500;   // abaixo disso a taxa de clique não é confiável
+const FUNIL_AMOSTRA_CLIQUES = 30;       // abaixo disso a conversão em venda não é confiável
+const FUNIL_COLUNAS = [
+    'gancho' => ['gancho', 'conteudo', 'titulo', 'post', 'criativo', 'anuncio', 'video'],
+    'impressoes' => ['impressoes', 'impressao', 'alcance', 'views', 'visualizacoes', 'exibicoes'],
+    'cliques' => ['cliques', 'clique', 'clicks', 'click'],
+    'vendas' => ['vendas', 'venda', 'conversoes', 'conversao', 'pedidos', 'compras'],
+    'receita' => ['receita', 'valor', 'faturamento'],
+];
+// "1.234", "1 234" ou "1234" → inteiro; qualquer outra coisa → null.
+function polaris_funil_inteiro($s) {
+    $t = trim((string) $s);
+    if (preg_match('/^\d+$/', $t)) return (int) $t;
+    if (preg_match('/^\d{1,3}([.\s]\d{3})+$/', $t)) return (int) preg_replace('/[.\s]/', '', $t);
+    return null;
+}
+// [linhas|null, erro|null]. Cada linha: gancho, impressoes, cliques, vendas, receita_centavos.
+function polaris_funil_ler($csv) {
+    $csv = preg_replace('/^\xEF\xBB\xBF/', '', str_replace("\r", '', (string) $csv));
+    if (strlen($csv) > FUNIL_CSV_MAX) return [null, 'A tabela passa de ' . (FUNIL_CSV_MAX / 1000) . ' mil caracteres: mande menos linhas.'];
+    $linhas = array_values(array_filter(explode("\n", $csv), fn($l) => trim($l) !== ''));
+    if (count($linhas) < 2) return [null, 'Cole o cabeçalho e ao menos uma linha de dados.'];
+    if (count($linhas) - 1 > FUNIL_LINHAS_MAX) return [null, 'A tabela tem mais de ' . FUNIL_LINHAS_MAX . ' linhas.'];
+    $cab = $linhas[0];
+    $sep = ';'; $melhor = -1;
+    foreach ([';', ',', "\t"] as $c) { $n = substr_count($cab, $c); if ($n > $melhor) { $melhor = $n; $sep = $c; } }
+    $colunas = [];
+    foreach (str_getcsv($cab, $sep, '"', '') as $i => $nome) {
+        $nome = polaris_triagem_normalizar(trim($nome));
+        foreach (FUNIL_COLUNAS as $chave => $sinonimos) if (!isset($colunas[$chave]) && in_array($nome, $sinonimos, true)) $colunas[$chave] = $i;
+    }
+    $faltam = array_values(array_filter(['gancho', 'impressoes', 'cliques', 'vendas'], fn($k) => !isset($colunas[$k])));
+    if ($faltam) {
+        $nomes = ['gancho' => 'gancho', 'impressoes' => 'impressões', 'cliques' => 'cliques', 'vendas' => 'vendas'];
+        return [null, 'Faltam colunas: ' . implode(', ', array_map(fn($k) => $nomes[$k], $faltam)) . '. Use cabeçalhos como: gancho, impressões, cliques, vendas (e, se quiser, receita).'];
+    }
+    $out = [];
+    foreach (array_slice($linhas, 1) as $n => $l) {
+        $c = str_getcsv($l, $sep, '"', '');
+        $num = $n + 2;
+        $gancho = trim((string) ($c[$colunas['gancho']] ?? ''));
+        if ($gancho === '' || mb_strlen($gancho) > 100) return [null, "Linha {$num}: o gancho tem que ter de 1 a 100 caracteres."];
+        $v = [];
+        foreach (['impressoes', 'cliques', 'vendas'] as $k) {
+            $x = polaris_funil_inteiro($c[$colunas[$k]] ?? '');
+            if ($x === null) return [null, "Linha {$num} ({$gancho}): {$k} tem que ser um número inteiro."];
+            $v[$k] = $x;
+        }
+        if ($v['cliques'] > $v['impressoes']) return [null, "Linha {$num} ({$gancho}): há mais cliques que impressões. Confira a tabela."];
+        if ($v['vendas'] > $v['cliques']) return [null, "Linha {$num} ({$gancho}): há mais vendas que cliques. Confira a tabela."];
+        $rec = 0;
+        if (isset($colunas['receita']) && trim((string) ($c[$colunas['receita']] ?? '')) !== '') {
+            $rec = polaris_financeiro_centavos($c[$colunas['receita']]);
+            if ($rec === null) return [null, "Linha {$num} ({$gancho}): a receita não é um valor válido (ex.: 1.234,56)."];
+        }
+        $k = mb_strtolower($gancho);
+        if (isset($out[$k])) { foreach (['impressoes', 'cliques', 'vendas'] as $f) $out[$k][$f] += $v[$f]; $out[$k]['receita_centavos'] += $rec; }
+        else $out[$k] = ['gancho' => $gancho] + $v + ['receita_centavos' => $rec];
+    }
+    return [array_values($out), null];
+}
+function polaris_funil_taxa($a, $b) { return $b > 0 ? round($a / $b, 6) : 0.0; }
+function polaris_funil_analisar(array $linhas) {
+    $t = ['impressoes' => 0, 'cliques' => 0, 'vendas' => 0, 'receita_centavos' => 0];
+    foreach ($linhas as $l) foreach ($t as $k => $_) $t[$k] += $l[$k];
+    $ctrGeral = polaris_funil_taxa($t['cliques'], $t['impressoes']);
+    $convGeral = polaris_funil_taxa($t['vendas'], $t['cliques']);
+    $ganchos = [];
+    foreach ($linhas as $l) {
+        $g = $l + ['ctr' => polaris_funil_taxa($l['cliques'], $l['impressoes']), 'conv_clique_venda' => polaris_funil_taxa($l['vendas'], $l['cliques']),
+                   'conv_total' => polaris_funil_taxa($l['vendas'], $l['impressoes'])];
+        $g['amostra_ok'] = $l['impressoes'] >= FUNIL_AMOSTRA_IMPRESSOES && $l['cliques'] >= FUNIL_AMOSTRA_CLIQUES;
+        if (!$g['amostra_ok']) $g['diagnostico'] = 'amostra_pequena';
+        else {
+            $atrai = $g['ctr'] >= $ctrGeral; $vende = $g['conv_clique_venda'] >= $convGeral;
+            $g['diagnostico'] = $atrai && $vende ? 'bom' : ($atrai ? 'atrai_nao_vende' : ($vende ? 'vende_pouca_gente_clica' : 'fraco'));
+        }
+        $ganchos[] = $g;
+    }
+    usort($ganchos, fn($a, $b) => ($b['amostra_ok'] <=> $a['amostra_ok']) ?: ($b['conv_total'] <=> $a['conv_total']) ?: strcmp($a['gancho'], $b['gancho']));
+    return ['totais' => $t, 'ctr' => $ctrGeral, 'conv_clique_venda' => $convGeral, 'conv_total' => polaris_funil_taxa($t['vendas'], $t['impressoes']),
+            'ganchos' => $ganchos, 'amostra' => ['impressoes_min' => FUNIL_AMOSTRA_IMPRESSOES, 'cliques_min' => FUNIL_AMOSTRA_CLIQUES]];
+}
+function polaris_funil_pct($x) { return number_format($x * 100, 2, ',', '') . '%'; }
+function polaris_funil_resumo_texto(array $a) {
+    $ok = array_values(array_filter($a['ganchos'], fn($g) => $g['amostra_ok']));
+    $txt = count($a['ganchos']) . ' gancho(s): ' . number_format($a['totais']['impressoes'], 0, ',', '.') . ' impressões → ' . number_format($a['totais']['cliques'], 0, ',', '.') . ' cliques (' . polaris_funil_pct($a['ctr']) . ') → '
+         . number_format($a['totais']['vendas'], 0, ',', '.') . ' vendas (' . polaris_funil_pct($a['conv_clique_venda']) . ' dos cliques).';
+    if (!$ok) return $txt . ' Nenhum gancho com amostra suficiente para ranquear.';
+    $m = $ok[0]; $p = $ok[count($ok) - 1];
+    return $txt . " Melhor: {$m['gancho']} (" . polaris_funil_pct($m['conv_total']) . ' das impressões viram venda)' . (count($ok) > 1 ? "; pior: {$p['gancho']} (" . polaris_funil_pct($p['conv_total']) . ' das impressões viram venda).' : '.');
+}
+function polaris_funil_dados() {
+    [, $d] = polaris_json_transacao(FUNIL_DADOS_FILE, function ($x) { return [null, $x]; }, []);
+    return is_array($d) && isset($d['linhas']) ? $d : null;
+}
+function polaris_agente_exec_analisador_funil() {
+    $d = polaris_funil_dados();
+    if (!$d) return ['ok' => false, 'resumo' => 'Nenhum dado de funil guardado. Cole a tabela (gancho, impressões, cliques, vendas) no painel do agente.'];
+    return ['ok' => true, 'resumo' => polaris_funil_resumo_texto(polaris_funil_analisar($d['linhas']))];
+}
+
 // ---------- Motor: quem está vencido roda ----------
 function polaris_agentes_executores() {
     return ['email-triagem' => 'polaris_agente_exec_email_triagem', 'whatsapp-triagem' => 'polaris_agente_exec_whatsapp_triagem',
             'vigia-servicos' => 'polaris_agente_exec_vigia_servicos', 'piloto-do-dia' => 'polaris_agente_exec_piloto_do_dia',
             'rascunho-estilo' => 'polaris_agente_exec_rascunho_estilo', 'arquivador-comprovantes' => 'polaris_agente_exec_arquivador_comprovantes',
-            'fechamento-mensal' => 'polaris_agente_exec_fechamento_mensal'];
+            'fechamento-mensal' => 'polaris_agente_exec_fechamento_mensal', 'analisador-funil' => 'polaris_agente_exec_analisador_funil'];
 }
 // Vencido = ativo (ou com erro: tenta de novo no próximo intervalo), proativo, e passou o
 // intervalo (ou o horário diário) desde a última TENTATIVA. 30 s de folga: o cron roda por minuto.
@@ -11001,6 +11113,24 @@ if (in_array($acaoSolicitada, ['lancamentos_listar', 'lancamento_salvar', 'lanca
                       'pode_fechar' => $acessoF['aprovar']]);
     exit;
 }
+if ($acaoSolicitada === 'funil_analisar' || $acaoSolicitada === 'funil_ver') {
+    $acessoN = polaris_agentes_acesso($currentUserSlug, $currentUserIsMasterAdmin);
+    if (!in_array('conteudo', $acessoN['deps'], true)) { echo json_encode(['ok' => false, 'erro' => AGENTES_SEM_PERMISSAO]); exit; }
+    if ($acaoSolicitada === 'funil_analisar') {
+        [$linhasN, $erroN] = polaris_funil_ler($body['csv'] ?? '');
+        if ($erroN !== null) { echo json_encode(['ok' => false, 'erro' => $erroN]); exit; }
+        polaris_json_transacao(FUNIL_DADOS_FILE, function ($d) use ($linhasN, $currentUserSlug) { return [['linhas' => $linhasN, 'por' => $currentUserSlug, 'em' => date('c')], null]; }, null);
+        $analiseN = polaris_funil_analisar($linhasN);
+        polaris_registrar_auditoria($currentUserSlug, 'funil_analisar', count($linhasN) . ' gancho(s) analisado(s)');
+        echo json_encode(['ok' => true, 'analise' => $analiseN, 'resumo' => polaris_funil_resumo_texto($analiseN)]);
+        exit;
+    }
+    $dN = polaris_funil_dados();
+    echo json_encode(['ok' => true, 'guardado' => $dN ? ['por' => $dN['por'], 'em' => $dN['em']] : null, 'analise' => $dN ? polaris_funil_analisar($dN['linhas']) : null,
+                      'resumo' => $dN ? polaris_funil_resumo_texto(polaris_funil_analisar($dN['linhas'])) : '']);
+    exit;
+}
+
 if ($acaoSolicitada === 'agentes_log') {
     $id = trim((string) ($body['id'] ?? ''));
     $limite = max(1, min(AGENTES_LOG_MAX, (int) ($body['limite'] ?? 20)));
