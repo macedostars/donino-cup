@@ -71,10 +71,3 @@ meu_extrato
 mart_catalogo
 mart_comprar
 mart_salvar_produto
-
-#  4. CENTRAL MASTER 2.0 — tela pendente.
-#     ver_alertas_seguranca entrou em 20/10/2026: é para onde foram os
-#     alertas de força bruta que saíram do sino de todo mundo, o do Master
-#     inclusive. Quem chama é a Central Master 2.0, que ainda não subiu; no
-#     dia em que a tela dela pedir esta ação, a linha sai daqui.
-ver_alertas_seguranca
