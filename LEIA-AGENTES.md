@@ -111,6 +111,25 @@ fila de aprovações.
 - Config: `POLARIS_IMAP_PASTA_ENVIADOS` (padrão `[Gmail]/Sent Mail`; em português costuma
   ser `[Gmail]/E-mails enviados`) e `POLARIS_AGENTES_LLM_BASE` (só para proxy).
 
+## Arquivador de comprovantes
+
+Agente sob demanda (Financeiro). "Rodar agora" lê as 50 mensagens mais recentes da caixa de
+entrada do Gmail do dono, tira os **PDFs** dos anexos e guarda em
+`<pasta de segredos>/financeiro/AAAA-MM/<tipo>/<hash>-<nome>.pdf` (tipo: boleto, comprovante,
+nota-fiscal ou outros, decidido por palavras no nome do arquivo e no assunto).
+
+- **Só lê o e-mail:** `EXAMINE` (somente leitura) e `BODY.PEEK`; não marca, não move, não apaga.
+- **Anexo é conteúdo de terceiros:** só entra o que começa com `%PDF-` (até 8 MB); nada é aberto
+  nem executado. O caminho do arquivo é montado pelo servidor (mês, tipo, hash e nome saneado):
+  nome com `../` ou acentos não escapa da pasta.
+- **Sem duplicar:** o mesmo conteúdo não é gravado duas vezes e mensagens já vistas não são
+  baixadas de novo (guarda o Message-ID). Mensagem com mais de 16 MB nem é baixada.
+- **Ver e baixar:** painel de Agentes → "Comprovantes arquivados" (quem tem o departamento
+  Financeiro). O download usa o id do índice, nunca um caminho vindo do navegador, e fica na auditoria.
+- A pasta fica ao lado do `config.php`, **fora** do `public_html`: confira que o servidor não a publica.
+- **Fechamento mensal** (pagamentos por peça, custos, vendas): ainda não implementado, depende de
+  saber onde esses dados moram hoje.
+
 ## Regras que não mudam
 
 - E-mail e WhatsApp são conteúdo de terceiros: a triagem é por regras, sem IA.
@@ -126,3 +145,4 @@ fila de aprovações.
 - As telas foram vistas só no Chromium.
 - **A qualidade do texto** e a chamada à **Anthropic de verdade** (testado contra uma API falsa que só confere o que o Polaris manda).
 - A pasta de enviados do **Gmail real** (testado contra um IMAP falso com a pasta `[Gmail]/Sent Mail`).
+- Arquivar a partir do **Gmail real** com anexos reais (testado com e-mails MIME montados à mão contra um IMAP falso).
