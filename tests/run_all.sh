@@ -161,6 +161,8 @@ rodar "Radar de concorrentes" tests/agentes_radar_test.sh
 rodar "Radar de concorrentes na Central" tests/agentes_radar_tela_test.sh
 rodar "Briefing de agenda" tests/agentes_agenda_test.sh
 rodar "Briefing de agenda na Central" tests/agentes_agenda_tela_test.sh
+rodar "Pós-reunião/ligação" tests/agentes_posreuniao_test.sh
+rodar "Pós-reunião na Central" tests/agentes_posreuniao_tela_test.sh
 
 echo ""
 echo "================= RESUMO ================="
