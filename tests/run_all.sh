@@ -109,6 +109,7 @@ rodar "Ciclo real da ponte OpenWA"   tests/openwa_ciclo_test.sh
 rodar "Moderação das contas infantis" tests/moderacao_infantil_test.sh
 rodar "Modo contínuo"                tests/modo_continuo_test.sh
 rodar "Governed Executor"            tests/governed_executor_test.sh
+rodar "Governed Executor: aprovação e kill switch" tests/ge_aprovacao_test.sh
 rodar "Config documentado"           tests/config_documentado_test.sh
 rodar "Conhecimento do Polaris"      tests/conhecimento_polaris_test.sh
 rodar "Hierarquia tipográfica"           tests/tipografia_test.sh

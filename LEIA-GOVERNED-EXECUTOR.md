@@ -100,6 +100,25 @@ KillSwitch::deactivate('global', null, 'sergio', 'motivo');  // volta
 
 Toda ativação fica em `kill_switch_log` com quem, quando e por quê.
 
+## Aprovar e ligar o kill switch pelo app
+
+No Central Master há a aba **Governed Executor** (só Master Admin):
+
+- **Fila de aprovação** — pedidos de ação de risco aguardando decisão, com
+  conector, ação e os parâmetros exatos. **Aprovar e executar** roda o pedido
+  como foi guardado (mesma sessão, mesmos parâmetros — nada que o navegador
+  mande depois entra); **Rejeitar** só registra. Toda decisão exige motivo.
+  Com o kill switch ligado para aquele pedido, aprovar é recusado (rejeitar
+  continua possível).
+- **Kill switch** — liga/desliga o global ou um conector, com motivo. Cada
+  mudança vai para `kill_switch_log` e para a auditoria do Polaris.
+
+Por trás, o `polaris.php` chama `governed-executor/php/cli/admin_ge.php` (JSON
+no STDIN, como o `execute_action.php`). Aprovar executa com a credencial
+`GOVERNED_EXECUTOR_TOKEN` do `config.php`; se ela estiver expirada, o pedido
+fica aprovado mas a tela avisa que **não executou** — emita outra credencial
+e repita a ação. Teste: `tests/ge_aprovacao_test.sh`.
+
 ## Um detalhe que custou tempo
 
 O `db.php` conecta por **TCP em 127.0.0.1**, e o MySQL trata
