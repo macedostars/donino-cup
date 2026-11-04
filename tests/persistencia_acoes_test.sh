@@ -69,7 +69,7 @@ grava_e_le "salvar_meu_perfil" \
   "{\"acao\":\"salvar_meu_perfil\",\"bio\":\"selo-bio-$SUF\"}" \
   "selo-bio-$SUF" ver_perfis
 grava_e_le "salvar_dashboard_dados" \
-  "{\"acao\":\"salvar_dashboard_dados\",\"custos\":{\"linha\":\"selo-dash-$SUF\"}}" \
+  "{\"acao\":\"salvar_dashboard_dados\",\"custos\":[{\"linha\":\"selo-dash-$SUF\"}]}" \
   "selo-dash-$SUF" ver_dashboard_dados
 
 echo ""
