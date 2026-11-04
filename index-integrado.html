@@ -1967,6 +1967,7 @@ function PolarisDashboard({ T, token, souAdmin }) {
   const [roadmapData, setRoadmapData] = useState([]);
   const [modoEdicao, setModoEdicao] = useState(false);
   const [salvandoDados, setSalvandoDados] = useState(false);
+  const [formatoInvalido, setFormatoInvalido] = useState(false);
 
   useEffect(() => {
     fetch(POLARIS_API_URL, {
@@ -1975,7 +1976,15 @@ function PolarisDashboard({ T, token, souAdmin }) {
       body: JSON.stringify({ acao: "ver_dashboard_dados" }),
     })
       .then((r) => polarisJson(r))
-      .then((data) => { setCurrentCostsData(data.custos || []); setRoadmapData(data.roadmap || []); })
+      .then((data) => {
+        // Só lista vira tabela (B2). Custos gravados como objeto faziam o
+        // .reduce de baixo quebrar e o React apagar o app inteiro; agora a
+        // tela avisa e mostra vazio.
+        const lista = (v) => v === undefined || v === null || Array.isArray(v);
+        setFormatoInvalido(!lista(data.custos) || !lista(data.roadmap));
+        setCurrentCostsData(Array.isArray(data.custos) ? data.custos : []);
+        setRoadmapData(Array.isArray(data.roadmap) ? data.roadmap : []);
+      })
       .catch(() => {});
   }, [token]);
 
@@ -2079,6 +2088,11 @@ function PolarisDashboard({ T, token, souAdmin }) {
 
   return (
     <div>
+      {formatoInvalido && (
+        <div role="alert" style={{ border: `1px solid ${T.warn}`, borderRadius: T.raio.md, padding: T.esp.md, marginBottom: T.esp.md, color: T.text, fontSize: T.tam.sm, lineHeight: 1.5 }}>
+          Os custos ou o roadmap salvos não estão em formato de lista. A tela mostra essa parte vazia em vez de quebrar; salvar de novo pelo modo de edição grava no formato certo.
+        </div>
+      )}
       <div style={{ display: "flex", gap: T.esp.xs, background: T.borderSoft, padding: T.esp.xs, borderRadius: T.raio.md, marginBottom: T.esp.md }}>
         {[["resumo", "Resumo"], ["custos", "Custos atuais"], ["roadmap", "Roadmap restante"], ["uso", "Uso & créditos"], ["maturidade", "Maturidade"], ["metricas", "Métricas"], ["changelog", "Changelog"]].map(([key, label]) => (
           <button key={key} onClick={() => setTabFin(key)} style={{
@@ -4607,6 +4621,13 @@ function FeedView({ T, token }) {
     reader.readAsDataURL(file);
   };
 
+  // Paginação por cursor (pedido do dono, 26/10/2026) — feed_listar
+  // agora devolve 20 por vez + 'proximo_cursor'. carregar() sempre
+  // recomeça da primeira página (usado depois de publicar/curtir/
+  // apagar, onde o estado mudou e reler do zero é o jeito certo);
+  // carregarMais() soma a próxima página no final da lista já carregada.
+  const [proximoCursor, setProximoCursor] = useState(null);
+  const [carregandoMais, setCarregandoMais] = useState(false);
   const carregar = () => {
     fetch(POLARIS_API_URL, {
       method: "POST",
@@ -4615,10 +4636,28 @@ function FeedView({ T, token }) {
     })
       .then((r) => polarisJson(r))
       .then((data) => {
-        if (!data.ok) { setErro(data.erro || "Não consegui carregar o feed."); setFeed([]); return; }
+        if (!data.ok) { setErro(data.erro || "Não consegui carregar o feed."); setFeed([]); setProximoCursor(null); return; }
         setFeed(data.feed || []);
+        setProximoCursor(data.proximo_cursor ?? null);
       })
-      .catch((e) => { setErro(e.message || "Falha ao falar com o servidor."); setFeed([]); });
+      .catch((e) => { setErro(e.message || "Falha ao falar com o servidor."); setFeed([]); setProximoCursor(null); });
+  };
+  const carregarMais = () => {
+    if (!proximoCursor || carregandoMais) return;
+    setCarregandoMais(true);
+    fetch(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "feed_listar", antes_de: proximoCursor }),
+    })
+      .then((r) => polarisJson(r))
+      .then((data) => {
+        if (!data.ok) { setErro(data.erro || "Não consegui carregar mais publicações."); return; }
+        setFeed((atual) => [...(atual || []), ...(data.feed || [])]);
+        setProximoCursor(data.proximo_cursor ?? null);
+      })
+      .catch((e) => setErro(e.message || "Falha ao falar com o servidor."))
+      .finally(() => setCarregandoMais(false));
   };
   useEffect(() => { carregar(); }, [token]);
 
@@ -4859,6 +4898,13 @@ function FeedView({ T, token }) {
           </div>
         ))}
       </div>
+
+      {proximoCursor && (
+        <button type="button" onClick={carregarMais} disabled={carregandoMais}
+          style={{ width: "100%", background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "10px", color: T.accentTexto, fontSize: T.tam.sm, cursor: "pointer", marginTop: T.esp.md }}>
+          {carregandoMais ? "Carregando…" : "Carregar mais"}
+        </button>
+      )}
     </div>
   );
 }
@@ -5349,6 +5395,12 @@ function NotificacoesSociaisView({ T, token }) {
   const [notificacoes, setNotificacoes] = useState(null);
   const [naoLidas, setNaoLidas] = useState(0);
   const [erro, setErro] = useState("");
+  // Paginação por cursor (pedido do dono, 26/10/2026) — mesmo padrão do
+  // FeedView: 20 por vez + 'proximo_cursor'. 'nao_lidas' vem da API já
+  // contando TODAS as não lidas, não só as desta página — por isso não
+  // precisa de nenhum ajuste aqui ao somar páginas.
+  const [proximoCursor, setProximoCursor] = useState(null);
+  const [carregandoMais, setCarregandoMais] = useState(false);
 
   const carregar = () => {
     fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "notificacoes_sociais_listar" }) })
@@ -5357,8 +5409,23 @@ function NotificacoesSociaisView({ T, token }) {
         if (!data.ok) { setErro(data.erro || "Não consegui carregar as notificações."); return; }
         setNotificacoes(data.notificacoes || []);
         setNaoLidas(data.nao_lidas || 0);
+        setProximoCursor(data.proximo_cursor ?? null);
       })
       .catch((e) => setErro(e.message || "Falha ao falar com o servidor."));
+  };
+  const carregarMais = () => {
+    if (!proximoCursor || carregandoMais) return;
+    setCarregandoMais(true);
+    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "notificacoes_sociais_listar", antes_de: proximoCursor }) })
+      .then((r) => polarisJson(r))
+      .then((data) => {
+        if (!data.ok) { setErro(data.erro || "Não consegui carregar mais notificações."); return; }
+        setNotificacoes((atual) => [...(atual || []), ...(data.notificacoes || [])]);
+        setNaoLidas(data.nao_lidas || 0);
+        setProximoCursor(data.proximo_cursor ?? null);
+      })
+      .catch((e) => setErro(e.message || "Falha ao falar com o servidor."))
+      .finally(() => setCarregandoMais(false));
   };
   useEffect(() => { carregar(); }, [token]);
 
@@ -5413,6 +5480,13 @@ function NotificacoesSociaisView({ T, token }) {
           );
         })}
       </div>
+
+      {proximoCursor && (
+        <button type="button" onClick={carregarMais} disabled={carregandoMais}
+          style={{ width: "100%", background: "none", border: `1px solid ${T.border2}`, borderRadius: T.raio.md, padding: "10px", color: T.accentTexto, fontSize: T.tam.sm, cursor: "pointer", marginTop: T.esp.md }}>
+          {carregandoMais ? "Carregando…" : "Carregar mais"}
+        </button>
+      )}
     </div>
   );
 }
@@ -6430,6 +6504,28 @@ function PaletaComandos({ T, itens, grupos, aoFechar }) {
   );
 }
 
+// Uma tela que quebra não apaga o app inteiro (B2). Sem isto, um erro em
+// qualquer tela da folha desmontava a árvore toda do React e sobrava o
+// fundo vazio: foi o que aconteceu com o Financeiro e os custos gravados
+// como objeto. Agora a quebra fica dentro da folha: o cabeçalho, com Voltar
+// e Fechar, continua de pé, e o erro vai para o console com o nome da tela.
+// key={vista} lá embaixo zera o limite a cada troca de tela.
+class LimiteDeTela extends React.Component {
+  constructor(props) { super(props); this.state = { erro: null }; }
+  static getDerivedStateFromError(erro) { return { erro }; }
+  componentDidCatch(erro) { try { console.error("[tela " + (this.props.tela || "?") + "]", erro); } catch (e) {} }
+  render() {
+    if (!this.state.erro) return this.props.children;
+    const T = this.props.T;
+    return (
+      <div role="alert" style={{ border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: T.esp.lg, background: T.panelAlt, color: T.text }}>
+        <div style={{ fontSize: T.tam.md, fontWeight: 700, marginBottom: T.esp.sm }}>Esta tela não abriu.</div>
+        <div style={{ fontSize: T.tam.sm, color: T.muted, lineHeight: 1.5 }}>O resto do app continua funcionando. Volte e tente de novo; se repetir, avise o admin.</div>
+      </div>
+    );
+  }
+}
+
 function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, modo, setTema, setModo, souAdmin, souMasterAdmin, guiasDisponiveis, acervoTotal = 0, jogosLiberado, liveLocationLiberado, chamadasLiberado, onAtivarBiometria, biometriaAtiva, erroBiometria, onSair, vistaInicial, grupoInicial, paletaInicial, notificacoesProp, naoLidas, marcarComoLida, buscarNotificacoes, buscarMeuPerfil, onAbrirConversa, onConversaApagada, onNovaConversa, onFalar, onParar, tourAutomatico, nucleoGenero, escolherNucleoGenero, onStatusKillSwitchMudou }) {
   const T = montarPaleta(tema, modo);
   const [vista, setVista] = useState(vistaInicial || "recursos"); // "recursos" | "historico" | "custos" | "notificacoes"
@@ -6699,12 +6795,13 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
     setVista("precadastros");
     carregarPrecadastros();
   };
-  const responderPrecadastro = async (tokenPc, acaoPc) => {
+  // Pelo slug (R1): a senha de cada cadastro não chega mais à tela.
+  const responderPrecadastro = async (slugPc, acaoPc) => {
     try {
       await fetch(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-        body: JSON.stringify({ acao: acaoPc, token: tokenPc }),
+        body: JSON.stringify({ acao: acaoPc, slug: slugPc }),
       });
       abrirPrecadastros();
     } catch (e) {}
@@ -7419,6 +7516,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
           </div>
         </div>
 
+        <LimiteDeTela key={vista} T={T} tela={tituloDaTela}>
         {vista === "recursos" && !grupoAtivo && (
           <button
             onClick={() => { setTourGrupoUnico(null); setTourCurto(false); setTourPasso(0); setTourAberto(true); }}
@@ -7907,35 +8005,37 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
               </div>
             )}
             {precadastros && precadastros.map((pc) => (
-              <div key={pc.token} style={{ padding: "12px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
+              <div key={pc.slug} style={{ padding: "12px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
                 <div style={{ fontSize: T.tam.md, color: T.text, fontWeight: 600 }}>{pc.nome}</div>
                 <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.xs }}>{pc.email}</div>
                 <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.faint, marginTop: T.esp.xs }}>
                   {new Date(pc.ts * 1000).toLocaleString("pt-BR")} · status: {pc.status}
                 </div>
-                <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.accentTexto, marginTop: T.esp.xs, background: T.panelAlt, padding: "5px 8px", borderRadius: T.raio.sm, display: "inline-block" }}>
-                  senha: {pc.token}
-                </div>
+                {pc.senha !== undefined && (
+                  <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.accentTexto, marginTop: T.esp.xs, background: T.panelAlt, padding: "5px 8px", borderRadius: T.raio.sm, display: "inline-block" }}>
+                    senha: {pc.senha}
+                  </div>
+                )}
                 {pc.status === "pendente" && (
                   <div style={{ display: "flex", gap: T.esp.sm, marginTop: T.esp.sm }}>
-                    <button onClick={() => responderPrecadastro(pc.token, "aprovar_precadastro")} className="polaris-mono" style={{ background: "rgba(184,147,90,0.15)", border: `1px solid ${T.accent}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.warn, fontSize: T.tam.xs, cursor: "pointer" }}>
+                    <button onClick={() => responderPrecadastro(pc.slug, "aprovar_precadastro")} className="polaris-mono" style={{ background: "rgba(184,147,90,0.15)", border: `1px solid ${T.accent}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.warn, fontSize: T.tam.xs, cursor: "pointer" }}>
                       Aprovar
                     </button>
-                    <button onClick={() => responderPrecadastro(pc.token, "rejeitar_precadastro")} className="polaris-mono" style={{ background: "rgba(193,68,60,0.1)", border: `1px solid ${T.error}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.errorSoft, fontSize: T.tam.xs, cursor: "pointer" }}>
+                    <button onClick={() => responderPrecadastro(pc.slug, "rejeitar_precadastro")} className="polaris-mono" style={{ background: "rgba(193,68,60,0.1)", border: `1px solid ${T.error}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.errorSoft, fontSize: T.tam.xs, cursor: "pointer" }}>
                       Rejeitar
                     </button>
                   </div>
                 )}
                 {pc.status === "aprovado" && (
                   <div style={{ display: "flex", gap: T.esp.sm, marginTop: T.esp.sm }}>
-                    <button onClick={() => responderPrecadastro(pc.token, "revogar_precadastro")} className="polaris-mono" style={{ background: "rgba(193,68,60,0.1)", border: `1px solid ${T.error}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.errorSoft, fontSize: T.tam.xs, cursor: "pointer" }}>
+                    <button onClick={() => responderPrecadastro(pc.slug, "revogar_precadastro")} className="polaris-mono" style={{ background: "rgba(193,68,60,0.1)", border: `1px solid ${T.error}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.errorSoft, fontSize: T.tam.xs, cursor: "pointer" }}>
                       Excluir acesso
                     </button>
                   </div>
                 )}
                 {pc.status === "revogado" && (
                   <div style={{ display: "flex", gap: T.esp.sm, marginTop: T.esp.sm }}>
-                    <button onClick={() => responderPrecadastro(pc.token, "restaurar_precadastro")} className="polaris-mono" style={{ background: "rgba(184,147,90,0.15)", border: `1px solid ${T.accent}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.warn, fontSize: T.tam.xs, cursor: "pointer" }}>
+                    <button onClick={() => responderPrecadastro(pc.slug, "restaurar_precadastro")} className="polaris-mono" style={{ background: "rgba(184,147,90,0.15)", border: `1px solid ${T.accent}`, borderRadius: T.raio.sm, padding: "6px 12px", color: T.warn, fontSize: T.tam.xs, cursor: "pointer" }}>
                       Restaurar acesso
                     </button>
                   </div>
@@ -8437,6 +8537,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
         {vista === "tarefasadmin" && (
           <TarefasAdminView T={T} token={token} />
         )}
+        </LimiteDeTela>
       </div>
 
       {tourAberto && GUIA_TOUR[tourPasso] && (
