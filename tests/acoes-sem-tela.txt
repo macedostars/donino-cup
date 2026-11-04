@@ -71,3 +71,7 @@ meu_extrato
 mart_catalogo
 mart_comprar
 mart_salvar_produto
+
+# Tarefa #39 / auditoria 04/11: alerta de segurança do Master. Só o Master lê, e a Central
+# (fora do index-integrado.html) é quem chama. Intencional, não é tela faltando.
+ver_alertas_seguranca
