@@ -2546,6 +2546,12 @@ if (($body['acao'] ?? '') === 'rewards_saldo') {
 // --- Resgata pontos por saldo_extra (crédito de uso de IA em reais).
 // Risco alto (movimenta valor de verdade) — router exige confirmação. ---
 if (($body['acao'] ?? '') === 'rewards_resgatar') {
+    // TRAVA: o resgate converte pontos em saldo que vale dinheiro. Desligado por
+    // padrão (POLARIS_BANK_DINHEIRO_REAL). Antes de ler ou debitar qualquer ponto.
+    if (!(defined('POLARIS_BANK_DINHEIRO_REAL') && POLARIS_BANK_DINHEIRO_REAL === true)) {
+        echo json_encode(['ok' => false, 'erro' => 'Resgate de pontos desligado nesta instalação.', 'motivo' => 'bank_desligado']);
+        exit;
+    }
     $pontosResgatar = (int) ($body['pontos'] ?? 0);
     if ($pontosResgatar <= 0) {
         echo json_encode(['ok' => false, 'erro' => 'Informe uma quantidade de pontos maior que zero.']);

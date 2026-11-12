@@ -112,4 +112,18 @@ check "o slug do admin não foi afetado" "0" \
   "$(php -r '$f=$argv[1]; $d=file_exists($f)?json_decode(file_get_contents($f),true):[];
              echo (int)($d["gestor"] ?? 0);' "$SEGREDOS/pontos-usuarios.json")"
 
+echo ""
+echo "=== Trava: sem POLARIS_BANK_DINHEIRO_REAL (padrão de produção), o resgate não mexe em nada ==="
+# A fixture liga a trava; aqui ela é tirada do config do servidor, como em produção.
+# O config é relido a cada pedido, então a remoção vale já no próximo resgate.
+cp "$SEGREDOS/config.php" "$SEGREDOS/config.php.ligado"
+sed -i "/POLARIS_BANK_DINHEIRO_REAL', true/d" "$SEGREDOS/config.php"
+semear_pontos 500
+rm -f "$SEGREDOS/saldos-extra.json"
+RESP_OFF="$(polaris_post 'TOKEN_COMUM' '{"acao":"rewards_resgatar","pontos":500}')"
+check "sem a flag, o resgate é recusado (motivo bank_desligado)" "bank_desligado" "$(echo "$RESP_OFF" | campo motivo)"
+check "sem a flag, nenhum ponto sai"                             "500" "$(ler_pontos)"
+check "sem a flag, nenhum saldo extra é creditado"               "0"   "$(ler_saldo)"
+cp "$SEGREDOS/config.php.ligado" "$SEGREDOS/config.php" && rm -f "$SEGREDOS/config.php.ligado"
+
 resumo "Caminho de dinheiro do polaris.php (rewards)"

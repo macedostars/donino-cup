@@ -78,6 +78,8 @@ define('DB_PASS', 'nunca_conectado_nos_testes');
 // os testes do caminho de compra continuarem valendo. Produção nasce
 // desligada (polaris.php); o padrão desligado é provado em mart_saldo_test.sh.
 define('POLARIS_MART_DINHEIRO_REAL', true);
+// Resgate de pontos (rewards_resgatar) também fica LIGADO só nas fixtures.
+define('POLARIS_BANK_DINHEIRO_REAL', true);
 define('POLARIS_USERS', [
     'TOKEN_MASTER' => ['slug' => 'chefe',  'nome' => 'Chefe',  'admin' => true, 'master_admin' => true],
     'TOKEN_ADMIN'  => ['slug' => 'gestor', 'nome' => 'Gestor', 'admin' => true],
@@ -190,6 +192,8 @@ define('DB_PASS', 'nunca_conectado_nos_testes');
 // os testes do caminho de compra continuarem valendo. Produção nasce
 // desligada (polaris.php); o padrão desligado é provado em mart_saldo_test.sh.
 define('POLARIS_MART_DINHEIRO_REAL', true);
+// Resgate de pontos (rewards_resgatar) também fica LIGADO só nas fixtures.
+define('POLARIS_BANK_DINHEIRO_REAL', true);
 // Em produção o router calcula esta URL sozinho e usa https. Aqui o
 // servidor de teste é http puro, então o valor é fixado — o cálculo em si
 // é provado à parte, em rota_teste(), sem depender de rede.
