@@ -37,6 +37,9 @@ let novo = html.replace(re, bloco);
 // tira o Babel do navegador — não é mais necessário e custa ~2 MB de download
 novo = novo.replace(/<script[^>]*babel[^>]*\.js"[^>]*><\/script>\s*/gi, '');
 
+// cria a pasta de destino se faltar (ex.: build/), para o build não
+// precisar mexer na raiz do site
+fs.mkdirSync(require('path').dirname(require('path').resolve(saida)), { recursive: true });
 fs.writeFileSync(saida, novo);
 
 // Conferências que precisam passar antes de qualquer upload

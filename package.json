@@ -6,6 +6,6 @@
     "@babel/standalone": "^7.28.4"
   },
   "scripts": {
-    "build": "node ferramentas/compilar-index.js index-integrado.html index.html"
+    "build": "node ferramentas/compilar-index.js index-integrado.html build/index.html"
   }
 }
