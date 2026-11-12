@@ -77,12 +77,3 @@ agentes_registrar_execucao
 # Sem tela: quem dispara é o relógio. Para rodar um agente à mão há o botão
 # "Rodar agora" (agentes_executar), que tem tela.
 agentes_executar_vencidos
-#     mart_salvar_produto-> o cadastro de produto, no painel do admin.
-meu_extrato
-mart_catalogo
-mart_comprar
-mart_salvar_produto
-
-# Tarefa #39 / auditoria 04/11: alerta de segurança do Master. Só o Master lê, e a Central
-# (fora do index-integrado.html) é quem chama. Intencional, não é tela faltando.
-ver_alertas_seguranca
