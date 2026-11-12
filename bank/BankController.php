@@ -137,6 +137,10 @@ class BankController
 
             case 'pix_saque':
             case 'sacar_pix':
+                // TRAVA: saque debita o saldo e fica retido. Desligado por padrão.
+                if (!(defined('POLARIS_BANK_DINHEIRO_REAL') && POLARIS_BANK_DINHEIRO_REAL === true)) {
+                    polaris_json_response(['ok' => false, 'error' => 'Saque Pix desligado nesta instalação.', 'motivo' => 'bank_desligado'], 503);
+                }
                 $this->acaoSaque($userSlug, $params);
                 break;
 
@@ -169,6 +173,10 @@ class BankController
 
             case 'mart_comprar':
             case 'comprar_servico':
+                // TRAVA: compra no Mart debita o saldo. Mesma flag da compra com saldo (polaris.php).
+                if (!(defined('POLARIS_MART_DINHEIRO_REAL') && POLARIS_MART_DINHEIRO_REAL === true)) {
+                    polaris_json_response(['ok' => false, 'error' => 'A compra no Mart com saldo está desligada nesta instalação.', 'motivo' => 'mart_desligado'], 503);
+                }
                 $servicoId = trim((string)($params['servico_id'] ?? ''));
                 $servicoNome = trim((string)($params['servico_nome'] ?? 'Serviço Polaris Mart'));
                 if ($servicoId === '') {
@@ -227,6 +235,10 @@ class BankController
 
             case 'transferir':
             case 'transfer':
+                // TRAVA: transferência movimenta saldo com valor escolhido pelo usuário. Desligada por padrão.
+                if (!(defined('POLARIS_BANK_DINHEIRO_REAL') && POLARIS_BANK_DINHEIRO_REAL === true)) {
+                    polaris_json_response(['ok' => false, 'error' => 'Transferência desligada nesta instalação.', 'motivo' => 'bank_desligado'], 503);
+                }
                 $target = trim((string)($params['destinatario'] ?? $params['to'] ?? ''));
                 $amount = (float)($params['valor'] ?? $params['amount'] ?? 0.0);
 

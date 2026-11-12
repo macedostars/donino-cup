@@ -198,6 +198,9 @@ check "sem a constante, a compra é recusada (motivo mart_desligado)" "motivo=ma
 check "sem a constante, nenhum centavo sai do saldo"                 "delta=0"               "$(grep '^delta=' <<<"$S5")"
 check "o padrão do polaris.php é desligado (false)"                  "1" "$(grep -c "define('POLARIS_MART_DINHEIRO_REAL', false)" "$RAIZ/polaris.php")"
 check "a mesma trava existe na confirmação de pagamento do Growth"   "1" "$(grep -c "mart_desligado" "$RAIZ/growth/comercio.php")"
+check "o padrão do Bank é desligado (polaris.php)"                   "1" "$(grep -c "define('POLARIS_BANK_DINHEIRO_REAL', false)" "$RAIZ/polaris.php")"
+check "a compra do Mart pelo Bank tem a mesma trava"                 "1" "$(grep -c "POLARIS_MART_DINHEIRO_REAL === true" "$RAIZ/bank/BankController.php")"
+check "transferência e saque do Bank têm a trava própria (2 pontos)" "2" "$(grep -c "POLARIS_BANK_DINHEIRO_REAL === true" "$RAIZ/bank/BankController.php")"
 
 echo
 if [ "$FALHAS" -gt 0 ]; then

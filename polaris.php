@@ -95,6 +95,10 @@ if (!defined('POLARIS_BUILD_DATE')) define('POLARIS_BUILD_DATE', '2026-09-14');
 // conciliação, não um padrão do código. ---
 if (!defined('POLARIS_MART_DINHEIRO_REAL')) define('POLARIS_MART_DINHEIRO_REAL', false);
 
+// --- TRAVA DO BANK COM DINHEIRO REAL (transferência e saque Pix). Desligada
+// por padrão. O depósito Pix tem trava própria: POLARIS_BANK_PIX_ATIVO. ---
+if (!defined('POLARIS_BANK_DINHEIRO_REAL')) define('POLARIS_BANK_DINHEIRO_REAL', false);
+
 // --- Captura qualquer erro fatal do PHP e registra no log, em vez de
 // deixar a tela em branco sem explicação ---
 register_shutdown_function(function () {
