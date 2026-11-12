@@ -60,6 +60,22 @@ const CONTEUDO = [
   ['icone-512-maskable.png',           'icone-512-maskable.png',           '3.0/'],
   ['videos/starspolaris-abertura.mp4', 'videos/starspolaris-abertura.mp4', '3.0/videos/'],
   ['polaris.php',                      'api/polaris.php',                  'raiz E 3.0'],
+  // Bancada consolidada (12/11): proteção infantil e o módulo Growth são
+  // exigidos pelo polaris.php (gancho cg_* e checagem de criança). O Growth
+  // entra inteiro: o roteador despacha para qualquer arquivo dele.
+  ['protecao-infantil.php',            'api/protecao-infantil.php',        'raiz E 3.0'],
+  ['growth/comando.php', 'api/growth/comando.php', 'raiz E 3.0'],
+  ['growth/comercio.php', 'api/growth/comercio.php', 'raiz E 3.0'],
+  ['growth/core.php', 'api/growth/core.php', 'raiz E 3.0'],
+  ['growth/creators.php', 'api/growth/creators.php', 'raiz E 3.0'],
+  ['growth/diretor.php', 'api/growth/diretor.php', 'raiz E 3.0'],
+  ['growth/distribuicao.php', 'api/growth/distribuicao.php', 'raiz E 3.0'],
+  ['growth/eventos.php', 'api/growth/eventos.php', 'raiz E 3.0'],
+  ['growth/inteligencia.php', 'api/growth/inteligencia.php', 'raiz E 3.0'],
+  ['growth/mart_ext.php', 'api/growth/mart_ext.php', 'raiz E 3.0'],
+  ['growth/nucleo.php', 'api/growth/nucleo.php', 'raiz E 3.0'],
+  ['growth/receita.php', 'api/growth/receita.php', 'raiz E 3.0'],
+  ['growth/roteador.php', 'api/growth/roteador.php', 'raiz E 3.0'],
   ['estado.php',                       'api/estado.php',                   'raiz E 3.0'],
   ['conectores.php',                   'api/conectores.php',               'raiz E 3.0'],
   // MIGRACAO DE UMA VEZ SO, e o unico arquivo do pacote que se apaga
@@ -236,7 +252,10 @@ function dependenciasPhp(arqRel) {
   // um montador que recusa por engano vira um montador que se desliga.
   const reExec = /(?:escapeshellarg|proc_open|shell_exec|passthru|popen|\bexec)\s*\([^\n]*__DIR__\s*\.\s*'\/([A-Za-z0-9_.\/-]+\.php)'/g;
   while ((m = reExec.exec(txt)) !== null) achados.add(m[1]);
-  return [...achados];
+  // Devolve o caminho a partir da RAIZ: o require é sempre relativo à pasta
+  // de quem o escreve (__DIR__), então growth/core.php que pede 'nucleo.php'
+  // depende de growth/nucleo.php, e não de nucleo.php na raiz.
+  return [...achados].map((n) => path.posix.join(path.posix.dirname(arqRel), n));
 }
 
 function fechoPhp(sementes) {
@@ -336,9 +355,11 @@ for (const [origem, dentro, destino] of CONTEUDO) {
     const enderecoDele = pre + dentro;
     const pasta = enderecoDele.includes('/') ? enderecoDele.slice(0, enderecoDele.lastIndexOf('/') + 1) : '';
     for (const dep of deps) {
-      const precisa = pasta + dep;
+      // o nome como o require o escreve: relativo à pasta de quem exige
+      const nome = path.posix.relative(path.posix.dirname(origem), dep);
+      const precisa = pasta + nome;
       if (!ENDERECOS.has(precisa)) {
-        erros.push(`${enderecoDele} exige __DIR__/${dep} e o pacote nao entrega '${precisa}' — o arquivo existe no pacote, mas nao na pasta de quem o chama`);
+        erros.push(`${enderecoDele} exige __DIR__/${nome} e o pacote nao entrega '${precisa}' — o arquivo existe no pacote, mas nao na pasta de quem o chama`);
       }
     }
   }
