@@ -72,7 +72,7 @@ grava_e_le "salvar_meu_perfil" \
 # os custos como objeto, e o servidor aceitava: foi assim que o Financeiro
 # da bancada passou a apagar o app inteiro (B2). Agora objeto é recusado.
 grava_e_le "salvar_dashboard_dados" \
-  "{\"acao\":\"salvar_dashboard_dados\",\"custos\":[{\"item\":\"selo-dash-$SUF\"}]}" \
+  "{\"acao\":\"salvar_dashboard_dados\",\"custos\":[{\"linha\":\"selo-dash-$SUF\"}]}" \
   "selo-dash-$SUF" ver_dashboard_dados
 
 echo ""

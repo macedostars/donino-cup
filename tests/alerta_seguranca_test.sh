@@ -51,12 +51,15 @@ cat > "$SEGREDOS/notificacoes.json" <<'JSON'
 ]
 JSON
 
+# Desde a tarefa #39 o alerta sai do sino (ver_notificacoes) e só o Master o lê
+# em ver_alertas_seguranca (chave "alertas"). Esta função conta pelo lugar certo.
 alertas_para() {
-  polaris_post "$1" '{"acao":"ver_notificacoes"}' \
-    | php -r '$d=json_decode(stream_get_contents(STDIN),true);
-              $n=0; foreach ($d["notificacoes"] ?? [] as $x)
+  local acao="${2:-ver_notificacoes}" chave="${3:-notificacoes}"
+  polaris_post "$1" "{\"acao\":\"$acao\"}" \
+    | php -r '$d=json_decode(stream_get_contents(STDIN),true); $c=$argv[1];
+              $n=0; foreach ($d[$c] ?? [] as $x)
                 if (strpos($x["titulo"] ?? "", "força bruta") !== false) $n++;
-              echo $n;'
+              echo $n;' "$chave"
 }
 
 # Trava contra o falso verde de antes: se o perfil nem está autenticando,
@@ -67,6 +70,13 @@ for quem in TOKEN_MASTER TOKEN_ADMIN TOKEN_COMUM; do
 done
 
 for quem in TOKEN_MASTER TOKEN_ADMIN TOKEN_COMUM; do
+check "master VÊ o alerta (ver_alertas_seguranca)" "1" "$(alertas_para TOKEN_MASTER ver_alertas_seguranca alertas)"
+check "master NÃO vê o alerta no sino"  "0" "$(alertas_para TOKEN_MASTER)"
+check "admin comum NÃO vê (sino)"     "0" "$(alertas_para TOKEN_ADMIN)"
+check "assinante NÃO vê (sino)"       "0" "$(alertas_para TOKEN_COMUM)"
+
+echo "  --- e o IP não vai junto no corpo da resposta"
+for quem in TOKEN_ADMIN TOKEN_COMUM; do
   CORPO="$(polaris_post "$quem" '{"acao":"ver_notificacoes"}')"
   check "$quem NÃO vê alerta no sino"     "0" "$(alertas_para "$quem")"
   check "$quem não recebe nenhum dos IPs" "0" "$(echo "$CORPO" | grep -c '203.0.113.7\|198.51.100.23')"
@@ -151,5 +161,9 @@ check "antifraude.php marca também"       "1" \
 for arq in polaris.php api/core/antifraude.php; do
   check "$arq deduplica por IP" "1" "$(grep -c "marcaDoIp = 'bruteforce:'" "$RAIZ/$arq")"
 done
+# A deduplicação por IP é a criação da marca 'bruteforce:' + IP (uma vez por arquivo).
+# O outro 'bruteforce:' do polaris.php é a leitura que reconhece o alerta, não conta.
+check "polaris.php cria a marca de dedup por IP (uma vez)" "1" "$(grep -c "bruteforce:' \. " "$RAIZ/polaris.php")"
+check "api/core/antifraude.php deduplica por IP" "1" "$(grep -c 'bruteforce:' "$RAIZ/api/core/antifraude.php")"
 
 resumo "Alerta de segurança"
