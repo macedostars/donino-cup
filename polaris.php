@@ -728,6 +728,26 @@ if ($currentUser === null) {
         }
     }
 }
+// [bancada] bloco JWT copiado do legado 3.0 (polaris.legacy.php:709-727)
+if ($currentUser === null && substr_count($sentToken, '.') === 2 && class_exists('\\Polaris\\Auth\\AuthService')) {
+    // Sessão de usuário cadastrado no banco (token JWT emitido pelo login do módulo auth).
+    // O AuthService valida a assinatura e RELÊ o cadastro: nada de permissão vem das claims.
+    try {
+        $uJwt = (new \Polaris\Auth\AuthService())->resolveCurrentUser($sentToken);
+    } catch (\Throwable $eJwt) {
+        $uJwt = null;
+    }
+    if (is_array($uJwt) && !empty($uJwt['is_jwt'])) {
+        $currentUser = [
+            'slug'  => $uJwt['slug'],
+            'nome'  => $uJwt['nome'],
+            'admin' => !empty($uJwt['admin']),
+            'plano' => $uJwt['plano'] ?? 'free',
+            'areas' => is_array($uJwt['areas'] ?? null) ? $uJwt['areas'] : [],
+        ];
+        if (!empty($uJwt['master_admin'])) { $currentUser['master_admin'] = true; }
+    }
+}
 if ($currentUser === null) {
     polaris_detectar_ataque_login();
     http_response_code(401);
@@ -759,6 +779,30 @@ $currentUserSlug = $currentUser['slug'];
 $currentUserIsMasterAdmin = !empty($currentUser['master_admin']);
 $currentUserIsAdmin = !empty($currentUser['admin']) || $currentUserIsMasterAdmin;
 $currentUserIsCrianca = !empty($currentUser['crianca']);
+
+// --- PROTEÇÃO INFANTIL (03/11/2026): conta de criança não acessa os módulos bloqueados, em nenhum modo.
+// Regra única em protecao-infantil.php (o gateway usa a mesma). Duas ações novas:
+//   protecao_infantil_ver     → qualquer pessoa logada: modo, módulos bloqueados e se ELA é criança (para a tela);
+//   protecao_infantil_salvar  → só Master Admin: troca o modo ('restrito' | 'visivel') e a lista; fica na auditoria.
+require_once __DIR__ . '/protecao-infantil.php';
+$piCorpo = json_decode(polaris_ler_corpo_seguro(), true) ?: [];
+$piAcao = (string)($piCorpo['acao'] ?? '');
+polaris_pi_barrar($currentUserIsCrianca, $piAcao);
+if ($piAcao === 'protecao_infantil_ver') {
+    $piCfg = polaris_pi_config();
+    echo json_encode(['ok' => true, 'modo' => $piCfg['modo'], 'bloqueados' => $piCfg['bloqueados'], 'sou_crianca' => $currentUserIsCrianca,
+        'pode_alterar' => !empty($currentUser['master_admin']), 'atualizado_em' => $piCfg['atualizado_em']], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+if ($piAcao === 'protecao_infantil_salvar') {
+    if (empty($currentUser['master_admin'])) { http_response_code(403); echo json_encode(['ok' => false, 'error' => 'Só o Master Admin altera a proteção infantil.'], JSON_UNESCAPED_UNICODE); exit; }
+    try {
+        $piNovo = polaris_pi_salvar((string)($piCorpo['modo'] ?? ''), is_array($piCorpo['bloqueados'] ?? null) ? $piCorpo['bloqueados'] : polaris_pi_config()['bloqueados'], (string)$currentUser['slug']);
+    } catch (Throwable $e) { http_response_code(400); echo json_encode(['ok' => false, 'error' => 'Configuração inválida.'], JSON_UNESCAPED_UNICODE); exit; }
+    polaris_registrar_auditoria($currentUser['slug'], 'protecao_infantil_salvar', 'Modo: ' . $piNovo['modo'] . ' · bloqueados: ' . implode(', ', $piNovo['bloqueados']));
+    echo json_encode(['ok' => true, 'modo' => $piNovo['modo'], 'bloqueados' => $piNovo['bloqueados']], JSON_UNESCAPED_UNICODE);
+    exit;
+}
 
 // --- KILL SWITCH: se estiver ativo, ninguém passa daqui — exceto o
 // Master Admin checando status ou desativando. Isso roda ANTES de
@@ -11867,6 +11911,15 @@ if ($acaoSolicitada === 'agentes_atividade') {
     }
     usort($ev, fn($x, $y) => strcmp($y['em'], $x['em']));
     echo json_encode(['ok' => true, 'eventos' => array_slice($ev, 0, $limite)]);
+    exit;
+}
+
+// ── COMMUNITY & GROWTH NETWORK · Growth Director (gancho aditivo) ─────────────
+// Ações `cgd_*` orquestram os agentes EXISTENTES pelo executor original (polaris_agente_executar). Fica aqui, depois da
+// trava de nível, do limite por minuto e das ações de agentes, para usar as mesmas regras. Sem o arquivo, nada muda.
+if (strncmp((string) $acaoSolicitada, 'cgd_', 4) === 0 && is_file(__DIR__ . '/growth/diretor.php')) {
+    require_once __DIR__ . '/growth/diretor.php';
+    cg_diretor_atender((string) $acaoSolicitada, $body ?? []);
     exit;
 }
 
