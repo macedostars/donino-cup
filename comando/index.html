@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comando da Community</title>
+<link rel="stylesheet" href="/temas/temas-tokens.css">
+<script src="/temas/temas-satelites.js"></script>
+<style>
+/* cores vêm dos tokens do ecossistema (7 temas × claro/escuro); ver shared/temas/README.md */
+:root {
+  --fundo: var(--tema-bg); --superficie: var(--tema-card); --texto: var(--tema-texto); --texto-2: var(--tema-texto-2);
+  --borda: var(--tema-borda); --acento: var(--tema-acento); --critico: var(--tema-critico); --atencao: var(--tema-atencao); --ok: var(--tema-ok);
+  --raio: 10px; --espaco: 16px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fundo); color: var(--texto); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding-block: 24px; padding-inline: var(--espaco); }
+header { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; justify-content: space-between; margin-bottom: 20px; }
+h1 { font-size: 22px; margin: 0; }
+.muted { color: var(--texto-2); font-size: 13px; }
+button { font: inherit; border: 1px solid var(--borda); background: var(--superficie); color: var(--texto); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+.grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--espaco); }
+.bloco { background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio); padding: var(--espaco); }
+.bloco h2 { font-size: 15px; margin: 0 0 10px; color: var(--texto-2); text-transform: uppercase; letter-spacing: .04em; }
+dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; }
+dt { color: var(--texto-2); }
+dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.alertas { margin: 0 0 var(--espaco); padding: 0; list-style: none; display: grid; gap: 10px; }
+.alerta { background: var(--superficie); border: 1px solid var(--borda); border-left-width: 4px; border-radius: var(--raio); padding: 12px var(--espaco); display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; }
+.alerta.critico { border-left-color: var(--critico); }
+.alerta.atencao { border-left-color: var(--atencao); }
+.pilula { font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; border: 1px solid currentColor; }
+.critico .pilula { color: var(--critico); }
+.atencao .pilula { color: var(--atencao); }
+.vazio { color: var(--ok); font-weight: 600; }
+.erro { color: var(--critico); }
+.tela-entrar { max-width: 360px; margin: 10vh auto; }
+input { font: inherit; width: 100%; padding: 8px 10px; border: 1px solid var(--borda); border-radius: 8px; background: var(--fundo); color: var(--texto); }
+label { display: grid; gap: 4px; margin-bottom: 10px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Comando da Community</h1>
+      <div class="muted" id="atualizado">Carregando…</div>
+    </div>
+    <div>
+      <span id="tema-seletor"></span>
+      <button type="button" id="atualizar">Atualizar</button>
+      <button type="button" id="sair">Sair</button>
+    </div>
+  </header>
+
+  <section id="entrar" class="tela-entrar" hidden aria-labelledby="titulo-entrar">
+    <h2 id="titulo-entrar">Entrar como administrador</h2>
+    <form id="form-entrar">
+      <label>E-mail <input id="email" type="email" autocomplete="username" required></label>
+      <label>Senha <input id="senha" type="password" autocomplete="current-password" required></label>
+      <button type="submit">Entrar</button>
+      <p class="erro" id="erro-entrar" role="alert" hidden></p>
+    </form>
+  </section>
+
+  <section id="painel" aria-live="polite">
+    <ul class="alertas" id="alertas" aria-label="Alertas"></ul>
+    <div class="grade" id="blocos"></div>
+  </section>
+</main>
+<script>
+(function () {
+  var API = '../api/polaris.php', CHAVE_TOKEN = 'polaris_access_token';
+  var NOMES = { comunidade: 'Comunidade', mart: 'Mart (vendas da Community)', criadores: 'Criadores', receita: 'Receita apurada',
+    entrega: 'Entrega ao Revenue Engine', director: 'Growth Director', distribuicao: 'Distribuição', leads: 'Leads' };
+  var ROTULOS = {
+    conteudos_publicados: 'Conteúdos publicados', em_moderacao: 'Em moderação', denuncias_pendentes: 'Denúncias pendentes',
+    paginas_ativas: 'Páginas ativas', grupos_ativos: 'Grupos ativos', eventos_ultimas_24h: 'Eventos nas últimas 24 h',
+    pedidos_aguardando: 'Aguardando pagamento', pedidos_pagos: 'Pagos', pedidos_enviados: 'Enviados', pedidos_concluidos: 'Concluídos',
+    pedidos_reembolsados: 'Reembolsados', valor_pago_usd: 'Valor pago (USD)',
+    criadores_ativos: 'Criadores ativos', assinaturas_ativas: 'Assinaturas ativas', assinaturas_aguardando: 'Assinaturas aguardando',
+    receita_mensal_ativa_usd: 'Receita mensal ativa (USD)', gorjetas_confirmadas: 'Gorjetas confirmadas',
+    gorjetas_confirmadas_usd: 'Gorjetas confirmadas (USD)', gorjetas_aguardando: 'Gorjetas aguardando',
+    apuradas: 'Receitas apuradas', estornadas: 'Receitas estornadas', bruto_apurado_usd: 'Bruto apurado (USD)',
+    comissao_apurada_usd: 'Comissão apurada (USD)',
+    pendentes: 'Pendentes', entregues: 'Entregues', falharam: 'Falharam',
+    missoes_em_andamento: 'Missões em andamento', missoes_aguardando: 'Missões aguardando', missoes_concluidas: 'Concluídas', missoes_falharam: 'Falharam',
+    publicadas: 'Publicadas', agendadas: 'Agendadas', aguardando_aprovacao: 'Aguardando aprovação', com_erro: 'Com erro',
+    novos: 'Novos', contatados: 'Contatados', convertidos: 'Convertidos' };
+  var MOSTRAR = { comunidade: ['conteudos_publicados', 'em_moderacao', 'denuncias_pendentes', 'paginas_ativas', 'grupos_ativos', 'eventos_ultimas_24h'],
+    mart: ['pedidos_aguardando', 'pedidos_pagos', 'pedidos_enviados', 'pedidos_concluidos', 'pedidos_reembolsados', 'valor_pago_usd'],
+    criadores: ['criadores_ativos', 'assinaturas_ativas', 'assinaturas_aguardando', 'receita_mensal_ativa_usd', 'gorjetas_confirmadas', 'gorjetas_confirmadas_usd', 'gorjetas_aguardando'],
+    receita: ['apuradas', 'estornadas', 'bruto_apurado_usd', 'comissao_apurada_usd'],
+    entrega: ['pendentes', 'entregues', 'falharam'],
+    director: ['missoes_em_andamento', 'missoes_aguardando', 'missoes_concluidas', 'missoes_falharam'],
+    distribuicao: ['publicadas', 'agendadas', 'aguardando_aprovacao', 'com_erro'],
+    leads: ['novos', 'contatados', 'convertidos'] };
+  var NIVEL = { critico: 'Crítico', atencao: 'Atenção' };
+
+  function token() { try { return localStorage.getItem(CHAVE_TOKEN) || ''; } catch (e) { return ''; } }
+  function api(acao, corpo) {
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Polaris-Token': token() },
+      body: JSON.stringify(Object.assign({ acao: acao }, corpo || {})) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { d.__http = r.status; return d; }); });
+  }
+  function el(tag, attrs, texto) {
+    var e = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    if (texto !== undefined) e.textContent = texto;
+    return e;
+  }
+  function formatar(v) { return typeof v === 'number' && !Number.isInteger(v) ? v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(v); }
+
+  function mostrarEntrar(msg) {
+    document.getElementById('painel').hidden = true; document.getElementById('entrar').hidden = false;
+    var erro = document.getElementById('erro-entrar'); erro.hidden = !msg; erro.textContent = msg || '';
+    document.getElementById('atualizado').textContent = 'Entre para ver o painel.';
+  }
+
+  function renderizar(c) {
+    var alertas = document.getElementById('alertas'); alertas.textContent = '';
+    if (!c.alertas || !c.alertas.length) {
+      alertas.appendChild(el('li', { class: 'vazio' }, 'Nada pedindo ação agora.'));
+    } else {
+      c.alertas.forEach(function (a) {
+        var li = el('li', { class: 'alerta ' + a.nivel });
+        var texto = el('div');
+        texto.appendChild(el('strong', null, a.titulo));
+        texto.appendChild(el('div', { class: 'muted' }, a.onde));
+        li.appendChild(texto);
+        li.appendChild(el('span', { class: 'pilula' }, NIVEL[a.nivel] + ' · ' + a.quantidade));
+        alertas.appendChild(li);
+      });
+    }
+    var blocos = document.getElementById('blocos'); blocos.textContent = '';
+    Object.keys(MOSTRAR).forEach(function (secao) {
+      var bloco = el('section', { class: 'bloco', 'aria-labelledby': 'h-' + secao });
+      bloco.appendChild(el('h2', { id: 'h-' + secao }, NOMES[secao]));
+      var lista = el('dl');
+      MOSTRAR[secao].forEach(function (chave) {
+        var valor = c[secao] ? c[secao][chave] : undefined;
+        if (valor === undefined) return;
+        lista.appendChild(el('dt', null, ROTULOS[chave] || chave));
+        lista.appendChild(el('dd', null, formatar(valor)));
+      });
+      bloco.appendChild(lista); blocos.appendChild(bloco);
+    });
+    document.getElementById('atualizado').textContent = 'Números reais, lidos agora · última leitura ' + c.atualizado_em + ' UTC';
+  }
+
+  function carregar() {
+    if (!token()) { mostrarEntrar(''); return; }
+    api('cg_comando_resumo').then(function (d) {
+      if (d.__http === 401) { mostrarEntrar('Sessão expirada. Entre de novo.'); return; }
+      if (d.__http === 403) { mostrarEntrar('Esta conta não é administradora.'); return; }
+      if (!d.ok) { document.getElementById('atualizado').textContent = 'Não foi possível carregar: ' + (d.erro || 'erro'); document.getElementById('atualizado').className = 'erro'; return; }
+      document.getElementById('entrar').hidden = true; document.getElementById('painel').hidden = false;
+      renderizar(d);
+    }).catch(function () { document.getElementById('atualizado').textContent = 'Sem conexão com o servidor.'; });
+  }
+
+  document.getElementById('form-entrar').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    api('login_por_email', { email: document.getElementById('email').value.trim(), senha: document.getElementById('senha').value }).then(function (d) {
+      if (!d.token) { mostrarEntrar('E-mail ou senha não conferem.'); return; }
+      try { localStorage.setItem(CHAVE_TOKEN, d.token); } catch (e) {}
+      carregar();
+    });
+  });
+  document.getElementById('atualizar').addEventListener('click', carregar);
+  document.getElementById('sair').addEventListener('click', function () {
+    try { localStorage.removeItem(CHAVE_TOKEN); } catch (e) {}
+    mostrarEntrar('Você saiu.');
+  });
+  if (window.PolarisTemasSat) PolarisTemasSat.montarSeletor(document.getElementById('tema-seletor'));
+  carregar();
+})();
+</script>
+</body>
+</html>

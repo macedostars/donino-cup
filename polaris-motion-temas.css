@@ -1,0 +1,191 @@
+/* STARS POLARIS — MOVIMENTO (etapa 5) recolorido para todos os temas (Etapa 7). Gerado por gerar-temas.py. */
+html.sp-acab:not(.sp-premium) #root .pb-btn-primary:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-acab:not(.sp-premium) #root .pb-nav-tab-active:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-acab:not(.sp-premium) #root .pc-tab-active:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-acab:not(.sp-premium) #root .pp-cat-active:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-acab:not(.sp-premium) #root .pb-virtual-card:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(125, 249, 255)"]:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(13, 143, 192)"]:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(13, 148, 136)"]:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(15, 143, 196)"]:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(184, 134, 11)"]:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(184, 147, 90)"]:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(196, 0, 160)"]:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(217, 46, 31)"]:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(255, 201, 77)"]:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(255, 47, 209)"]:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(255, 59, 48)"]:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(45, 212, 191)"]:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(79, 195, 247)"]:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-acab:not(.sp-premium) #root .pb-quick-action:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]) { position: relative; }
+html.sp-acab:not(.sp-premium) #root .pb-btn-primary::after,
+html.sp-acab:not(.sp-premium) #root .pb-nav-tab-active::after,
+html.sp-acab:not(.sp-premium) #root .pc-tab-active::after,
+html.sp-acab:not(.sp-premium) #root .pp-cat-active::after,
+html.sp-acab:not(.sp-premium) #root .pb-virtual-card::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(125, 249, 255)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(13, 143, 192)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(13, 148, 136)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(15, 143, 196)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(184, 134, 11)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(184, 147, 90)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(196, 0, 160)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(217, 46, 31)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(255, 201, 77)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(255, 47, 209)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(255, 59, 48)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(45, 212, 191)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(79, 195, 247)"]::after,
+html.sp-acab:not(.sp-premium) #root .pb-quick-action::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 1;
+  background: linear-gradient(105deg, transparent 38%, var(--pm-brilho-cor) 50%, transparent 62%) 165% 0 / 230% 100% no-repeat;
+  opacity: 0; mix-blend-mode: soft-light; }
+html.sp-acab:not(.sp-premium) #root .pb-btn-primary.pm-brilho-on::after,
+html.sp-acab:not(.sp-premium) #root .pb-nav-tab-active.pm-brilho-on::after,
+html.sp-acab:not(.sp-premium) #root .pc-tab-active.pm-brilho-on::after,
+html.sp-acab:not(.sp-premium) #root .pp-cat-active.pm-brilho-on::after,
+html.sp-acab:not(.sp-premium) #root .pb-virtual-card.pm-brilho-on::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(125, 249, 255)"].pm-brilho-on::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(13, 143, 192)"].pm-brilho-on::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(13, 148, 136)"].pm-brilho-on::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(15, 143, 196)"].pm-brilho-on::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(184, 134, 11)"].pm-brilho-on::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(184, 147, 90)"].pm-brilho-on::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(196, 0, 160)"].pm-brilho-on::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(217, 46, 31)"].pm-brilho-on::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(255, 201, 77)"].pm-brilho-on::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(255, 47, 209)"].pm-brilho-on::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(255, 59, 48)"].pm-brilho-on::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(45, 212, 191)"].pm-brilho-on::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(79, 195, 247)"].pm-brilho-on::after,
+html.sp-acab:not(.sp-premium) #root .pb-quick-action.pm-brilho-on::after { opacity: 1; animation: pm-varrer var(--pm-brilho-dur) var(--pm-ease) 1 both; }
+@media (hover: hover) {
+  html.sp-acab:not(.sp-premium) #root .pb-btn-primary:hover::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(125, 249, 255)"]:hover::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(13, 143, 192)"]:hover::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(13, 148, 136)"]:hover::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(15, 143, 196)"]:hover::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(184, 134, 11)"]:hover::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(184, 147, 90)"]:hover::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(196, 0, 160)"]:hover::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(217, 46, 31)"]:hover::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(255, 201, 77)"]:hover::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(255, 47, 209)"]:hover::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(255, 59, 48)"]:hover::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(45, 212, 191)"]:hover::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(79, 195, 247)"]:hover::after,
+html.sp-acab:not(.sp-premium) #root .pb-quick-action:hover::after { opacity: 1; animation: pm-varrer var(--pm-brilho-dur) var(--pm-ease) 1 both; }
+}
+html.sp-acab:not(.sp-premium) #root button,
+html.sp-acab:not(.sp-premium) #root [role="button"],
+html.sp-acab:not(.sp-premium) #root a,
+html.sp-acab:not(.sp-premium) #root .pb-glass-card,
+html.sp-acab:not(.sp-premium) #root .pb-quick-action,
+html.sp-acab:not(.sp-premium) #root .pc-post-card,
+html.sp-acab:not(.sp-premium) #root .pp-card,
+html.sp-acab:not(.sp-premium) #root .pb-virtual-card,
+html.sp-acab:not(.sp-premium) #root [style*="cursor: pointer"] { transition: border-color var(--pm-t-medio) var(--pm-ease), box-shadow var(--pm-t-medio) var(--pm-ease), background-color var(--pm-t-medio) var(--pm-ease), color var(--pm-t-medio) var(--pm-ease), opacity var(--pm-t-medio) var(--pm-ease), filter var(--pm-t-medio) var(--pm-ease); }
+@media (hover: hover) {
+  html.sp-acab:not(.sp-premium) #root .pb-glass-card:hover,
+html.sp-acab:not(.sp-premium) #root .pb-quick-action:hover,
+html.sp-acab:not(.sp-premium) #root .pc-post-card:hover,
+html.sp-acab:not(.sp-premium) #root .pp-card:hover,
+html.sp-acab:not(.sp-premium) #root [style*="cursor: pointer"][style*="border-radius"][style*="border"]:hover { border-color: rgba(var(--pmt-1),.85) !important; box-shadow: var(--pm-glow-hover) !important; }
+}
+html.sp-acab:not(.sp-premium) #root .pb-glass-card:hover,
+html.sp-acab:not(.sp-premium) #root .pb-quick-action:hover,
+html.sp-acab:not(.sp-premium) #root .pc-post-card:hover { transform: none !important; }
+html.sp-acab:not(.sp-premium) #root :is(.pb-nav-tab-active, .pc-tab-active, .pp-cat-active, [aria-selected="true"], [aria-pressed="true"]) { border-color: rgba(var(--pmt-2),.75) !important; box-shadow: var(--pm-glow-ativo) !important; text-shadow: 0 0 14px rgba(var(--pmt-2),.42); }
+html.sp-acab:not(.sp-premium) #root :focus-visible { outline: 2px solid var(--pm-ciano); outline-offset: 2px; box-shadow: 0 0 0 4px rgba(var(--pmt-2),.18); }
+html.sp-acab:not(.sp-premium) #root span.polaris-mono[style*="position: absolute"][style*="top: -4px"][style*="right: -4px"]:not([style*="position: absolute"]):not([style*="position: fixed"]),
+html.sp-acab:not(.sp-premium) #root [style*="border-radius: 50%"][style*="box-shadow"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"]):not([style*="position: absolute"]):not([style*="position: fixed"]),
+html.sp-acab:not(.sp-premium) #root :is(div,span,i)[style*="border-radius: 50%"][style*="rgb(16, 185, 129)"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"]):not([style*="position: absolute"]):not([style*="position: fixed"]) { position: relative; }
+html.sp-acab:not(.sp-premium) #root span.polaris-mono[style*="position: absolute"][style*="top: -4px"][style*="right: -4px"]::after,
+html.sp-acab:not(.sp-premium) #root [style*="border-radius: 50%"][style*="box-shadow"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"])::after,
+html.sp-acab:not(.sp-premium) #root :is(div,span,i)[style*="border-radius: 50%"][style*="rgb(16, 185, 129)"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"])::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: inherit; pointer-events: none;
+  animation: pm-ping var(--pm-pulso-dur) var(--pm-ease-out) infinite; }
+html.sp-acab:not(.sp-premium) #root .pb-virtual-card::before { content: ""; position: absolute; inset: -45%; border-radius: 50%; pointer-events: none; mix-blend-mode: screen;
+  background: conic-gradient(from 0deg, transparent 0 20%, rgba(var(--pmt-2),.13) 32%, transparent 44%, rgba(var(--pmt-3),.12) 62%, transparent 74%, rgba(var(--pmt-4),.1) 88%, transparent);
+  -webkit-mask-image: radial-gradient(circle, transparent 0 22%, rgb(var(--pmt-5)) 62%); mask-image: radial-gradient(circle, transparent 0 22%, rgb(var(--pmt-5)) 62%);
+  animation: pm-giro var(--pm-giro-holo) linear infinite; will-change: transform; }
+html.sp-acab:not(.sp-premium) #root div[style*="spin"][style*="border-radius: 50%"] { position: relative; border-color: rgba(var(--pmt-2),.16) !important; border-top-color: var(--pm-ciano) !important;
+  box-shadow: 0 0 16px rgba(var(--pmt-2),.34); animation-duration: var(--pm-giro-spinner) !important; }
+html.sp-acab:not(.sp-premium) #root div[style*="spin"][style*="border-radius: 50%"]::after { content: ""; position: absolute; inset: 4px; border-radius: 50%; border: 2px solid transparent; border-bottom-color: var(--pm-azul); animation: pm-giro 1.5s linear infinite reverse; }
+html.sp-acab:not(.sp-premium) #root .pb-virtual-card { transform: perspective(900px) rotateX(var(--pm-rx, 0deg)) rotateY(var(--pm-ry, 0deg)); transform-style: preserve-3d; }
+html.sp-acab:not(.sp-premium) #root .pb-virtual-card.pm-3d-ativo { transition: transform 90ms linear, border-color var(--pm-t-medio) var(--pm-ease), box-shadow var(--pm-t-medio) var(--pm-ease); will-change: transform; }
+html.sp-acab:not(.sp-premium) #root .pb-virtual-card:not(.pm-3d-ativo) { transition: transform var(--pm-t-lento) var(--pm-ease-out), border-color var(--pm-t-medio) var(--pm-ease), box-shadow var(--pm-t-medio) var(--pm-ease); }
+html.sp-acab:not(.sp-premium) #root .pb-virtual-card:hover { transform: perspective(900px) rotateX(var(--pm-rx, 0deg)) rotateY(var(--pm-ry, 0deg)) !important; }
+html.pm-economia.sp-acab:not(.sp-premium) #root .pb-virtual-card::before { animation: none; }
+html.pm-economia.sp-acab:not(.sp-premium) #root span.polaris-mono[style*="position: absolute"][style*="top: -4px"][style*="right: -4px"]::after,
+html.pm-economia.sp-acab:not(.sp-premium) #root [style*="border-radius: 50%"][style*="box-shadow"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"])::after,
+html.pm-economia.sp-acab:not(.sp-premium) #root :is(div,span,i)[style*="border-radius: 50%"][style*="rgb(16, 185, 129)"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"])::after { animation: none; opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  html.sp-acab:not(.sp-premium) #root .pb-btn-primary::after,
+html.sp-acab:not(.sp-premium) #root .pb-nav-tab-active::after,
+html.sp-acab:not(.sp-premium) #root .pc-tab-active::after,
+html.sp-acab:not(.sp-premium) #root .pp-cat-active::after,
+html.sp-acab:not(.sp-premium) #root .pb-virtual-card::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(125, 249, 255)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(13, 143, 192)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(13, 148, 136)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(15, 143, 196)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(184, 134, 11)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(184, 147, 90)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(196, 0, 160)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(217, 46, 31)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(255, 201, 77)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(255, 47, 209)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(255, 59, 48)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(45, 212, 191)"]::after,
+html.sp-acab:not(.sp-premium) #root button[style*="background: rgb(79, 195, 247)"]::after,
+html.sp-acab:not(.sp-premium) #root .pb-quick-action::after,
+html.sp-acab:not(.sp-premium) #root span.polaris-mono[style*="position: absolute"][style*="top: -4px"][style*="right: -4px"]::after,
+html.sp-acab:not(.sp-premium) #root [style*="border-radius: 50%"][style*="box-shadow"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"])::after,
+html.sp-acab:not(.sp-premium) #root :is(div,span,i)[style*="border-radius: 50%"][style*="rgb(16, 185, 129)"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"])::after,
+html.sp-acab:not(.sp-premium) #root .pb-virtual-card::before { animation: none !important; }
+  html.sp-acab:not(.sp-premium) #root .pb-virtual-card,
+html.sp-acab:not(.sp-premium) #root .pb-virtual-card:hover { transform: none !important; }
+  html.sp-acab:not(.sp-premium) #root div[style*="spin"][style*="border-radius: 50%"],
+html.sp-acab:not(.sp-premium) #root div[style*="spin"][style*="border-radius: 50%"]::after { animation: pm-respirar 1.6s ease-in-out infinite !important; }
+}
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root .pb-btn-primary::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root .pb-nav-tab-active::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root .pc-tab-active::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root .pp-cat-active::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root .pb-virtual-card::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root button[style*="background: rgb(125, 249, 255)"]::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root button[style*="background: rgb(13, 143, 192)"]::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root button[style*="background: rgb(13, 148, 136)"]::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root button[style*="background: rgb(15, 143, 196)"]::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root button[style*="background: rgb(184, 134, 11)"]::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root button[style*="background: rgb(184, 147, 90)"]::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root button[style*="background: rgb(196, 0, 160)"]::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root button[style*="background: rgb(217, 46, 31)"]::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root button[style*="background: rgb(255, 201, 77)"]::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root button[style*="background: rgb(255, 47, 209)"]::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root button[style*="background: rgb(255, 59, 48)"]::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root button[style*="background: rgb(45, 212, 191)"]::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root button[style*="background: rgb(79, 195, 247)"]::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root .pb-quick-action::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root span.polaris-mono[style*="position: absolute"][style*="top: -4px"][style*="right: -4px"]::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root [style*="border-radius: 50%"][style*="box-shadow"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"])::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root :is(div,span,i)[style*="border-radius: 50%"][style*="rgb(16, 185, 129)"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"])::after,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root .pb-virtual-card::before { animation: none !important; }
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root .pb-virtual-card,
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root .pb-virtual-card:hover { transform: none !important; }
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root div[style*="spin"][style*="border-radius: 50%"],
+html.sp-acab:not(.sp-premium).pm-forcar-reduzido #root div[style*="spin"][style*="border-radius: 50%"]::after { animation: pm-respirar 1.6s ease-in-out infinite !important; }
+
+html.sp-acab.sp-t-claro.sp-m-lua:not(.sp-premium) { --pmt-1: 175,139,66; --pmt-2: 223,179,110; --pmt-3: 154,117,27; --pmt-4: 69,93,155; --pmt-5: 0,0,0; }
+html.sp-acab.sp-t-claro.sp-m-sol:not(.sp-premium) { --pmt-1: 175,139,66; --pmt-2: 223,179,110; --pmt-3: 154,117,27; --pmt-4: 255,255,255; --pmt-5: 0,0,0; }
+html.sp-acab.sp-t-gelo_polar.sp-m-lua:not(.sp-premium) { --pmt-1: 90,170,255; --pmt-2: 25,215,255; --pmt-3: 42,120,255; --pmt-4: 138,123,255; --pmt-5: 0,0,0; }
+html.sp-acab.sp-t-gelo_polar.sp-m-sol:not(.sp-premium) { --pmt-1: 49,131,182; --pmt-2: 22,179,222; --pmt-3: 3,109,165; --pmt-4: 255,255,255; --pmt-5: 0,0,0; }
+html.sp-acab.sp-t-estelar_dourada.sp-m-lua:not(.sp-premium) { --pmt-1: 234,196,91; --pmt-2: 254,217,126; --pmt-3: 210,174,46; --pmt-4: 125,38,213; --pmt-5: 0,0,0; }
+html.sp-acab.sp-t-estelar_dourada.sp-m-sol:not(.sp-premium) { --pmt-1: 165,130,35; --pmt-2: 208,154,27; --pmt-3: 140,109,0; --pmt-4: 255,255,255; --pmt-5: 0,0,0; }
+html.sp-acab.sp-t-aurora.sp-m-lua:not(.sp-premium) { --pmt-1: 64,199,188; --pmt-2: 26,248,223; --pmt-3: 19,176,168; --pmt-4: 63,107,116; --pmt-5: 0,0,0; }
+html.sp-acab.sp-t-aurora.sp-m-sol:not(.sp-premium) { --pmt-1: 32,137,131; --pmt-2: 30,178,157; --pmt-3: 68,107,105; --pmt-4: 255,255,255; --pmt-5: 0,0,0; }
+html.sp-acab.sp-t-neon_synth.sp-m-lua:not(.sp-premium) { --pmt-1: 239,61,180; --pmt-2: 32,249,231; --pmt-3: 215,22,152; --pmt-4: 64,70,129; --pmt-5: 0,0,0; }
+html.sp-acab.sp-t-neon_synth.sp-m-sol:not(.sp-premium) { --pmt-1: 182,25,135; --pmt-2: 16,178,164; --pmt-3: 150,19,106; --pmt-4: 255,255,255; --pmt-5: 0,0,0; }
+html.sp-acab.sp-t-holograma.sp-m-lua:not(.sp-premium) { --pmt-1: 133,236,247; --pmt-2: 169,133,249; --pmt-3: 52,217,236; --pmt-4: 65,58,225; --pmt-5: 0,0,0; }
+html.sp-acab.sp-t-holograma.sp-m-sol:not(.sp-premium) { --pmt-1: 48,131,178; --pmt-2: 113,92,245; --pmt-3: 8,109,160; --pmt-4: 255,255,255; --pmt-5: 0,0,0; }
+html.sp-acab.sp-t-vermelho_igneo.sp-m-lua:not(.sp-premium) { --pmt-1: 232,72,36; --pmt-2: 253,139,115; --pmt-3: 197,60,17; --pmt-4: 157,0,12; --pmt-5: 0,0,0; }
+html.sp-acab.sp-t-vermelho_igneo.sp-m-sol:not(.sp-premium) { --pmt-1: 196,57,19; --pmt-2: 231,87,58; --pmt-3: 131,75,59; --pmt-4: 255,255,255; --pmt-5: 0,0,0; }

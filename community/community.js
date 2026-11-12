@@ -1,0 +1,386 @@
+/* POLARIS COMMUNITY — cliente web independente (Fase 1: Community Core)
+   Usa o MESMO login e o MESMO servidor do Stars Polaris (api/polaris.php): ações originais da Community para o que já
+   existia (publicações de amigos, curtidas/comentários originais, chat) e ações cg_* para o que é novo.
+   Sem bibliotecas: tudo é texto escapado (nada de innerHTML com dado de usuário). */
+(function () {
+  'use strict';
+  var API = '../api/polaris.php', CHAVE_TOKEN = 'polaris_access_token';
+  var app = document.getElementById('app');
+  var estado = { eu: null, admin: false, naoLidas: 0 };
+
+  /* ---------- utilidades ---------- */
+  function token() { try { return localStorage.getItem(CHAVE_TOKEN) || ''; } catch (e) { return ''; } }
+  function el(tag, attrs, filhos) {
+    var e = document.createElement(tag);
+    if (attrs) for (var k in attrs) {
+      var v = attrs[k]; if (v === null || v === undefined || v === false) continue;
+      if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v === true ? '' : v);
+    }
+    (filhos || []).forEach(function (f) { if (f === null || f === undefined || f === false) return; e.appendChild(typeof f === 'string' ? document.createTextNode(f) : f); });
+    return e;
+  }
+  function midiaUrl(u) { return /^https?:\/\//.test(u) ? u : '../' + u; }
+  function quando(iso) {
+    if (!iso) return ''; var d = new Date(iso.replace(' ', 'T') + (iso.length <= 19 ? 'Z' : '')), s = (Date.now() - d.getTime()) / 1000;
+    if (s < 60) return 'agora'; if (s < 3600) return Math.floor(s / 60) + ' min'; if (s < 86400) return Math.floor(s / 3600) + ' h';
+    return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
+  }
+  function dataHora(iso) { var d = new Date(iso.replace(' ', 'T') + 'Z'); return d.toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+  function iniciais(n) { return (n || '?').trim().split(/\s+/).slice(0, 2).map(function (x) { return x.charAt(0).toUpperCase(); }).join(''); }
+  function avatar(nome, url, cls) {
+    var classe = 'avatar ' + (cls || '');
+    var sigla = function () { return el('span', { class: classe, 'aria-hidden': 'true', text: iniciais(nome) }); };
+    if (!url) return sigla();
+    var img = el('img', { class: classe, src: midiaUrl(url), alt: '' });
+    img.addEventListener('error', function () { if (img.parentNode) img.parentNode.replaceChild(sigla(), img); }); // foto que não carrega: volta para as iniciais
+    return img;
+  }
+  function pluraliza(n, um, muitos) { return n === 1 ? um : muitos; }
+  var tAviso; function aviso(t, erro) { var a = document.querySelector('.aviso') || document.body.appendChild(el('div', { class: 'aviso', role: 'status' })); a.textContent = t; a.classList.toggle('erro', !!erro); a.classList.add('on'); clearTimeout(tAviso); tAviso = setTimeout(function () { a.classList.remove('on'); }, 3800); }
+  function arquivoParaDataUri(f) { return new Promise(function (ok, falha) { var r = new FileReader(); r.onload = function () { ok(r.result); }; r.onerror = falha; r.readAsDataURL(f); }); }
+
+  function api(acao, corpo) {
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Polaris-Token': token() }, body: JSON.stringify(Object.assign({ acao: acao }, corpo || {})) })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, erro: 'Resposta inválida do servidor.' }; }).then(function (d) { d.__http = r.status; return d; }); })
+      .then(function (d) {
+        if (d.__http === 401 && acao !== 'login_por_email') { telaEntrar(); throw new Error('sem sessão'); }
+        if (d.ok === false || d.error) { var m = d.erro || d.error || 'Não consegui concluir agora.'; var e = new Error(m); e.dados = d; throw e; }
+        return d;
+      });
+  }
+  function falhou(e) { if (e && e.message !== 'sem sessão') aviso(e.message || 'Não consegui concluir agora.', true); }
+
+  /* ---------- entrada ---------- */
+  function telaEntrar() {
+    app.textContent = '';
+    var email = el('input', { id: 'en-email', type: 'email', autocomplete: 'username', required: true }), senha = el('input', { id: 'en-senha', type: 'password', autocomplete: 'current-password', required: true });
+    var form = el('form', { class: 'entrar vidro', onsubmit: function (ev) {
+      ev.preventDefault(); botao.disabled = true;
+      api('login_por_email', { email: email.value.trim(), senha: senha.value }).then(function (d) { try { localStorage.setItem(CHAVE_TOKEN, d.token); } catch (e) {} iniciar(); })
+        .catch(function (e) { botao.disabled = false; falhou(e); });
+    } }, [
+      el('div', { class: 'marca' }, [el('span', { class: 'estrela', 'aria-hidden': 'true' }), el('span', { class: 'cromo', text: 'POLARIS COMMUNITY' })]),
+      el('p', { class: 'fraco', text: 'Entre com a mesma conta do Stars Polaris.' }),
+      el('label', { for: 'en-email', text: 'E-mail' }), email, el('label', { for: 'en-senha', text: 'Senha' }), senha,
+      (botao = el('button', { class: 'primario', type: 'submit', text: 'Entrar' }))
+    ]);
+    var botao; app.appendChild(el('main', { class: 'tela-entrar', id: 'conteudo' }, [form]));
+    email.focus();
+  }
+
+  /* ---------- estrutura ---------- */
+  var NAV = [['#/', 'Início', 'casa'], ['#/explorar', 'Explorar', 'lupa'], ['#/grupos', 'Grupos', 'grupo'], ['#/paginas', 'Páginas', 'loja'], ['#/eventos', 'Eventos', 'agenda'], ['#/notificacoes', 'Avisos', 'sino']];
+  var ICONES = {
+    casa: 'M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', lupa: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm9 16-4.3-4.3',
+    grupo: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 3-5 6-5s6 2 6 5M14 15c3 0 8 1 8 5', loja: 'M4 9h16l-1-5H5zm1 0v11h14V9M9 20v-6h6v6',
+    agenda: 'M5 5h14v15H5zM5 10h14M9 3v4M15 3v4', sino: 'M6 9a6 6 0 1 1 12 0c0 6 3 8 3 8H3s3-2 3-8m4 11a2 2 0 0 0 4 0', escudo: 'M12 3 20 6v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z'
+  };
+  function icone(n) { var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); var p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', ICONES[n] || ''); s.appendChild(p); return s; }
+
+  function moldura(conteudo, lateral) {
+    app.textContent = '';
+    var rota = location.hash || '#/';
+    var links = NAV.concat(estado.admin ? [['#/moderacao', 'Moderação', 'escudo']] : []).map(function (n) {
+      var ativo = (n[0] === '#/' ? rota === '#/' || rota === '' : rota.indexOf(n[0]) === 0);
+      var a = el('a', { href: n[0], class: ativo ? 'ativo' : '', 'aria-current': ativo ? 'page' : null }, [icone(n[2]), el('span', { text: n[1] })]);
+      if (n[2] === 'sino' && estado.naoLidas) a.appendChild(el('b', { class: 'contagem', text: String(Math.min(99, estado.naoLidas)) }));
+      return a;
+    });
+    var topo = el('header', { class: 'topo' }, [
+      el('a', { href: '#/', class: 'marca' }, [el('span', { class: 'estrela', 'aria-hidden': 'true' }), el('span', { class: 'cromo', text: 'POLARIS' }), el('span', { class: 'sub', text: 'COMMUNITY' })]),
+      el('form', { class: 'busca-topo', role: 'search', onsubmit: function (ev) { ev.preventDefault(); location.hash = '#/explorar?q=' + encodeURIComponent(this.q.value); } }, [el('input', { name: 'q', type: 'search', placeholder: 'Buscar pessoas, empresas, grupos, produtos', 'aria-label': 'Buscar' })]),
+      el('span', { class: 'tema-slot' }),
+      el('a', { href: '#/perfil/' + (estado.eu ? estado.eu.slug : ''), class: 'eu','aria-label': 'Meu perfil' }, [avatar(estado.eu && estado.eu.nome), el('span', { text: estado.eu ? estado.eu.nome.split(' ')[0] : '' })])
+    ]);
+    app.appendChild(topo);
+    if (window.PolarisTemasSat) PolarisTemasSat.montarSeletor(topo.querySelector('.tema-slot'));
+    app.appendChild(el('div', { class: 'grade' }, [el('nav', { class: 'nav', 'aria-label': 'Seções' }, links), el('main', { class: 'centro', id: 'conteudo' }, [conteudo]), lateral ? el('aside', { class: 'lateral' }, [lateral]) : null]));
+    app.appendChild(el('nav', { class: 'barra', 'aria-label': 'Seções' }, links.map(function (a) { return a.cloneNode(true); }).slice(0, 5)));
+  }
+
+  /* ---------- cartão de publicação ---------- */
+  function cartao(it, opcoes) {
+    opcoes = opcoes || {};
+    if (it.indisponivel) return el('div', { class: 'cartao indisponivel', text: it.aviso || 'Conteúdo indisponível.' });
+    var autorNome = it.pagina ? it.pagina.nome : it.autor.nome;
+    var cab = el('div', { class: 'cab' }, [
+      avatar(autorNome, it.pagina && it.pagina.avatar_url),
+      el('div', { class: 'quem' }, [
+        el('span', { class: 'linha-nome' }, [el('a', { href: it.pagina ? '#/pagina/' + it.pagina.slug : '#/perfil/' + it.autor.slug, class: 'nome', text: autorNome }),
+          it.pagina && it.pagina.verificada ? el('span', { class: 'selo-ok', title: 'Página verificada', 'aria-label': 'Página verificada', text: '✓' }) : null]),
+        el('span', { class: 'meta', text: [it.pagina ? 'por ' + it.autor.nome : null, it.grupo ? 'em ' + it.grupo.nome : null, quando(it.criado_em)].filter(Boolean).join(' · ') })
+      ]),
+      it.patrocinado ? el('span', { class: 'selo patro', text: 'Patrocinado' }) : (it.motivo ? el('span', { class: 'selo', text: it.motivo }) : null)
+    ]);
+    var corpo = el('div', { class: 'corpo' });
+    if (it.texto) corpo.appendChild(el('p', { class: 'texto', text: it.texto }));
+    if (it.midias && it.midias.length) {
+      var g = el('div', { class: 'midias n' + Math.min(4, it.midias.length) });
+      it.midias.slice(0, 10).forEach(function (m) {
+        g.appendChild(m.tipo === 'video' ? el('video', { src: midiaUrl(m.url), controls: true, preload: 'metadata', playsinline: true }) : el('img', { src: midiaUrl(m.url), alt: '', loading: 'lazy' }));
+      });
+      if (it.midias.some(function (m) { return m.origem === 'ia'; })) g.appendChild(el('span', { class: 'selo-ia', text: 'Gerada por IA' }));
+      corpo.appendChild(g);
+    }
+    if (it.evento) {
+      var e = it.evento;
+      corpo.appendChild(el('div', { class: 'evento vidro' }, [
+        el('div', { class: 'ev-data', text: dataHora(e.inicio) }), el('strong', { text: e.titulo }), e.local ? el('div', { class: 'fraco', text: e.local }) : null,
+        el('div', { class: 'fraco', text: e.presencas.vou + ' vão · ' + e.presencas.talvez + ' talvez' }),
+        el('div', { class: 'acoes-ev' }, ['vou', 'talvez', 'nao'].map(function (r) {
+          return el('button', { class: 'chip' + (e.minha_resposta === r ? ' on' : ''), type: 'button', 'aria-pressed': String(e.minha_resposta === r), text: { vou: 'Vou', talvez: 'Talvez', nao: 'Não vou' }[r],
+            onclick: function () { api('cg_evento_responder', { id: it.id, resposta: r }).then(function (d) { trocar(d.conteudo); }).catch(falhou); } });
+        }))
+      ]));
+    }
+    if (it.produtos && it.produtos.length) {
+      corpo.appendChild(el('div', { class: 'vitrine' }, it.produtos.map(function (p) {
+        return p.indisponivel ? el('div', { class: 'produto fora', text: 'Produto indisponível' }) : el('div', { class: 'produto vidro' }, [
+          el('strong', { text: p.nome }), el('span', { class: 'preco', text: 'US$ ' + p.preco_dolar.toFixed(2).replace('.', ',') }),
+          el('span', { class: 'fraco', text: p.tipo === 'afiliado' ? 'Loja parceira' : (p.disponivel ? 'Polaris Mart' : 'Sem estoque') }),
+          el('a', { class: 'chip', href: '../index.html', title: 'Comprar no Polaris Mart', text: 'Ver no Mart' })
+        ]);
+      })));
+    }
+    if (it.compartilhado) corpo.appendChild(el('div', { class: 'compartilhado' }, [cartao(it.compartilhado, { aninhado: true })]));
+    var c = el('article', { class: 'cartao vidro' + (opcoes.aninhado ? ' aninhado' : ''), 'data-id': it.id }, [cab, corpo]);
+    if (opcoes.aninhado) return c;
+    var curtir = el('button', { class: 'acao' + (it.eu_curti ? ' on' : ''), type: 'button', 'aria-pressed': String(it.eu_curti), text: '♥ ' + it.curtidas,
+      onclick: function () {
+        var p = it.origem === 'original' ? api('curtida_alternar', { publicacao_id: it.id }) : api('cg_curtir', { id: it.id });
+        p.then(function (d) { if (it.origem === 'cg') { it.eu_curti = d.eu_curti; it.curtidas = d.curtidas; } else { it.eu_curti = !!d.curtido; it.curtidas = d.curtidas_total; } curtir.textContent = '♥ ' + it.curtidas; curtir.classList.toggle('on', it.eu_curti); curtir.setAttribute('aria-pressed', String(it.eu_curti)); }).catch(falhou);
+      } });
+    var area = el('div', { class: 'comentarios', hidden: true });
+    var comentar = el('button', { class: 'acao', type: 'button', text: '💬 ' + it.comentarios, 'aria-expanded': 'false', onclick: function () { var ab = area.hidden; area.hidden = !ab; comentar.setAttribute('aria-expanded', String(ab)); if (ab) carregarComentarios(it, area); } });
+    it.__botaoComentar = comentar;
+    var barra = el('div', { class: 'acoes' }, [curtir, comentar]);
+    if (it.origem === 'cg') {
+      barra.appendChild(el('button', { class: 'acao', type: 'button', text: '↗ ' + (it.compartilhamentos || 0), onclick: function () {
+        var t = prompt('Comentário opcional para o compartilhamento:') ; if (t === null) return;
+        api('cg_compartilhar', { origem: 'cg', id: it.id, texto: t }).then(function () { aviso('Compartilhado no seu perfil.'); }).catch(falhou);
+      } }));
+      barra.appendChild(el('button', { class: 'acao discreto', type: 'button', text: 'Denunciar', onclick: function () {
+        var m = prompt('Por que você está denunciando?'); if (!m) return; api('cg_denunciar', { alvo_tipo: 'conteudo', alvo_id: it.id, motivo: m }).then(function () { aviso('Denúncia enviada à moderação.'); }).catch(falhou);
+      } }));
+      if (it.pode_apagar) barra.appendChild(el('button', { class: 'acao discreto', type: 'button', text: 'Apagar', onclick: function () { if (!confirm('Apagar esta publicação?')) return; api('cg_conteudo_apagar', { id: it.id }).then(function () { c.remove(); aviso('Publicação apagada.'); }).catch(falhou); } }));
+    }
+    c.appendChild(barra); c.appendChild(area);
+    function trocar(novo) { var n = cartao(Object.assign(novo, { motivo: it.motivo })); c.replaceWith(n); }
+    return c;
+  }
+
+  function carregarComentarios(it, area) {
+    area.textContent = 'Carregando…';
+    var p = it.origem === 'original' ? Promise.resolve({ comentarios: it.lista_comentarios || [] }) : api('cg_conteudo_ver', { id: it.id });
+    p.then(function (d) {
+      area.textContent = '';
+      (d.comentarios || []).forEach(function (cm) { area.appendChild(el('div', { class: 'comentario' }, [el('strong', { text: (cm.autor && cm.autor.nome) || cm.autor_nome || cm.autor_slug || '' }), ' ', el('span', { text: cm.texto })])); });
+      var campo = el('input', { type: 'text', 'aria-label': 'Escrever comentário', placeholder: 'Escreva um comentário', maxlength: '2000' });
+      area.appendChild(el('form', { class: 'comentar', onsubmit: function (ev) {
+        ev.preventDefault(); if (!campo.value.trim()) return;
+        var q = it.origem === 'original' ? api('comentario_criar', { publicacao_id: it.id, texto: campo.value }) : api('cg_comentar', { id: it.id, texto: campo.value });
+        q.then(function () {
+          if (it.origem === 'original') { (it.lista_comentarios = it.lista_comentarios || []).push({ autor: { nome: estado.eu.nome }, texto: campo.value }); }
+          it.comentarios++; campo.value = ''; if (it.__botaoComentar) it.__botaoComentar.textContent = '💬 ' + it.comentarios; carregarComentarios(it, area);
+        }).catch(falhou);
+      } }, [campo, el('button', { class: 'primario pequeno', type: 'submit', text: 'Enviar' })]));
+    }).catch(falhou);
+  }
+
+  /* ---------- compositor ---------- */
+  function compositor(destino, destinoId, aoPublicar) {
+    var arquivos = [];
+    var texto = el('textarea', { id: 'cp-texto', rows: '3', maxlength: '5000', placeholder: destino === 'grupo' ? 'Escreva para o grupo…' : 'Compartilhe uma novidade, um produto ou um evento…', 'aria-label': 'Texto da publicação' });
+    var vis = destino === 'perfil' ? el('select', { id: 'cp-vis', 'aria-label': 'Quem pode ver' }, [el('option', { value: 'publico', text: 'Público' }), el('option', { value: 'seguidores', text: 'Seguidores' }), el('option', { value: 'amigos', text: 'Amigos' })]) : null;
+    var arq = el('input', { type: 'file', id: 'cp-arq', accept: 'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm', multiple: true, class: 'sr' });
+    var previa = el('div', { class: 'previa' });
+    arq.addEventListener('change', function () { arquivos = Array.prototype.slice.call(arq.files, 0, 10); previa.textContent = ''; arquivos.forEach(function (f) { previa.appendChild(el('span', { class: 'chip', text: (f.type.indexOf('video') === 0 ? '🎬 ' : '🖼 ') + f.name })); }); });
+    var evento = el('div', { class: 'evento-campos', hidden: true }, [
+      el('input', { id: 'cp-ev-titulo', placeholder: 'Título do evento', 'aria-label': 'Título do evento' }), el('input', { id: 'cp-ev-inicio', type: 'datetime-local', 'aria-label': 'Início' }), el('input', { id: 'cp-ev-local', placeholder: 'Local ou link', 'aria-label': 'Local' })]);
+    var botao = el('button', { class: 'primario', type: 'submit', text: 'Publicar' });
+    var form = el('form', { class: 'compositor vidro', onsubmit: function (ev) {
+      ev.preventDefault(); botao.disabled = true;
+      Promise.all(arquivos.map(arquivoParaDataUri)).then(function (midias) {
+        var temVideo = arquivos.some(function (f) { return f.type.indexOf('video') === 0; });
+        var corpo = { destino: destino, destino_id: destinoId, texto: texto.value, midias: midias,
+          tipo: !evento.hidden ? 'evento' : temVideo ? 'video' : midias.length > 1 ? 'galeria' : midias.length === 1 ? 'imagem' : 'texto' };
+        if (vis) corpo.visibilidade = vis.value;
+        if (!evento.hidden) { var ini = document.getElementById('cp-ev-inicio').value; corpo.evento = { titulo: document.getElementById('cp-ev-titulo').value, inicio: ini ? new Date(ini).toISOString() : '', local: document.getElementById('cp-ev-local').value }; }
+        return api('cg_publicar', corpo);
+      }).then(function (d) { texto.value = ''; arquivos = []; arq.value = ''; previa.textContent = ''; evento.hidden = true; botao.disabled = false; aviso('Publicado.'); if (aoPublicar) aoPublicar(d.conteudo); })
+        .catch(function (e) { botao.disabled = false; falhou(e); });
+    } }, [texto, previa, evento, el('div', { class: 'linha' }, [
+      el('label', { class: 'chip', for: 'cp-arq' }, ['🖼 Foto ou vídeo']), arq,
+      el('button', { class: 'chip', type: 'button', onclick: function () { evento.hidden = !evento.hidden; } }, ['📅 Evento']),
+      vis, el('span', { class: 'espaco' }), botao])]);
+    return form;
+  }
+
+  /* ---------- telas ---------- */
+  function lista(itens, vazio) { var l = el('div', { class: 'lista' }); if (!itens.length) l.appendChild(el('p', { class: 'vazio', text: vazio })); itens.forEach(function (it) { l.appendChild(cartao(it)); }); return l; }
+
+  function telaFeed() {
+    var cont = el('div', null, [el('h1', { class: 'titulo', text: 'Para você' }), compositor('perfil', null, function (c) { l.insertBefore(cartao(Object.assign(c, { motivo: 'Sua publicação' })), l.firstChild); })]);
+    var l = el('div', { class: 'lista' }); cont.appendChild(l);
+    var pagina = 0, mais = el('button', { class: 'secundario', type: 'button', text: 'Ver mais', hidden: true, onclick: function () { pagina++; carregar(); } });
+    cont.appendChild(mais);
+    function carregar() { api('cg_feed', { pagina: pagina }).then(function (d) { if (!d.itens.length && pagina === 0) l.appendChild(el('p', { class: 'vazio', text: 'Seu feed está vazio. Siga pessoas, páginas e grupos em Explorar.' })); d.itens.forEach(function (it) { l.appendChild(cartao(it)); }); mais.hidden = !d.tem_mais; }).catch(falhou); }
+    var lat = el('div', null, [el('h2', { text: 'Sugestões' })]);
+    Promise.all([api('cg_paginas_listar', {}).catch(function () { return { paginas: [] }; }), api('cg_grupos_listar', {}).catch(function () { return { grupos: [] }; })]).then(function (rs) {
+      var pg = rs[0].paginas.filter(function (p) { return !p.eu_sigo && !p.meu_papel; }).slice(0, 4), gr = rs[1].grupos.filter(function (g) { return !g.minha_situacao; }).slice(0, 4);
+      pg.forEach(function (p) { lat.appendChild(linhaPagina(p)); }); gr.forEach(function (g) { lat.appendChild(linhaGrupo(g)); });
+      if (!pg.length && !gr.length) lat.appendChild(el('p', { class: 'fraco', text: 'Você já segue todas as páginas e participa dos grupos abertos. Crie um grupo ou uma página para a sua comunidade.' }));
+    });
+    moldura(cont, lat); carregar();
+  }
+
+  function linhaPagina(p) {
+    var b = el('button', { class: 'chip' + (p.eu_sigo ? ' on' : ''), type: 'button', text: p.eu_sigo ? 'Seguindo' : 'Seguir', onclick: function () {
+      api(p.eu_sigo ? 'cg_deixar_de_seguir' : 'cg_seguir', { alvo_tipo: 'pagina', alvo_id: p.pagina_id }).then(function () { p.eu_sigo = !p.eu_sigo; b.textContent = p.eu_sigo ? 'Seguindo' : 'Seguir'; b.classList.toggle('on', p.eu_sigo); }).catch(falhou);
+    } });
+    return el('div', { class: 'linha-item' }, [avatar(p.nome, p.avatar_url), el('div', { class: 'quem' }, [el('span', { class: 'linha-nome' }, [el('a', { href: '#/pagina/' + p.slug, class: 'nome', text: p.nome }), p.verificada ? el('span', { class: 'selo-ok', title: 'Página verificada', 'aria-label': 'Página verificada', text: '✓' }) : null]), el('span', { class: 'meta', text: (p.categoria || p.tipo) + ' · ' + p.seguidores + ' ' + pluraliza(p.seguidores, 'seguidor', 'seguidores') })]), p.meu_papel ? el('span', { class: 'selo', text: p.meu_papel }) : b]);
+  }
+  function linhaGrupo(g) {
+    var b = el('button', { class: 'chip', type: 'button', text: g.minha_situacao === 'ativo' ? 'Membro' : g.minha_situacao === 'pendente' ? 'Pedido enviado' : 'Participar', disabled: !!g.minha_situacao, onclick: function () {
+      api('cg_grupo_entrar', { grupo: g.grupo_id }).then(function (d) { b.textContent = d.situacao === 'ativo' ? 'Membro' : 'Pedido enviado'; b.disabled = true; }).catch(falhou);
+    } });
+    return el('div', { class: 'linha-item' }, [el('span', { class: 'avatar grupo', 'aria-hidden': 'true', text: iniciais(g.nome) }), el('div', { class: 'quem' }, [el('a', { href: '#/grupo/' + g.slug, class: 'nome', text: g.nome }), el('span', { class: 'meta', text: (g.tema || 'Comunidade') + ' · ' + g.membros + ' ' + pluraliza(g.membros, 'membro', 'membros') + ' · ' + (g.privacidade === 'privado' ? 'privado' : 'público') })]), b]);
+  }
+
+  function telaExplorar(q) {
+    var campo = el('input', { type: 'search', id: 'ex-q', value: q || '', placeholder: 'O que você procura?', 'aria-label': 'Buscar' });
+    var res = el('div', { class: 'resultados' });
+    var cont = el('div', null, [el('h1', { class: 'titulo', text: 'Explorar' }), el('form', { class: 'busca vidro', role: 'search', onsubmit: function (ev) { ev.preventDefault(); buscar(); } }, [campo, el('button', { class: 'primario', type: 'submit', text: 'Buscar' })]), res]);
+    function secao(t, itens, f) { if (!itens || !itens.length) return; res.appendChild(el('h2', { text: t })); itens.forEach(function (x) { res.appendChild(f(x)); }); }
+    function buscar() {
+      if (campo.value.trim().length < 2) return; res.textContent = 'Buscando…';
+      api('cg_buscar', { q: campo.value.trim() }).then(function (d) {
+        res.textContent = '';
+        secao('Pessoas', d.pessoas, function (p) { return el('div', { class: 'linha-item' }, [avatar(p.nome), el('div', { class: 'quem' }, [el('a', { href: '#/perfil/' + p.slug, class: 'nome', text: p.nome })])]); });
+        secao('Empresas e creators', d.paginas, linhaPagina); secao('Grupos', d.grupos, linhaGrupo);
+        secao('Produtos do Polaris Mart', d.produtos, function (p) { return el('div', { class: 'linha-item' }, [el('div', { class: 'quem' }, [el('strong', { text: p.nome }), el('span', { class: 'meta', text: 'US$ ' + p.preco_dolar.toFixed(2).replace('.', ',') + ' · ' + (p.tipo === 'afiliado' ? 'parceiro' : 'Mart') })])]); });
+        secao('Publicações', d.publicacoes, cartao);
+        if (!res.childNodes.length) res.appendChild(el('p', { class: 'vazio', text: 'Nada encontrado para "' + d.q + '".' }));
+      }).catch(falhou);
+    }
+    moldura(cont); if (q) buscar(); else campo.focus();
+  }
+
+  function telaGrupos() {
+    var cont = el('div', null, [el('h1', { class: 'titulo', text: 'Grupos e comunidades' })]);
+    var nome = el('input', { id: 'gr-nome', placeholder: 'Nome do grupo', required: true, 'aria-label': 'Nome do grupo' }), tema = el('input', { id: 'gr-tema', placeholder: 'Tema (ex.: Gastronomia)', 'aria-label': 'Tema' });
+    var priv = el('select', { id: 'gr-priv', 'aria-label': 'Privacidade' }, [el('option', { value: 'publico', text: 'Público' }), el('option', { value: 'privado', text: 'Privado (com aprovação)' })]);
+    cont.appendChild(el('details', { class: 'vidro criar' }, [el('summary', { text: '+ Criar grupo' }), el('form', { onsubmit: function (ev) { ev.preventDefault(); api('cg_grupo_criar', { nome: nome.value, tema: tema.value, privacidade: priv.value }).then(function (d) { location.hash = '#/grupo/' + d.grupo.slug; }).catch(falhou); } }, [nome, tema, priv, el('button', { class: 'primario', type: 'submit', text: 'Criar' })])]));
+    var meus = el('div'), todos = el('div');
+    cont.appendChild(el('h2', { text: 'Meus grupos' })); cont.appendChild(meus); cont.appendChild(el('h2', { text: 'Descobrir' })); cont.appendChild(todos);
+    api('cg_grupos_listar', { meus: true }).then(function (d) { if (!d.grupos.length) meus.appendChild(el('p', { class: 'vazio', text: 'Você ainda não participa de nenhum grupo.' })); d.grupos.forEach(function (g) { meus.appendChild(linhaGrupo(g)); }); }).catch(falhou);
+    api('cg_grupos_listar', {}).then(function (d) { d.grupos.forEach(function (g) { todos.appendChild(linhaGrupo(g)); }); }).catch(falhou);
+    moldura(cont);
+  }
+
+  function telaGrupo(id) {
+    api('cg_grupo_ver', { grupo: id }).then(function (d) {
+      var g = d.grupo, cont = el('div', null, [el('div', { class: 'capa vidro' }, [el('h1', { class: 'titulo', text: g.nome }), el('p', { class: 'fraco', text: (g.tema || 'Comunidade') + ' · ' + g.membros + ' ' + pluraliza(g.membros, 'membro', 'membros') + ' · ' + (g.privacidade === 'privado' ? 'grupo privado' : 'grupo público') }), g.descricao ? el('p', { text: g.descricao }) : null, linhaGrupo(g).lastChild])]);
+      if (g.pedidos_pendentes && g.pedidos_pendentes.length) cont.appendChild(el('div', { class: 'vidro pedidos' }, [el('h2', { text: 'Pedidos para entrar' })].concat(g.pedidos_pendentes.map(function (p) {
+        return el('div', { class: 'linha-item' }, [avatar(p.nome), el('span', { class: 'quem', text: p.nome }), el('button', { class: 'chip', type: 'button', text: 'Aprovar', onclick: function () { api('cg_grupo_membro', { grupo: g.grupo_id, pessoa: p.slug, operacao: 'aprovar' }).then(function () { telaGrupo(id); }).catch(falhou); } }), el('button', { class: 'chip', type: 'button', text: 'Recusar', onclick: function () { api('cg_grupo_membro', { grupo: g.grupo_id, pessoa: p.slug, operacao: 'recusar' }).then(function () { telaGrupo(id); }).catch(falhou); } })]);
+      }))));
+      if (g.minha_situacao === 'ativo') cont.appendChild(compositor('grupo', g.grupo_id, function () { telaGrupo(id); }));
+      cont.appendChild(d.conteudo_visivel ? lista(d.publicacoes, 'Nenhuma publicação ainda.') : el('p', { class: 'vazio', text: 'Este grupo é privado. Peça para participar para ver as publicações.' }));
+      moldura(cont);
+    }).catch(function (e) { falhou(e); moldura(el('p', { class: 'vazio', text: 'Grupo não encontrado.' })); });
+  }
+
+  function telaPaginas() {
+    var cont = el('div', null, [el('h1', { class: 'titulo', text: 'Empresas, marcas e creators' })]);
+    var nome = el('input', { id: 'pg-nome', placeholder: 'Nome da página', required: true, 'aria-label': 'Nome da página' }), cat = el('input', { id: 'pg-cat', placeholder: 'Categoria (ex.: Confeitaria)', 'aria-label': 'Categoria' });
+    var tipo = el('select', { id: 'pg-tipo', 'aria-label': 'Tipo' }, [['empresa', 'Empresa'], ['creator', 'Creator'], ['marca', 'Marca'], ['instituicao', 'Instituição']].map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+    cont.appendChild(el('details', { class: 'vidro criar' }, [el('summary', { text: '+ Criar página' }), el('form', { onsubmit: function (ev) { ev.preventDefault(); api('cg_pagina_criar', { nome: nome.value, tipo: tipo.value, categoria: cat.value }).then(function (d) { location.hash = '#/pagina/' + d.pagina.slug; }).catch(falhou); } }, [nome, tipo, cat, el('button', { class: 'primario', type: 'submit', text: 'Criar' })])]));
+    var minhas = el('div'), todas = el('div'); cont.appendChild(el('h2', { text: 'Minhas páginas' })); cont.appendChild(minhas); cont.appendChild(el('h2', { text: 'Descobrir' })); cont.appendChild(todas);
+    api('cg_paginas_listar', { minhas: true }).then(function (d) { if (!d.paginas.length) minhas.appendChild(el('p', { class: 'vazio', text: 'Você ainda não tem páginas.' })); d.paginas.forEach(function (p) { minhas.appendChild(linhaPagina(p)); }); }).catch(falhou);
+    api('cg_paginas_listar', {}).then(function (d) { d.paginas.forEach(function (p) { todas.appendChild(linhaPagina(p)); }); }).catch(falhou);
+    moldura(cont);
+  }
+
+  function telaPagina(id) {
+    api('cg_pagina_ver', { pagina: id }).then(function (d) {
+      var p = d.pagina;
+      var cont = el('div', null, [el('div', { class: 'capa vidro' + (p.capa_url ? ' com-capa' : ''), style: p.capa_url ? '--capa:url("' + midiaUrl(p.capa_url).replace(/"/g, '') + '")' : null }, [
+        avatar(p.nome, p.avatar_url, 'grande'), el('h1', { class: 'titulo' }, [p.nome, p.verificada ? el('span', { class: 'selo-ok', title: 'Página verificada', text: ' ✓' }) : null]),
+        el('p', { class: 'fraco', text: (p.categoria || p.tipo) + ' · ' + p.seguidores + ' ' + pluraliza(p.seguidores, 'seguidor', 'seguidores') }), p.descricao ? el('p', { text: p.descricao }) : null,
+        p.site ? el('a', { href: p.site, rel: 'noopener nofollow', target: '_blank', text: p.site }) : null, linhaPagina(p).lastChild])]);
+      if (p.meu_papel) cont.appendChild(compositor('pagina', p.pagina_id, function () { telaPagina(id); }));
+      cont.appendChild(lista(d.publicacoes, 'Nenhuma publicação desta página ainda.'));
+      moldura(cont);
+    }).catch(function (e) { falhou(e); moldura(el('p', { class: 'vazio', text: 'Página não encontrada.' })); });
+  }
+
+  function telaEventos() { api('cg_eventos_listar', {}).then(function (d) { moldura(el('div', null, [el('h1', { class: 'titulo', text: 'Próximos eventos' }), lista(d.eventos, 'Nenhum evento marcado.')])); }).catch(falhou); }
+
+  function telaPerfil(slug) {
+    api('cg_perfil_ver', { slug: slug }).then(function (d) {
+      var p = d.perfil;
+      var seguir = p.sou_eu ? null : el('button', { class: p.eu_sigo ? 'secundario' : 'primario', type: 'button', text: p.eu_sigo ? 'Seguindo' : 'Seguir', onclick: function () {
+        api(p.eu_sigo ? 'cg_deixar_de_seguir' : 'cg_seguir', { alvo_tipo: 'pessoa', alvo_id: p.slug }).then(function () { telaPerfil(slug); }).catch(falhou); } });
+      var cont = el('div', null, [el('div', { class: 'capa vidro' }, [avatar(p.nome, null, 'grande'), el('h1', { class: 'titulo', text: p.nome }),
+        el('p', { class: 'numeros' }, [el('b', { text: String(p.publicacoes) }), ' ' + pluraliza(p.publicacoes, 'publicação', 'publicações') + ' · ', el('b', { text: String(p.seguidores) }), ' ' + pluraliza(p.seguidores, 'seguidor', 'seguidores') + ' · ', el('b', { text: String(p.seguindo) }), ' seguindo · ', el('b', { text: String(p.amigos) }), ' ' + pluraliza(p.amigos, 'amigo', 'amigos')]), seguir])]);
+      if (p.paginas.length) { cont.appendChild(el('h2', { text: 'Páginas' })); p.paginas.forEach(function (pg) { cont.appendChild(linhaPagina(pg)); }); }
+      if (p.sou_eu) cont.appendChild(el('p', { class: 'fraco', text: 'Suas publicações aparecem no seu feed. Amizades e mensagens continuam no app Stars Polaris (Polaris Community).' }));
+      moldura(cont);
+    }).catch(function (e) { falhou(e); moldura(el('p', { class: 'vazio', text: 'Perfil não encontrado.' })); });
+  }
+
+  var ROTULOS = { novo_seguidor: 'começou a seguir você', novo_seguidor_pagina: 'seguiu a sua página', compartilhamento: 'compartilhou a sua publicação', curtida_cg: 'curtiu a sua publicação', comentario_cg: 'comentou a sua publicação',
+    pedido_grupo: 'pediu para entrar no seu grupo', grupo_aprovado: 'aprovou você no grupo', presenca_evento: 'vai ao seu evento', equipe_pagina: 'adicionou você à equipe de uma página', pagina_verificada: 'verificou a sua página',
+    patrocinio_aprovado: 'aprovou o seu patrocínio', patrocinio_recusado: 'recusou o seu patrocínio', pedido_amizade: 'pediu amizade', pedido_aceito: 'aceitou a sua amizade', curtida: 'curtiu a sua publicação', comentario: 'comentou a sua publicação', mensagem: 'mandou uma mensagem' };
+  function telaNotificacoes() {
+    api('cg_notificacoes', {}).then(function (d) {
+      var l = el('div', { class: 'lista' }); if (!d.notificacoes.length) l.appendChild(el('p', { class: 'vazio', text: 'Nenhum aviso.' }));
+      d.notificacoes.forEach(function (n) { l.appendChild(el('div', { class: 'linha-item' + (n.lida ? '' : ' nova') }, [avatar(n.ator.nome), el('div', { class: 'quem' }, [el('span', null, [el('strong', { text: n.ator.nome }), ' ' + (ROTULOS[n.tipo] || n.tipo)]), el('span', { class: 'meta', text: quando(n.criado_em) })])])); });
+      moldura(el('div', null, [el('h1', { class: 'titulo', text: 'Avisos' }), l]));
+      api('cg_notificacoes_lidas', {}).then(function () { estado.naoLidas = 0; }).catch(function () {});
+    }).catch(falhou);
+  }
+
+  function telaModeracao() {
+    if (!estado.admin) { location.hash = '#/'; return; }
+    api('cg_moderacao_listar', {}).then(function (d) {
+      var cont = el('div', null, [el('h1', { class: 'titulo', text: 'Moderação' }), el('h2', { text: 'Denúncias (' + d.denuncias.length + ')' })]);
+      d.denuncias.forEach(function (x) { cont.appendChild(el('div', { class: 'vidro linha-item' }, [el('div', { class: 'quem' }, [el('strong', { text: x.alvo_tipo + ' ' + x.alvo_id }), el('span', { class: 'meta', text: x.motivo + ' — por ' + x.denunciante.nome })]),
+        el('button', { class: 'chip', type: 'button', text: 'Procede (remover)', onclick: function () { api('cg_moderacao_decidir', { denuncia_id: x.denuncia_id, procedente: true }).then(telaModeracao).catch(falhou); } }),
+        el('button', { class: 'chip', type: 'button', text: 'Não procede', onclick: function () { api('cg_moderacao_decidir', { denuncia_id: x.denuncia_id, procedente: false }).then(telaModeracao).catch(falhou); } })])); });
+      cont.appendChild(el('h2', { text: 'Pedidos de patrocínio (' + d.patrocinios.length + ')' }));
+      d.patrocinios.forEach(function (c) { cont.appendChild(cartao(c)); cont.appendChild(el('div', { class: 'linha' }, [
+        el('button', { class: 'primario pequeno', type: 'button', text: 'Aprovar patrocínio', onclick: function () { api('cg_moderacao_decidir', { patrocinio_id: c.id, aprovar: true }).then(telaModeracao).catch(falhou); } }),
+        el('button', { class: 'secundario pequeno', type: 'button', text: 'Recusar', onclick: function () { api('cg_moderacao_decidir', { patrocinio_id: c.id, aprovar: false }).then(telaModeracao).catch(falhou); } })])); });
+      moldura(cont);
+    }).catch(falhou);
+  }
+
+  /* ---------- rotas ---------- */
+  function rotear() {
+    var h = location.hash || '#/', m;
+    window.scrollTo(0, 0);
+    if ((m = h.match(/^#\/explorar(?:\?q=(.*))?$/))) return telaExplorar(m[1] ? decodeURIComponent(m[1]) : '');
+    if ((m = h.match(/^#\/grupo\/(.+)$/))) return telaGrupo(decodeURIComponent(m[1]));
+    if ((m = h.match(/^#\/pagina\/(.+)$/))) return telaPagina(decodeURIComponent(m[1]));
+    if ((m = h.match(/^#\/perfil\/(.+)$/))) return telaPerfil(decodeURIComponent(m[1]));
+    if (h === '#/grupos') return telaGrupos(); if (h === '#/paginas') return telaPaginas(); if (h === '#/eventos') return telaEventos();
+    if (h === '#/notificacoes') return telaNotificacoes(); if (h === '#/moderacao') return telaModeracao();
+    return telaFeed();
+  }
+
+  function iniciar() {
+    if (!token()) return telaEntrar();
+    api('usuarios', {}).then(function (u) {
+      estado.admin = !!(u.admin || u.master);
+      return api('cg_perfil_ver', {}).then(function (d) { estado.eu = d.perfil; });
+    }).then(function () { return api('cg_notificacoes', {}).then(function (d) { estado.naoLidas = d.nao_lidas; }).catch(function () {}); })
+      .then(function () { window.addEventListener('hashchange', rotear); rotear(); })
+      .catch(function (e) {
+        if (e && e.dados && e.dados.codigo === 'crianca') { app.textContent = ''; app.appendChild(el('main', { class: 'tela-entrar', id: 'conteudo' }, [el('div', { class: 'vidro entrar' }, [el('h1', { class: 'titulo', text: 'Polaris Community' }), el('p', { text: 'A rede social não está disponível nesta conta.' })])])); return; }
+        falhou(e);
+      });
+  }
+  iniciar();
+})();

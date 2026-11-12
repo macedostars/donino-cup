@@ -276,7 +276,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Já existe cadastro com esse e-mail? Não duplica.
     foreach ($todos as $existente) {
         if (strcasecmp($existente['email'], $email) === 0) {
-            echo json_encode(['ok' => true, 'status' => $existente['status'], 'mensagem' => 'Você já tinha feito esse cadastro. Usa o usuário e a senha que você mesmo escolheu pra entrar.']);
+            echo json_encode(['ok' => true, 'status' => $existente['status'], 'mensagem' => 'Você já tinha feito esse cadastro. Usa o seu e-mail e a senha que você mesmo escolheu pra entrar.']);
             exit;
         }
     }
@@ -359,7 +359,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     echo json_encode([
         'ok' => true,
         'status' => 'aprovado',
-        'mensagem' => 'Cadastro concluído! Seu acesso já está liberado — use o nome de usuário e a senha que você escolheu pra entrar agora.' . ($emailFoiEnviado ? ' Também mandamos uma confirmação por e-mail.' : ''),
+        'mensagem' => 'Cadastro concluído! Seu acesso já está liberado — use o seu e-mail e a senha que você escolheu pra entrar agora.' . ($emailFoiEnviado ? ' Também mandamos uma confirmação por e-mail.' : ''),
     ]);
     exit;
 }
@@ -470,7 +470,7 @@ async function enviar() {
   const senha = document.getElementById('senha').value;
   const termoAceito = document.getElementById('termoAceito').checked;
   const div = document.getElementById('resultado');
-  div.className = ''; div.style.display = 'none';
+  div.className = ''; div.style.display = '';
 
   // Feedback IMEDIATO, antes de qualquer coisa de rede — se isso não
   // aparecer ao clicar, o problema é o clique não estar chegando aqui.

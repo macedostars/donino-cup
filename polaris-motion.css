@@ -1,0 +1,283 @@
+/* ==========================================================================
+   STARS POLARIS — DESIGN SYSTEM PREMIUM · MOVIMENTO
+   Gloss (brilho e iluminação) + Spin (rotações). Só muda aparência e movimento:
+   não muda estrutura, textos, dados nem regras. Remover este arquivo desliga tudo.
+   Regras de ouro: anima só transform/opacity (e posição de fundo por ~1 s);
+   nunca muda tamanho, posição de layout ou estrutura; nada anima o tempo todo
+   fora indicadores, o radar e os carregamentos; prefers-reduced-motion respeitado.
+   ========================================================================== */
+
+/* ---------- 1. Tokens (único lugar para ajustar velocidade, luz e curva) ---------- */
+:root {
+  --pm-ciano: #19d7ff;  --pm-azul: #2a78ff;  --pm-violeta: #8a7bff;
+  --pm-brilho-cor: rgba(255,255,255,1);   /* usado com soft-light: clareia o fundo e quase não toca no texto escuro */
+  /* curvas: suaves, sem "pulo" */
+  --pm-ease: cubic-bezier(.22,.61,.36,1);
+  --pm-ease-out: cubic-bezier(.16,1,.3,1);
+  /* tempos de transição (viram 1 ms com redução de movimento) */
+  --pm-t-rapido: 160ms;  --pm-t-medio: 280ms;  --pm-t-lento: 520ms;
+  /* gloss */
+  --pm-brilho-dur: 1100ms;
+  --pm-pulso-dur: 2600ms;
+  /* spin: uma velocidade por finalidade */
+  --pm-giro-clique: 700ms;   /* ícone selecionado: 1 volta */
+  --pm-giro-spinner: 900ms;  /* carregamento */
+  --pm-giro-radar: 4s;       /* varredura de radar (a original da página era 3,5 s) */
+  --pm-giro-holo: 36s;       /* folha holográfica */
+  --pm-giro-deco: 60s;       /* elemento decorativo */
+  /* luz */
+  --pm-glow-hover: 0 0 0 1px rgba(90,170,255,.40), 0 0 26px rgba(25,215,255,.26), 0 14px 40px rgba(0,0,0,.45);
+  --pm-glow-ativo: 0 0 0 1px rgba(25,215,255,.62), 0 0 26px rgba(25,215,255,.40), 0 0 64px rgba(42,120,255,.24);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --pm-t-rapido: 1ms; --pm-t-medio: 1ms; --pm-t-lento: 1ms; }
+}
+
+/* ---------- 2. Quadros-chave (centralizados) ---------- */
+@keyframes pm-varrer { from { background-position: 165% 0; } to { background-position: -65% 0; } }
+@keyframes pm-giro   { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes pm-giro-3d { from { transform: perspective(700px) rotateY(0deg); } to { transform: perspective(700px) rotateY(360deg); } }
+@keyframes pm-ping   { 0% { transform: scale(1); opacity: .55; } 70%, 100% { transform: scale(2.4); opacity: 0; } }
+@keyframes pm-respirar { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+
+/* ---------- 3. GLOSS: reflexo luminoso que passa de vez em quando ---------- */
+/* Quem decide quando: polaris-motion.js, 1 elemento por vez, a cada 5–9 s, só em elementos visíveis.
+   Sem o JS, o reflexo ainda aparece ao passar o mouse. */
+.pm-brilho:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-premium #root .pb-btn-primary:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-premium #root .pb-nav-tab-active:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-premium #root .pc-tab-active:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-premium #root .pp-cat-active:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-premium #root .pb-virtual-card:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-premium #root button[style*="background: rgb(79, 195, 247)"]:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+html.sp-premium #root .pb-quick-action:not([style*="position: absolute"]):not([style*="position: fixed"]):not([style*="position: sticky"]),
+.card-btn { position: relative; }
+.pm-brilho::after,
+html.sp-premium #root .pb-btn-primary::after,
+html.sp-premium #root .pb-nav-tab-active::after,
+html.sp-premium #root .pc-tab-active::after,
+html.sp-premium #root .pp-cat-active::after,
+html.sp-premium #root .pb-virtual-card::after,
+html.sp-premium #root button[style*="background: rgb(79, 195, 247)"]::after,
+html.sp-premium #root .pb-quick-action::after,
+.card-btn::after,
+.game-card::after,
+.card-veiculo.selecionado::after,
+.card-veiculo.ativo::after,
+.briefing-btn::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 1;
+  background: linear-gradient(105deg, transparent 38%, var(--pm-brilho-cor) 50%, transparent 62%) 165% 0 / 230% 100% no-repeat;
+  opacity: 0; mix-blend-mode: soft-light;
+}
+.pm-brilho.pm-brilho-on::after,
+html.sp-premium #root .pb-btn-primary.pm-brilho-on::after,
+html.sp-premium #root .pb-nav-tab-active.pm-brilho-on::after,
+html.sp-premium #root .pc-tab-active.pm-brilho-on::after,
+html.sp-premium #root .pp-cat-active.pm-brilho-on::after,
+html.sp-premium #root .pb-virtual-card.pm-brilho-on::after,
+html.sp-premium #root button[style*="background: rgb(79, 195, 247)"].pm-brilho-on::after,
+html.sp-premium #root .pb-quick-action.pm-brilho-on::after,
+.card-btn.pm-brilho-on::after,
+.game-card.pm-brilho-on::after,
+.card-veiculo.selecionado.pm-brilho-on::after,
+.card-veiculo.ativo.pm-brilho-on::after,
+.briefing-btn.pm-brilho-on::after { opacity: 1; animation: pm-varrer var(--pm-brilho-dur) var(--pm-ease) 1 both; }
+@media (hover: hover) { .pm-brilho:hover::after,
+html.sp-premium #root .pb-btn-primary:hover::after,
+html.sp-premium #root button[style*="background: rgb(79, 195, 247)"]:hover::after,
+html.sp-premium #root .pb-quick-action:hover::after,
+.card-btn:hover::after { opacity: 1; animation: pm-varrer var(--pm-brilho-dur) var(--pm-ease) 1 both; } }
+
+/* ---------- 4. Luz nas bordas: hover e seleção (só sombra e cor, nada de tamanho) ---------- */
+.pm-luz,
+html.sp-premium #root button,
+html.sp-premium #root [role="button"],
+html.sp-premium #root a,
+html.sp-premium #root .pb-glass-card,
+html.sp-premium #root .pb-quick-action,
+html.sp-premium #root .pc-post-card,
+html.sp-premium #root .pp-card,
+html.sp-premium #root .pb-virtual-card,
+html.sp-premium #root [style*="cursor: pointer"],
+.game-card,
+.card-btn { transition: border-color var(--pm-t-medio) var(--pm-ease), box-shadow var(--pm-t-medio) var(--pm-ease), background-color var(--pm-t-medio) var(--pm-ease), color var(--pm-t-medio) var(--pm-ease), opacity var(--pm-t-medio) var(--pm-ease), filter var(--pm-t-medio) var(--pm-ease); }
+@media (hover: hover) {
+  .pm-luz:hover,
+html.sp-premium #root .pb-glass-card:hover,
+html.sp-premium #root .pb-quick-action:hover,
+html.sp-premium #root .pc-post-card:hover,
+html.sp-premium #root .pp-card:hover,
+html.sp-premium #root [style*="cursor: pointer"][style*="border-radius"][style*="border"]:hover,
+.game-card:hover { border-color: rgba(90,170,255,.85) !important; box-shadow: var(--pm-glow-hover) !important; }
+}
+/* sem deslocamento no hover dos cartões do Bank/Community (antes subiam alguns pixels) */
+html.sp-premium #root .pb-glass-card:hover, html.sp-premium #root .pb-quick-action:hover, html.sp-premium #root .pc-post-card:hover { transform: none !important; }
+/* iluminação azul-ciano nos elementos ativos / selecionados */
+html.sp-premium #root :is(.pb-nav-tab-active, .pc-tab-active, .pp-cat-active, [aria-selected="true"], [aria-pressed="true"]), .pm-ativo {
+  border-color: rgba(25,215,255,.75) !important; box-shadow: var(--pm-glow-ativo) !important; text-shadow: 0 0 14px rgba(25,215,255,.42);
+}
+html.sp-premium #root :focus-visible { outline: 2px solid var(--pm-ciano); outline-offset: 2px; box-shadow: 0 0 0 4px rgba(25,215,255,.18); }
+
+/* ---------- 5. Pulso suave: indicadores de sistema e notificação importante ---------- */
+/* anel que se expande e some (só transform/opacity) */
+html.sp-premium #root span.polaris-mono[style*="position: absolute"][style*="top: -4px"][style*="right: -4px"]:not([style*="position: absolute"]):not([style*="position: fixed"]),
+html.sp-premium #root [style*="border-radius: 50%"][style*="box-shadow"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"]):not([style*="position: absolute"]):not([style*="position: fixed"]),
+html.sp-premium #root :is(div,span,i)[style*="border-radius: 50%"][style*="rgb(16, 185, 129)"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"]):not([style*="position: absolute"]):not([style*="position: fixed"]),
+.pm-pulso,
+.status-dot,
+.dot-online { position: relative; }
+html.sp-premium #root span.polaris-mono[style*="position: absolute"][style*="top: -4px"][style*="right: -4px"]::after,
+html.sp-premium #root [style*="border-radius: 50%"][style*="box-shadow"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"])::after,
+html.sp-premium #root :is(div,span,i)[style*="border-radius: 50%"][style*="rgb(16, 185, 129)"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"])::after,
+.pm-pulso::after,
+.status-dot::after,
+.dot-online::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; background: inherit; pointer-events: none;
+  animation: pm-ping var(--pm-pulso-dur) var(--pm-ease-out) infinite;
+}
+.pm-respirar { animation: pm-respirar var(--pm-pulso-dur) ease-in-out infinite; }   /* para texto/ícone sem anel */
+
+/* ---------- 6. SPIN ---------- */
+/* 6a. um giro de 360° em ícone selecionado (a classe .pm-gira é posta pelo JS no clique e tirada ao fim) */
+.pm-gira { animation: pm-giro var(--pm-giro-clique) var(--pm-ease-out) 1; transform-box: fill-box; transform-origin: center; }
+/* 6b. giros lentos para decoração e holograma */
+.pm-giro-lento     { animation: pm-giro var(--pm-giro-deco) linear infinite; will-change: transform; }
+.pm-giro-lento-rev { animation: pm-giro var(--pm-giro-deco) linear infinite reverse; will-change: transform; }
+.pm-holo           { animation: pm-giro-3d var(--pm-giro-holo) linear infinite; will-change: transform; }
+/* folha holográfica no cartão Black Infinite (o cartão já recorta o que sai da borda) */
+html.sp-premium #root .pb-virtual-card::before {
+  content: ""; position: absolute; inset: -45%; border-radius: 50%; pointer-events: none; mix-blend-mode: screen;
+  background: conic-gradient(from 0deg, transparent 0 20%, rgba(25,215,255,.13) 32%, transparent 44%, rgba(42,120,255,.12) 62%, transparent 74%, rgba(138,123,255,.10) 88%, transparent);
+  -webkit-mask-image: radial-gradient(circle, transparent 0 22%, #000 62%); mask-image: radial-gradient(circle, transparent 0 22%, #000 62%);
+  animation: pm-giro var(--pm-giro-holo) linear infinite; will-change: transform;
+}
+/* 6c. radar: varredura circular (use só onde há radar) */
+.pm-radar { position: relative; border-radius: 50%; overflow: hidden; }
+.pm-radar::before {
+  content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(from 0deg, transparent 0 270deg, rgba(25,215,255,.0) 270deg, rgba(25,215,255,.34) 356deg, rgba(210,250,255,.85) 360deg);
+  animation: pm-giro var(--pm-giro-radar) linear infinite; will-change: transform;
+}
+/* 6d. spinners premium (anel duplo com brilho) */
+.pm-spinner { --pm-sp: 32px; position: relative; display: inline-block; box-sizing: border-box; width: var(--pm-sp); height: var(--pm-sp); border-radius: 50%;
+  border: 3px solid rgba(25,215,255,.16); border-top-color: var(--pm-ciano); box-shadow: 0 0 16px rgba(25,215,255,.34);
+  animation: pm-giro var(--pm-giro-spinner) linear infinite; }
+.pm-spinner::after { content: ""; position: absolute; inset: 4px; border-radius: 50%; border: 2px solid transparent; border-bottom-color: var(--pm-azul); animation: pm-giro 1.5s linear infinite reverse; }
+.pm-spinner-sm { --pm-sp: 18px; border-width: 2px; } .pm-spinner-sm::after { inset: 3px; border-width: 1.5px; }
+.pm-spinner-lg { --pm-sp: 56px; border-width: 4px; } .pm-spinner-lg::after { inset: 6px; }
+.pm-spinner-radar { --pm-sp: 44px; border: 1px solid rgba(25,215,255,.35); box-shadow: 0 0 18px rgba(25,215,255,.25), inset 0 0 12px rgba(25,215,255,.12); animation: none; overflow: hidden; }
+.pm-spinner-radar::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 0deg, transparent 0 280deg, rgba(25,215,255,.5) 358deg, #d8fbff 360deg); animation: pm-giro 1.6s linear infinite; }
+.pm-spinner-radar::after { display: none; }
+/* carregamentos que o app já tem (anel de 48 px e de 32 px): mesmo elemento, acabamento premium */
+html.sp-premium #root div[style*="spin"][style*="border-radius: 50%"] { position: relative; border-color: rgba(25,215,255,.16) !important; border-top-color: var(--pm-ciano) !important;
+  box-shadow: 0 0 16px rgba(25,215,255,.34); animation-duration: var(--pm-giro-spinner) !important; }
+html.sp-premium #root div[style*="spin"][style*="border-radius: 50%"]::after { content: ""; position: absolute; inset: 4px; border-radius: 50%; border: 2px solid transparent; border-bottom-color: var(--pm-azul); animation: pm-giro 1.5s linear infinite reverse; }
+/* 6e. inclinação 3D por ponteiro (cartão Black Infinite e o que mais receber .pm-3d): só gira, não muda tamanho nem lugar */
+.pm-3d, html.sp-premium #root .pb-virtual-card { transform: perspective(900px) rotateX(var(--pm-rx, 0deg)) rotateY(var(--pm-ry, 0deg)); transform-style: preserve-3d; }
+.pm-3d.pm-3d-ativo, html.sp-premium #root .pb-virtual-card.pm-3d-ativo { transition: transform 90ms linear, border-color var(--pm-t-medio) var(--pm-ease), box-shadow var(--pm-t-medio) var(--pm-ease); will-change: transform; }
+.pm-3d:not(.pm-3d-ativo), html.sp-premium #root .pb-virtual-card:not(.pm-3d-ativo) { transition: transform var(--pm-t-lento) var(--pm-ease-out), border-color var(--pm-t-medio) var(--pm-ease), box-shadow var(--pm-t-medio) var(--pm-ease); }
+html.sp-premium #root .pb-virtual-card:hover { transform: perspective(900px) rotateX(var(--pm-rx, 0deg)) rotateY(var(--pm-ry, 0deg)) !important; }
+
+
+/* ---------- 6f. Páginas de jogos e radar (arquivos separados que usam as mesmas classes) ---------- */
+/* cartões: luz no lugar do deslocamento; inclinação 3D só no ponteiro */
+.game-card, .game-card:hover, .card-veiculo, .card-veiculo:hover { transform: perspective(900px) rotateX(var(--pm-rx, 0deg)) rotateY(var(--pm-ry, 0deg)) !important; transform-style: preserve-3d; }
+.game-card.pm-3d-ativo, .card-veiculo.pm-3d-ativo { transition: transform 90ms linear, border-color var(--pm-t-medio) var(--pm-ease), box-shadow var(--pm-t-medio) var(--pm-ease); will-change: transform; }
+.game-card:not(.pm-3d-ativo), .card-veiculo:not(.pm-3d-ativo) { transition: transform var(--pm-t-lento) var(--pm-ease-out), border-color var(--pm-t-medio) var(--pm-ease), box-shadow var(--pm-t-medio) var(--pm-ease); }
+.game-card:hover .card-icon { transform: none; }   /* o ícone crescia 15% ao passar o mouse */
+.card-veiculo.selecionado { box-shadow: var(--pm-glow-ativo) !important; }
+.card-veiculo.ativo { box-shadow: var(--pm-glow-ativo) !important; border-color: rgba(25,215,255,.75) !important; }
+/* radar: único lugar com varredura contínua (a que já existia, agora com cauda e ponta luminosas, GPU) */
+.radar-sweep-beam { background: conic-gradient(from 0deg, transparent 0 270deg, rgba(0,255,136,0) 270deg, rgba(0,255,136,.30) 356deg, rgba(200,255,228,.9) 360deg) !important;
+  animation-duration: 3.5s !important; will-change: transform; }   /* velocidade original do radar */
+/* as próprias páginas de jogos ainda animavam partículas e pulsos mesmo com redução de movimento pedida: aqui também param */
+@media (prefers-reduced-motion: reduce) { .radar-sweep-beam, .game-card, .game-card:hover, .particles span, .header-badge .dot, .pulse-dot, .radar-target *, #radar-sweep { animation: none !important; } .game-card, .game-card:hover, .card-veiculo, .card-veiculo:hover { transform: none !important; } }
+
+/* ---------- 7. Economia e acessibilidade ---------- */
+/* aparelho fraco ou "economia de dados": só os carregamentos continuam animados */
+html.pm-economia .pm-giro-lento, html.pm-economia .pm-giro-lento-rev, html.pm-economia .pm-holo,
+html.pm-economia.sp-premium #root .pb-virtual-card::before, html.pm-economia .pm-radar::before { animation: none; }
+html.pm-economia.sp-premium #root span.polaris-mono[style*="position: absolute"][style*="top: -4px"][style*="right: -4px"]::after,
+html.pm-economia.sp-premium #root [style*="border-radius: 50%"][style*="box-shadow"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"])::after,
+html.pm-economia.sp-premium #root :is(div,span,i)[style*="border-radius: 50%"][style*="rgb(16, 185, 129)"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"])::after,
+html.pm-economia .pm-pulso::after,
+html.pm-economia .status-dot::after,
+html.pm-economia .dot-online::after { animation: none; opacity: 0; }
+/* redução de movimento: nada gira nem desliza; o carregamento vira respiração de luz */
+@media (prefers-reduced-motion: reduce) {
+  .pm-brilho::after,
+html.sp-premium #root .pb-btn-primary::after,
+html.sp-premium #root .pb-nav-tab-active::after,
+html.sp-premium #root .pc-tab-active::after,
+html.sp-premium #root .pp-cat-active::after,
+html.sp-premium #root .pb-virtual-card::after,
+html.sp-premium #root button[style*="background: rgb(79, 195, 247)"]::after,
+html.sp-premium #root .pb-quick-action::after,
+.card-btn::after,
+.game-card::after,
+.card-veiculo.selecionado::after,
+.card-veiculo.ativo::after,
+.briefing-btn::after, html.sp-premium #root span.polaris-mono[style*="position: absolute"][style*="top: -4px"][style*="right: -4px"]::after,
+html.sp-premium #root [style*="border-radius: 50%"][style*="box-shadow"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"])::after,
+html.sp-premium #root :is(div,span,i)[style*="border-radius: 50%"][style*="rgb(16, 185, 129)"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"])::after,
+.pm-pulso::after,
+.status-dot::after,
+.dot-online::after, .pm-gira, .pm-giro-lento, .pm-giro-lento-rev, .pm-holo, .pm-respirar,
+  html.sp-premium #root .pb-virtual-card::before, .pm-radar::before { animation: none !important; }
+  .pm-3d, html.sp-premium #root .pb-virtual-card, html.sp-premium #root .pb-virtual-card:hover { transform: none !important; }
+  .pm-spinner, .pm-spinner::after, html.sp-premium #root div[style*="spin"][style*="border-radius: 50%"], html.sp-premium #root div[style*="spin"][style*="border-radius: 50%"]::after { animation: pm-respirar 1.6s ease-in-out infinite !important; }
+  .pm-spinner-radar::before { animation: none !important; }
+}
+
+/* ---------- 8. Redução de movimento por classe (html.pm-forcar-reduzido) ---------- */
+html.pm-forcar-reduzido { --pm-t-rapido: 1ms; --pm-t-medio: 1ms; --pm-t-lento: 1ms; }
+
+
+html.pm-forcar-reduzido .radar-sweep-beam,
+html.pm-forcar-reduzido .game-card,
+html.pm-forcar-reduzido .game-card:hover,
+html.pm-forcar-reduzido .particles span,
+html.pm-forcar-reduzido .header-badge .dot,
+html.pm-forcar-reduzido .pulse-dot,
+html.pm-forcar-reduzido .radar-target *,
+html.pm-forcar-reduzido #radar-sweep { animation: none !important; }
+html.pm-forcar-reduzido .game-card,
+html.pm-forcar-reduzido .game-card:hover,
+html.pm-forcar-reduzido .card-veiculo,
+html.pm-forcar-reduzido .card-veiculo:hover { transform: none !important; }
+ 
+html.pm-forcar-reduzido .pm-brilho::after,
+html.sp-premium.pm-forcar-reduzido #root .pb-btn-primary::after,
+html.sp-premium.pm-forcar-reduzido #root .pb-nav-tab-active::after,
+html.sp-premium.pm-forcar-reduzido #root .pc-tab-active::after,
+html.sp-premium.pm-forcar-reduzido #root .pp-cat-active::after,
+html.sp-premium.pm-forcar-reduzido #root .pb-virtual-card::after,
+html.sp-premium.pm-forcar-reduzido #root button[style*="background: rgb(79, 195, 247)"]::after,
+html.sp-premium.pm-forcar-reduzido #root .pb-quick-action::after,
+html.pm-forcar-reduzido .card-btn::after,
+html.pm-forcar-reduzido .game-card::after,
+html.pm-forcar-reduzido .card-veiculo.selecionado::after,
+html.pm-forcar-reduzido .card-veiculo.ativo::after,
+html.pm-forcar-reduzido .briefing-btn::after,
+html.sp-premium.pm-forcar-reduzido #root span.polaris-mono[style*="position: absolute"][style*="top: -4px"][style*="right: -4px"]::after,
+html.sp-premium.pm-forcar-reduzido #root [style*="border-radius: 50%"][style*="box-shadow"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"])::after,
+html.sp-premium.pm-forcar-reduzido #root :is(div,span,i)[style*="border-radius: 50%"][style*="rgb(16, 185, 129)"]:is([style*="width: 6px"],[style*="width: 7px"],[style*="width: 8px"],[style*="width: 9px"],[style*="width: 10px"])::after,
+html.pm-forcar-reduzido .pm-pulso::after,
+html.pm-forcar-reduzido .status-dot::after,
+html.pm-forcar-reduzido .dot-online::after,
+html.pm-forcar-reduzido .pm-gira,
+html.pm-forcar-reduzido .pm-giro-lento,
+html.pm-forcar-reduzido .pm-giro-lento-rev,
+html.pm-forcar-reduzido .pm-holo,
+html.pm-forcar-reduzido .pm-respirar,
+html.sp-premium.pm-forcar-reduzido #root .pb-virtual-card::before,
+html.pm-forcar-reduzido .pm-radar::before { animation: none !important; }
+html.pm-forcar-reduzido .pm-3d,
+html.sp-premium.pm-forcar-reduzido #root .pb-virtual-card,
+html.sp-premium.pm-forcar-reduzido #root .pb-virtual-card:hover { transform: none !important; }
+html.pm-forcar-reduzido .pm-spinner,
+html.pm-forcar-reduzido .pm-spinner::after,
+html.sp-premium.pm-forcar-reduzido #root div[style*="spin"][style*="border-radius: 50%"],
+html.sp-premium.pm-forcar-reduzido #root div[style*="spin"][style*="border-radius: 50%"]::after { animation: pm-respirar 1.6s ease-in-out infinite !important; }
+html.pm-forcar-reduzido .pm-spinner-radar::before { animation: none !important; }
+

@@ -1,0 +1,120 @@
+/* STARS POLARIS — ACABAMENTO PREMIUM (camada visual). Só muda aparência: cores, fontes, bordas, brilho, sombra e profundidade.
+   Não muda estrutura, textos, botões, dados nem regras. Para desligar: remover este arquivo (ou a chave visual=premium). */
+:root {
+  --sp-0:#01040d; --sp-1:#030a1c; --sp-2:#06122c; --sp-borda:rgba(58,130,255,.38); --sp-borda-forte:rgba(70,150,255,.75);
+  --sp-brilho:#2a78ff; --sp-ciano:#19d7ff; --sp-texto:#eef4ff; --sp-texto2:#a8bbe0;
+  --sp-sombra:0 0 0 1px rgba(60,135,255,.10), 0 18px 50px rgba(0,0,0,.55), 0 0 34px rgba(42,120,255,.16);
+}
+/* ---------- Fundo espacial ---------- */
+html.sp-premium,
+html.sp-premium body { background: #01040d !important; }
+html.sp-premium body::before { content:""; position:fixed; inset:0; z-index:-2; pointer-events:none;
+  background:
+    radial-gradient(1200px 700px at 78% -8%, rgba(28,92,220,.30), transparent 60%),
+    radial-gradient(900px 600px at 6% 108%, rgba(20,70,180,.24), transparent 60%),
+    radial-gradient(1.2px 1.2px at 6% 12%, #fff, transparent), radial-gradient(1px 1px at 14% 62%, #cfe0ff, transparent),
+    radial-gradient(1.4px 1.4px at 23% 30%, #fff, transparent), radial-gradient(1px 1px at 31% 84%, #9dc0ff, transparent),
+    radial-gradient(1.2px 1.2px at 44% 9%, #fff, transparent), radial-gradient(1px 1px at 52% 48%, #b9d2ff, transparent),
+    radial-gradient(1.5px 1.5px at 61% 76%, #fff, transparent), radial-gradient(1px 1px at 69% 20%, #cfe0ff, transparent),
+    radial-gradient(1.2px 1.2px at 77% 58%, #fff, transparent), radial-gradient(1px 1px at 86% 90%, #9dc0ff, transparent),
+    radial-gradient(1.3px 1.3px at 92% 34%, #fff, transparent), radial-gradient(1px 1px at 97% 70%, #cfe0ff, transparent),
+    linear-gradient(180deg, #030a1c, #01040d 70%); }
+html.sp-premium #root video { opacity:.0 !important; }
+html.sp-premium #root > div > div[style*="z-index: -1"][style*="position: fixed"]:not(video) { background: transparent !important; }
+
+/* ---------- Tipografia: Manrope (títulos), Inter (texto), Geist Mono (técnico) ---------- */
+html.sp-premium #root,
+html.sp-premium #root button,
+html.sp-premium #root input,
+html.sp-premium #root textarea,
+html.sp-premium #root select { font-family:'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif !important; }
+html.sp-premium #root h1,
+html.sp-premium #root h2,
+html.sp-premium #root h3,
+html.sp-premium #root h4,
+html.sp-premium #root .polaris-titulo-premium,
+html.sp-premium #root [style*="font-weight: 800"]:not(.polaris-mono),
+html.sp-premium #root [style*="font-weight: 900"]:not(.polaris-mono),
+html.sp-premium #root [style*="font-weight: 700"][style*="font-size: 1"]:not(.polaris-mono) { font-family:'Manrope','Inter',sans-serif !important; letter-spacing:-.01em; }
+html.sp-premium #root .polaris-mono,
+html.sp-premium #root code,
+html.sp-premium #root [style*="IBM Plex Mono"],
+html.sp-premium #root [style*="Share Tech"],
+html.sp-premium #root [style*="monospace"] { font-family:'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace !important; }
+
+/* ---------- Vidro: cartões, folhas, painéis ---------- */
+html.sp-premium #root .pb-glass-card,
+html.sp-premium #root .pb-modal-card,
+html.sp-premium #root .pc-post-card,
+html.sp-premium #root .pc-composer,
+html.sp-premium #root .polaris-vidro,
+html.sp-premium #root .polaris-folha,
+html.sp-premium #root div[style*="border-radius"][style*="border: 1px solid"][style*="background"]:not([style*="gradient"]):not([style*="width: 44px"]):not([style*="width: 40px"]):not([style*="width: 36px"]) {
+  border-color: var(--sp-borda) !important; box-shadow: var(--sp-sombra) !important;
+  background-image: linear-gradient(160deg, rgba(14,36,86,.58), rgba(5,14,36,.74)) !important; background-color: rgba(4,12,32,.55) !important; }
+html.sp-premium #root .pb-glass-card:hover,
+html.sp-premium #root .pc-post-card:hover { border-color: var(--sp-borda-forte) !important; box-shadow: 0 0 0 1px rgba(80,160,255,.25), 0 22px 56px rgba(0,0,0,.6), 0 0 44px rgba(42,120,255,.36) !important; }
+html.sp-premium #root .polaris-folha,
+html.sp-premium #root .pb-modal-card { border-radius: 26px !important; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  background-image: linear-gradient(160deg, rgba(10,28,68,.94), rgba(3,10,26,.97)) !important; }
+@media (max-width: 640px) {
+html.sp-premium #root .polaris-folha { border-radius: 24px 24px 0 0 !important; } }
+html.sp-premium #root .pb-modal-overlay,
+html.sp-premium #root .pc-lightbox-overlay { background: rgba(1,5,16,.78) !important; }
+
+/* ---------- Menu lateral (gaveta) ---------- */
+html.sp-premium #root .polaris-scroll[style*="position: fixed"][style*="left: 0px"] { background: linear-gradient(180deg, rgba(10,28,68,.94), rgba(3,9,26,.97)) !important;
+  border-right: 1px solid var(--sp-borda) !important; border-radius: 0 26px 26px 0 !important; box-shadow: 0 0 70px rgba(42,120,255,.28) !important; backdrop-filter: blur(18px); }
+html.sp-premium #root .polaris-scroll[style*="left: 0px"] button { border-radius: 14px !important; transition: background .2s, box-shadow .2s !important; }
+html.sp-premium #root .polaris-scroll[style*="left: 0px"] button:hover { background: rgba(42,120,255,.16) !important; box-shadow: inset 0 0 0 1px var(--sp-borda) !important; }
+html.sp-premium #root div[style*="z-index: 200"][style*="position: fixed"] { background: rgba(1,5,16,.7) !important; backdrop-filter: blur(4px); }
+
+/* ---------- Botões, abas, entradas ---------- */
+html.sp-premium #root button[style*="width: 44px"][style*="height: 44px"] { background: rgba(8,20,50,.72) !important; border: 1px solid var(--sp-borda) !important; box-shadow: 0 0 18px rgba(42,120,255,.18); color: var(--sp-texto); }
+html.sp-premium #root button[style*="width: 44px"][style*="height: 44px"]:hover { box-shadow: 0 0 26px rgba(42,120,255,.5); }
+html.sp-premium #root .pb-btn-primary { background: linear-gradient(90deg, #2a78ff, #19d7ff) !important; color: #02101f !important; border: 0 !important; box-shadow: 0 8px 28px rgba(42,120,255,.45) !important; }
+html.sp-premium #root .pb-nav-tab,
+html.sp-premium #root .pc-tab-btn { border-radius: 999px !important; background: rgba(8,20,50,.62) !important; border: 1px solid var(--sp-borda) !important; color: var(--sp-texto2) !important; }
+html.sp-premium #root .pb-nav-tab:hover,
+html.sp-premium #root .pc-tab-btn:hover { color:#fff !important; border-color: var(--sp-borda-forte) !important; }
+html.sp-premium #root .pb-nav-tab-active,
+html.sp-premium #root .pc-tab-active { color:#fff !important; background: linear-gradient(90deg, rgba(42,120,255,.65), rgba(25,215,255,.22)) !important; border-color: var(--sp-borda-forte) !important; box-shadow: 0 0 24px rgba(42,120,255,.38) !important; }
+html.sp-premium #root button[style*="border-radius: 999px"][style*="border: 1px solid"],
+html.sp-premium #root button[style*="border-radius: 20px"][style*="border: 1px solid"] { border-color: var(--sp-borda) !important; background-color: rgba(8,20,50,.6) !important; }
+html.sp-premium #root button[style*="border-radius: 999px"][style*="border: 1px solid"]:hover { border-color: var(--sp-borda-forte) !important; box-shadow: 0 0 22px rgba(42,120,255,.4) !important; }
+html.sp-premium #root input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+html.sp-premium #root textarea,
+html.sp-premium #root select,
+html.sp-premium #root .pb-input {
+  background: rgba(3,9,24,.72) !important; border: 1px solid var(--sp-borda) !important; border-radius: 14px !important; color: var(--sp-texto) !important; }
+html.sp-premium #root input:focus,
+html.sp-premium #root textarea:focus,
+html.sp-premium #root select:focus,
+html.sp-premium #root .pb-input:focus { border-color: var(--sp-ciano) !important; box-shadow: 0 0 0 3px rgba(25,215,255,.18), 0 0 22px rgba(25,215,255,.22) !important; outline: none; }
+html.sp-premium #root ::selection { background: rgba(42,120,255,.5); }
+/* barra de rolagem e foco */
+html.sp-premium #root *:focus-visible { outline: 2px solid var(--sp-ciano); outline-offset: 2px; }
+html.sp-premium #root .polaris-scroll::-webkit-scrollbar-thumb { background: rgba(58,130,255,.45) !important; }
+
+/* título e relógio do início */
+html.sp-premium #root .polaris-titulo-premium[style*="tabular-nums"] { font-family:'Inter', sans-serif !important; font-weight:700 !important; }
+html.sp-premium #root .polaris-titulo-premium:not([style*="tabular-nums"]) { background: linear-gradient(90deg, #ffffff 10%, #19d7ff 85%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+/* botão de enviar: degradê da referência (depois da regra dos botões de 44 px, de mesma força) */
+html.sp-premium #root button[style*="height: 44px"][style*="background: rgb(79, 195, 247)"],
+html.sp-premium #root button[style*="background: rgb(79, 195, 247)"] { background: linear-gradient(90deg, #2a78ff, #19d7ff) !important; color: #02101f !important; border: 0 !important; box-shadow: 0 8px 26px rgba(42,120,255,.5) !important; }
+
+/* ---------- Polaris Play (usa classes pp-*) ---------- */
+html.sp-premium #root div[style*="position: fixed"][style*="z-index: 100"][style*="#060A10"],
+html.sp-premium #root div[style*="position: fixed"][style*="z-index: 100"][style*="rgb(6, 10, 16)"] {
+  background: radial-gradient(1100px 600px at 80% -10%, rgba(60,70,220,.28), transparent 60%), radial-gradient(900px 600px at 0% 110%, rgba(20,70,180,.22), transparent 60%), linear-gradient(180deg, #030a1c, #01040d 70%) !important; }
+html.sp-premium #root nav[style*="backdrop-filter"] { background: linear-gradient(180deg, rgba(8,22,56,.92), rgba(3,9,26,.86)) !important; border-bottom: 1px solid var(--sp-borda) !important; box-shadow: 0 10px 40px rgba(0,0,0,.45), 0 0 30px rgba(42,120,255,.12); }
+html.sp-premium #root .pp-cat-btn { border-radius: 999px !important; border: 1px solid var(--sp-borda) !important; background: rgba(8,20,50,.55) !important; color: var(--sp-texto2) !important; }
+html.sp-premium #root .pp-cat-btn:hover { color:#fff !important; border-color: var(--sp-borda-forte) !important; }
+html.sp-premium #root .pp-cat-btn.pp-cat-active { color:#fff !important; background: linear-gradient(90deg, rgba(42,120,255,.7), rgba(138,123,255,.35)) !important; border-color: var(--sp-borda-forte) !important; box-shadow: 0 0 24px rgba(42,120,255,.4) !important; }
+html.sp-premium #root .pp-card { border-radius: 20px !important; border: 1px solid var(--sp-borda) !important; background: rgba(6,16,40,.8) !important; box-shadow: var(--sp-sombra); }
+html.sp-premium #root .pp-card:hover,
+html.sp-premium #root .pp-card:focus-visible { border-color: var(--sp-borda-forte) !important; box-shadow: 0 22px 60px rgba(0,0,0,.7), 0 0 38px rgba(42,120,255,.38) !important; }
+html.sp-premium #root .pp-row-title::before { background: linear-gradient(180deg, #19d7ff, #2a78ff) !important; }
+html.sp-premium #root .pp-banner-gradient { background: linear-gradient(0deg, #01040d 0%, rgba(1,4,13,.9) 25%, rgba(3,10,28,.45) 55%, rgba(3,10,28,.15) 100%) !important; }
+html.sp-premium #root .pp-search-box { border: 1px solid var(--sp-borda) !important; background: rgba(3,9,24,.72) !important; border-radius: 999px !important; }
+html.sp-premium #root .pp-badge { border-radius: 999px !important; }
