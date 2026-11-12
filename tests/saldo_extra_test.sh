@@ -60,10 +60,10 @@ check "R\$ 139,90 vira dólar e volta inteiro" "ok" "$SAIDA"
 echo ""
 echo "=== As TRÊS entradas da carteira convertem ==="
 # Se uma só esquecer, o vazamento volta por ela.
-check "o webhook converte antes de creditar" "1" \
-  "$(grep -c 'polaris_brl_para_usd(\$valorPago)' "$CON")"
+check "o webhook converte antes de creditar (regra única em estado.php)" "1" \
+  "$(grep -c 'polaris_mp_credito_usd(\$planoPagamento, \$valorPago)' "$CON")"
 check "e credita o valor convertido"         "1" \
-  "$(grep -c 'polaris_adicionar_saldo_extra(\$slugPagamento, \$creditoUsd)' "$CON")"
+  "$(grep -c '\$slugPagamento, \$creditoUsd' "$CON")"
 check "o resgate de pontos converte"         "1" \
   "$(grep -c 'polaris_brl_para_usd(\$valorCreditadoReais)' "$PHP")"
 # A auditoria tem que guardar as DUAS unidades: quem for conferir um
@@ -155,16 +155,16 @@ echo "=== E o pacote leva a migração junto com o código ==="
 # em dólar; o que já está gravado no servidor continua sendo real. Quem
 # sobe sem migrar mantém o vazamento e não tem como saber disso.
 PAC="$RAIZ/ferramentas/montar-pacote.js"
-check "o script vai no pacote"                    "1" \
+check "o script NÃO vai no pacote (decisão do dono)" "0" \
   "$(grep -c "\['migrar-saldo-para-usd.php'," "$PAC")"
-check "e vai FORA do webroot, junto do config"    "1" \
-  "$(grep -c "polaris-secrets/ (FORA do site) — rode e apague" "$PAC")"
-check "o LEIA tem a seção da migração"            "1" \
+check "o montador registra a exclusão e o motivo"     "1" \
+  "$(grep -c "NAO entra no pacote (decisao do dono" "$PAC")"
+check "o LEIA tem a seção da migração"                "1" \
   "$(grep -c "ANTES DE TUDO: a migracao do saldo extra" "$PAC")"
-check "manda fazer o ensaio antes de aplicar"     "1" \
-  "$(grep -c 'rode o ENSAIO primeiro' "$PAC")"
-check "e manda apagar o script depois"            "1" \
-  "$(grep -c 'Apague o script do servidor' "$PAC")"
+check "o LEIA não manda rodar o script (zero comandos)" "0" \
+  "$(grep -c 'php migrar-saldo-para-usd.php' "$PAC")"
+check "o LEIA avisa que o script não está no pacote"   "1" \
+  "$(grep -c -F 'NAO inclui `migrar-saldo-para-usd.php`' "$PAC")"
 check "a conferência final olha a moeda na tela"  "1" \
   "$(grep -c 'O saldo extra fala em dolar' "$PAC")"
 
@@ -212,9 +212,9 @@ check "R\$19,90→p20, R\$99,90→p100, R\$1 e R\$20 não batem" "ok,ok,ok,ok" "
 check "o webhook recusa recarga sem pacote"     "1" \
   "$(grep -c 'mp_recarga_sem_pacote' "$CON")"
 check "e credita o valor DECLARADO na tabela"   "1" \
-  "$(grep -c '\$creditoUsd = (float) \$pacotePago\[.usd.\];' "$CON")"
-check "compra de plano segue pela conversão"    "1" \
-  "$(grep -c '\$creditoUsd = polaris_brl_para_usd(\$valorPago);' "$CON")"
+  "$(grep -c '\$creditoUsd = (float) \$decisao\[.usd.\];' "$CON")"
+check "compra de plano segue pela conversão (estado.php)" "1" \
+  "$(grep -c 'polaris_brl_para_usd(\$valorPago)' "$RAIZ/estado.php")"
 # 'saldo:<id>' no lugar do plano faz duas coisas: marca a recarga E
 # garante que polaris_atualizar_plano_usuario recuse — ele confere contra
 # a lista de planos válidos. Recarga nunca muda o plano de ninguém.

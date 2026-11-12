@@ -78,12 +78,10 @@ const CONTEUDO = [
   ['growth/roteador.php', 'api/growth/roteador.php', 'raiz E 3.0'],
   ['estado.php',                       'api/estado.php',                   'raiz E 3.0'],
   ['conectores.php',                   'api/conectores.php',               'raiz E 3.0'],
-  // MIGRACAO DE UMA VEZ SO, e o unico arquivo do pacote que se apaga
-  // depois de usar. Vai para a MESMA pasta do config, fora do webroot:
-  // ele mexe em saldo, e arquivo que mexe em dinheiro nao mora onde o
-  // navegador alcanca. Ele proprio se recusa a rodar por HTTP, mas
-  // defesa em profundidade e nao confiar so na propria trava.
-  ['migrar-saldo-para-usd.php',        'migrar-saldo-para-usd.php',        'polaris-secrets/ (FORA do site) — rode e apague'],
+  // migrar-saldo-para-usd.php NAO entra no pacote (decisao do dono, 12/11).
+  // E uma migracao de saldo de uma vez so, que divide todos os valores por
+  // 5,10 sem distinguir saldo antigo de credito ja em dolar. Fica no
+  // repositorio e so vai ao servidor por passagem separada, com decisao.
   // O MODELO do config, nunca o config de verdade. Ele não tem nenhuma
   // chave dentro: é a lista comentada do que o código espera, pra quem
   // sobe conferir o que já tem e o que falta. Vai junto porque config
@@ -683,25 +681,10 @@ leia.push('O codigo deste pacote ja credita em dolar. Mas o que **ja esta gravad
 leia.push('continua sendo numero de real sendo gasto como dolar. O vazamento');
 leia.push('sobrevive nos saldos antigos ate esta passagem rodar.');
 leia.push('');
-leia.push('1. Suba `migrar-saldo-para-usd.php` para a pasta `polaris-secrets/`,');
-leia.push('   a MESMA do config — **nao** para dentro do site.');
-leia.push('2. Abra o Terminal do cPanel (ou SSH) e rode o ENSAIO primeiro:');
-leia.push('');
-leia.push('       php migrar-saldo-para-usd.php polaris-secrets/saldos-extra.json');
-leia.push('');
-leia.push('   Ele mostra o que faria e **nao escreve nada**. Se disser que o arquivo');
-leia.push('   nao existe, esta certo: quer dizer que ninguem tem saldo e acabou aqui.');
-leia.push('3. Se a lista fizer sentido, rode de verdade:');
-leia.push('');
-leia.push('       php migrar-saldo-para-usd.php polaris-secrets/saldos-extra.json --aplicar');
-leia.push('');
-leia.push('   Ele guarda copia do original antes de escrever, e rodar duas vezes');
-leia.push('   **nao** divide duas vezes — ele carimba o arquivo e se recusa.');
-leia.push('4. **Apague o script do servidor.**');
-leia.push('');
-leia.push('> Se abrir esse arquivo no navegador por engano, ele responde 403 e nao');
-leia.push('> mostra o saldo de ninguem. Mas ele nao tem por que estar onde o');
-leia.push('> navegador alcanca.');
+leia.push('**Este pacote NAO inclui `migrar-saldo-para-usd.php`** (decisao do dono, 12/11).');
+leia.push('Ele divide todos os saldos por 5,10 sem distinguir saldo antigo de credito');
+leia.push('ja em dolar. Nada sobre saldo deve ser rodado sem decisao escrita do dono.');
+leia.push('Nao suba script de saldo a partir deste zip.');
 leia.push('');
 leia.push('## 3. O que TEM que ja estar no servidor');
 leia.push('');
