@@ -17,9 +17,4 @@ build/
 # Grafo de conhecimento gerado pelo /graphify — saída de ferramenta,
 # reconstruível a partir do código. Não versionado de propósito.
 graphify-out/
-# Sem barra na frente, esta regra valia em QUALQUER nível — e engolia
-# calado o master/index.html (o atalho de /master) e os index.html
-# dentro dos pacotes de implantação. Ancorada na raiz: ignora só o
-# artefato de build do topo, que é o que ela sempre quis dizer.
-/index.html
 index-compilado.html
