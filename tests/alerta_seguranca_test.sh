@@ -31,9 +31,17 @@ subir_polaris 8871 || { echo "FALHA: fixture não subiu"; exit 1; }
 trap derrubar_polaris EXIT
 
 # ---------------------------------------------------------------- A
-echo "=== A) O filtro: quem vê o quê (sem ninguém bloqueado) ==="
+echo "=== A) O sino: alerta de segurança não aparece pra ninguém ==="
+# 20/10/2026, pedido do dono: o alerta sai do sino de TODAS as contas, a
+# do Master inclusive. No sino ele mostra fragilidade do produto; o dono
+# lê os alertas pela Central Master (ver_alertas_seguranca).
+# n0 é o cartão ANTIGO, gravado antes de existir a marca somente_master /
+# origem (65fd92f). Era ele que ainda chegava a todo mundo, com o IP.
 cat > "$SEGREDOS/notificacoes.json" <<'JSON'
 [
+  {"id":"n0","titulo":"Possível ataque de força bruta",
+   "mensagem":"O IP 198.51.100.23 errou o token 5 vezes em menos de 5 minutos.",
+   "tipo":"urgente","ts":1756000000,"lida_por":[]},
   {"id":"n1","titulo":"Possível ataque de força bruta",
    "mensagem":"O IP 203.0.113.7 errou o token 10 vezes em menos de 5 minutos.",
    "tipo":"urgente","somente_master":true,"origem":"bruteforce:203.0.113.7",
@@ -43,15 +51,12 @@ cat > "$SEGREDOS/notificacoes.json" <<'JSON'
 ]
 JSON
 
-# Desde a tarefa #39 o alerta sai do sino (ver_notificacoes) e só o Master o lê
-# em ver_alertas_seguranca (chave "alertas"). Esta função conta pelo lugar certo.
 alertas_para() {
-  local acao="${2:-ver_notificacoes}" chave="${3:-notificacoes}"
-  polaris_post "$1" "{\"acao\":\"$acao\"}" \
-    | php -r '$d=json_decode(stream_get_contents(STDIN),true); $c=$argv[1];
-              $n=0; foreach ($d[$c] ?? [] as $x)
+  polaris_post "$1" '{"acao":"ver_notificacoes"}' \
+    | php -r '$d=json_decode(stream_get_contents(STDIN),true);
+              $n=0; foreach ($d["notificacoes"] ?? [] as $x)
                 if (strpos($x["titulo"] ?? "", "força bruta") !== false) $n++;
-              echo $n;' "$chave"
+              echo $n;'
 }
 
 # Trava contra o falso verde de antes: se o perfil nem está autenticando,
@@ -61,16 +66,23 @@ for quem in TOKEN_MASTER TOKEN_ADMIN TOKEN_COMUM; do
     "$(polaris_post "$quem" '{"acao":"ver_notificacoes"}' | grep -c 'Aviso normal')"
 done
 
-check "master VÊ o alerta (ver_alertas_seguranca)" "1" "$(alertas_para TOKEN_MASTER ver_alertas_seguranca alertas)"
-check "master NÃO vê o alerta no sino"  "0" "$(alertas_para TOKEN_MASTER)"
-check "admin comum NÃO vê (sino)"     "0" "$(alertas_para TOKEN_ADMIN)"
-check "assinante NÃO vê (sino)"       "0" "$(alertas_para TOKEN_COMUM)"
-
-echo "  --- e o IP não vai junto no corpo da resposta"
-for quem in TOKEN_ADMIN TOKEN_COMUM; do
+for quem in TOKEN_MASTER TOKEN_ADMIN TOKEN_COMUM; do
   CORPO="$(polaris_post "$quem" '{"acao":"ver_notificacoes"}')"
-  check "$quem não recebe o IP"    "0" "$(echo "$CORPO" | grep -c '203.0.113.7')"
-  check "$quem não recebe o texto" "0" "$(echo "$CORPO" | grep -c 'errou o token')"
+  check "$quem NÃO vê alerta no sino"     "0" "$(alertas_para "$quem")"
+  check "$quem não recebe nenhum dos IPs" "0" "$(echo "$CORPO" | grep -c '203.0.113.7\|198.51.100.23')"
+  check "$quem: só o aviso normal conta como não lido" "1" \
+    "$(echo "$CORPO" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["nao_lidas"] ?? -1;')"
+done
+
+echo "  --- o dono lê os alertas pela Central"
+LIDOS="$(polaris_post TOKEN_MASTER '{"acao":"ver_alertas_seguranca"}')"
+check "master lê os dois, o antigo e o novo" "2" \
+  "$(echo "$LIDOS" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo count($d["alertas"] ?? []);')"
+check "o aviso normal não entra na lista do dono" "0" "$(echo "$LIDOS" | grep -c 'Aviso normal')"
+for quem in TOKEN_ADMIN TOKEN_COMUM; do
+  CORPO="$(polaris_post "$quem" '{"acao":"ver_alertas_seguranca"}')"
+  check "$quem é recusado na leitura do dono" "1" "$(echo "$CORPO" | grep -c 'Restrito ao Master Admin')"
+  check "$quem não recebe IP pela porta nova" "0" "$(echo "$CORPO" | grep -c '203.0.113.7\|198.51.100.23')"
 done
 
 # ---------------------------------------------------------------- B
@@ -126,13 +138,18 @@ echo "=== As DUAS portas gravam igual ==="
 # aviso que SÓ o Master pode ver e que exige ação dele. Se um dia esse
 # número subir sem alguém escrever aqui por quê, é sinal de que apareceu
 # um aviso de master que ninguém revisou.
-check "polaris.php marca somente_master"  "3" \
+# 3 -> 4 em 28/10/2026. O quarto é o do VIGIA DE SERVIÇOS (agente da Central):
+# avisa o Master quando a loja, as câmeras, o Make.com ou o Bling caem ou
+# voltam (polaris_agentes_notificar_master). Só Master vê, e só depois de 2
+# falhas seguidas, sem repetir o aviso enquanto o estado não muda.
+check "polaris.php marca somente_master"  "4" \
   "$(grep -c 'somente_master. => true,' "$RAIZ/polaris.php")"
 check "antifraude.php marca também"       "1" \
   "$(grep -c 'somente_master. => true,' "$RAIZ/api/core/antifraude.php")"
-# A deduplicação por IP é a criação da marca 'bruteforce:' + IP (uma vez por arquivo).
-# O outro 'bruteforce:' do polaris.php é a leitura que reconhece o alerta, não conta.
-check "polaris.php cria a marca de dedup por IP (uma vez)" "1" "$(grep -c "bruteforce:' \. " "$RAIZ/polaris.php")"
-check "api/core/antifraude.php deduplica por IP" "1" "$(grep -c 'bruteforce:' "$RAIZ/api/core/antifraude.php")"
+# A linha da marca, e não qualquer 'bruteforce:': desde 20/10/2026 o
+# polaris.php também usa o prefixo para tirar o alerta do sino.
+for arq in polaris.php api/core/antifraude.php; do
+  check "$arq deduplica por IP" "1" "$(grep -c "marcaDoIp = 'bruteforce:'" "$RAIZ/$arq")"
+done
 
 resumo "Alerta de segurança"
