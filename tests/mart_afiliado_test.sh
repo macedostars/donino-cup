@@ -49,6 +49,7 @@ define('EXTRATO_FILE',      __DIR__ . '/extrato.jsonl');
 define('PRODUTOS_FILE',     __DIR__ . '/produtos.json');
 define('PEDIDOS_FILE',      __DIR__ . '/pedidos.json');
 define('COTACAO_USD_BRL',   5.10);
+define('POLARIS_MART_DINHEIRO_REAL', true); // o caminho de compra é testado ligado
 function polaris_log_error($m) {}
 function polaris_estado_log($m) {}
 require __DIR__ . '/funcoes.php';

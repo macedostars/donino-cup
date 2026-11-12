@@ -165,6 +165,8 @@ function cg_acao_pedido_cancelar(CgPessoa $p, array $b): array
 function cg_acao_pedido_confirmar_pagamento(CgPessoa $p, array $b): array
 {
     if (!$p->admin) throw new CgErro('Só o admin confirma pagamento.', 'sem_permissao', 403);
+    // Trava do Mart com dinheiro real (desligada por padrão; ver polaris.php).
+    if (!(defined('POLARIS_MART_DINHEIRO_REAL') && POLARIS_MART_DINHEIRO_REAL === true)) throw new CgErro('O Mart com dinheiro real está desligado nesta instalação.', 'mart_desligado', 503);
     $pe = cg_pedido_ver_interno((string)($b['pedido_id'] ?? '')); if (!$pe) throw new CgErro('Pedido não encontrado.', 'nao_encontrado', 404);
     $ref = cg_texto($b['pagamento_ref'] ?? null, 120, true, 'referência do pagamento');
     $st = cg_db()->prepare("UPDATE cg_pedidos SET estado = 'pago', pagamento_ref = ? WHERE pedido_id = ? AND estado = 'aguardando_pagamento'");

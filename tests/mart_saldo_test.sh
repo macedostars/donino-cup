@@ -46,6 +46,7 @@ define('EXTRATO_FILE',      __DIR__ . '/extrato.jsonl');
 define('PRODUTOS_FILE',     __DIR__ . '/produtos.json');
 define('PEDIDOS_FILE',      __DIR__ . '/pedidos.json');
 define('COTACAO_USD_BRL',   5.10);
+define('POLARIS_MART_DINHEIRO_REAL', true); // o caminho de compra é testado ligado
 function polaris_log_error($m) {}
 function polaris_estado_log($m) {}
 require __DIR__ . '/funcoes.php';
@@ -171,6 +172,32 @@ S4="$(php "$AREA/t4.php")"
 check "produto inexistente é recusado"   "fantasma=Produto não existe."      "$(grep '^fantasma=' <<<"$S4")"
 check "produto inativo é recusado"       "inativo=Produto fora de catálogo." "$(grep '^inativo=' <<<"$S4")"
 check "e nenhum dos dois cobrou nada"    "saldo=50"                          "$(grep '^saldo=' <<<"$S4")"
+
+echo
+echo "=== Trava do dinheiro real: desligada por padrão ==="
+# Este PHP NÃO define POLARIS_MART_DINHEIRO_REAL: é o padrão de produção.
+cat > "$AREA/t5.php" <<'PHP'
+<?php
+define('SALDOS_EXTRA_FILE', __DIR__ . '/saldos.json');
+define('EXTRATO_FILE',      __DIR__ . '/extrato.jsonl');
+define('PRODUTOS_FILE',     __DIR__ . '/produtos.json');
+define('PEDIDOS_FILE',      __DIR__ . '/pedidos.json');
+define('COTACAO_USD_BRL',   5.10);
+function polaris_log_error($m) {}
+function polaris_estado_log($m) {}
+require __DIR__ . '/funcoes.php';
+polaris_adicionar_saldo_extra('ana', 50.00, 'Recarga', null, 'teste');
+$antes = polaris_saldo_extra_de('ana');
+$r = polaris_mart_comprar_com_saldo('ana', 'camiseta', 1);
+echo "motivo=" . ($r['motivo'] ?? 'nenhum') . "\n";
+echo "delta=" . round(polaris_saldo_extra_de('ana') - $antes, 2) . "\n";
+PHP
+semear 5.00 10
+S5="$(php "$AREA/t5.php" 2>&1)"
+check "sem a constante, a compra é recusada (motivo mart_desligado)" "motivo=mart_desligado" "$(grep '^motivo=' <<<"$S5")"
+check "sem a constante, nenhum centavo sai do saldo"                 "delta=0"               "$(grep '^delta=' <<<"$S5")"
+check "o padrão do polaris.php é desligado (false)"                  "1" "$(grep -c "define('POLARIS_MART_DINHEIRO_REAL', false)" "$RAIZ/polaris.php")"
+check "a mesma trava existe na confirmação de pagamento do Growth"   "1" "$(grep -c "mart_desligado" "$RAIZ/growth/comercio.php")"
 
 echo
 if [ "$FALHAS" -gt 0 ]; then

@@ -89,6 +89,12 @@ ini_set('log_errors', '1');
 if (!defined('POLARIS_VERSION')) define('POLARIS_VERSION', 'v2.10.1');
 if (!defined('POLARIS_BUILD_DATE')) define('POLARIS_BUILD_DATE', '2026-09-14');
 
+// --- TRAVA DO MART COM DINHEIRO REAL. Desligada por padrão: a compra com
+// saldo (e a confirmação de pagamento de pedido do Growth) só anda com isto
+// em true no config.php. Ligar é decisão de quem responde pelo preço e pela
+// conciliação, não um padrão do código. ---
+if (!defined('POLARIS_MART_DINHEIRO_REAL')) define('POLARIS_MART_DINHEIRO_REAL', false);
+
 // --- Captura qualquer erro fatal do PHP e registra no log, em vez de
 // deixar a tela em branco sem explicação ---
 register_shutdown_function(function () {
@@ -2342,6 +2348,17 @@ function polaris_mart_comprar_com_saldo($slug, $produtoId, $qtd = 1) {
             'erro' => 'Este item é vendido pelo parceiro. Abra o link para concluir a compra na loja dele.',
             'url_afiliado' => (string) ($fichaProduto['url_afiliado'] ?? ''),
             'produto' => $fichaProduto['nome'] ?? $produtoId,
+        ];
+    }
+
+    // 0b) A TRAVA DO DINHEIRO REAL. Antes do estoque e antes do saldo: com a
+    // trava desligada não reserva unidade e não toca em saldo. Usa defined()
+    // para que, sem a constante, a resposta seja recusa e não erro fatal.
+    if (!(defined('POLARIS_MART_DINHEIRO_REAL') && POLARIS_MART_DINHEIRO_REAL === true)) {
+        return [
+            'ok' => false,
+            'motivo' => 'mart_desligado',
+            'erro' => 'A compra no Mart com saldo está desligada nesta instalação.',
         ];
     }
 
