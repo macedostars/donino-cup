@@ -15,7 +15,8 @@
 -- Depois aponte GE_DB_USER/GE_DB_PASSWORD (env vars lidas por php/config.php)
 -- para este usuário em produção.
 
-CREATE USER IF NOT EXISTS 'ge_app'@'localhost' IDENTIFIED BY 'TROQUE_ESTA_SENHA';
+-- ANTES DE RODAR: troque SUBSTITUIR_POR_SENHA_FORTE por uma senha forte, só no seu painel. Não grave a senha real neste arquivo.
+CREATE USER IF NOT EXISTS 'ge_app'@'localhost' IDENTIFIED BY 'SUBSTITUIR_POR_SENHA_FORTE';
 
 -- Remove qualquer privilégio herdado de uma criação anterior (ex: o
 -- GRANT ALL PRIVILEGES sugerido no README como atalho de desenvolvimento).
