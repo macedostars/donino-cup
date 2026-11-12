@@ -73,6 +73,6 @@ check "descarta resposta que chega depois de sair da aba" "1" "$(echo "$GLASS" |
 check "o vidro tem plano B sem backdrop-filter"    "1" "$(grep -c '@supports ((backdrop-filter: blur(1px))' "$FONTE")"
 check "o plano B é um fundo quase opaco"           "1" "$(grep -A2 '^  .polaris-vidro {' "$FONTE" | grep -c 'rgba(16,26,40,0.92)')"
 check "o texto do cartão não depende do vidro (cor vem do tema fixo)" "0" "$(echo "$GLASS" | grep -c 'color: "#')"
-check "o compilado está em dia com o fonte"        "sim" "$(node "$RAIZ/ferramentas/compilar-index.js" "$FONTE" /tmp/painel_glass_idx.html >/dev/null 2>&1 && cmp -s /tmp/painel_glass_idx.html "$RAIZ/index.html" && echo sim || echo nao)"
+check "o compilado está em dia com o fonte"        "sim" "$(node "$RAIZ/ferramentas/compilar-index.js" "$FONTE" /tmp/painel_glass_idx.html >/dev/null 2>&1 && cmp -s /tmp/painel_glass_idx.html "$RAIZ/build/index.html" && echo sim || echo nao)"
 
 resumo "Painel em vidro"

@@ -100,10 +100,12 @@ node "$RAIZ/ferramentas/compilar-index.js" "$RAIZ/index-integrado.html" "$SAIDA_
 check "o compilador aceita o fonte de hoje" "0" "$?"
 check "e produziu arquivo com conteúdo"     "sim" \
   "$([ -s "$SAIDA_JSX/index.html" ] && echo sim || echo nao)"
-# O compilado que está no disco tem que ser ESTE, não um de ontem. Sem
-# isto, alguém edita o fonte, esquece de compilar, e o pacote sobe velho.
-check "o index.html do disco está em dia"   "sim" \
-  "$(cmp -s "$SAIDA_JSX/index.html" "$RAIZ/index.html" && echo sim || echo "NAO — rode: node ferramentas/compilar-index.js index-integrado.html index.html")"
+# A raiz é o front oficial (decisão do dono, 12/11/2026). O hash dela tem
+# que ser o registrado no README; se o arquivo mudar sem registro, o teste acusa.
+HASH_README="$(grep 'Hash oficial do index.html da raiz (sha256)' "$RAIZ/README.md" | grep -o -E '[0-9a-f]{64}' | head -1)"
+HASH_RAIZ="$(sha256sum "$RAIZ/index.html" | cut -d' ' -f1)"
+check "sha256 do index.html da raiz é igual ao hash registrado no README" "sim" \
+  "$([ -n "$HASH_README" ] && [ "$HASH_README" = "$HASH_RAIZ" ] && echo sim || echo "NAO — README: ${HASH_README:-ausente} raiz: $HASH_RAIZ")"
 rm -rf "$SAIDA_JSX"
 
 resumo "Versão e data de build"
