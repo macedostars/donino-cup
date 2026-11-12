@@ -477,6 +477,16 @@ define('MONETIZZE_TOKEN', 'COLE_QUANDO_TIVER');
 define('MERCADOPAGO_ACCESS_TOKEN', 'COLE_QUANDO_TIVER');
 define('MERCADOPAGO_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
 
+// --- TRAVAS DO DINHEIRO REAL: todas DESLIGADAS por padrão (ausentes = desligadas).
+// Ligar só com decisão sobre preço, conciliação e provedor. Descomente e troque
+// por true apenas nessa decisão.
+// POLARIS_MART_DINHEIRO_REAL: compra no Mart com saldo (polaris.php e Bank).
+// define('POLARIS_MART_DINHEIRO_REAL', false);
+// POLARIS_BANK_DINHEIRO_REAL: transferência e saque Pix do Bank.
+// define('POLARIS_BANK_DINHEIRO_REAL', false);
+// POLARIS_BANK_PIX_ATIVO: depósito Pix (cobrança). Hoje só gera BRCode estático.
+// define('POLARIS_BANK_PIX_ATIVO', false);
+
 // MERCADOPAGO_PUBLIC_KEY: mesma tela das credenciais, campo "Public Key".
 // É a única das três que PODE aparecer no navegador — a MercadoPago a
 // publica no HTML de quem usa o SDK dela, e ela não cobra nada sozinha.
