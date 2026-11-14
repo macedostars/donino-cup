@@ -1,62 +1,428 @@
-/* Telas novas do portal. Cada cartão do menu tem a sua tela, no estilo do portal (vidro, acentos ouro e gelo).
-   Cada bloco é uma destas coisas: ação real do backend (carregada sob demanda), formulário real (transferir),
-   atalho para a tela atual do app, ou espaço reservado para o que ainda não foi validado. Nada é inventado aqui:
-   os textos de valor vêm do próprio menu do produto. */
+/* Polaris Telas 2.0 — Full Design System
+   Mapeia todos os 20 módulos do portal e todas as 144 ações reais de api/polaris.php + telas interativas (#root / URLs). */
 (function () {
   'use strict';
   var API = 'api/polaris.php';
-  var CARTOES = [{"nome": "Painel", "desc": "Visão geral do dia — quem está online agora", "blocos": [{"id": "Painel-visao", "titulo": "Visão geral", "detalhe": "Visão geral do dia — quem está online agora", "status": "ok", "acoes": ["ver_quem_esta_online"], "tela": "Painel", "grupo": "Painel", "item": null, "rotulo": null}]}, {"nome": "Núcleo", "desc": "A mente e os sentidos do Polaris — voz, memória, visão e busca", "blocos": [{"id": "Núcleo › Voz", "titulo": "Voz", "detalhe": "Reconhecimento de voz + palavra de ativação \"Polaris\"", "status": "em_validacao", "acoes": [], "tela": "Núcleo › Voz", "grupo": "Núcleo", "item": "Voz", "rotulo": "Escolher voz", "admin": false, "motivo": "A lista de vozes vem do aparelho. O navegador de teste não tem nenhuma voz instalada: validar no celular."}, {"id": "Núcleo › Memória", "titulo": "Memória", "detalhe": "Histórico entre sessões, criptografado (AES-256)", "status": "ok", "acoes": ["historico"], "tela": "Núcleo › Memória", "grupo": "Núcleo", "item": "Memória", "rotulo": "Ver histórico", "admin": false}, {"id": "Núcleo › Conversas", "titulo": "Conversas", "detalhe": "Suas conversas anteriores, organizadas por assunto — busca por palavra-chave e continue de onde parou", "status": "ok", "acoes": ["historico_conversas"], "tela": "Núcleo › Conversas", "grupo": "Núcleo", "item": "Conversas", "rotulo": "Ver conversas", "admin": false}, {"id": "Núcleo › Sobre mim", "titulo": "Sobre mim", "detalhe": "Opcional e privado — só você e o seu Polaris veem isso, ninguém mais", "status": "ok", "acoes": ["ver_sobre_mim"], "tela": "Núcleo › Sobre mim", "grupo": "Núcleo", "item": "Sobre mim", "rotulo": "Editar", "admin": false}, {"id": "Núcleo › Busca na web", "titulo": "Busca na web", "detalhe": "Respostas podem incluir busca em tempo real", "status": "em_validacao", "acoes": [], "tela": "Núcleo › Busca na web", "grupo": "Núcleo", "item": "Busca na web", "rotulo": null, "admin": false, "motivo": "O 3.0 não tem ação própria para a busca na web: ela acontece dentro da conversa, sem tela para validar. Entra quando existir uma ação própria."}, {"id": "Núcleo › Visão", "titulo": "Visão", "detalhe": "Envie uma foto para o Polaris analisar", "status": "em_validacao", "acoes": [], "tela": "Núcleo › Visão", "grupo": "Núcleo", "item": "Visão", "rotulo": null, "admin": false, "motivo": "Precisa de uma foto enviada e de um modelo de visão configurado. O 3.0 não tem ação própria para validar aqui."}, {"id": "Núcleo › Versículo do dia", "titulo": "Versículo do dia", "detalhe": "Um versículo bíblico por dia (tradução ACF, domínio público)", "status": "ok", "acoes": ["versiculo_do_dia"], "tela": "Núcleo › Versículo do dia", "grupo": "Núcleo", "item": "Versículo do dia", "rotulo": "Ver hoje", "admin": false}]}, {"nome": "Polaris Bank", "desc": "Carteira digital, extrato, saldo e PIX", "blocos": [{"id": "Polaris Bank-visao", "titulo": "Carteira", "detalhe": "Saldo em PLC e em reais, endereço e histórico da sua carteira", "status": "ok", "acoes": ["carteira"], "tela": "Polaris Bank", "grupo": "Polaris Bank", "item": null, "rotulo": null}, {"id": "Polaris Bank-transferir", "titulo": "Transferir PLC", "detalhe": "Envie Polaris Coin para outro usuário. Você revisa o envio antes de confirmar.", "status": "form", "acoes": ["transferir"], "tela": "Polaris Bank › Transferir PLC", "grupo": "Polaris Bank", "item": "Transferir / Sacar", "rotulo": null}, {"id": "Polaris Bank › Polaris Bank — Carteira", "titulo": "Polaris Bank — Carteira", "detalhe": "Saldo, Pix, transferências, depósitos e gestão da carteira digital", "status": "ok", "acoes": ["carteira"], "tela": "Polaris Bank › Polaris Bank — Carteira", "grupo": "Polaris Bank", "item": "Polaris Bank — Carteira", "rotulo": "Abrir Carteira", "admin": false}, {"id": "Polaris Bank › Polaris Mart — Marketplace", "titulo": "Polaris Mart — Marketplace", "detalhe": "Loja oficial: compre com o saldo do Polaris Bank ou navegue nos produtos", "status": "ok", "acoes": ["mart_catalogo"], "tela": "Polaris Bank › Polaris Mart — Marketplace", "grupo": "Polaris Bank", "item": "Polaris Mart — Marketplace", "rotulo": "Abrir Loja", "admin": false}, {"id": "Polaris Bank › Extrato Bancário", "titulo": "Extrato Bancário", "detalhe": "Entradas, saídas e custos com saldo após cada linha", "status": "ok", "acoes": ["meu_extrato"], "tela": "Polaris Bank › Extrato Bancário", "grupo": "Polaris Bank", "item": "Extrato Bancário", "rotulo": "Ver Extrato", "admin": false}, {"id": "Polaris Bank-depositar", "titulo": "Depositar via Pix", "detalhe": "Depósito com código Pix na aba Depositar. Fica em homologação até a cobrança do PSP e o webhook assinado estarem prontos.", "status": "bloqueada", "acoes": [], "tela": "Polaris Bank › Depositar via Pix", "grupo": "Polaris Bank", "item": null, "rotulo": null}]}, {"nome": "Polaris Mart", "desc": "Marketplace oficial de produtos e serviços Stars Polaris", "blocos": [{"id": "Polaris Mart-visao", "titulo": "Visão geral", "detalhe": "Marketplace oficial de produtos e serviços Stars Polaris", "status": "ok", "acoes": ["mart_catalogo", "carteira"], "tela": "Polaris Mart", "grupo": "Polaris Mart", "item": null, "rotulo": null}]}, {"nome": "Polaris Play", "desc": "Cinema 24h, séries e TV Brasil ao vivo (144 canais IPTV)", "blocos": [{"id": "Polaris Play-visao", "titulo": "Visão geral", "detalhe": "Cinema 24h, séries e TV Brasil ao vivo (144 canais IPTV)", "status": "ok", "acoes": ["play_catalogo"], "tela": "Polaris Play", "grupo": "Polaris Play", "item": null, "rotulo": null}, {"id": "Polaris Play › Polaris Play — Cinema & IPTV", "titulo": "Polaris Play — Cinema & IPTV", "detalhe": "Catálogo de filmes e séries do backend. Os canais ao vivo não foram validados nesta rodada.", "status": "ok", "acoes": ["play_catalogo"], "tela": "Polaris Play › Polaris Play — Cinema & IPTV", "grupo": "Polaris Play", "item": "Polaris Play — Cinema & IPTV", "rotulo": "Assistir", "admin": false}, {"id": "Polaris Play › Acervo em domínio público", "titulo": "Acervo em domínio público", "detalhe": "Filmes cujo direito já caiu, servidos pelo Internet Archive", "status": "ok", "acoes": ["acervo_listar"], "tela": "Polaris Play › Acervo em domínio público", "grupo": "Polaris Play", "item": "Acervo em domínio público", "rotulo": "Abrir Acervo", "admin": false}, {"id": "Polaris Play › Guias em vídeo", "titulo": "Guias em vídeo", "detalhe": "Os mesmos passos, assistidos — abre aqui dentro", "status": "ok", "acoes": ["play_listar"], "tela": "Polaris Play › Guias em vídeo", "grupo": "Polaris Play", "item": "Guias em vídeo", "rotulo": "Abrir Guias", "admin": false}]}, {"nome": "Radar Stars Polaris", "desc": "Simulador tático 3D ultra-realista com telemetria e radar WGS84", "blocos": [{"id": "Radar Stars Polaris › Radar & GPS ao Vivo", "titulo": "Radar & GPS ao Vivo", "detalhe": "Rastreamento em tempo real do ecossistema e GPS", "status": "sem_api", "acoes": [], "tela": "Radar Stars Polaris › Radar & GPS ao Vivo", "grupo": "Radar Stars Polaris", "item": "Radar & GPS ao Vivo", "rotulo": "Abrir Radar", "admin": false, "abrir": "radar/index.html?token={token}"}]}, {"nome": "Área de Jogos", "desc": "Mundo Simulado 3D e Mundo Real (GPS), multiplayer ao vivo", "blocos": [{"id": "Área de Jogos › Área de Jogos (Mundo Simulado)", "titulo": "Área de Jogos (Mundo Simulado)", "detalhe": "Mundo Simulado 3D e Mundo Real (GPS), multiplayer ao vivo", "status": "sem_api", "acoes": [], "tela": "Área de Jogos › Área de Jogos (Mundo Simulado)", "grupo": "Área de Jogos", "item": "Área de Jogos (Mundo Simulado)", "rotulo": "Jogar", "admin": false, "abrir": "https://starspolaris.com/jogos/?token={token}"}, {"id": "Área de Jogos › Mundo Real (GPS)", "titulo": "Mundo Real (GPS)", "detalhe": "Modo GPS no mundo real sincronizado com a posição geográfica", "status": "sem_api", "acoes": [], "tela": "Área de Jogos › Mundo Real (GPS)", "grupo": "Área de Jogos", "item": "Mundo Real (GPS)", "rotulo": "Abrir GPS", "admin": false, "abrir": "https://starspolaris.com/jogos/mapa.html?token={token}"}, {"id": "Área de Jogos › Área de Jogos", "titulo": "Área de Jogos", "detalhe": "Confirma se a sua conta tem acesso à área de jogos. O mundo abre no serviço de jogos.", "status": "ok", "acoes": ["jogos_disponiveis"], "tela": "Área de Jogos › Área de Jogos", "grupo": "Área de Jogos", "item": "Área de Jogos", "rotulo": "Abrir Área de Jogos", "admin": false}]}, {"nome": "Live Location", "desc": "Mapa tático de satélite, coordenadas GPS e patrulha ao vivo", "blocos": [{"id": "Live Location-visao", "titulo": "Visão geral", "detalhe": "", "status": "demo", "acoes": ["radar_stars_polaris", "ver_localizacoes"], "tela": "Live Location", "grupo": "Live Location", "item": null, "rotulo": null}, {"id": "Live Location › Mapa Tático Stars Polaris (GPS)", "titulo": "Mapa Tático Stars Polaris (GPS)", "detalhe": "Posições ao vivo de quem compartilhou a localização. Só o admin vê. O mapa de satélite fica na tela do 3.0.", "status": "ok", "acoes": ["ver_localizacoes"], "tela": "Live Location › Mapa Tático Stars Polaris (GPS)", "grupo": "Live Location", "item": "Mapa Tático Stars Polaris (GPS)", "rotulo": "Abrir Mapa", "admin": false}]}, {"nome": "Chamadas", "desc": "Salas de voz e vídeo em tempo real entre membros e suporte", "blocos": [{"id": "Chamadas › Chamadas Stars Polaris", "titulo": "Chamadas Stars Polaris", "detalhe": "Salas de voz e vídeo em tempo real entre membros e suporte", "status": "sem_api", "acoes": [], "tela": "Chamadas › Chamadas Stars Polaris", "grupo": "Chamadas", "item": "Chamadas Stars Polaris", "rotulo": "Entrar na Sala", "admin": false, "abrir": "https://starspolaris.com/calls/?token={token}&php={api}"}]}, {"nome": "Polaris Community", "desc": "Feed de publicações, histórias de 24h, amigos e chat privado", "blocos": [{"id": "Polaris Community-visao", "titulo": "Visão geral", "detalhe": "Feed de publicações, histórias de 24h, amigos e chat privado", "status": "ok", "acoes": ["feed_listar", "notificacoes_sociais_listar", "amigos_listar"], "tela": "Polaris Community", "grupo": "Polaris Community", "item": null, "rotulo": null}, {"id": "Polaris Community › Feed", "titulo": "Feed", "detalhe": "Publicações e stories de 24h de quem você é amigo", "status": "ok", "acoes": ["feed_listar"], "tela": "Polaris Community › Feed", "grupo": "Polaris Community", "item": "Feed", "rotulo": "Ver feed", "admin": false}, {"id": "Polaris Community › Amigos", "titulo": "Amigos", "detalhe": "Pedidos recebidos e enviados, e gente nova pra adicionar", "status": "ok", "acoes": ["amigos_listar", "amigos_pessoas_disponiveis", "usuario_bloqueados_listar"], "tela": "Polaris Community › Amigos", "grupo": "Polaris Community", "item": "Amigos", "rotulo": "Ver amigos", "admin": false}, {"id": "Polaris Community › Chat privado", "titulo": "Chat privado", "detalhe": "Conversa direta com cada amigo, separada do chat com o Polaris", "status": "ok", "acoes": ["chats_listar"], "tela": "Polaris Community › Chat privado", "grupo": "Polaris Community", "item": "Chat privado", "rotulo": "Ver chat", "admin": false}, {"id": "Polaris Community › Notificações da comunidade", "titulo": "Notificações da comunidade", "detalhe": "Pedido de amizade, curtida, comentário e mensagem nova — tudo num só lugar", "status": "ok", "acoes": ["notificacoes_sociais_listar"], "tela": "Polaris Community › Notificações da comunidade", "grupo": "Polaris Community", "item": "Notificações da comunidade", "rotulo": "Ver notificações", "admin": false}]}, {"nome": "Saldo", "desc": "Seu plano, seu gasto, seus pontos e sua evolução", "blocos": [{"id": "Saldo › Extrato", "titulo": "Extrato", "detalhe": "Onde foi seu dinheiro: entradas, saídas e custos, com o saldo depois de cada linha", "status": "ok", "acoes": ["meu_extrato"], "tela": "Saldo › Extrato", "grupo": "Saldo", "item": "Extrato", "rotulo": "Abrir", "admin": false}, {"id": "Saldo › Polaris Mart", "titulo": "Polaris Mart", "detalhe": "Compre com o saldo do Polaris Bank, ou siga para a loja de um parceiro", "status": "ok", "acoes": ["mart_catalogo", "carteira"], "tela": "Saldo › Polaris Mart", "grupo": "Saldo", "item": "Polaris Mart", "rotulo": "Abrir", "admin": false}, {"id": "Saldo › Recompensas", "titulo": "Recompensas", "detalhe": "Seus pontos, seu código de indicação e o resgate por saldo extra", "status": "ok", "acoes": ["rewards_saldo", "rewards_gerar_codigo_indicacao", "rewards_minhas_indicacoes", "rewards_listar_todas_indicacoes", "ver_status_uso"], "tela": "Saldo › Recompensas", "grupo": "Saldo", "item": "Recompensas", "rotulo": "Abrir", "admin": false}, {"id": "Saldo › Meu desempenho", "titulo": "Meu desempenho", "detalhe": "Registra sua evolução em qualquer projeto (mapa, canal, conteúdo) — com data automática", "status": "ok", "acoes": ["ver_ranking"], "tela": "Saldo › Meu desempenho", "grupo": "Saldo", "item": "Meu desempenho", "rotulo": "Ver/Adicionar", "admin": false}, {"id": "Saldo › Meu plano", "titulo": "Meu plano", "detalhe": "Seu plano, quanto você já usou hoje e no mês, seu saldo extra, e como pedir upgrade", "status": "ok", "acoes": ["meu_plano", "meu_saldo_extra"], "tela": "Saldo › Meu plano", "grupo": "Saldo", "item": "Meu plano", "rotulo": "Ver plano", "admin": false}, {"id": "Saldo › Custo de todos", "titulo": "Custo de todos", "detalhe": "", "status": "ok", "acoes": ["custos"], "tela": "Saldo › Custo de todos", "grupo": "Saldo", "item": "Custo de todos", "rotulo": "Ver gastos de hoje", "admin": true}]}, {"nome": "Operação", "desc": "O que você está fazendo agora e o que você guarda", "blocos": [{"id": "Operação › Minha tarefa", "titulo": "Minha tarefa", "detalhe": "Inicia, pausa e conclui a tarefa que você está fazendo agora", "status": "sem_api", "acoes": [], "tela": "Operação › Minha tarefa", "grupo": "Operação", "item": "Minha tarefa", "rotulo": "Abrir", "admin": false}, {"id": "Operação › Ferramentas", "titulo": "Ferramentas", "detalhe": "Enviar e-mail, Discord ou Telegram, ler e escrever na sua planilha, biblioteca e perfil da Steam", "status": "ok", "acoes": ["ver_meus_conectores"], "tela": "Operação › Ferramentas", "grupo": "Operação", "item": "Ferramentas", "rotulo": "Abrir", "admin": false}, {"id": "Operação › Meus arquivos", "titulo": "Meus arquivos", "detalhe": "Livros e vídeos que você já possui — sobe o próprio arquivo, só você acessa", "status": "ok", "acoes": ["ver_meus_arquivos"], "tela": "Operação › Meus arquivos", "grupo": "Operação", "item": "Meus arquivos", "rotulo": "Gerenciar", "admin": false}]}, {"nome": "Ajuda", "desc": "Falar com gente de verdade e pedir o que falta", "blocos": [{"id": "Ajuda › Sugerir livro", "titulo": "Sugerir livro", "detalhe": "Pede pro admin liberar um livro pro Polaris poder discutir com você", "status": "sem_api", "acoes": [], "tela": "Ajuda › Sugerir livro", "grupo": "Ajuda", "item": "Sugerir livro", "rotulo": "Sugerir", "admin": false}, {"id": "Ajuda › Suporte", "titulo": "Suporte", "detalhe": "Precisa de ajuda? Fale direto com o time StarsPolaris", "status": "sem_api", "acoes": [], "tela": "Ajuda › Suporte", "grupo": "Ajuda", "item": "Suporte", "rotulo": "Ver suporte", "admin": false}, {"id": "Ajuda › Falar com o admin", "titulo": "Falar com o admin", "detalhe": "Manda uma mensagem direto pro admin, numa caixa separada da conversa", "status": "sem_api", "acoes": [], "tela": "Ajuda › Falar com o admin", "grupo": "Ajuda", "item": "Falar com o admin", "rotulo": "Enviar", "admin": false}]}, {"nome": "Ajustes", "desc": "Acesso, proteção, tema e manutenção do aparelho", "blocos": [{"id": "Ajustes › Biometria", "titulo": "Biometria", "detalhe": "", "status": "sem_api", "acoes": [], "tela": "Ajustes › Biometria", "grupo": "Ajustes", "item": "Biometria", "rotulo": null, "admin": false}, {"id": "Ajustes › Polaris Shield", "titulo": "Polaris Shield", "detalhe": "Limpeza de cache e arquivos temporários — só no app Android nativo instalado", "status": "em_validacao", "acoes": [], "tela": "Ajustes › Polaris Shield", "grupo": "Ajustes", "item": "Polaris Shield", "rotulo": null, "admin": false, "motivo": "Limpeza de cache só existe no app Android nativo. No navegador, o 3.0 só mostra um aviso, então não há tela para validar aqui."}, {"id": "Ajustes › Aparência", "titulo": "Aparência", "detalhe": "Escolhe seu tema (7 opções) e claro/escuro — só muda a sua tela, ninguém mais vê", "status": "sem_api", "acoes": [], "tela": "Ajustes › Aparência", "grupo": "Ajustes", "item": "Aparência", "rotulo": "Escolher tema", "admin": false}, {"id": "Ajustes › Segurança", "titulo": "Segurança", "detalhe": "Como seu acesso e suas conversas são protegidos", "status": "sem_api", "acoes": [], "tela": "Ajustes › Segurança", "grupo": "Ajustes", "item": "Segurança", "rotulo": "Ver segurança", "admin": false}]}, {"nome": "Negócio", "desc": "Financeiro e dados operacionais (Admin Master)", "blocos": [{"id": "Negócio › Financeiro", "titulo": "Financeiro", "detalhe": "Custos atuais e o que falta pra concluir o roadmap do projeto", "status": "ok", "acoes": ["ver_dashboard_dados"], "tela": "Negócio › Financeiro", "grupo": "Negócio", "item": "Financeiro", "rotulo": "Ver financeiro", "admin": true}, {"id": "Negócio › Dashboard Executivo", "titulo": "Dashboard Executivo", "detalhe": "KPIs de Macedo Stars / Sentinel Premium — conversão, CAC, produção, estoque e mais", "status": "ok", "acoes": ["dashboard_executivo"], "tela": "Negócio › Dashboard Executivo", "grupo": "Negócio", "item": "Dashboard Executivo", "rotulo": "Ver dashboard", "admin": true}, {"id": "Negócio › Publicar nas redes sociais", "titulo": "Publicar nas redes sociais", "detalhe": "Posta direto no WhatsApp, Instagram, TikTok, YouTube, Facebook, LinkedIn ou X", "status": "sem_api", "acoes": [], "tela": "Negócio › Publicar nas redes sociais", "grupo": "Negócio", "item": "Publicar nas redes sociais", "rotulo": "Publicar", "admin": true}, {"id": "Negócio › Vendas por plataforma", "titulo": "Vendas por plataforma", "detalhe": "Consulta vendas na Hotmart, Eduzz, Kiwify ou Monetizze", "status": "em_validacao", "acoes": [], "tela": "Negócio › Vendas por plataforma", "grupo": "Negócio", "item": "Vendas por plataforma", "rotulo": "Ver vendas", "admin": true, "motivo": "Precisa das credenciais de cada plataforma. Enquanto elas não estiverem configuradas no servidor, a tela não tem vendas para mostrar."}, {"id": "Negócio › Cobranças (Mercado Pago)", "titulo": "Cobranças (Mercado Pago)", "detalhe": "Link de plano, Pix na hora e checkout de vários itens — com o histórico do que já foi gerado", "status": "ok", "acoes": ["ver_status_uso", "mp_listar_links_pagamento"], "tela": "Negócio › Cobranças (Mercado Pago)", "grupo": "Negócio", "item": "Cobranças (Mercado Pago)", "rotulo": "Abrir", "admin": true}, {"id": "Negócio › Central de Monitoramento", "titulo": "Central de Monitoramento", "detalhe": "Checklist do Plano de Execução — câmeras, NVR, rede, vistoria e aceite", "status": "ok", "acoes": ["monitoramento_status"], "tela": "Negócio › Central de Monitoramento", "grupo": "Negócio", "item": "Central de Monitoramento", "rotulo": "Abrir", "admin": true}, {"id": "Negócio › Conectores de risco (Governed Executor)", "titulo": "Conectores de risco (Governed Executor)", "detalhe": "Bling ERP, Mercado Pago, Z-API WhatsApp, WooCommerce — só via kernel de governança", "status": "sem_api", "acoes": [], "tela": "Negócio › Conectores de risco (Governed Executor)", "grupo": "Negócio", "item": "Conectores de risco (Governed Executor)", "rotulo": "Abrir", "admin": true}, {"id": "Negócio › Blog", "titulo": "Blog", "detalhe": "Publica posts no blog do Stars Polaris.", "status": "ok", "acoes": ["listar_posts_blog_admin"], "tela": "Negócio › Blog", "grupo": "Negócio", "item": "Blog", "rotulo": "Gerenciar", "admin": true}]}, {"nome": "Pessoas", "desc": "Usuários, permissões e perfis secretos", "blocos": [{"id": "Pessoas › Multiusuário", "titulo": "Multiusuário", "detalhe": "Criar, renovar e revogar acesso de outros admins — restrito ao Master Admin", "status": "ok", "acoes": ["master_listar_admins"], "tela": "Pessoas › Multiusuário", "grupo": "Pessoas", "item": "Multiusuário", "rotulo": "Gerenciar admins", "admin": true}, {"id": "Pessoas › Perfil secreto", "titulo": "Perfil secreto", "detalhe": "Perfis criados por voz ('Polaris, código...') — listar, ler e apagar, restrito ao Master Admin", "status": "ok", "acoes": ["listar_perfis_secretos"], "tela": "Pessoas › Perfil secreto", "grupo": "Pessoas", "item": "Perfil secreto", "rotulo": "Gerenciar perfis", "admin": true}, {"id": "Pessoas › Conectores das pessoas", "titulo": "Conectores das pessoas", "detalhe": "Quais plataformas cada um já conectou (nunca as credenciais em si)", "status": "ok", "acoes": ["ver_conectores_todos"], "tela": "Pessoas › Conectores das pessoas", "grupo": "Pessoas", "item": "Conectores das pessoas", "rotulo": "Ver conectores", "admin": true}, {"id": "Pessoas › Pedidos de livros", "titulo": "Pedidos de livros", "detalhe": "Livros sugeridos pelas pessoas, aguardando sua aprovação", "status": "ok", "acoes": ["ver_pedidos_livros"], "tela": "Pessoas › Pedidos de livros", "grupo": "Pessoas", "item": "Pedidos de livros", "rotulo": "Ver pedidos", "admin": true}, {"id": "Pessoas › Pré-cadastros", "titulo": "Pré-cadastros", "detalhe": "Pedidos de acesso feitos pelo link público, aguardando sua aprovação", "status": "ok", "acoes": ["ver_precadastros"], "tela": "Pessoas › Pré-cadastros", "grupo": "Pessoas", "item": "Pré-cadastros", "rotulo": "Ver pedidos", "admin": true}, {"id": "Pessoas › Mensagem pra todos", "titulo": "Mensagem pra todos", "detalhe": "Manda um recado que aparece direto na conversa de cada sócio", "status": "sem_api", "acoes": [], "tela": "Pessoas › Mensagem pra todos", "grupo": "Pessoas", "item": "Mensagem pra todos", "rotulo": "Enviar", "admin": true}, {"id": "Pessoas › Criar acesso direto", "titulo": "Criar acesso direto", "detalhe": "Gera um token pronto pra mandar pra cliente/lead — sem precisar dele criar senha", "status": "sem_api", "acoes": [], "tela": "Pessoas › Criar acesso direto", "grupo": "Pessoas", "item": "Criar acesso direto", "rotulo": "Criar", "admin": true}]}, {"nome": "Sistema", "desc": "Histórico, localização, menções, mídia e auditoria", "blocos": [{"id": "Sistema › Caixa de feedback", "titulo": "Caixa de feedback", "detalhe": "Mensagens que sócios/assinantes te mandaram, tudo num lugar só", "status": "ok", "acoes": ["ver_feedback_admin"], "tela": "Sistema › Caixa de feedback", "grupo": "Sistema", "item": "Caixa de feedback", "rotulo": "Ver caixa", "admin": true}, {"id": "Sistema › Fotos e vídeos", "titulo": "Fotos e vídeos", "detalhe": "Registro de fotos/vídeos enviados, baixados ou gerados por todo mundo", "status": "ok", "acoes": ["usuarios", "ver_midias"], "tela": "Sistema › Fotos e vídeos", "grupo": "Sistema", "item": "Fotos e vídeos", "rotulo": "Ver fotos/vídeos", "admin": true}, {"id": "Sistema › Localização", "titulo": "Localização", "detalhe": "Só no app Android nativo, com permissão aceita — mostra uma notificação fixa enquanto ativo", "status": "ok", "acoes": ["ver_localizacoes"], "tela": "Sistema › Localização", "grupo": "Sistema", "item": "Localização", "rotulo": "Ver localizações", "admin": true}, {"id": "Sistema › Menções ao seu nome", "titulo": "Menções ao seu nome", "detalhe": "Registra quando alguém menciona o seu nome numa conversa (log, não notificação em tempo real ainda)", "status": "ok", "acoes": ["ver_mencoes"], "tela": "Sistema › Menções ao seu nome", "grupo": "Sistema", "item": "Menções ao seu nome", "rotulo": "Ver menções", "admin": true}, {"id": "Sistema › Painel de tarefas", "titulo": "Painel de tarefas", "detalhe": "Tarefas de todas as pessoas, com tempo total — restrito ao Master Admin", "status": "ok", "acoes": ["tarefas_painel"], "tela": "Sistema › Painel de tarefas", "grupo": "Sistema", "item": "Painel de tarefas", "rotulo": "Ver painel", "admin": true}, {"id": "Sistema › Diagnóstico", "titulo": "Diagnóstico", "detalhe": "Configuração, conexão, saúde geral e conectores — só leitura, restrito ao Master Admin", "status": "ok", "acoes": ["diagnostico_saude", "diagnostico_configuracao", "diagnostico_conexao", "diagnostico_conectores"], "tela": "Sistema › Diagnóstico", "grupo": "Sistema", "item": "Diagnóstico", "rotulo": "Ver diagnóstico", "admin": true}, {"id": "Sistema › Gastos contínuos", "titulo": "Gastos contínuos", "detalhe": "Gasto por dia (não só hoje), com filtro de período e provedor — restrito ao Master Admin", "status": "ok", "acoes": ["historico_gastos"], "tela": "Sistema › Gastos contínuos", "grupo": "Sistema", "item": "Gastos contínuos", "rotulo": "Ver gastos", "admin": true}, {"id": "Sistema › Saldos de API", "titulo": "Saldos de API", "detalhe": "Saldo/crédito real por provedor, quando a API expõe isso — restrito ao Master Admin", "status": "ok", "acoes": ["saldos_apis"], "tela": "Sistema › Saldos de API", "grupo": "Sistema", "item": "Saldos de API", "rotulo": "Ver saldos", "admin": true}, {"id": "Sistema › Controle do Sistema", "titulo": "Controle do Sistema", "detalhe": "Kill switch de emergência e modo teste/produção — restrito ao Master Admin", "status": "ok", "acoes": ["master_kill_switch_status", "master_modo_status"], "tela": "Sistema › Controle do Sistema", "grupo": "Sistema", "item": "Controle do Sistema", "rotulo": "Abrir controle", "admin": true}, {"id": "Sistema › Auditoria", "titulo": "Auditoria", "detalhe": "Log completo de ações administrativas, com filtro por pessoa e tipo de ação", "status": "ok", "acoes": ["ver_auditoria"], "tela": "Sistema › Auditoria", "grupo": "Sistema", "item": "Auditoria", "rotulo": "Ver log", "admin": true}]}, {"nome": "Guias", "desc": "Passo a passo das suas tarefas com tutoriais interativos", "blocos": [{"id": "Guias › Guias em vídeo", "titulo": "Guias em vídeo", "detalhe": "Os mesmos passos, assistidos — abre aqui dentro", "status": "ok", "acoes": ["play_listar"], "tela": "Guias › Guias em vídeo", "grupo": "Guias", "item": "Guias em vídeo", "rotulo": "Abrir", "admin": false}, {"id": "Guias › Acervo em domínio público", "titulo": "Acervo em domínio público", "detalhe": "Filmes cujo direito já caiu, servidos pelo Internet Archive.", "status": "ok", "acoes": ["acervo_listar"], "tela": "Guias › Acervo em domínio público", "grupo": "Guias", "item": "Acervo em domínio público", "rotulo": "Abrir", "admin": false}]}];
+
+  var COR_MODULO = {
+    'Painel': '#4fc3f7',
+    'Núcleo': '#8ab4ff',
+    'Polaris Bank': '#2FE0C8',
+    'Polaris Mart': '#FF9F1C',
+    'Polaris Play': '#ff6e8a',
+    'Radar Stars Polaris': '#5eead4',
+    'Área de Jogos': '#a78bfa',
+    'Live Location': '#38bdf8',
+    'Chamadas': '#60a5fa',
+    'Polaris Community': '#f472b6',
+    'Saldo': '#34d399',
+    'Operação': '#fbbf24',
+    'Ajuda': '#fb923c',
+    'Ajustes': '#94a3b8',
+    'Negócio': '#F5B83D',
+    'Pessoas': '#7dd3fc',
+    'Sistema': '#6ee7b7',
+    'Guias': '#c4b5fd',
+    'Polaris Security': '#ff5c7a',
+    'Central Master': '#F5B83D'
+  };
+
+  /* Definição dos formulários interativos reais (enviam POST para api/polaris.php) */
+  var FORMS = {
+    transferir: {
+      titulo: 'Transferir PLC',
+      btn: 'Enviar PLC',
+      confirmar: true,
+      campos: [
+        { k: 'destinatario', lbl: 'Destinatário (usuário ou carteira)', req: true, ph: 'ex.: maria' },
+        { k: 'valor_plc', lbl: 'Quantidade (PLC)', tipo: 'number', step: '0.01', req: true, ph: '10.00' },
+        { k: 'memo', lbl: 'Descrição (opcional)', ph: 'Pagamento, presente...' }
+      ]
+    },
+    mp_criar_pagamento_pix: {
+      titulo: 'Gerar Pix (Mercado Pago)',
+      btn: 'Gerar código Pix',
+      campos: [
+        { k: 'valor_brl', lbl: 'Valor (R$)', tipo: 'number', step: '0.01', req: true, ph: '50.00' },
+        { k: 'descricao', lbl: 'Descrição', ph: 'Depósito Polaris Bank' }
+      ]
+    },
+    mp_criar_link_pagamento: {
+      titulo: 'Criar Link de Pagamento',
+      btn: 'Gerar Link',
+      campos: [
+        { k: 'titulo', lbl: 'Título da cobrança', req: true, ph: 'Plano Mensal' },
+        { k: 'valor_brl', lbl: 'Valor (R$)', tipo: 'number', step: '0.01', req: true, ph: '99.90' }
+      ]
+    },
+    comprar_saldo_extra: {
+      titulo: 'Comprar Saldo Extra',
+      btn: 'Solicitar Recarga',
+      campos: [
+        { k: 'pacote', lbl: 'Pacote / Valor (US$)', req: true, ph: '5 ou 10' }
+      ]
+    },
+    mart_comprar: {
+      titulo: 'Comprar no Polaris Mart',
+      btn: 'Confirmar Compra',
+      confirmar: true,
+      campos: [
+        { k: 'produto_id', lbl: 'ID do Produto', req: true, ph: 'ex.: prod_01' },
+        { k: 'quantidade', lbl: 'Quantidade', tipo: 'number', val: '1', req: true }
+      ]
+    },
+    salvar_sobre_mim: {
+      titulo: 'Atualizar Sobre Mim',
+      btn: 'Salvar perfil privado',
+      campos: [
+        { k: 'texto', lbl: 'O que o Polaris deve lembrar sobre você', tipo: 'textarea', req: true, ph: 'Suas preferências, rotina, objetivos...' }
+      ]
+    },
+    salvar_meu_perfil: {
+      titulo: 'Atualizar Dados do Perfil',
+      btn: 'Salvar perfil',
+      campos: [
+        { k: 'nome', lbl: 'Nome de exibição', req: true, ph: 'Seu nome' }
+      ]
+    },
+    gerar_voz: {
+      titulo: 'Sintetizar Voz (TTS)',
+      btn: 'Gerar áudio',
+      campos: [
+        { k: 'texto', lbl: 'Texto para falar', tipo: 'textarea', req: true, ph: 'Digite a frase para o Polaris falar...' }
+      ]
+    },
+    solicitar_livro: {
+      titulo: 'Sugerir Livro ao Admin',
+      btn: 'Enviar sugestão',
+      campos: [
+        { k: 'titulo', lbl: 'Título do livro', req: true, ph: 'Nome do livro e autor' },
+        { k: 'motivo', lbl: 'Por que gostaria desse livro?', tipo: 'textarea', ph: 'Opcional' }
+      ]
+    },
+    enviar_feedback_admin: {
+      titulo: 'Falar com o Admin / Suporte',
+      btn: 'Enviar mensagem',
+      campos: [
+        { k: 'mensagem', lbl: 'Sua mensagem', tipo: 'textarea', req: true, ph: 'Descreva sua dúvida, pedido ou feedback...' }
+      ]
+    },
+    iniciar_tarefa: {
+      titulo: 'Nova Tarefa',
+      btn: 'Iniciar Tarefa',
+      campos: [
+        { k: 'titulo', lbl: 'Nome da tarefa', req: true, ph: 'Ex.: Revisar relatório' }
+      ]
+    },
+    adicionar_contato: {
+      titulo: 'Adicionar Contato',
+      btn: 'Salvar Contato',
+      campos: [
+        { k: 'nome', lbl: 'Nome', req: true, ph: 'Nome completo' },
+        { k: 'contato', lbl: 'Telefone ou e-mail', req: true, ph: '+55... ou email@...' }
+      ]
+    },
+    solicitar_mudanca_plano: {
+      titulo: 'Solicitar Upgrade de Plano',
+      btn: 'Enviar Pedido',
+      campos: [
+        { k: 'plano', lbl: 'Plano desejado', req: true, ph: 'pro / master / familiar' }
+      ]
+    },
+    rewards_resgatar: {
+      titulo: 'Resgatar Pontos',
+      btn: 'Resgatar',
+      confirmar: true,
+      campos: [
+        { k: 'pontos', lbl: 'Quantidade de pontos', tipo: 'number', req: true, ph: '100' }
+      ]
+    },
+    chamada_tocar: {
+      titulo: 'Iniciar Chamada',
+      btn: 'Chamar agora',
+      campos: [
+        { k: 'destinatario', lbl: 'Usuário (slug)', req: true, ph: 'ex.: joao' }
+      ]
+    },
+    atualizar_localizacao: {
+      titulo: 'Atualizar Minha Localização',
+      btn: 'Enviar GPS',
+      campos: [
+        { k: 'lat', lbl: 'Latitude', req: true, ph: '-23.5505' },
+        { k: 'lng', lbl: 'Longitude', req: true, ph: '-46.6333' }
+      ]
+    },
+    publicar_post_blog: {
+      titulo: 'Publicar no Blog',
+      btn: 'Publicar Post',
+      campos: [
+        { k: 'titulo', lbl: 'Título', req: true, ph: 'Novidades Stars Polaris' },
+        { k: 'conteudo', lbl: 'Conteúdo', tipo: 'textarea', req: true, ph: 'Escreva o artigo...' }
+      ]
+    },
+    postar_rede_social: {
+      titulo: 'Publicar nas Redes Sociais',
+      btn: 'Publicar',
+      campos: [
+        { k: 'rede', lbl: 'Rede (instagram, x, linkedin, facebook, whatsapp)', req: true, ph: 'instagram' },
+        { k: 'texto', lbl: 'Texto da publicação', tipo: 'textarea', req: true, ph: 'Conteúdo do post...' }
+      ]
+    },
+    enviar_email: {
+      titulo: 'Enviar E-mail',
+      btn: 'Enviar E-mail',
+      campos: [
+        { k: 'para', lbl: 'Para', req: true, ph: 'destino@exemplo.com' },
+        { k: 'assunto', lbl: 'Assunto', req: true, ph: 'Assunto' },
+        { k: 'mensagem', lbl: 'Mensagem', tipo: 'textarea', req: true }
+      ]
+    },
+    enviar_mensagem_todos: {
+      titulo: 'Comunicado Geral (Todos)',
+      btn: 'Enviar para todos',
+      confirmar: true,
+      campos: [
+        { k: 'mensagem', lbl: 'Mensagem para todos os sócios', tipo: 'textarea', req: true }
+      ]
+    },
+    admin_criar_acesso_direto: {
+      titulo: 'Criar Acesso Direto',
+      btn: 'Gerar Token',
+      campos: [
+        { k: 'nome', lbl: 'Nome do convidado/lead', req: true, ph: 'Nome' },
+        { k: 'plano', lbl: 'Plano inicial', ph: 'basico' }
+      ]
+    },
+    criar_notificacao: {
+      titulo: 'Criar Notificação',
+      btn: 'Disparar Notificação',
+      campos: [
+        { k: 'titulo', lbl: 'Título', req: true },
+        { k: 'mensagem', lbl: 'Mensagem', tipo: 'textarea', req: true }
+      ]
+    }
+  };
+
+  /* Todos os 20 módulos e suas funções completas */
+  var MODULOS = [
+    {
+      nome: 'Painel',
+      desc: 'Visão geral do dia — presença ao vivo, uso e alertas do ecossistema',
+      hero: ['ver_quem_esta_online', 'meu_resumo_atividade'],
+      blocos: [
+        { id: 'Painel-online', titulo: 'Quem está online agora', detalhe: 'Membros ativos nos últimos 5 minutos e resumo de atividade.', acoes: ['ver_quem_esta_online', 'meu_resumo_atividade'], abrirApp: true },
+        { id: 'Painel-notif', titulo: 'Notificações & Alertas', detalhe: 'Avisos recentes do sistema e marcação de leitura.', acoes: ['ver_notificacoes', 'marcar_notificacao_lida'] }
+      ]
+    },
+    {
+      nome: 'Núcleo',
+      desc: 'A mente e os sentidos do Polaris — voz, memória, conversas, visão e busca',
+      hero: ['ver_sobre_mim', 'versiculo_do_dia'],
+      blocos: [
+        { id: 'Voz', titulo: 'Voz & Síntese', detalhe: 'Reconhecimento de voz ao vivo e geração de áudio.', acoes: ['gerar_voz'], form: 'gerar_voz', abrirApp: true, item: 'Voz' },
+        { id: 'Memória', titulo: 'Memória Criptografada', detalhe: 'Histórico entre sessões protegido com AES-256.', acoes: ['historico'], item: 'Memória' },
+        { id: 'Conversas', titulo: 'Conversas & Gestão', detalhe: 'Listar, abrir, renomear, avaliar ou limpar conversas.', acoes: ['historico_conversas', 'ver_conversa', 'renomear_conversa', 'apagar_conversa', 'apagar_mensagem', 'avaliar_resposta'], item: 'Conversas' },
+        { id: 'Sobre mim', titulo: 'Sobre mim & Perfil', detalhe: 'Memória privada e dados pessoais do seu perfil.', acoes: ['ver_sobre_mim'], form: 'salvar_sobre_mim', extraForms: ['salvar_meu_perfil'], item: 'Sobre mim' },
+        { id: 'Busca na web', titulo: 'Busca na web & Visão', detalhe: 'Pesquisa em tempo real e análise de imagens no chat principal.', abrirApp: true, item: 'Busca na web' },
+        { id: 'Versículo do dia', titulo: 'Versículo do dia', detalhe: 'Leitura diária (ACF, domínio público).', acoes: ['versiculo_do_dia'], item: 'Versículo do dia' }
+      ]
+    },
+    {
+      nome: 'Polaris Bank',
+      desc: 'Carteira digital, transferências PLC, Pix, checkout Mercado Pago e extrato',
+      hero: ['carteira', 'meu_saldo_extra'],
+      blocos: [
+        { id: 'Polaris Bank — Carteira', titulo: 'Carteira & Saldo Extra', detalhe: 'Saldo em PLC e reais, cotação e recarga rápida.', acoes: ['carteira', 'meu_saldo_extra'], form: 'comprar_saldo_extra', item: 'Polaris Bank — Carteira' },
+        { id: 'Transferir / Sacar', titulo: 'Transferir PLC', detalhe: 'Envie Polaris Coin para outro usuário com revisão.', form: 'transferir', item: 'Transferir / Sacar' },
+        { id: 'Depositar via Pix', titulo: 'Depositar & Pagamentos (Mercado Pago)', detalhe: 'Gere Pix na hora, checkout único, cartão ou link de pagamento.', acoes: ['mp_chave_publica', 'mp_criar_checkout_unico', 'mp_criar_pagamento_cartao', 'mp_diagnosticar_link', 'checkout_self_service'], form: 'mp_criar_pagamento_pix', extraForms: ['mp_criar_link_pagamento'] },
+        { id: 'Extrato Bancário', titulo: 'Extrato Bancário', detalhe: 'Entradas, saídas e saldo após cada lançamento.', acoes: ['meu_extrato'], item: 'Extrato Bancário' },
+        { id: 'Polaris Mart — Marketplace', titulo: 'Polaris Mart — Marketplace', detalhe: 'Catálogo oficial integrado à carteira.', acoes: ['mart_catalogo'], form: 'mart_comprar', item: 'Polaris Mart — Marketplace' }
+      ]
+    },
+    {
+      nome: 'Polaris Mart',
+      desc: 'Marketplace oficial de produtos e serviços Stars Polaris',
+      hero: ['mart_catalogo', 'carteira'],
+      blocos: [
+        { id: 'Mart-catalogo', titulo: 'Catálogo Oficial', detalhe: 'Navegue pelos itens disponíveis e confira seu saldo.', acoes: ['mart_catalogo', 'carteira'], form: 'mart_comprar' },
+        { id: 'Mart-admin', titulo: 'Gestão do Catálogo (Admin)', detalhe: 'Salvar ou atualizar produtos do marketplace.', acoes: ['mart_salvar_produto'], admin: true }
+      ]
+    },
+    {
+      nome: 'Polaris Play',
+      desc: 'Cinema 24h, séries, TV Brasil ao vivo (144 canais IPTV) e acervo público',
+      hero: ['play_catalogo'],
+      blocos: [
+        { id: 'Polaris Play — Cinema & IPTV', titulo: 'Cinema, Séries & IPTV', detalhe: 'Catálogo completo com abertura direta do player HLS no app.', acoes: ['play_catalogo', 'play_marcar', 'verificar_video'], abrirApp: true, item: 'Polaris Play — Cinema & IPTV' },
+        { id: 'Acervo em domínio público', titulo: 'Acervo & Biblioteca', detalhe: 'Obras em domínio público e registro de downloads.', acoes: ['acervo_listar', 'acervo_marcar', 'ver_biblioteca', 'registrar_download'], item: 'Acervo em domínio público' },
+        { id: 'Guias em vídeo', titulo: 'Guias em vídeo', detalhe: 'Tutoriais passo a passo em vídeo.', acoes: ['play_listar', 'guias_disponiveis', 'guia_verificar_acesso'], item: 'Guias em vídeo' }
+      ]
+    },
+    {
+      nome: 'Radar Stars Polaris',
+      desc: 'Simulador tático 3D ultra-realista com telemetria e radar WGS84',
+      hero: ['ver_localizacoes'],
+      blocos: [
+        { id: 'Radar & GPS ao Vivo', titulo: 'Radar Tático 3D & GPS', detalhe: 'Abre o radar WGS84 ao vivo com telemetria em tempo real.', acoes: ['radar_stars_polaris', 'maps_chave_publica'], abrir: 'radar/index.html?token={token}', abrirApp: true, item: 'Radar & GPS ao Vivo' }
+      ]
+    },
+    {
+      nome: 'Área de Jogos',
+      desc: 'Mundo Simulado 3D e Mundo Real (GPS), multiplayer ao vivo e Steam',
+      hero: ['jogos_disponiveis'],
+      blocos: [
+        { id: 'Área de Jogos', titulo: 'Lobby de Jogos & Acesso', detalhe: 'Verifica acesso da conta, jogos liberados e perfil Steam.', acoes: ['jogos_disponiveis', 'jogo_verificar_acesso', 'ver_steam_perfil'], item: 'Área de Jogos' },
+        { id: 'Área de Jogos (Mundo Simulado)', titulo: 'Mundo Simulado 3D', detalhe: 'Entrar no universo 3D multiplayer ao vivo.', abrir: 'https://starspolaris.com/jogos/?token={token}', item: 'Área de Jogos (Mundo Simulado)' },
+        { id: 'Mundo Real (GPS)', titulo: 'Mundo Real (GPS)', detalhe: 'Modo GPS sincronizado com sua posição geográfica.', abrir: 'https://starspolaris.com/jogos/mapa.html?token={token}', item: 'Mundo Real (GPS)' }
+      ]
+    },
+    {
+      nome: 'Live Location',
+      desc: 'Mapa tático de satélite, coordenadas GPS e Globo 3D da comunidade',
+      hero: ['ver_localizacoes', 'live_location_disponivel'],
+      blocos: [
+        { id: 'Mapa Tático Stars Polaris (GPS)', titulo: 'Mapa Tático & Globo 3D', detalhe: 'Posições ao vivo, verificação de acesso e abertura do Mapa/Globo 3D.', acoes: ['ver_localizacoes', 'live_location_disponivel', 'live_location_verificar_acesso', 'maps_chave_publica'], form: 'atualizar_localizacao', abrir: 'community/mapa/', abrirApp: true, item: 'Mapa Tático Stars Polaris (GPS)' }
+      ]
+    },
+    {
+      nome: 'Chamadas',
+      desc: 'Salas de voz e vídeo em tempo real entre membros e suporte',
+      hero: ['chamadas_disponivel', 'chamada_listar_pessoas'],
+      blocos: [
+        { id: 'Chamadas Stars Polaris', titulo: 'Contatos Online & Sala WebRTC', detalhe: 'Veja quem está disponível, gere token de chamada ou entre na sala ao vivo.', acoes: ['chamadas_disponivel', 'chamada_verificar_acesso', 'chamada_listar_pessoas', 'chamada_token_agora'], form: 'chamada_tocar', abrir: 'https://starspolaris.com/calls/?token={token}&php={api}', abrirApp: true, item: 'Chamadas Stars Polaris' }
+      ]
+    },
+    {
+      nome: 'Polaris Community',
+      desc: 'Feed de publicações, stories de 24h, amigos, chat privado e Globo 3D',
+      hero: ['feed_listar', 'notificacoes_sociais_listar', 'amigos_listar'],
+      blocos: [
+        { id: 'Feed', titulo: 'Feed & Portal Community', detalhe: 'Publicações e stories de 24h com acesso ao portal social completo.', acoes: ['feed_listar'], abrir: 'community/', item: 'Feed' },
+        { id: 'Amigos', titulo: 'Amigos & Rede', detalhe: 'Pedidos recebidos, sugestões de amizade e bloqueios.', acoes: ['amigos_listar', 'amigos_pessoas_disponiveis', 'usuario_bloqueados_listar'], item: 'Amigos' },
+        { id: 'Chat privado', titulo: 'Chat privado', detalhe: 'Conversas diretas entre membros.', acoes: ['chats_listar'], abrir: 'community/', item: 'Chat privado' },
+        { id: 'Notificações da comunidade', titulo: 'Notificações sociais', detalhe: 'Curtidas, comentários, pedidos e menções.', acoes: ['notificacoes_sociais_listar'], item: 'Notificações da comunidade' }
+      ]
+    },
+    {
+      nome: 'Saldo',
+      desc: 'Seu plano, consumo diário/mensal, recompensas e desempenho',
+      hero: ['meu_plano', 'meu_saldo_extra', 'rewards_saldo'],
+      blocos: [
+        { id: 'Meu plano', titulo: 'Meu Plano & Upgrade', detalhe: 'Limites diário e mensal, saldo extra e pedido de mudança de plano.', acoes: ['meu_plano', 'meu_saldo_extra', 'aprovar_mudanca_plano'], form: 'solicitar_mudanca_plano', item: 'Meu plano' },
+        { id: 'Recompensas', titulo: 'Recompensas & Indicações', detalhe: 'Pontos, código de indicação, cashback e resgate.', acoes: ['rewards_saldo', 'rewards_gerar_codigo_indicacao', 'rewards_minhas_indicacoes', 'rewards_listar_todas_indicacoes', 'rewards_creditar_cashback', 'rewards_marcar_indicacao_convertida', 'ver_status_uso'], form: 'rewards_resgatar', item: 'Recompensas' },
+        { id: 'Extrato', titulo: 'Extrato & Mart', detalhe: 'Lançamentos financeiros e catálogo.', acoes: ['meu_extrato', 'mart_catalogo'], item: 'Extrato' },
+        { id: 'Meu desempenho', titulo: 'Meu Desempenho & Ranking', detalhe: 'Evolução de projetos, salvar ou remover ranking.', acoes: ['ver_ranking', 'salvar_ranking', 'remover_ranking'], item: 'Meu desempenho' },
+        { id: 'Custo de todos', titulo: 'Custo de todos (Admin)', detalhe: 'Consolidado de custos por usuário.', acoes: ['custos'], admin: true, item: 'Custo de todos' }
+      ]
+    },
+    {
+      nome: 'Operação',
+      desc: 'Tarefas em andamento, conectores pessoais, arquivos, contatos e planilhas',
+      hero: ['ver_meus_conectores', 'ver_meus_arquivos'],
+      blocos: [
+        { id: 'Minha tarefa', titulo: 'Minhas Tarefas', detalhe: 'Inicie, pause e conclua tarefas com cronômetro integrado.', acoes: ['pausar_tarefa', 'concluir_tarefa'], form: 'iniciar_tarefa', item: 'Minha tarefa' },
+        { id: 'Ferramentas', titulo: 'Conectores & Mensageria', detalhe: 'E-mail, Discord, Telegram, Steam e planilhas.', acoes: ['ver_meus_conectores', 'salvar_conector_pessoal', 'remover_conector_pessoal', 'enviar_telegram', 'enviar_discord', 'ler_planilha', 'escrever_planilha'], form: 'enviar_email', item: 'Ferramentas' },
+        { id: 'Meus arquivos', titulo: 'Meus Arquivos Privados', detalhe: 'Upload, download e remoção de livros e mídias pessoais.', acoes: ['ver_meus_arquivos', 'upload_arquivo_pessoal', 'baixar_arquivo_pessoal', 'remover_arquivo_pessoal'], item: 'Meus arquivos' },
+        { id: 'Contatos', titulo: 'Meus Contatos', detalhe: 'Listar, adicionar, importar e remover contatos.', acoes: ['ver_meus_contatos', 'importar_contatos', 'remover_contato'], form: 'adicionar_contato' }
+      ]
+    },
+    {
+      nome: 'Ajuda',
+      desc: 'Sugerir livros, suporte técnico e contato direto com o administrador',
+      hero: [],
+      blocos: [
+        { id: 'Sugerir livro', titulo: 'Sugerir Livro', detalhe: 'Peça ao admin a inclusão de um livro na biblioteca do Polaris.', form: 'solicitar_livro', item: 'Sugerir livro' },
+        { id: 'Falar com o admin', titulo: 'Suporte & Falar com o Admin', detalhe: 'Envie uma mensagem direta para a equipe Stars Polaris.', form: 'enviar_feedback_admin', abrirApp: true, item: 'Falar com o admin' }
+      ]
+    },
+    {
+      nome: 'Ajustes',
+      desc: 'Biometria, Polaris Shield, aparência (7 temas) e segurança da conta',
+      hero: [],
+      blocos: [
+        { id: 'Aparência', titulo: 'Aparência & Temas', detalhe: 'Escolha entre os 7 temas visuais e modo claro/escuro no app.', abrirApp: true, item: 'Aparência' },
+        { id: 'Biometria', titulo: 'Biometria & Segurança', detalhe: 'Configurações de acesso biométrico e proteção de sessão.', abrirApp: true, item: 'Biometria' },
+        { id: 'Polaris Shield', titulo: 'Polaris Shield', detalhe: 'Proteção e limpeza de cache no aplicativo Android nativo.', abrirApp: true, item: 'Polaris Shield' }
+      ]
+    },
+    {
+      nome: 'Negócio',
+      desc: 'Dashboard executivo, vendas, cobranças, redes sociais, blog e Governed Executor',
+      hero: ['dashboard_executivo', 'ver_dashboard_dados'],
+      blocos: [
+        { id: 'Dashboard Executivo', titulo: 'Dashboard Executivo & Financeiro', detalhe: 'KPIs, roadmap, leads e vendas por plataforma.', acoes: ['dashboard_executivo', 'ver_dashboard_dados', 'salvar_dashboard_dados', 'ver_vendas_plataforma', 'ver_leads'], admin: true, item: 'Dashboard Executivo' },
+        { id: 'Cobranças (Mercado Pago)', titulo: 'Cobranças (Mercado Pago)', detalhe: 'Links gerados, status de uso e criação de novas cobranças.', acoes: ['ver_status_uso', 'mp_listar_links_pagamento', 'mp_diagnosticar_link'], form: 'mp_criar_link_pagamento', admin: true, item: 'Cobranças (Mercado Pago)' },
+        { id: 'Publicar nas redes sociais', titulo: 'Redes Sociais & Blog', detalhe: 'Publique nas redes sociais e gerencie posts do blog oficial.', acoes: ['listar_posts_blog_admin', 'editar_post_blog', 'excluir_post_blog'], form: 'postar_rede_social', extraForms: ['publicar_post_blog'], admin: true, item: 'Publicar nas redes sociais' },
+        { id: 'Conectores de risco (Governed Executor)', titulo: 'Governed Executor & Monitoramento', detalhe: 'Kill Switch de governança, fila de aprovações, conectores de risco e monitoramento.', acoes: ['ge_kill_switch_status', 'ge_kill_switch_alterar', 'ge_aprovacoes_listar', 'ge_aprovacao_decidir', 'executar_conector_risco', 'monitoramento_status'], admin: true, item: 'Conectores de risco (Governed Executor)' }
+      ]
+    },
+    {
+      nome: 'Pessoas',
+      desc: 'Contas, admins, pré-cadastros, perfis secretos, pedidos de livros e comunicados',
+      hero: ['master_listar_contas', 'ver_precadastros'],
+      blocos: [
+        { id: 'Multiusuário', titulo: 'Contas & Administradores (Master)', detalhe: 'Listar contas, criar/promover/rebaixar/renovar/revogar/restaurar/excluir e certidões LGPD.', acoes: ['master_listar_contas', 'master_listar_admins', 'master_criar_admin', 'master_promover_admin', 'master_rebaixar_admin', 'master_renovar_admin', 'master_revogar_admin', 'master_restaurar_admin', 'master_excluir_conta', 'master_listar_certidoes', 'ver_perfis'], admin: true, item: 'Multiusuário' },
+        { id: 'Pré-cadastros', titulo: 'Pré-cadastros', detalhe: 'Aprovar, rejeitar, revogar ou restaurar solicitações de acesso.', acoes: ['ver_precadastros', 'aprovar_precadastro', 'rejeitar_precadastro', 'revogar_precadastro', 'restaurar_precadastro'], admin: true, item: 'Pré-cadastros' },
+        { id: 'Perfil secreto', titulo: 'Perfis Secretos (Master)', detalhe: 'Listar, ler e apagar perfis criados por comando de voz.', acoes: ['listar_perfis_secretos', 'ver_perfil_secreto', 'apagar_perfil_secreto'], admin: true, item: 'Perfil secreto' },
+        { id: 'Conectores das pessoas', titulo: 'Conectores & Pedidos de Livros', detalhe: 'Conectores conectados por usuário e respostas a pedidos de livros.', acoes: ['ver_conectores_todos', 'ver_pedidos_livros', 'responder_livro'], admin: true, item: 'Conectores das pessoas' },
+        { id: 'Mensagem pra todos', titulo: 'Comunicados & Acesso Direto', detalhe: 'Enviar recado global ou gerar token de acesso direto para lead.', form: 'enviar_mensagem_todos', extraForms: ['admin_criar_acesso_direto'], admin: true, item: 'Mensagem pra todos' }
+      ]
+    },
+    {
+      nome: 'Sistema',
+      desc: 'Diagnóstico, métricas, custos de API, feedback, mídia, notificações e auditoria',
+      hero: ['diagnostico_saude', 'ver_metricas', 'saldos_apis'],
+      blocos: [
+        { id: 'Diagnóstico', titulo: 'Diagnóstico & Métricas', detalhe: 'Saúde, configuração, conexão, conectores e métricas em tempo real.', acoes: ['diagnostico_saude', 'diagnostico_configuracao', 'diagnostico_conexao', 'diagnostico_conectores', 'ver_metricas'], admin: true, item: 'Diagnóstico' },
+        { id: 'Saldos de API', titulo: 'Saldos de API & Gastos Contínuos', detalhe: 'Créditos disponíveis nos provedores e histórico de gastos por período.', acoes: ['saldos_apis', 'historico_gastos', 'adicionar_credito_extra'], admin: true, item: 'Saldos de API' },
+        { id: 'Controle do Sistema', titulo: 'Controle do Sistema & Segurança', detalhe: 'Kill switch de emergência, modo live/teste, alertas e auditoria.', acoes: ['master_kill_switch_status', 'master_modo_status', 'ver_alertas_seguranca', 'ver_auditoria'], admin: true, item: 'Controle do Sistema' },
+        { id: 'Caixa de feedback', titulo: 'Feedback, Notificações & Logs', detalhe: 'Caixa de feedback, menções, mídias, localizações e painel de tarefas.', acoes: ['ver_feedback_admin', 'marcar_feedback_lido', 'ver_notificacoes', 'marcar_notificacao_lida', 'ver_mencoes', 'usuarios', 'ver_midias', 'ver_localizacoes', 'tarefas_painel'], form: 'criar_notificacao', admin: true, item: 'Caixa de feedback' }
+      ]
+    },
+    {
+      nome: 'Guias',
+      desc: 'Tutoriais interativos em vídeo e acervo em domínio público',
+      hero: ['guias_disponiveis'],
+      blocos: [
+        { id: 'Guias em vídeo', titulo: 'Guias em Vídeo', detalhe: 'Lista de guias liberados, verificação de acesso e reprodução.', acoes: ['guias_disponiveis', 'guia_verificar_acesso', 'play_listar'], item: 'Guias em vídeo' },
+        { id: 'Acervo em domínio público', titulo: 'Acervo & Biblioteca', detalhe: 'Obras em domínio público disponíveis para consulta.', acoes: ['acervo_listar', 'ver_biblioteca'], item: 'Acervo em domínio público' }
+      ]
+    },
+    {
+      nome: 'Polaris Security',
+      desc: 'Alertas de segurança, métricas de proteção e trilha de auditoria',
+      hero: ['ver_alertas_seguranca', 'ver_metricas'],
+      blocos: [
+        { id: 'Segurança-Alertas', titulo: 'Alertas & Auditoria', detalhe: 'Monitoramento de ameaças, kill switch e log de auditoria.', acoes: ['ver_alertas_seguranca', 'ver_metricas', 'ver_auditoria', 'master_kill_switch_status'], admin: true, abrirApp: true }
+      ]
+    },
+    {
+      nome: 'Central Master',
+      desc: 'Comando supremo do ecossistema — Kill Switch, contas, certidões LGPD e diagnóstico',
+      hero: ['master_kill_switch_status', 'master_modo_status', 'diagnostico_saude'],
+      blocos: [
+        { id: 'Master-Controle', titulo: 'Controle Master', detalhe: 'Kill switch global, modo de operação, contas e certidões.', acoes: ['master_kill_switch_status', 'master_modo_status', 'master_listar_contas', 'master_listar_certidoes', 'diagnostico_saude'], admin: true, abrirApp: true }
+      ]
+    }
+  ];
 
   var ROTULO = {
     nome: 'Nome', slug: 'Usuário', admin: 'Administrador', master: 'Master', meu_nome: 'Seu nome',
-    pode_escolher_modelo: 'Pode escolher o modelo', plano: 'Plano', usuario: 'Usuário', codigo: 'Seu código de indicação',
-    pontos: 'Pontos', indicacoes: 'Indicações', online: 'Online', ultima_atividade: 'Última atividade',
-    criado_em: 'Criado em', ts: 'Quando', quem: 'Quem', acao: 'Ação', detalhe: 'Detalhe', status: 'Situação',
-    valor: 'Valor', limite: 'Limite', provedor: 'Provedor', categoria: 'Categoria', titulo: 'Título', tipo: 'Tipo',
-    ano: 'Ano', pais: 'País', sinopse: 'Descrição', preco_brl: 'Preço (R$)', preco_usd: 'Preço (US$)', ativo: 'Ativo',
-    itens: 'Itens', catalogo: 'Catálogo', total: 'Total', nao_lidas: 'Não lidas', lida: 'Lida', ator_nome: 'Quem',
-    relacao: 'Relação', plataformas: 'Redes conectadas', modo: 'Modo', cidade: 'Cidade', temperatura: 'Temperatura',
-    sensacao: 'Sensação', umidade: 'Umidade', vento: 'Vento', pressao: 'Pressão', indice_uv: 'Índice UV',
-    qualidade_ar: 'Qualidade do ar', status_ia: 'Motor', tempo_agora: 'Agora', alertas_geoclimaticos: 'Alertas',
-    percentual: 'Uso', percentual_geral: 'Concluído', total_itens: 'Itens', total_concluidos: 'Concluídos',
-    dias: 'Dias', total_periodo_usd: 'Total do período (US$)', saldos: 'Saldos', anthropic: 'Anthropic',
-    openai: 'OpenAI', google: 'Google', elevenlabs: 'ElevenLabs', mercadopago: 'Mercado Pago', grupo: 'Área',
-    fonte: 'Fonte', alerta: 'Alerta', kpis: 'Indicadores', roadmap: 'Próximos passos', frente: 'Frente',
-    prioridade: 'Prioridade', mensal: 'Mensal', unico: 'Único', secoes: 'Seções', saldo_usd: 'Saldo (US$)',
-    saldo_brl: 'Saldo (R$)', balance_brl: 'Saldo (R$)', balance_plc: 'Saldo em PLC', history: 'Histórico',
-    cotacao_usd_brl: 'Cotação do dólar', aviso_percentual: 'Aviso de uso', gasto_hoje_usd: 'Gasto hoje (US$)',
-    limite_diario_usd: 'Limite diário (US$)', gasto_mes_usd: 'Gasto do mês (US$)', limite_mes_usd: 'Limite do mês (US$)',
-    percentual_usado: 'Uso do dia', percentual_usado_mes: 'Uso do mês', saldo_extra_usd: 'Saldo extra (US$)',
-    saldo_extra_brl: 'Saldo extra (R$)', gasto: 'Gasto', registros: 'Registros', resumo_tarefas: 'Resumo de tarefas',
-    tarefas_concluidas: 'Concluídas', tarefas_em_aberto: 'Em aberto', tempo_total_formatado: 'Tempo total', tempo_total_segundos: 'Tempo total (s)',
-    serie: 'Série', provedores_disponiveis: 'Provedores', pacotes: 'Pacotes', brl: 'R$', usd: 'US$'
-  };
-  var ROTULO_ACAO = {
-    master_kill_switch_status: { ativo: 'Parada de emergência ativa' },
-    master_modo_status: { modo: 'Modo de operação' }
-  };
-  var VALORES = {
-    master_modo_status: { modo: { live: 'Em operação' } },
-    master_kill_switch_status: { ativo: { 'true': 'Sim', 'false': 'Não' } }
-  };
-  var COLS = {
-    usuarios: { usuarios: ['nome', 'slug'] },
-    ver_quem_esta_online: { pessoas: ['nome', 'online', 'ultima_atividade'] },
-    mart_catalogo: { itens: ['nome', 'tipo', 'preco_brl', 'ativo'] },
-    play_catalogo: { catalogo: ['titulo', 'categoria', 'ano', 'pais'] },
-    ver_status_uso: { status: ['nome', 'plano', 'gasto_hoje', 'limite', 'percentual'] },
-    custos: { gastos: ['nome', 'valor', 'limite', 'provedor'] },
-    dashboard_executivo: { kpis: ['nome', 'grupo', 'valor', 'alerta'] },
-    ver_auditoria: { log: ['ts', 'quem', 'acao', 'detalhe'] },
-    notificacoes_sociais_listar: { notificacoes: ['ator_nome', 'tipo', 'criado_em', 'lida'] },
-    amigos_pessoas_disponiveis: { pessoas: ['nome', 'relacao'] },
-    ver_conectores_todos: { pessoas: ['nome', 'plataformas'] },
-    meu_saldo_extra: { pacotes: ['nome', 'brl', 'usd'] },
-    ver_dashboard_dados: { custos: ['item', 'categoria', 'mensal', 'unico'], roadmap: ['item', 'frente', 'status', 'prioridade'] },
-    monitoramento_status: { secoes: ['titulo', 'itens', 'percentual'] }
+    plano: 'Plano', usuario: 'Usuário', codigo: 'Código de indicação', pontos: 'Pontos',
+    indicacoes: 'Indicações', online: 'Online', ultima_atividade: 'Última atividade',
+    criado_em: 'Criado em', ts: 'Quando', quem: 'Quem', acao: 'Ação', detalhe: 'Detalhe',
+    status: 'Situação', valor: 'Valor', limite: 'Limite', provedor: 'Provedor', categoria: 'Categoria',
+    titulo: 'Título', tipo: 'Tipo', preco_brl: 'Preço (R$)', preco_usd: 'Preço (US$)', ativo: 'Ativo',
+    total: 'Total', nao_lidas: 'Não lidas', lida: 'Lida', ator_nome: 'Quem', relacao: 'Relação',
+    plataformas: 'Redes conectadas', modo: 'Modo', saldo_usd: 'Saldo (US$)', saldo_brl: 'Saldo (R$)',
+    balance_brl: 'Saldo (R$)', balance_plc: 'Saldo (PLC)', cotacao_usd_brl: 'Dólar (R$)',
+    gasto_hoje_usd: 'Gasto hoje (US$)', limite_diario_usd: 'Limite diário (US$)',
+    gasto_mes_usd: 'Gasto mês (US$)', limite_mes_usd: 'Limite mês (US$)',
+    percentual_usado: 'Uso hoje', percentual_usado_mes: 'Uso mês',
+    saldo_extra_usd: 'Saldo extra (US$)', saldo_extra_brl: 'Saldo extra (R$)',
+    tempo_total_formatado: 'Tempo total', brl: 'R$', usd: 'US$'
   };
   var OCULTAR = /(^_|_url$|^url|^avatar|cursor$|^eu$|^id$|_id$|^token|^hash|^metodologia|^recursos$|^planos_disponiveis$|^provedores_disponiveis$|^fundo_infra$|^fontes_status$|^address$|^email$|^chave_pix$|^user_slug$|^usuario_id$|^ok$)/;
-  var ROTULO_STATUS = { ok: 'Validada', form: 'Ação real', sem_api: 'Abre a tela atual', em_validacao: 'Espaço reservado', bloqueada: 'Em homologação', demo: 'Demonstração' };
   var DATA_ISO = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2})?/;
 
   function el(tag, cls, txt) {
@@ -66,44 +432,44 @@
     return e;
   }
   function token() { try { return localStorage.getItem('polaris_access_token') || ''; } catch (e) { return ''; } }
+  function toast(msg) {
+    var old = document.querySelector('.pt-toast');
+    if (old) old.remove();
+    var t = el('div', 'pt-toast', msg);
+    document.body.appendChild(t);
+    setTimeout(function () { if (t.parentNode) t.remove(); }, 2800);
+  }
   function chamar(acao, extra) {
     var corpo = Object.assign({ acao: acao }, extra || {});
-    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Polaris-Token': token() }, body: JSON.stringify(corpo) })
-      .then(function (r) {
-        return r.text().then(function (t) {
-          var j;
-          try { j = JSON.parse(t); } catch (e) { j = { ok: false, error: 'O servidor respondeu de forma inesperada (HTTP ' + r.status + ').' }; }
-          if (!j || typeof j !== 'object' || Array.isArray(j)) j = { ok: false, error: 'Resposta inesperada do servidor.' };
-          return j;
-        });
-      })
-      .catch(function () { return { ok: false, error: 'Sem conexão com o servidor agora. Tente de novo em instantes.' }; });
+    return fetch(API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Polaris-Token': token() },
+      body: JSON.stringify(corpo)
+    }).then(function (r) {
+      return r.text().then(function (txt) {
+        var j;
+        try { j = JSON.parse(txt); } catch (e) { j = { ok: false, error: 'Resposta inesperada (HTTP ' + r.status + ').' }; }
+        if (!j || typeof j !== 'object' || Array.isArray(j)) j = { ok: false, error: 'Formato inválido.' };
+        return j;
+      });
+    }).catch(function () { return { ok: false, error: 'Sem conexão com o servidor agora.' }; });
   }
-  function rotulo(chave, acao) {
-    if (ROTULO_ACAO[acao] && ROTULO_ACAO[acao][chave]) return ROTULO_ACAO[acao][chave];
-    if (ROTULO[chave] !== undefined) return ROTULO[chave];
-    var s = chave.replace(/_/g, ' ');
+  function rotulo(chave) {
+    if (ROTULO[chave]) return ROTULO[chave];
+    var s = String(chave).replace(/_/g, ' ');
     return s.charAt(0).toUpperCase() + s.slice(1);
   }
-  function formatar(chave, v, acao, linha) {
-    if (v === null || v === undefined || v === '') {
-      if (linha && linha.status) return String(linha.status).replace(/_/g, ' ');
-      return '—';
-    }
-    if (VALORES[acao] && VALORES[acao][chave] && VALORES[acao][chave][String(v)] !== undefined) return VALORES[acao][chave][String(v)];
+  function tituloAcao(acao) {
+    return String(acao).replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+  }
+  function fmtVal(chave, v) {
+    if (v === null || v === undefined || v === '') return '—';
     if (typeof v === 'boolean') return v ? 'Sim' : 'Não';
-    if (Array.isArray(v)) return String(v.length);
-    if (typeof v === 'object') return '—';
-    if (chave === 'cotacao_usd_brl' && typeof v === 'number') return 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    if (typeof v === 'number' && v > 1e9 && /(_em$|^ts$|ultima|atividade|quando|data)/i.test(chave)) {
-      var dt = new Date(v > 1e12 ? v : v * 1000);
-      if (!isNaN(dt.getTime())) return dt.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
-    }
     if (typeof v === 'number') {
-      if (/brl/i.test(chave)) return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-      if (/usd/i.test(chave)) return 'US$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      if (/percent/i.test(chave)) return v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%';
-      return v.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+      if (/brl|valor_brl|preco_brl/i.test(chave)) return 'R$ ' + v.toFixed(2).replace('.', ',');
+      if (/usd|gasto|limite/i.test(chave)) return 'US$ ' + v.toFixed(2);
+      if (/percentual/i.test(chave)) return (v <= 1 && v > 0 ? Math.round(v * 100) : Math.round(v)) + '%';
+      return v.toLocaleString('pt-BR');
     }
     var s = String(v);
     if (DATA_ISO.test(s)) {
@@ -112,180 +478,115 @@
     }
     return s;
   }
-  function colunasAuto(linha) {
-    return Object.keys(linha).filter(function (k) {
-      return !OCULTAR.test(k) && (linha[k] === null || typeof linha[k] !== 'object');
-    }).slice(0, 4);
-  }
-  function tabela(linhas, cols, acao) {
-    var wrap = el('div', 'pt-tabela-wrap');
-    var t = el('table', 'pt-tabela');
-    var cab = el('tr');
-    cols.forEach(function (c) { cab.appendChild(el('th', null, rotulo(c, acao))); });
-    t.appendChild(el('thead')).appendChild(cab);
-    var corpo = el('tbody');
-    linhas.forEach(function (linha) {
-      var tr = el('tr');
-      cols.forEach(function (c) { tr.appendChild(el('td', null, formatar(c, linha[c], acao, linha))); });
-      corpo.appendChild(tr);
+  function renderLista(arr) {
+    if (!arr.length) return el('p', 'pt-vazio', 'Nenhum registro encontrado.');
+    var wrap = el('div', 'pt-feed');
+    arr.slice(0, 12).forEach(function (item) {
+      if (item && typeof item === 'object') {
+        var keys = Object.keys(item).filter(function (k) { return !OCULTAR.test(k); });
+        var titleKey = keys.filter(function (k) { return /nome|titulo|quem|ator_nome|acao|usuario|plano/i.test(k); })[0] || keys[0];
+        var rightKey = keys.filter(function (k) { return /valor|preco|saldo|brl|usd|pontos|online|status|criado_em|ts/i.test(k) && k !== titleKey; })[0];
+        var subKeys = keys.filter(function (k) { return k !== titleKey && k !== rightKey; }).slice(0, 3);
+        var card = el('div', 'pt-feed-item');
+        var main = el('div', 'pt-feed-main');
+        main.appendChild(el('div', 'pt-feed-title', fmtVal(titleKey, item[titleKey])));
+        if (subKeys.length) {
+          var subTxt = subKeys.map(function (k) { return rotulo(k) + ': ' + fmtVal(k, item[k]); }).join(' · ');
+          main.appendChild(el('div', 'pt-feed-sub', subTxt));
+        }
+        card.appendChild(main);
+        if (rightKey) card.appendChild(el('div', 'pt-feed-right', fmtVal(rightKey, item[rightKey])));
+        wrap.appendChild(card);
+      } else {
+        var row = el('div', 'pt-feed-item');
+        row.appendChild(el('div', 'pt-feed-title', String(item)));
+        wrap.appendChild(row);
+      }
     });
-    t.appendChild(corpo);
-    wrap.appendChild(t);
+    if (arr.length > 12) wrap.appendChild(el('p', 'pt-mais', 'Mostrando 12 de ' + arr.length + ' itens.'));
     return wrap;
   }
-  function renderResposta(acao, corpo) {
-    var caixa = el('div', 'pt-res');
-    if (!corpo || corpo.ok === false || corpo.error || corpo.erro) {
-      caixa.appendChild(el('p', 'pt-erro', (corpo && (corpo.error || corpo.erro)) || 'Não foi possível carregar agora.'));
-      return caixa;
-    }
-    var escalares = [];
-    Object.keys(corpo).forEach(function (k) {
-      if (OCULTAR.test(k)) return;
-      var v = corpo[k];
-      if (Array.isArray(v)) {
-        caixa.appendChild(el('h4', 'pt-sub', rotulo(k, acao) + (v.length ? ' · ' + v.length : '')));
-        if (!v.length) { caixa.appendChild(el('p', 'pt-vazio', 'Nada por aqui ainda.')); return; }
-        if (typeof v[0] !== 'object' || v[0] === null) { caixa.appendChild(el('p', 'pt-lista', v.slice(0, 12).join(' · '))); return; }
-        var cols = (COLS[acao] && COLS[acao][k]) || colunasAuto(v[0]);
-        caixa.appendChild(tabela(v.slice(0, 12), cols, acao));
-        if (v.length > 12) caixa.appendChild(el('p', 'pt-mais', 'Mostrando 12 de ' + v.length + '.'));
-        return;
-      }
-      if (v && typeof v === 'object') {
-        Object.keys(v).forEach(function (x) { if (!OCULTAR.test(x) && (v[x] === null || typeof v[x] !== 'object')) escalares.push([x, v[x]]); });
-        return;
-      }
-      escalares.push([k, v]);
+  function renderResposta(acao, j) {
+    if (!j || j.ok === false) return el('p', 'pt-erro', (j && (j.error || j.erro || j.mensagem)) || 'Não foi possível concluir a ação.');
+    var box = el('div', 'pt-resultados');
+    var keys = Object.keys(j).filter(function (k) { return !OCULTAR.test(k); });
+    var scalars = [], lists = [];
+    keys.forEach(function (k) {
+      if (Array.isArray(j[k])) lists.push(k);
+      else if (j[k] && typeof j[k] === 'object') {
+        Object.keys(j[k]).forEach(function (sk) {
+          if (!OCULTAR.test(sk) && typeof j[k][sk] !== 'object') scalars.push([k + '_' + sk, rotulo(sk), j[k][sk]]);
+        });
+      } else scalars.push([k, rotulo(k), j[k]]);
     });
-    if (escalares.length) {
-      var lista = el('dl', 'pt-dl');
-      escalares.forEach(function (par) {
-        lista.appendChild(el('dt', null, rotulo(par[0], acao)));
-        lista.appendChild(el('dd', null, formatar(par[0], par[1], acao, null)));
+    if (scalars.length) {
+      var dl = el('dl', 'pt-dl');
+      scalars.slice(0, 12).forEach(function (pair) {
+        dl.appendChild(el('dt', null, pair[1]));
+        dl.appendChild(el('dd', null, fmtVal(pair[0], pair[2])));
       });
-      caixa.appendChild(lista);
+      box.appendChild(dl);
     }
-    if (!caixa.childNodes.length) caixa.appendChild(el('p', 'pt-vazio', 'Nada por aqui ainda.'));
-    return caixa;
+    lists.forEach(function (k) {
+      box.appendChild(el('p', 'pt-sub', rotulo(k) + ' (' + j[k].length + ')'));
+      box.appendChild(renderLista(j[k]));
+    });
+    if (!scalars.length && !lists.length) box.appendChild(el('p', 'pt-msg pt-msg-ok', j.mensagem || 'Ação concluída com sucesso.'));
+    return box;
   }
 
-  function montarTransferencia(area, card) {
-    var form = el('div', 'pt-form');
-    var campoDest = el('input'); campoDest.type = 'text'; campoDest.placeholder = 'Usuário de quem vai receber';
-    campoDest.setAttribute('aria-label', 'Usuário de destino'); campoDest.autocomplete = 'off';
-    var campoValor = el('input'); campoValor.type = 'text'; campoValor.inputMode = 'decimal'; campoValor.placeholder = 'Valor em PLC, ex.: 5,00';
-    campoValor.setAttribute('aria-label', 'Valor em PLC'); campoValor.autocomplete = 'off';
-    var rotDest = el('label', 'pt-campo', 'Para'); rotDest.appendChild(campoDest);
-    var rotValor = el('label', 'pt-campo', 'Valor (PLC)'); rotValor.appendChild(campoValor);
-    var resumo = el('p', 'pt-resumo'); resumo.hidden = true;
-    var msg = el('p', 'pt-msg'); msg.setAttribute('aria-live', 'polite');
-    var revisar = el('button', 'pt-btn', 'Revisar envio'); revisar.type = 'button';
-    var voltar = el('button', 'pt-btn pt-btn-sec', 'Voltar'); voltar.type = 'button'; voltar.hidden = true;
-    var confirmar = el('button', 'pt-btn', 'Confirmar envio'); confirmar.type = 'button'; confirmar.hidden = true;
-    var estado = { revisao: null };
-    function travar(on) { campoDest.disabled = on; campoValor.disabled = on; }
-    function voltarAoFormulario() {
-      estado.revisao = null; resumo.hidden = true; travar(false);
-      revisar.hidden = false; voltar.hidden = true; confirmar.hidden = true;
-    }
-    revisar.addEventListener('click', function () {
-      var dest = campoDest.value.trim();
-      var v = parseFloat(String(campoValor.value).replace(',', '.'));
-      msg.className = 'pt-msg'; msg.textContent = '';
-      if (!dest) { msg.textContent = 'Informe o usuário que vai receber.'; return; }
-      if (isNaN(v) || v <= 0) { msg.textContent = 'Informe um valor em PLC maior que zero.'; return; }
-      estado.revisao = { destino: dest, valor: v };
-      resumo.textContent = 'Você vai enviar ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' PLC para ' + dest + '. Confira antes de confirmar.';
-      resumo.hidden = false; travar(true);
-      revisar.hidden = true; voltar.hidden = false; confirmar.hidden = false;
+  function montarForm(formKey, onDone) {
+    var spec = FORMS[formKey];
+    if (!spec) return null;
+    var f = el('form', 'pt-form');
+    var inputs = {};
+    spec.campos.forEach(function (c) {
+      var lbl = el('label', 'pt-campo', c.lbl);
+      var inp = c.tipo === 'textarea' ? document.createElement('textarea') : document.createElement('input');
+      if (c.tipo && c.tipo !== 'textarea') inp.type = c.tipo;
+      if (c.step) inp.step = c.step;
+      if (c.ph) inp.placeholder = c.ph;
+      if (c.val) inp.value = c.val;
+      if (c.req) inp.required = true;
+      lbl.appendChild(inp);
+      f.appendChild(lbl);
+      inputs[c.k] = inp;
     });
-    voltar.addEventListener('click', function () { msg.textContent = ''; voltarAoFormulario(); });
-    confirmar.addEventListener('click', function () {
-      if (!estado.revisao || confirmar.disabled) return;
-      var envio = estado.revisao;
-      confirmar.disabled = true; voltar.disabled = true; confirmar.textContent = 'Enviando…';
-      chamar('transferir', { destinatario: envio.destino, valor: envio.valor }).then(function (corpo) {
-        confirmar.disabled = false; voltar.disabled = false; confirmar.textContent = 'Confirmar envio';
-        if (corpo && corpo.ok) {
-          campoDest.value = ''; campoValor.value = '';
+    var msg = el('p', 'pt-msg');
+    var btn = el('button', 'pt-btn', spec.btn || 'Enviar');
+    btn.type = 'submit';
+    f.appendChild(btn);
+    f.appendChild(msg);
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (spec.confirmar && !window.confirm('Confirmar "' + spec.titulo + '"?')) return;
+      var payload = {};
+      Object.keys(inputs).forEach(function (k) {
+        var v = inputs[k].value.trim();
+        if (v !== '') payload[k] = inputs[k].type === 'number' ? Number(v) : v;
+      });
+      btn.disabled = true; btn.textContent = 'Enviando…'; msg.textContent = ''; msg.className = 'pt-msg';
+      chamar(formKey, payload).then(function (j) {
+        btn.disabled = false; btn.textContent = spec.btn || 'Enviar';
+        if (j && j.ok !== false) {
           msg.className = 'pt-msg pt-msg-ok';
-          msg.textContent = 'Enviado: ' + envio.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' PLC para ' + envio.destino + '. Seu saldo foi atualizado.';
-          voltarAoFormulario();
-          var atualizar = document.querySelector('[data-bloco="' + card.nome + '-visao"] .pt-btn');
-          if (atualizar) atualizar.click();
+          msg.textContent = j.mensagem || 'Concluído com sucesso!';
+          toast(spec.titulo + ' concluído');
+          if (onDone) onDone(formKey, j);
         } else {
           msg.className = 'pt-msg pt-msg-erro';
-          msg.textContent = (corpo && (corpo.erro || corpo.error)) || 'Não foi possível concluir o envio.';
-          voltarAoFormulario();
+          msg.textContent = (j && (j.error || j.erro || j.mensagem)) || 'Erro ao executar.';
         }
       });
     });
-    var acoes = el('div', 'pt-form-acoes');
-    acoes.appendChild(revisar); acoes.appendChild(voltar); acoes.appendChild(confirmar);
-    form.appendChild(rotDest); form.appendChild(rotValor); form.appendChild(acoes); form.appendChild(resumo); form.appendChild(msg);
-    area.appendChild(form);
+    return f;
   }
 
-  function montarBloco(card, b) {
-    var sec = el('section', 'pt-bloco pt-st-' + b.status);
-    sec.setAttribute('data-bloco', b.id);
-    var topo = el('header', 'pt-bloco-topo');
-    topo.appendChild(el('h3', null, b.titulo));
-    topo.appendChild(el('span', 'pt-chip pt-chip-' + b.status, ROTULO_STATUS[b.status] || b.status));
-    sec.appendChild(topo);
-    var repetido = b.id.slice(-6) === '-visao' && b.detalhe === card.desc;
-    if (b.detalhe && !repetido) sec.appendChild(el('p', 'pt-detalhe', b.detalhe));
-    var area = el('div', 'pt-area');
-    sec.appendChild(area);
-
-    if (b.status === 'ok' || b.status === 'demo') {
-      if (b.status === 'demo') area.appendChild(el('p', 'pt-aviso', 'Dados de demonstração: o sensor real ainda não está conectado. Não use estes números para decidir.'));
-      var res = el('div', 'pt-resultados');
-      var btn = el('button', 'pt-btn', 'Carregar'); btn.type = 'button';
-      btn.addEventListener('click', function () {
-        btn.disabled = true; btn.textContent = 'Carregando…';
-        res.innerHTML = '';
-        var faltam = b.acoes.length;
-        b.acoes.forEach(function (acao) {
-          chamar(acao).then(function (corpo) {
-            var bloco = el('div', 'pt-acao-res');
-            bloco.appendChild(el('code', 'pt-acao-id', 'ação: ' + acao));
-            bloco.appendChild(renderResposta(acao, corpo));
-            res.appendChild(bloco);
-            faltam -= 1;
-            if (faltam === 0) { btn.disabled = false; btn.textContent = 'Atualizar'; }
-          });
-        });
-      });
-      area.appendChild(btn);
-      area.appendChild(res);
-    } else if (b.status === 'form') {
-      montarTransferencia(area, card);
-    } else if (b.status === 'sem_api') {
-      var abrir = el('button', 'pt-btn pt-btn-sec', 'Abrir tela'); abrir.type = 'button';
-      abrir.addEventListener('click', function () {
-        if (b.abrir) window.open(urlAbrir(b.abrir), '_blank', 'noopener');
-        else abrirTelaAtual(b.grupo, b.item);
-      });
-      area.appendChild(abrir);
-    } else if (b.status === 'em_validacao') {
-      area.appendChild(el('p', 'pt-espaco', b.motivo || 'Espaço reservado. Esta tela ainda não foi validada e entra aqui sem mudar o layout.'));
-    } else if (b.status === 'bloqueada') {
-      area.appendChild(el('p', 'pt-espaco', 'Depende de decisão antes de entrar no ar. Não está disponível agora.'));
-    }
-    return sec;
-  }
-
-  // Link direto para a tela ou o serviço do cartão: troca {token} e {api} pelos valores da sessão
   function urlAbrir(modelo) {
     var api = new URL('api/polaris.php', window.location.href).href;
     var url = modelo.replace('{token}', encodeURIComponent(token())).replace('{api}', encodeURIComponent(api));
     return new URL(url, window.location.href).href;
   }
-
-  // Abre o item do menu antigo do 3.0 pelo mesmo caminho do portal: acha o texto do item fora deste cartão
-  // e clica no botão da mesma linha. Tenta de novo enquanto o menu é desenhado.
   function clicarItemDoMenu(item) {
     var alvo = null;
     [].some.call(document.querySelectorAll('body div'), function (d) {
@@ -299,7 +600,6 @@
     if (alvo) { alvo.click(); return true; }
     return false;
   }
-
   function abrirTelaAtual(grupo, item) {
     fechar();
     var menu = document.querySelector('[aria-label="Abrir menu"]');
@@ -315,6 +615,135 @@
     }, 320);
   }
 
+  function montarBloco(mod, b) {
+    var sec = el('section', 'pt-bloco');
+    sec.setAttribute('data-bloco-id', b.id);
+    sec.setAttribute('data-busca', (b.titulo + ' ' + (b.detalhe || '') + ' ' + (b.acoes || []).join(' ')).toLowerCase());
+
+    var topo = el('div', 'pt-bloco-topo');
+    topo.appendChild(el('h3', null, b.titulo));
+    if (b.admin) topo.appendChild(el('span', 'pt-badge pt-badge-admin', 'Admin'));
+    else if (b.abrir || b.abrirApp) topo.appendChild(el('span', 'pt-badge', 'Ao vivo'));
+    sec.appendChild(topo);
+    if (b.detalhe) sec.appendChild(el('p', 'pt-detalhe', b.detalhe));
+
+    var area = el('div', 'pt-area');
+    var res = el('div', 'pt-resultados');
+    var bar = el('div', 'pt-acoes-bar');
+
+    if (b.abrir) {
+      var bExt = el('button', 'pt-btn', 'Abrir ' + b.titulo + ' ↗');
+      bExt.type = 'button';
+      bExt.addEventListener('click', function () { window.open(urlAbrir(b.abrir), '_blank', 'noopener'); });
+      bar.appendChild(bExt);
+    }
+    if (b.abrirApp) {
+      var bApp = el('button', 'pt-btn pt-btn-sec', 'Abrir tela no App');
+      bApp.type = 'button';
+      bApp.addEventListener('click', function () { abrirTelaAtual(mod.nome, b.item || null); });
+      bar.appendChild(bApp);
+    }
+    if (b.acoes && b.acoes.length) {
+      var bLoad = el('button', 'pt-btn', 'Carregar dados');
+      bLoad.type = 'button';
+      bLoad.addEventListener('click', function () {
+        bLoad.disabled = true; bLoad.textContent = 'Carregando…';
+        res.innerHTML = '';
+        res.appendChild(el('div', 'pt-skel'));
+        chamar(b.acoes[0]).then(function (j) {
+          res.innerHTML = '';
+          var wrap = el('div', 'pt-acao-res');
+          wrap.appendChild(el('span', 'pt-acao-titulo', tituloAcao(b.acoes[0])));
+          wrap.appendChild(renderResposta(b.acoes[0], j));
+          res.appendChild(wrap);
+          bLoad.disabled = false; bLoad.textContent = 'Atualizar';
+        });
+      });
+      bar.appendChild(bLoad);
+
+      b.acoes.slice(1).forEach(function (acao) {
+        var chipBtn = el('button', 'pt-btn pt-btn-sec pt-btn-sm', tituloAcao(acao));
+        chipBtn.type = 'button';
+        chipBtn.addEventListener('click', function () {
+          chipBtn.disabled = true;
+          var old = chipBtn.textContent; chipBtn.textContent = '…';
+          chamar(acao).then(function (j) {
+            chipBtn.disabled = false; chipBtn.textContent = old;
+            var wrap = el('div', 'pt-acao-res');
+            wrap.appendChild(el('span', 'pt-acao-titulo', tituloAcao(acao)));
+            wrap.appendChild(renderResposta(acao, j));
+            res.insertBefore(wrap, res.firstChild);
+          });
+        });
+        bar.appendChild(chipBtn);
+      });
+    }
+    if (bar.children.length) area.appendChild(bar);
+
+    var formsList = [];
+    if (b.form) formsList.push(b.form);
+    if (b.extraForms) b.extraForms.forEach(function (ef) { formsList.push(ef); });
+    formsList.forEach(function (fk) {
+      var fEl = montarForm(fk, function (acao, j) {
+        var wrap = el('div', 'pt-acao-res');
+        wrap.appendChild(el('span', 'pt-acao-titulo', tituloAcao(acao)));
+        wrap.appendChild(renderResposta(acao, j));
+        res.insertBefore(wrap, res.firstChild);
+      });
+      if (fEl) area.appendChild(fEl);
+    });
+
+    area.appendChild(res);
+    sec.appendChild(area);
+    return sec;
+  }
+
+  function montarHero(mod, container) {
+    if (!mod.hero || !mod.hero.length) return;
+    var hero = el('section', 'pt-hero');
+    var top = el('div', 'pt-hero-top');
+    top.appendChild(el('h3', 'pt-hero-title', 'Resumo ao vivo · ' + mod.nome));
+    var btnSync = el('button', 'pt-btn pt-btn-sec pt-btn-sm', 'Atualizar resumo');
+    btnSync.type = 'button';
+    top.appendChild(btnSync);
+    hero.appendChild(top);
+    var kpis = el('div', 'pt-hero-kpis');
+    hero.appendChild(kpis);
+    container.appendChild(hero);
+
+    function carregarHero() {
+      kpis.innerHTML = '';
+      for (var i = 0; i < 3; i++) kpis.appendChild(el('div', 'pt-skel'));
+      Promise.all(mod.hero.map(function (a) { return chamar(a).then(function (j) { return [a, j]; }); })).then(function (pairs) {
+        kpis.innerHTML = '';
+        var count = 0;
+        pairs.forEach(function (p) {
+          var j = p[1];
+          if (!j || j.ok === false) return;
+          Object.keys(j).forEach(function (k) {
+            if (count >= 6 || OCULTAR.test(k)) return;
+            if (Array.isArray(j[k])) {
+              var card = el('div', 'pt-kpi');
+              card.appendChild(el('span', 'pt-kpi-lbl', rotulo(k)));
+              card.appendChild(el('span', 'pt-kpi-val', String(j[k].length)));
+              kpis.appendChild(card);
+              count++;
+            } else if (typeof j[k] !== 'object') {
+              var card2 = el('div', 'pt-kpi');
+              card2.appendChild(el('span', 'pt-kpi-lbl', rotulo(k)));
+              card2.appendChild(el('span', 'pt-kpi-val', fmtVal(k, j[k])));
+              kpis.appendChild(card2);
+              count++;
+            }
+          });
+        });
+        if (!count) kpis.appendChild(el('p', 'pt-vazio', 'Conecte-se ou clique em "Carregar dados" nos cartões abaixo.'));
+      });
+    }
+    btnSync.addEventListener('click', carregarHero);
+    carregarHero();
+  }
+
   var tela = null;
   function garantirTela() {
     if (tela) return tela;
@@ -326,45 +755,108 @@
     return tela;
   }
   function fechar() { if (tela) tela.hidden = true; }
-  function achar(nome) { return CARTOES.filter(function (c) { return c.nome === nome; })[0] || null; }
+  function achar(nome) { return MODULOS.filter(function (c) { return c.nome === nome; })[0] || null; }
+
   function abrir(nome, item) {
-    var card = achar(nome);
-    if (!card) return false;
+    var mod = achar(nome);
+    if (!mod) return false;
     var t = garantirTela();
     t.innerHTML = '';
-    var topo = el('div', 'pt-topo');
-    var voltar = el('button', 'pt-voltar', '← Voltar ao portal'); voltar.type = 'button';
+    t.style.setProperty('--pt-cor', COR_MODULO[mod.nome] || '#67d4ec');
+
+    /* Sticky Topbar */
+    var topbar = el('header', 'pt-topbar');
+    var topIn = el('div', 'pt-topbar-in');
+    var voltar = el('button', 'pt-voltar', '← Portal');
+    voltar.type = 'button';
     voltar.addEventListener('click', fechar);
-    topo.appendChild(voltar);
-    topo.appendChild(el('p', 'pt-kicker', 'Polaris · módulo'));
-    topo.appendChild(el('h2', 'pt-titulo', card.nome));
-    if (card.desc) topo.appendChild(el('p', 'pt-desc', card.desc));
-    var contagem = {};
-    card.blocos.forEach(function (b) { contagem[b.status] = (contagem[b.status] || 0) + 1; });
-    var resumo = el('div', 'pt-resumo-status');
-    Object.keys(ROTULO_STATUS).forEach(function (s) {
-      if (contagem[s]) resumo.appendChild(el('span', 'pt-chip pt-chip-' + s, contagem[s] + ' · ' + ROTULO_STATUS[s]));
-    });
-    topo.appendChild(resumo);
-    t.appendChild(topo);
+    var busca = document.createElement('input');
+    busca.type = 'search';
+    busca.className = 'pt-busca';
+    busca.placeholder = 'Filtrar funções em ' + mod.nome + '…';
+    var btnApp = el('button', 'pt-app-btn', 'Abrir no App');
+    btnApp.type = 'button';
+    btnApp.addEventListener('click', function () { abrirTelaAtual(mod.nome, item || null); });
+    topIn.appendChild(voltar);
+    topIn.appendChild(busca);
+    topIn.appendChild(btnApp);
+    topbar.appendChild(topIn);
+    t.appendChild(topbar);
+
+    /* Main Container */
+    var wrap = el('div', 'pt-wrap');
+    var topo = el('div', 'pt-topo');
+    var kRow = el('div', 'pt-kicker-row');
+    kRow.appendChild(el('span', 'pt-dot'));
+    kRow.appendChild(el('p', 'pt-kicker', 'Polaris · ' + mod.nome));
+    topo.appendChild(kRow);
+    topo.appendChild(el('h2', 'pt-titulo', mod.nome));
+    if (mod.desc) topo.appendChild(el('p', 'pt-desc', mod.desc));
+    wrap.appendChild(topo);
+
+    /* Horizontal Tabs */
+    var tabs = el('nav', 'pt-tabs');
+    var ativoTab = item || 'Tudo';
+    var allTabs = ['Tudo'].concat(mod.blocos.map(function (b) { return b.id; }));
+    var tabEls = {};
+
+    /* Hero KPI */
+    montarHero(mod, wrap);
+
+    /* Bento Grid */
     var grade = el('div', 'pt-grade');
-    card.blocos.forEach(function (b) { grade.appendChild(montarBloco(card, b)); });
-    t.appendChild(grade);
+    var blocoEls = [];
+    mod.blocos.forEach(function (b) {
+      var be = montarBloco(mod, b);
+      blocoEls.push({ spec: b, el: be });
+      grade.appendChild(be);
+    });
+
+    function aplicarFiltro() {
+      var q = busca.value.trim().toLowerCase();
+      blocoEls.forEach(function (o) {
+        var matchTab = ativoTab === 'Tudo' || o.spec.id === ativoTab || o.spec.item === ativoTab;
+        var matchQ = !q || (o.el.getAttribute('data-busca') || '').indexOf(q) !== -1;
+        o.el.hidden = !(matchTab && matchQ);
+      });
+    }
+
+    allTabs.forEach(function (tid) {
+      var lbl = tid === 'Tudo' ? 'Tudo (' + mod.blocos.length + ')' : (mod.blocos.filter(function (b) { return b.id === tid; })[0] || {}).titulo || tid;
+      var tb = el('button', 'pt-tab' + (tid === ativoTab ? ' is-active' : ''), lbl);
+      tb.type = 'button';
+      tb.addEventListener('click', function () {
+        ativoTab = tid;
+        Object.keys(tabEls).forEach(function (k) { tabEls[k].classList.toggle('is-active', k === ativoTab); });
+        aplicarFiltro();
+      });
+      tabEls[tid] = tb;
+      tabs.appendChild(tb);
+    });
+    if (item && !tabEls[item]) {
+      ativoTab = 'Tudo';
+      if (tabEls['Tudo']) tabEls['Tudo'].classList.add('is-active');
+    }
+    wrap.insertBefore(tabs, wrap.children[1]);
+    wrap.appendChild(grade);
+    t.appendChild(wrap);
+
+    busca.addEventListener('input', aplicarFiltro);
+    aplicarFiltro();
+
     t.hidden = false;
     t.scrollTop = 0;
     voltar.focus();
-    if (item) {
-      var alvo = t.querySelector('[data-bloco="' + card.nome + ' › ' + item + '"]');
-      if (alvo && alvo.scrollIntoView) alvo.scrollIntoView({ block: 'start' });
-    }
     return true;
   }
+
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && tela && !tela.hidden) fechar(); });
 
   window.PolarisTelas = {
     tem: function (nome) { return !!achar(nome); },
     abrir: abrir,
     fechar: fechar,
-    cartoes: function () { return CARTOES.map(function (c) { return c.nome; }); }
+    cartoes: function () { return MODULOS.map(function (c) { return c.nome; }); },
+    versao: '2.0-full'
   };
 })();
