@@ -126,6 +126,8 @@
     if (m.travado) { aviso('Este módulo não está disponível para contas de criança.'); return; }
     if (m.tipo === 'url') { location.href = m.url; return; }
     var grupo = m.tipo === 'item' ? m.grupo : m.nome;
+    // Telas novas do portal: se o cartão já tem a sua tela, abre a tela nova (polaris-telas.js).
+    if (window.PolarisTelas && window.PolarisTelas.tem(grupo)) { window.PolarisTelas.abrir(grupo, m.tipo === 'item' ? m.item : null); return; }
     var b = null; botoesGrupo().some(function (x) { if (x.nome === grupo) { b = x.botao; return true; } return false; });
     if (!b) { aviso('Este módulo não está disponível agora.'); return; }
     fechar(true);
