@@ -1,0 +1,979 @@
+{
+ "schema_version": 1,
+ "gerado_em": "2026-11-13",
+ "conteudo": "capitais-culturais.js e religiao-capitais.js (cultura, religiao e fotos de capitais e lugares)",
+ "fontes": {
+  "cultura": "Wikipedia em ingles (texto com atribuicao), traduzido para pt por revisao propria",
+  "fotos": "Wikimedia Commons: licenca e autor lidos do arquivo (extmetadata); so CC0, dominio publico, CC BY e CC BY-SA",
+  "religiao_capitais": "CIA World Factbook e artigos da Wikipedia em ingles, citados por capital; 157 marcadores sem dado",
+  "religiao_municipios_BR": "IBGE, Censo 2010, tabela 2103 (SIDRA), classificacao 133",
+  "coordenadas": "GeoNames (assets/cidades.js) e Wikipedia em ingles (coordenada primaria de cada artigo)"
+ },
+ "contagens": {
+  "capitais": 241,
+  "fotos_aceitas": 431,
+  "fotos_excluidas": 77,
+  "fotos_para_revisao": 90,
+  "licencas_das_fotos": {
+   "CC BY-SA 4.0": 156,
+   "CC BY-SA 3.0": 87,
+   "CC BY 2.0": 43,
+   "CC BY-SA 2.0": 35,
+   "CC BY 4.0": 35,
+   "Public domain": 28,
+   "CC0": 22,
+   "CC BY 3.0": 17,
+   "CC BY 2.5": 5,
+   "CC BY-SA 2.5": 2,
+   "CC BY-SA 3.0 nl": 1
+  },
+  "link_de_licenca": {
+   "licenca_url": 403,
+   "pagina_commons": 28
+  }
+ },
+ "arquivos": {
+  "capitais-culturais.js": {
+   "sha256": "110ed6f144058e84dc5ab6ef04af576424cc7ce1081b2799a7f823fbc7c3cb38",
+   "bytes": 680506
+  },
+  "religiao-capitais.js": {
+   "sha256": "ca0457b817e35d509972281e6a9669d4e45d9b68d9d2d37fc5e5aaf4d184bc6f",
+   "bytes": 33581
+  }
+ },
+ "fotos_excluidas": [
+  {
+   "lugar": "Bioko",
+   "arquivo": "Bioko.png",
+   "motivo": "sem licenca_url, autor"
+  },
+  {
+   "lugar": "Castries",
+   "arquivo": "View_of_Castries_Saint_Lucia_Day248bdriveb.jpg",
+   "motivo": "sem autor"
+  },
+  {
+   "lugar": "Devon House",
+   "arquivo": "Devonhouse.jpg",
+   "motivo": "sem autor"
+  },
+  {
+   "lugar": "Kingstown",
+   "arquivo": "Kingstown.jpg",
+   "motivo": "sem autor"
+  },
+  {
+   "lugar": "Kokoda Track",
+   "arquivo": "New_guinea_kokoda.PNG",
+   "motivo": "sem autor"
+  },
+  {
+   "lugar": "Rarotonga",
+   "arquivo": "Rarotonga_Island.jpg",
+   "motivo": "sem licenca_url, autor"
+  },
+  {
+   "lugar": "Stanley, Falkland Islands",
+   "arquivo": "Aerial_photo_Port_Stanley.jpg",
+   "motivo": "sem autor"
+  },
+  {
+   "lugar": "Andorra la Vella",
+   "arquivo": null,
+   "motivo": "arquivo nao encontrado na Commons"
+  },
+  {
+   "lugar": "Anguilla",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Apia",
+   "arquivo": null,
+   "motivo": "arquivo nao encontrado na Commons"
+  },
+  {
+   "lugar": "Bonaire",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Brasília",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Chagos Archipelago",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Charles Bridge",
+   "arquivo": null,
+   "motivo": "licenca nao aceita: FAL"
+  },
+  {
+   "lugar": "Cocos (Keeling) Islands",
+   "arquivo": null,
+   "motivo": "formato nao aceito (so JPG, PNG, WebP)"
+  },
+  {
+   "lugar": "Comoros",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Diego Garcia",
+   "arquivo": null,
+   "motivo": "licenca nao aceita: Attribution"
+  },
+  {
+   "lugar": "Djibouti",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Fort Amsterdam (Sint Maarten)",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Gibraltar",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Gombe National Park",
+   "arquivo": null,
+   "motivo": "licenca nao aceita: GFDL 1.2"
+  },
+  {
+   "lugar": "Grand Mosque of Niamey",
+   "arquivo": null,
+   "motivo": "arquivo nao encontrado na Commons"
+  },
+  {
+   "lugar": "Grande Comore",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Guiana Space Centre",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Gyeongbokgung",
+   "arquivo": null,
+   "motivo": "licenca nao aceita: KOGL Type 1"
+  },
+  {
+   "lugar": "Harpa",
+   "arquivo": "Harpidae_sp.jpg",
+   "motivo": "arquivo indica outro assunto (Harpidae: caramujos), nao o lugar"
+  },
+  {
+   "lugar": "Hong Kong",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Kerguelen Islands",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Kigali Convention Centre",
+   "arquivo": null,
+   "motivo": "arquivo nao encontrado na Commons"
+  },
+  {
+   "lugar": "Kuwait Towers",
+   "arquivo": null,
+   "motivo": "arquivo nao encontrado na Commons"
+  },
+  {
+   "lugar": "Louvre Abu Dhabi",
+   "arquivo": null,
+   "motivo": "arquivo nao encontrado na Commons"
+  },
+  {
+   "lugar": "Luxembourg",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Maho Beach",
+   "arquivo": null,
+   "motivo": "licenca nao aceita: GFDL 1.2"
+  },
+  {
+   "lugar": "Maputo",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Mariehamn",
+   "arquivo": null,
+   "motivo": "formato nao aceito (so JPG, PNG, WebP)"
+  },
+  {
+   "lugar": "Mayotte",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Millennium Bridge (Podgorica)",
+   "arquivo": null,
+   "motivo": "arquivo nao encontrado na Commons"
+  },
+  {
+   "lugar": "Monaco",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "National Monument (Indonesia)",
+   "arquivo": null,
+   "motivo": "arquivo nao encontrado na Commons"
+  },
+  {
+   "lugar": "National Museum of Mali",
+   "arquivo": null,
+   "motivo": "arquivo nao encontrado na Commons"
+  },
+  {
+   "lugar": "Nauru",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Ngerulmud",
+   "arquivo": null,
+   "motivo": "arquivo nao encontrado na Commons"
+  },
+  {
+   "lugar": "Niue",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Oranjestad",
+   "arquivo": null,
+   "motivo": "arquivo nao encontrado na Commons"
+  },
+  {
+   "lugar": "Palace of the Parliament",
+   "arquivo": null,
+   "motivo": "arquivo nao encontrado na Commons"
+  },
+  {
+   "lugar": "Palácio do Planalto",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Panama Canal",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Patuxai",
+   "arquivo": null,
+   "motivo": "arquivo nao encontrado na Commons"
+  },
+  {
+   "lugar": "Petronas Towers",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Pitcairn Islands",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Reichstag building",
+   "arquivo": null,
+   "motivo": "licenca nao aceita: GFDL 1.2"
+  },
+  {
+   "lugar": "Rock of Gibraltar",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Saint Barthélemy",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Sheikh Zayed Grand Mosque",
+   "arquivo": null,
+   "motivo": "arquivo nao encontrado na Commons"
+  },
+  {
+   "lugar": "Singapore",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Sultan Qaboos Grand Mosque",
+   "arquivo": null,
+   "motivo": "arquivo nao encontrado na Commons"
+  },
+  {
+   "lugar": "Svalbard Global Seed Vault",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Taipei 101",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Tarawa",
+   "arquivo": null,
+   "motivo": "formato nao aceito (so JPG, PNG, WebP)"
+  },
+  {
+   "lugar": "Tashkent",
+   "arquivo": null,
+   "motivo": "arquivo nao encontrado na Commons"
+  },
+  {
+   "lugar": "Tokelau",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Uppatasanti Pagoda",
+   "arquivo": null,
+   "motivo": "arquivo nao encontrado na Commons"
+  },
+  {
+   "lugar": "Vaduz Castle",
+   "arquivo": null,
+   "motivo": "licenca nao aceita: FAL"
+  },
+  {
+   "lugar": "Vatican City",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Victoria Harbour",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Vientiane",
+   "arquivo": null,
+   "motivo": "arquivo nao encontrado na Commons"
+  },
+  {
+   "lugar": "Wallis and Futuna",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Western Sahara",
+   "arquivo": null,
+   "motivo": "formato nao aceito (so JPG, PNG, WebP)"
+  },
+  {
+   "lugar": "Åland",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Îles de Los",
+   "arquivo": null,
+   "motivo": "nome indica mapa, bandeira, brasao, logo ou planta"
+  },
+  {
+   "lugar": "Bioko",
+   "arquivo": "Bioko.png",
+   "motivo": "sem autor ou licenca completa no arquivo atual; candidata nao aplicada sem conferir a imagem: Albizia zygia-NMNH-12889907.jpg"
+  },
+  {
+   "lugar": "Castries",
+   "arquivo": "View_of_Castries_Saint_Lucia_Day248bdriveb.jpg",
+   "motivo": "sem autor ou licenca completa no arquivo atual; candidata nao aplicada sem conferir a imagem: Pinus halepensis, Castries, Hérault 01.jpg"
+  },
+  {
+   "lugar": "Devon House",
+   "arquivo": "Devonhouse.jpg",
+   "motivo": "sem autor ou licenca completa no arquivo atual; candidata nao aplicada sem conferir a imagem: StJohns DevonHouse 59 DuckworthStreet.jpg"
+  },
+  {
+   "lugar": "Kingstown",
+   "arquivo": "Kingstown.jpg",
+   "motivo": "sem autor ou licenca completa no arquivo atual; candidata nao aplicada sem conferir a imagem: Kingstown-welcome-sign-nc.jpg"
+  },
+  {
+   "lugar": "Kokoda Track",
+   "arquivo": "New_guinea_kokoda.PNG",
+   "motivo": "sem autor ou licenca completa no arquivo atual; candidata nao aplicada sem conferir a imagem: Kokoda Track.jpg"
+  },
+  {
+   "lugar": "Rarotonga",
+   "arquivo": "Rarotonga_Island.jpg",
+   "motivo": "sem autor ou licenca completa no arquivo atual; candidata nao aplicada sem conferir a imagem: Rarotonga flycatcher (Pomarea dimidiata) Rarotonga.jpg"
+  },
+  {
+   "lugar": "Stanley, Falkland Islands",
+   "arquivo": "Aerial_photo_Port_Stanley.jpg",
+   "motivo": "sem autor ou licenca completa no arquivo atual; candidata nao aplicada sem conferir a imagem: FAL-2016-Stanley, Falkland Islands–Stanley Police Station.jpg"
+  }
+ ],
+ "fotos_para_revisao": [
+  {
+   "lugar": "Accra",
+   "arquivo": "Acca.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Acca.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Alcázar de Colón",
+   "arquivo": "Maison_du_gouverneur_Don_Diego_Colomb.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Maison_du_gouverneur_Don_Diego_Colomb.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Algiers",
+   "arquivo": "La_baie_d'Alger_(cropped).jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:La_baie_d%27Alger_(cropped).jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Amman",
+   "arquivo": "New_Abdali_2024.png",
+   "pagina": "https://commons.wikimedia.org/wiki/File:New_Abdali_2024.png",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Anıtkabir",
+   "arquivo": "Ataturk's_Mausoleum_(6225341313).jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Ataturk%27s_Mausoleum_(6225341313).jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Avarua",
+   "arquivo": "Para_O_Tane_Palace,_Rarotonga,_Cook_Islands.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Para_O_Tane_Palace,_Rarotonga,_Cook_Islands.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Baghdad",
+   "arquivo": "5628442718_b10fc2c47f_o.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:5628442718_b10fc2c47f_o.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Bandar Seri Begawan",
+   "arquivo": "Brunei_Fireworks_&_Drone_Light_Show_2024_12.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Brunei_Fireworks_%26_Drone_Light_Show_2024_12.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Belmopan",
+   "arquivo": "National_Assembly_Building,_Belize.png",
+   "pagina": "https://commons.wikimedia.org/wiki/File:National_Assembly_Building,_Belize.png",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Bob Marley Museum",
+   "arquivo": "56hoperd.JPG",
+   "pagina": "https://commons.wikimedia.org/wiki/File:56hoperd.JPG",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Brussels",
+   "arquivo": "Grand_Place_Bruselas_2.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Grand_Place_Bruselas_2.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Charlotte Amalie, U.S. Virgin Islands",
+   "arquivo": "FortChristian.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:FortChristian.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Christmas Island National Park",
+   "arquivo": "Idyllic_Bathing_Pool_(25513646381).jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Idyllic_Bathing_Pool_(25513646381).jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Colosseum",
+   "arquivo": "Colosseo_2020.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Colosseo_2020.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Conakry",
+   "arquivo": "Ville_de_Conaky.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Ville_de_Conaky.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Copenhagen",
+   "arquivo": "2018_-_Christiansborg_from_the_Marble_Bridge.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:2018_-_Christiansborg_from_the_Marble_Bridge.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Darul Aman Palace",
+   "arquivo": "Вадим_Чуприна-Кабул_VADIM_CHUPRINA_©_Kabul_09.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:%D0%92%D0%B0%D0%B4%D0%B8%D0%BC_%D0%A7%D1%83%D0%BF%D1%80%D0%B8%D0%BD%D0%B0-%D0%9A%D0%B0%D0%B1%D1%83%D0%BB_VADIM_CHUPRINA_%C2%A9_Kabul_09.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Dhaka",
+   "arquivo": "Downtown_Hatirjheel.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Downtown_Hatirjheel.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Djibouti City",
+   "arquivo": "Djibcapital.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Djibcapital.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Doha",
+   "arquivo": "The_Pearl_Marina_in_Nov_2013.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:The_Pearl_Marina_in_Nov_2013.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Egyptian Museum",
+   "arquivo": "1897_bis_1902_wurde_das_Ägyptische_Museum_in_Kairo_gebaut._04.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:1897_bis_1902_wurde_das_%C3%84gyptische_Museum_in_Kairo_gebaut._04.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Et'hem Bey Mosque",
+   "arquivo": "Tirana,_Xhamia_e_Et'hem_Beut,_2024-10_CN-04.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Tirana,_Xhamia_e_Et%27hem_Beut,_2024-10_CN-04.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Gaborone",
+   "arquivo": "View_from_I-Tower_SE_20200712.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:View_from_I-Tower_SE_20200712.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Gibraltar Botanic Gardens",
+   "arquivo": "1a4.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:1a4.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Grand Palace",
+   "arquivo": "0005574_-_Wat_Phra_Kaew_006.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:0005574_-_Wat_Phra_Kaew_006.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Hagåtña",
+   "arquivo": "Agaña_Montage.png",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Aga%C3%B1a_Montage.png",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Havana",
+   "arquivo": "DJI_0197_crp_wiki.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:DJI_0197_crp_wiki.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Helsinki",
+   "arquivo": "Suomenlinna_(cropped).jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Suomenlinna_(cropped).jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Helsinki Cathedral",
+   "arquivo": "Kirkko3.png",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Kirkko3.png",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Ho Chi Minh Mausoleum",
+   "arquivo": "Lăng_Bác_-_NKS.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:L%C4%83ng_B%C3%A1c_-_NKS.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Istana Nurul Iman",
+   "arquivo": "Aerial_view_of_Brunei_23_September_2024_11.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Aerial_view_of_Brunei_23_September_2024_11.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Jakarta",
+   "arquivo": "Bundaran_Hotel_Indonesia_(2025)_(cropped).jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Bundaran_Hotel_Indonesia_(2025)_(cropped).jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Jerusalem",
+   "arquivo": "Dome_of_the_Rock_seen_from_the_Mount_of_Olives_(12395649153)_(cropped).jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Dome_of_the_Rock_seen_from_the_Mount_of_Olives_(12395649153)_(cropped).jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Jerónimos Monastery",
+   "arquivo": "1502_legte_König_Manuel_I._den_Grundstein_für_das_Hieronymus_Kloster_in_Lissabon._06.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:1502_legte_K%C3%B6nig_Manuel_I._den_Grundstein_f%C3%BCr_das_Hieronymus_Kloster_in_Lissabon._06.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Khartoum",
+   "arquivo": "©Nile-Project_-Sari_Omer_0025.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:%C2%A9Nile-Project_-Sari_Omer_0025.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Kigali Genocide Memorial",
+   "arquivo": "אתר_ההנצחה_לרצח_העם_ברואנדה_בקיגאלי_12.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:%D7%90%D7%AA%D7%A8_%D7%94%D7%94%D7%A0%D7%A6%D7%97%D7%94_%D7%9C%D7%A8%D7%A6%D7%97_%D7%94%D7%A2%D7%9D_%D7%91%D7%A8%D7%95%D7%90%D7%A0%D7%93%D7%94_%D7%91%D7%A7%D7%99%D7%92%D7%90%D7%9C%D7%99_12.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Kuala Lumpur",
+   "arquivo": "Bukit_Bintang_junction_in_2024_2.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Bukit_Bintang_junction_in_2024_2.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Kyiv",
+   "arquivo": "Будинок_з_химерами,_серпень_2019.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:%D0%91%D1%83%D0%B4%D0%B8%D0%BD%D0%BE%D0%BA_%D0%B7_%D1%85%D0%B8%D0%BC%D0%B5%D1%80%D0%B0%D0%BC%D0%B8,_%D1%81%D0%B5%D1%80%D0%BF%D0%B5%D0%BD%D1%8C_2019.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Kyiv Pechersk Lavra",
+   "arquivo": "Лавра.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:%D0%9B%D0%B0%D0%B2%D1%80%D0%B0.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Lisbon",
+   "arquivo": "Lisboa_-_Portugal_(52597836992).jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Lisboa_-_Portugal_(52597836992).jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Ljubljana Castle",
+   "arquivo": "Ljubljanski_grad_in_Grajski_grič.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Ljubljanski_grad_in_Grajski_gri%C4%8D.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Majuro",
+   "arquivo": "Eneko_Islet_02.JPG",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Eneko_Islet_02.JPG",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Malabo",
+   "arquivo": "Hotel_de_Federaciones_02.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Hotel_de_Federaciones_02.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Managua",
+   "arquivo": "Кафедральный_собор_в_Манагуа_(cropped).jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:%D0%9A%D0%B0%D1%84%D0%B5%D0%B4%D1%80%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B9_%D1%81%D0%BE%D0%B1%D0%BE%D1%80_%D0%B2_%D0%9C%D0%B0%D0%BD%D0%B0%D0%B3%D1%83%D0%B0_(cropped).jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Mata-Utu",
+   "arquivo": "287_Place_Sagato_Soane_le_lendemain_de_la_fête_du_territoire_2017_(36269295603).jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:287_Place_Sagato_Soane_le_lendemain_de_la_f%C3%AAte_du_territoire_2017_(36269295603).jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Mexico City",
+   "arquivo": "Sobrevuelos_CDMX_HJ2A4913_(25514321687)_(cropped).jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Sobrevuelos_CDMX_HJ2A4913_(25514321687)_(cropped).jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Monrovia",
+   "arquivo": "Liberia,_Africa_-_panoramio_(256).jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Liberia,_Africa_-_panoramio_(256).jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Mont Orgueil",
+   "arquivo": "Lé_Vièr_Châté_Septembre_2009.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:L%C3%A9_Vi%C3%A8r_Ch%C3%A2t%C3%A9_Septembre_2009.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Montevideo",
+   "arquivo": "PALACIO_LEGISLATIVO_01.JPG",
+   "pagina": "https://commons.wikimedia.org/wiki/File:PALACIO_LEGISLATIVO_01.JPG",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Moscow",
+   "arquivo": "Saint_Basil's_Cathedral_and_the_Red_Square.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Saint_Basil%27s_Cathedral_and_the_Red_Square.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Mount Pelée",
+   "arquivo": "Ville_de_Saint-Pierre.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Ville_de_Saint-Pierre.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Muscat",
+   "arquivo": "Al_Alam_Palace.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Al_Alam_Palace.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Nairobi National Park",
+   "arquivo": "Lions_of_Kenya_02.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Lions_of_Kenya_02.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Narikala",
+   "arquivo": "Tbilisi_IMG_8846_1920.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Tbilisi_IMG_8846_1920.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "National Park of American Samoa",
+   "arquivo": "Pola_Islands_Tutuila_NPS.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Pola_Islands_Tutuila_NPS.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Naypyidaw",
+   "arquivo": "NPT_Water_Fountain.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:NPT_Water_Fountain.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "New Delhi",
+   "arquivo": "Forecourt,_Rashtrapati_Bhavan_-_1.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Forecourt,_Rashtrapati_Bhavan_-_1.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Old San Juan",
+   "arquivo": "Castillo_San_Felipe_del_Morro_aerial,_May_2024_-_01.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Castillo_San_Felipe_del_Morro_aerial,_May_2024_-_01.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Oslo",
+   "arquivo": "Nationaltheatret_evening.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Nationaltheatret_evening.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Pago Pago",
+   "arquivo": "AmericanSamoaLegislatureBuilding.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:AmericanSamoaLegislatureBuilding.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Palace of Culture and Science",
+   "arquivo": "Pałac_Kultury_i_Nauki_24-05-2026.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Pa%C5%82ac_Kultury_i_Nauki_24-05-2026.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Parliament Hill",
+   "arquivo": "Ottawa_-_ON_-_Stadtansicht.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Ottawa_-_ON_-_Stadtansicht.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Plaza de la Revolución",
+   "arquivo": "Остров_Свободы_-_panoramio.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:%D0%9E%D1%81%D1%82%D1%80%D0%BE%D0%B2_%D0%A1%D0%B2%D0%BE%D0%B1%D0%BE%D0%B4%D1%8B_-_panoramio.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Port of Spain",
+   "arquivo": "POS_at_night_Skyline.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:POS_at_night_Skyline.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Prague Castle",
+   "arquivo": "Karlův_most_Praha,_Staré_Město_20170810_007.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Karl%C5%AFv_most_Praha,_Star%C3%A9_M%C4%9Bsto_20170810_007.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Pretoria",
+   "arquivo": "Uniegebou.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Uniegebou.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Prince's Palace of Monaco",
+   "arquivo": "МОНАКО_-_panoramio_(4).jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:%D0%9C%D0%9E%D0%9D%D0%90%D0%9A%D0%9E_-_panoramio_(4).jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Queen's Park Savannah",
+   "arquivo": "TnT_Port_of_Spain_3.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:TnT_Port_of_Spain_3.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Rabat",
+   "arquivo": "\"Eine_beeindruckende_Festung\"._09.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:%22Eine_beeindruckende_Festung%22._09.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Ramallah",
+   "arquivo": "Palestine_Medical_Complex_002.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Palestine_Medical_Complex_002.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Romanian Athenaeum",
+   "arquivo": "Ateneo_Rumano,_Bucarest,_Rumanía,_2016-05-29,_DD_73.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Ateneo_Rumano,_Bucarest,_Ruman%C3%ADa,_2016-05-29,_DD_73.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Saint Helier",
+   "arquivo": "Saint_Hélyi_pèlerinnage_2011_08.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Saint_H%C3%A9lyi_p%C3%A8lerinnage_2011_08.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Sanaa",
+   "arquivo": "Sana'a_(2286825748).jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Sana%27a_(2286825748).jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Santiago",
+   "arquivo": "Palacio_de_La_Moneda_-_miguelreflex.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Palacio_de_La_Moneda_-_miguelreflex.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Seoul",
+   "arquivo": "중화전의_낮.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:%EC%A4%91%ED%99%94%EC%A0%84%EC%9D%98_%EB%82%AE.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Sistine Chapel",
+   "arquivo": "Sistina-interno.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Sistina-interno.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "St. Peter Port",
+   "arquivo": "Albèrt_Églyise_Saint_Pièrre_Port_Dgèrnésy.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Alb%C3%A8rt_%C3%89glyise_Saint_Pi%C3%A8rre_Port_Dg%C3%A8rn%C3%A9sy.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Sükhbaatar Square",
+   "arquivo": "Chinggis_Square.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Chinggis_Square.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Tallinn",
+   "arquivo": "Raekoja_plats_at_night.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Raekoja_plats_at_night.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Tokyo",
+   "arquivo": "Skyscrapers_of_Shinjuku_2009_January.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Skyscrapers_of_Shinjuku_2009_January.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Ulaanbaatar",
+   "arquivo": "UB_downtown.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:UB_downtown.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Union Buildings",
+   "arquivo": "Uniegebou.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Uniegebou.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Valletta",
+   "arquivo": "St_Sebastian_Curtain_(cropped).jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:St_Sebastian_Curtain_(cropped).jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Vienna",
+   "arquivo": "Schoenbrunn_philharmoniker_2012.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Schoenbrunn_philharmoniker_2012.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Virgin Islands National Park",
+   "arquivo": "St_John_Trunk_Bay_3.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:St_John_Trunk_Bay_3.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Washington Slagbaai National Park",
+   "arquivo": "GENERAL_VIEW_OF_THE_PARK_FROM_MALMOK_LIGHTHOUSE.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:GENERAL_VIEW_OF_THE_PARK_FROM_MALMOK_LIGHTHOUSE.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Wat Arun",
+   "arquivo": "เจดีย์ประธานทรงปรางค์วัดอรุณ2.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:%E0%B9%80%E0%B8%88%E0%B8%94%E0%B8%B5%E0%B8%A2%E0%B9%8C%E0%B8%9B%E0%B8%A3%E0%B8%B0%E0%B8%98%E0%B8%B2%E0%B8%99%E0%B8%97%E0%B8%A3%E0%B8%87%E0%B8%9B%E0%B8%A3%E0%B8%B2%E0%B8%87%E0%B8%84%E0%B9%8C%E0%B8%A7%E0%B8%B1%E0%B8%94%E0%B8%AD%E0%B8%A3%E0%B8%B8%E0%B8%932.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Wellington",
+   "arquivo": "Seddon_Statue_in_Parliament_Grounds.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Seddon_Statue_in_Parliament_Grounds.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "West Island",
+   "arquivo": "Baie-d'Urfé_QC_2.jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Baie-d%27Urf%C3%A9_QC_2.jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  },
+  {
+   "lugar": "Yaren",
+   "arquivo": "Parliament_(15403802091).jpg",
+   "pagina": "https://commons.wikimedia.org/wiki/File:Parliament_(15403802091).jpg",
+   "motivo": "nome do arquivo nao cita o lugar; conferir a imagem"
+  }
+ ],
+ "pendencias": [
+  "157 capitais sem dado de religiao (decisao pendente)",
+  "Naypyidaw, Saipan e San Juan sem artigo localizado: fora do asset",
+  "lote_01 de traducao conferido so em numeros e nomes, nao frase a frase"
+ ]
+}

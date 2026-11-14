@@ -1,0 +1,1399 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mapa do mundo — Polaris Community</title>
+<style>
+:root{--ink:#EAF4FF;--muted:#A9BCD8;--dim:#7F95B8;--cyan:#19D7FF;--blue:#2A78FF;--gold:#E5C158;--edge:rgba(145,215,255,.42)}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden}
+body{background:#020612;color:var(--ink);font-family:Manrope,"Segoe UI",Roboto,Arial,sans-serif;overflow:hidden;
+  background:radial-gradient(900px 600px at 50% 45%,rgba(42,120,255,.16),transparent 65%),#020612}
+header{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px 24px;z-index:3;pointer-events:none}
+.logo{font-weight:800;letter-spacing:.22em;font-size:.75rem;color:var(--gold)}
+.titulo{font-size:.9rem;color:var(--muted)}
+#cena{position:absolute;inset:0}
+#cena canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none;outline:none}
+#cena canvas:active{cursor:grabbing}
+#cena canvas:focus-visible{box-shadow:inset 0 0 0 2px var(--gold)}
+.msg{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);text-align:center;padding:24px}
+.legenda{position:absolute;left:24px;bottom:18px;font-size:.8rem;color:var(--muted);z-index:3;max-width:62ch;line-height:1.5;pointer-events:none}
+.aviso{position:absolute;right:24px;bottom:18px;font-size:.75rem;color:var(--gold);z-index:3;text-align:right;pointer-events:none}
+.painel{position:fixed;right:24px;top:72px;width:min(340px,calc(100% - 48px));border-radius:22px;padding:20px;z-index:4;border:1px solid var(--edge);
+  background:linear-gradient(160deg,rgba(18,40,86,.9),rgba(8,19,44,.94));box-shadow:0 24px 60px rgba(0,3,12,.7);
+  transform:translateX(calc(100% + 40px));transition:transform .4s cubic-bezier(.2,.8,.2,1)}
+.painel.aberto{transform:none}
+.painel .k{font-family:"JetBrains Mono",Consolas,monospace;font-size:.7rem;letter-spacing:.14em;text-transform:uppercase;color:var(--cyan)}
+.painel h2{font-size:1.45rem;font-weight:800;margin-top:6px}
+.exemplo{font-size:.72rem;color:var(--gold);margin:8px 0 0}
+.nums{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}
+.nums div{border-top:1px solid var(--edge);padding-top:10px}
+.nums b{display:block;font-size:1.15rem;font-variant-numeric:tabular-nums}
+.nums span{font-size:.72rem;color:var(--dim)}
+.btns{display:grid;gap:10px}
+button.acao{font:inherit;font-weight:700;font-size:.92rem;padding:12px 14px;border-radius:14px;border:1px solid var(--edge);background:rgba(8,19,44,.6);color:var(--ink);cursor:pointer;text-align:left}
+button.acao.primaria{background:linear-gradient(135deg,#B9F3FF,var(--cyan) 42%,var(--blue));color:#021024;border-color:transparent}
+button.acao small{display:block;font-weight:400;color:var(--dim);font-size:.75rem;margin-top:2px}
+button.acao.primaria small{color:#0b3550}
+.fechar{position:absolute;right:12px;top:10px;background:none;border:0;color:var(--muted);font-size:1.4rem;cursor:pointer;padding:4px 8px}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:64px;background:rgba(8,19,44,.94);border:1px solid var(--edge);padding:10px 16px;border-radius:12px;font-size:.85rem;opacity:0;transition:opacity .3s;pointer-events:none;z-index:5;max-width:90%;text-align:center}
+.toast.on{opacity:1}
+@media (max-width:620px){
+  .painel{left:12px;right:12px;top:auto;bottom:12px;width:auto;transform:translateY(calc(100% + 40px))}
+  .painel.aberto{transform:none}
+  .legenda,.aviso{display:none}
+}
+#camadas{position:absolute;right:24px;top:52px;z-index:3;display:flex;gap:6px;pointer-events:auto}
+.camada{font:inherit;font-size:.78rem;padding:6px 10px;border-radius:999px;border:1px solid var(--edge);background:rgba(8,19,44,.7);color:var(--muted);cursor:pointer}
+.camada[aria-pressed="true"]{color:#021024;background:linear-gradient(135deg,#B9F3FF,var(--cyan));border-color:transparent;font-weight:700}
+@media (max-width:620px){#camadas{left:12px;right:12px;flex-wrap:wrap;justify-content:flex-start}}
+#legenda-mapa{position:absolute;left:24px;bottom:56px;z-index:3;font-size:.75rem;color:var(--muted);background:rgba(8,19,44,.75);border:1px solid var(--edge);border-radius:12px;padding:8px 10px;pointer-events:none;max-width:60%}
+#legenda-mapa[hidden]{display:none}
+#legenda-mapa.religiao{top:88px;bottom:auto;left:24px;max-width:300px;font-size:.78rem}
+#legenda-mapa .faixa{display:inline-block;width:14px;height:10px;margin-right:6px;vertical-align:middle;border-radius:2px}
+#rua-caixa{position:fixed;inset:0;z-index:80;background:#020612;display:flex;flex-direction:column}
+#rua-caixa[hidden]{display:none}
+#rua-topo{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;gap:12px}
+#rua-titulo{font-weight:700;font-size:1rem}
+#rua-fechar{font:inherit;font-size:1.4rem;background:rgba(8,19,44,.8);color:var(--ink);border:1px solid var(--edge);border-radius:12px;padding:4px 12px;cursor:pointer}
+#rua-mapa{flex:1;min-height:0}
+#rua-aviso{padding:8px 16px;color:var(--gold);font-size:.85rem;min-height:1.2em}
+#btn-local{position:absolute;left:24px;top:52px;z-index:3;pointer-events:auto;font:inherit;font-size:.78rem;padding:6px 10px;border-radius:999px;border:1px solid var(--edge);background:rgba(8,19,44,.7);color:var(--muted);cursor:pointer}
+#btn-local:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+html.tv header .titulo{font-size:1.2rem}
+html.tv .painel h2{font-size:2rem}
+html.tv button.acao{font-size:1.2rem;padding:16px}
+html.tv .legenda{font-size:1.1rem}
+html.tv .nums b{font-size:1.6rem}
+@media (prefers-reduced-motion:reduce){.painel{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">★ POLARIS</div>
+  <div class="titulo">Mapa · <span id="titulo-camada">atividade de exemplo</span></div>
+  <div id="camadas" role="group" aria-label="Camada do globo">
+    <button type="button" class="camada" data-camada="atividade" aria-pressed="true">Atividade (exemplo)</button>
+    <button type="button" class="camada" data-camada="populacao" aria-pressed="false">População</button>
+    <button type="button" class="camada" data-camada="densidade" aria-pressed="false">Densidade</button>
+    <button type="button" class="camada" data-camada="religiao" aria-pressed="false">Religião (capitais)</button>
+  </div>
+  <button type="button" id="btn-local">Minha localização</button>
+</header>
+<script>
+  /* Dentro da Community (?comunidade=1) o GPS fica de fora: a posição não é pedida nesta tela. */
+  if (/[?&]comunidade=1(&|$)/.test(location.search)) document.getElementById('btn-local').style.display = 'none';
+</script>
+
+<div id="cena" aria-label="Mapa do mundo. Países destacados mostram atividade de exemplo. Arraste para girar, toque em um país para abrir o painel."><div class="msg" id="msg">Carregando o globo…</div></div>
+
+<div id="legenda-mapa" hidden aria-label="Legenda do mapa"></div>
+<p class="legenda">Países destacados mostram atividade de exemplo. Arraste para girar e toque em um país para abrir o painel. Com o teclado: setas giram o globo, Enter escolhe o país do centro, Esc fecha o painel.</p>
+<p class="aviso">Atividade de exemplo · cidades: GeoNames (CC BY 4.0) · países: dados públicos abertos</p>
+
+<section class="painel" id="painel" role="dialog" aria-live="polite" aria-labelledby="p-nome" aria-hidden="true">
+  <button class="fechar" id="p-fechar" type="button" aria-label="Fechar painel">×</button>
+  <div class="k" id="p-kicker">País</div>
+  <h2 id="p-nome">—</h2>
+  <p class="exemplo" id="p-exemplo">Números de exemplo, não são dados reais</p>
+  <div class="cultura" id="p-cultura" hidden></div>
+  <div class="nums">
+    <div><b id="n-pedidos">0</b><span id="l-1">pedidos hoje</span></div>
+    <div><b id="n-chamadas">0</b><span id="l-2">chamadas</span></div>
+    <div><b id="n-online">0</b><span id="l-3">online agora</span></div>
+  </div>
+  <div class="btns">
+    <button class="acao primaria" id="a-ver" type="button"><span id="a-ver-t">Ver atividade do país</span><small id="a-ver-s">A atividade real entra quando a fonte for aprovada</small></button>
+    <button class="acao" id="a-rua" type="button" hidden>Ver nas ruas<small>Street View do Google: fotos reais de rua</small></button>
+    <button class="acao" id="a-volta" type="button" hidden>Voltar à visão geral<small>Mostra o globo inteiro de novo</small></button>
+  </div>
+</section>
+
+<div id="rua-caixa" hidden role="dialog" aria-modal="true" aria-label="Ver nas ruas">
+  <div id="rua-topo"><span id="rua-titulo"></span><button id="rua-fechar" type="button" aria-label="Fechar ruas">×</button></div>
+  <div id="rua-mapa"></div>
+  <p id="rua-aviso" role="status"></p>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="vendor/three.min.js"></script>
+<script src="assets/paises.js"></script>
+<script src="assets/cidades.js"></script>
+<script src="assets/paises-dados.js"></script>
+<script src="assets/capitais-culturais.js"></script>
+<script src="assets/religiao-capitais.js"></script>
+<script src="assets/estatistica.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* ---------- Ambiente ---------- */
+  var ua = navigator.userAgent || '';
+  var TV = /SmartTV|Tizen|SMART-TV|BRAVIA|Web0S/i.test(ua) || /[?&]tv=1/.test(location.search);
+  if (TV) document.documentElement.classList.add('tv');
+
+  var W = 2048, H = 1024;               /* mapa equiretangular (lon -180..180, lat 90..-90) */
+  var cena = document.getElementById('cena');
+  var msg = document.getElementById('msg');
+
+  if (!window.THREE || !(window.WebGLRenderingContext)) {
+    msg.textContent = 'Este aparelho não mostra o globo. A lista de países acesos continua disponível no painel.';
+    return;
+  }
+
+  /* ---------- Dados de exemplo (nome em inglês do conjunto -> [intensidade, pedidos, chamadas, online]) ---------- */
+  var EXEMPLO = {
+    'Brazil': [0.95, 128, 14, 42],
+    'United States of America': [0.90, 211, 22, 77],
+    'Portugal': [0.55, 46, 6, 14],
+    'Angola': [0.40, 18, 2, 5],
+    'Mozambique': [0.30, 11, 1, 3],
+    'United Kingdom': [0.60, 70, 8, 19],
+    'France': [0.50, 52, 5, 12],
+    'Germany': [0.58, 64, 7, 17],
+    'Japan': [0.62, 80, 9, 23],
+    'India': [0.45, 40, 4, 10],
+    'Mexico': [0.42, 33, 3, 9],
+    'Canada': [0.38, 27, 3, 8],
+    'Australia': [0.36, 24, 2, 7],
+    'China': [0.33, 22, 2, 6]
+  };
+  var PT = {
+    'Brazil': 'Brasil', 'United States of America': 'Estados Unidos', 'Portugal': 'Portugal', 'Angola': 'Angola',
+    'Mozambique': 'Moçambique', 'United Kingdom': 'Reino Unido', 'France': 'França', 'Germany': 'Alemanha',
+    'Japan': 'Japão', 'India': 'Índia', 'Mexico': 'México', 'Canada': 'Canadá', 'Australia': 'Austrália', 'China': 'China'
+  };
+
+  /* ---------- Estado ---------- */
+  var paises = [], nomes = [], centros = {}, acesos = {};
+  var cidades = [], cidadeSel = null, vecReligiao = [], hoverRel = null, raioToquePx = 12, hoverClusterKey = null, clustersRel = [];
+  var dotsCanvas = null, vista = null, zVisao = 3.6, idPorNome = {};
+  var modo = 'atividade', ESTAT = { classe: {}, cortes: [], dados: {}, valor: {} };
+  var PAL = ['#0d2b4e', '#125a80', '#1f8fb0', '#19d7ff', '#e5c158'];
+  var REGIAO_PT = { Americas: 'Américas', Africa: 'África', Asia: 'Ásia', Europe: 'Europa', Oceania: 'Oceania', Antarctic: 'Antártida' };
+  var pulsos = [], selecionado = null, precisaDesenhar = true, ultimoDesenho = 0;
+  var noite = null, maskData = null;
+  var compCanvas, compCtx, baseCanvas, baseCtx, maskCanvas, maskCtx, texture, mesh, renderer, scene, camera;
+  var baseSuja = true;
+  var arrasto = null, velY = 0, ultimaInteracao = 0, voo = null;
+
+  /* ---------- Projeção: mesma convenção do SphereGeometry do three.js ---------- */
+  function lonLatParaPixel(lon, lat) { return [(lon + 180) / 360 * W, (90 - lat) / 180 * H]; }
+
+  function caminho(ctx, geo, dx) {
+    var poligonos = geo.type === 'Polygon' ? [geo.coordinates] : geo.coordinates;
+    ctx.beginPath(); /* um único caminho por país: fill/stroke valem para todas as partes */
+    poligonos.forEach(function (aneis) {
+      aneis.forEach(function (anel) {
+        var anterior = null, desloc = 0;
+        anel.forEach(function (p, i) {
+          var lon = p[0], lat = p[1];
+          if (anterior !== null) {
+            var d = lon - anterior;
+            if (d > 180) desloc -= 360; else if (d < -180) desloc += 360;
+          }
+          anterior = lon;
+          var xy = lonLatParaPixel(lon + desloc, lat);
+          if (i === 0) ctx.moveTo(xy[0] + dx, xy[1]); else ctx.lineTo(xy[0] + dx, xy[1]);
+        });
+        ctx.closePath();
+      });
+    });
+  }
+
+  function centroide(geo) {
+    var aneis = geo.type === 'Polygon' ? geo.coordinates[0] : geo.coordinates[0][0];
+    var sx = 0, sy = 0, n = 0;
+    aneis.forEach(function (p) { sx += p[0]; sy += p[1]; n++; });
+    return n ? [sy / n, sx / n] : [0, 0];   /* [lat, lon] */
+  }
+
+  /* ---------- Desenho da textura composta ---------- */
+  function desenharBase() {
+    var c = baseCtx;
+    c.fillStyle = '#020612';
+    c.fillRect(0, 0, W, H);
+    if (noite) c.drawImage(noite, 0, 0, W, H);
+    c.fillStyle = 'rgba(2,6,18,0.18)';
+    c.fillRect(0, 0, W, H);
+
+    /* contornos sutis de todos os países */
+    c.lineWidth = 1.1;
+    c.strokeStyle = 'rgba(145,215,255,0.16)';
+    paises.forEach(function (p) {
+      [-W, 0, W].forEach(function (dx) { caminho(c, p.g, dx); c.stroke(); });
+    });
+
+    /* camada de dados reais: classes por quantis de log10 (população ou densidade) */
+    if ((modo === 'populacao' || modo === 'densidade') && ESTAT.cortes.length) {
+      paises.forEach(function (p) {
+        var k = ESTAT.classe[p.n];
+        c.save();
+        c.globalAlpha = 0.82;
+        c.fillStyle = (k === undefined) ? 'rgba(60,80,110,0.35)' : PAL[k];
+        [-W, 0, W].forEach(function (dx) { caminho(c, p.g, dx); c.fill('evenodd'); });
+        c.restore();
+      });
+    }
+
+    /* países acesos (atividade de exemplo) */
+    paises.forEach(function (p) {
+      var v = (modo === 'atividade' ? (acesos[p.n] || 0) : 0);
+      var sel = (selecionado === p.n);
+      if (!v && !sel) return;
+      c.save();
+      c.shadowColor = sel ? 'rgba(229,193,88,0.9)' : 'rgba(25,215,255,0.9)';
+      c.shadowBlur = sel ? 26 : 16;
+      c.fillStyle = sel ? 'rgba(229,193,88,0.42)' : 'rgba(25,215,255,' + (0.14 + 0.42 * v) + ')';
+      c.strokeStyle = sel ? 'rgba(255,230,150,0.95)' : 'rgba(150,240,255,0.9)';
+      c.lineWidth = sel ? 2.4 : 1.6;
+      [-W, 0, W].forEach(function (dx) { caminho(c, p.g, dx); c.fill('evenodd'); c.stroke(); });
+      c.restore();
+    });
+    if (dotsCanvas) c.drawImage(dotsCanvas, 0, 0);
+    if (cidadeSel) {
+      var xyS = lonLatParaPixel(cidadeSel.lo, cidadeSel.la);
+      c.save();
+      c.strokeStyle = 'rgba(255,230,150,0.95)';
+      c.lineWidth = 2;
+      [-W, 0, W].forEach(function (dx) { c.beginPath(); c.arc(xyS[0] + dx, xyS[1], 9, 0, Math.PI * 2); c.stroke(); });
+      c.restore();
+    }
+  }
+
+  /* máscara de seleção: cada país com uma cor própria (índice + 1). Montada uma vez. */
+  function construirMascara() {
+    maskCtx.clearRect(0, 0, W, H);
+    paises.forEach(function (p, i) {
+      var k = i + 1;
+      maskCtx.fillStyle = 'rgb(' + (k & 255) + ',' + (k >> 8) + ',0)';
+      [-W, 0, W].forEach(function (dx) { caminho(maskCtx, p.g, dx); maskCtx.fill('evenodd'); });
+    });
+    maskData = maskCtx.getImageData(0, 0, W, H).data;
+  }
+
+  /* camada estática em cache + pulsos por cima (só o pulso muda a cada quadro) */
+  function desenhar(t) {
+    if (baseSuja) { desenharBase(); baseSuja = false; }
+    var c = compCtx;
+    c.drawImage(baseCanvas, 0, 0);
+    pulsos.forEach(function (pl) {
+      var idade = (t - pl.t0) / 1400;
+      if (idade < 0 || idade > 1) return;
+      var xy = lonLatParaPixel(centros[pl.nome][1], centros[pl.nome][0]);
+      var r = 6 + 40 * idade;
+      c.save();
+      c.strokeStyle = 'rgba(150,240,255,' + (0.9 * (1 - idade)) + ')';
+      c.lineWidth = 2.2;
+      [-W, 0, W].forEach(function (dx) {
+        c.beginPath();
+        c.ellipse(xy[0] + dx, xy[1], r / Math.max(0.35, Math.cos(centros[pl.nome][0] * Math.PI / 180)), r, 0, 0, Math.PI * 2);
+        c.stroke();
+      });
+      c.restore();
+    });
+    texture.needsUpdate = true;
+  }
+
+  /* ---------- Hit test: ponto na esfera -> país ---------- */
+  function paisEm(local) {
+    var r = local.length();
+    var x = local.x / r, y = local.y / r, z = local.z / r;
+    var phi = Math.atan2(z, -x);
+    var theta = Math.acos(Math.max(-1, Math.min(1, y)));
+    var lon = phi * 180 / Math.PI - 180;
+    lon = ((lon + 180) % 360 + 360) % 360 - 180;
+    var lat = 90 - theta * 180 / Math.PI;
+    var px = Math.min(W - 1, Math.max(0, Math.floor((lon + 180) / 360 * W)));
+    var py = Math.min(H - 1, Math.max(0, Math.floor((90 - lat) / 180 * H)));
+    var k = (py * W + px) * 4;
+    var idx = maskData[k] + maskData[k + 1] * 256 - 1;
+    return (idx >= 0 && idx < paises.length) ? paises[idx].n : null;
+  }
+
+  /* lat/lon de um ponto local da esfera (mesma convenção da textura) */
+  function latLonEm(local) {
+    var r = local.length();
+    var x = local.x / r, y = local.y / r, z = local.z / r;
+    var phi = Math.atan2(z, -x);
+    var theta = Math.acos(Math.max(-1, Math.min(1, y)));
+    var lon = phi * 180 / Math.PI - 180;
+    lon = ((lon + 180) % 360 + 360) % 360 - 180;
+    return [90 - theta * 180 / Math.PI, lon];
+  }
+  /* cidade do toque. Na visão geral só valem cidades de 100 mil habitantes ou mais (o toque no país continua
+     funcionando); com zoom valem todas. Dentro da tolerância de 12 px, a escolha é pela distância em pixels
+     menos um bônus pelo tamanho da cidade: uma cidade grande quase no mesmo ponto vence uma pequena. */
+  /* capital do mapa de religiao mais perto do toque (sem filtro de populacao: vale para todas) */
+  function capitalReligiaoEm(lat, lon) {
+    var cos = Math.cos(lat * Math.PI / 180);
+    var pxPorUnidade = (cena.clientHeight / 2) / (Math.tan(camera.fov * Math.PI / 360) * (camera.position.z - 1));
+    var limite = raioToquePx / (pxPorUnidade * Math.PI / 180);
+    var melhor = null, melhorD = Infinity;
+    vecReligiao.forEach(function (it) {
+      var m = it.c, dl = m.lo - lon;
+      if (dl > 180) dl -= 360; else if (dl < -180) dl += 360;
+      var dx = dl * cos, dy = m.la - lat, d = Math.sqrt(dx * dx + dy * dy);
+      if (d <= limite && d < melhorD) { melhorD = d; melhor = m; }
+    });
+    return melhor;
+  }
+
+  function cidadeEm(lat, lon) {
+    var cos = Math.cos(lat * Math.PI / 180);
+    var pxPorUnidade = (cena.clientHeight / 2) / (Math.tan(camera.fov * Math.PI / 360) * (camera.position.z - 1));
+    var pxPorGrau = pxPorUnidade * Math.PI / 180;
+    var limite = 12 / pxPorGrau;
+    var comZoom = camera.position.z < 2.5;
+    var melhor = null, melhorScore = Infinity;
+    cidades.forEach(function (c) {
+      if (!comZoom && c.p < 100000) return;
+      var dl = c.lo - lon;
+      if (dl > 180) dl -= 360; else if (dl < -180) dl += 360;
+      var dx = dl * cos, dy = c.la - lat;
+      var d = Math.sqrt(dx * dx + dy * dy);
+      if (d > limite) return;
+      var score = d * pxPorGrau - 3 * Math.log10(Math.max(1, c.p) / 100000);
+      if (score < melhorScore) { melhorScore = score; melhor = c; }
+    });
+    return melhor;
+  }
+
+  /* ---------- Mapa de religião: marcadores, halo, rótulo e toque ---------- */
+  var reduzMov = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var ondasRel = [];
+  function caixaArredondada(x, y, w, h, r) {
+    ctxSobre.beginPath();
+    ctxSobre.moveTo(x + r, y);
+    ctxSobre.arcTo(x + w, y, x + w, y + h, r);
+    ctxSobre.arcTo(x + w, y + h, x, y + h, r);
+    ctxSobre.arcTo(x, y + h, x, y, r);
+    ctxSobre.arcTo(x, y, x + w, y, r);
+    ctxSobre.closePath();
+  }
+  function rotuloRel(x, y, linhas, w, h) {
+    ctxSobre.save();
+    var larg = 0;
+    linhas.forEach(function (l) { ctxSobre.font = l.f; larg = Math.max(larg, ctxSobre.measureText(l.t).width); });
+    var pad = 10, lh = 17, bw = Math.ceil(larg) + pad * 2, bh = linhas.length * lh + pad * 2 - 3;
+    var bx = Math.min(Math.max(x + 16, 6), w - bw - 6), by = Math.min(Math.max(y - bh / 2, 6), h - bh - 6);
+    ctxSobre.beginPath(); ctxSobre.moveTo(x + 4, y); ctxSobre.lineTo(bx, by + bh / 2);
+    ctxSobre.strokeStyle = 'rgba(255,236,170,0.55)'; ctxSobre.lineWidth = 1; ctxSobre.stroke();
+    ctxSobre.shadowColor = 'rgba(2,6,18,0.7)'; ctxSobre.shadowBlur = 12;
+    caixaArredondada(bx, by, bw, bh, 10);
+    ctxSobre.fillStyle = 'rgba(8,19,44,0.92)'; ctxSobre.fill();
+    ctxSobre.shadowBlur = 0;
+    ctxSobre.strokeStyle = 'rgba(120,200,255,0.35)'; ctxSobre.lineWidth = 1; ctxSobre.stroke();
+    linhas.forEach(function (l, i) {
+      ctxSobre.font = l.f; ctxSobre.fillStyle = l.c;
+      ctxSobre.fillText(l.t, bx + pad, by + pad + 12 + i * lh);
+    });
+    ctxSobre.restore();
+  }
+  function desenharOndas(agora) {
+    ondasRel = ondasRel.filter(function (o) { return agora - o.t0 < 650; });
+    ondasRel.forEach(function (o) {
+      var f = (agora - o.t0) / 650;
+      ctxSobre.beginPath(); ctxSobre.arc(o.x, o.y, 5 + 26 * f, 0, Math.PI * 2);
+      ctxSobre.strokeStyle = 'rgba(255,236,170,' + (0.85 * (1 - f)).toFixed(3) + ')';
+      ctxSobre.lineWidth = 2; ctxSobre.stroke();
+    });
+  }
+  var PX_AGRUPA = 24;
+  function corCategoria(k) {
+    var c = window.RELIGIAO_CATEGORIAS && window.RELIGIAO_CATEGORIAS[k];
+    return c ? c.cor : '#8a94a6';
+  }
+  function linhasMarcador(c) {
+    var cat = window.RELIGIAO_CATEGORIAS && window.RELIGIAO_CATEGORIAS[c.categoria];
+    var linhas = [{ t: c.nome || c.n, f: '600 13px Manrope, Arial, sans-serif', c: '#ffffff' }];
+    if (cat) linhas.push({ t: cat.nome, f: '500 11px Manrope, Arial, sans-serif', c: c.cor });
+    return linhas;
+  }
+  function linhasGrupo(g) {
+    var nomes = g.membros.slice(0, 4).map(function (m) { return m.nome || m.n; }).join(' · ') + (g.membros.length > 4 ? ' …' : '');
+    return [{ t: g.membros.length + ' capitais', f: '600 13px Manrope, Arial, sans-serif', c: '#ffffff' },
+            { t: nomes, f: '500 11px Manrope, Arial, sans-serif', c: '#9fd8ff' }];
+  }
+  /* grupo na tela sob o ponto tocado ou sob o mouse (com folga de 4 px) */
+  function clusterEm(x, y) {
+    for (var i = 0; i < clustersRel.length; i++) {
+      var g = clustersRel[i];
+      if (Math.hypot(x - g.x, y - g.y) <= g.r + 4) return g;
+    }
+    return null;
+  }
+  /* toque em um grupo: gira e aproxima o globo para o centro dele; os pontos se separam */
+  function zoomCluster(g) {
+    var la = 0, lo = 0;
+    g.membros.forEach(function (m) { la += m.la; lo += m.lo; });
+    irParaCidade({ la: la / g.membros.length, lo: lo / g.membros.length });
+  }
+  function desenharGrupo(g) {
+    var total = g.membros.length, a0 = -Math.PI / 2, cont = {};
+    g.membros.forEach(function (m) { cont[m.categoria] = (cont[m.categoria] || 0) + 1; });
+    ctxSobre.save();
+    ctxSobre.beginPath(); ctxSobre.arc(g.x, g.y, g.r + 2.5, 0, Math.PI * 2);
+    ctxSobre.fillStyle = 'rgba(8,19,44,0.85)'; ctxSobre.fill();
+    Object.keys(cont).forEach(function (k) {
+      var fatia = cont[k] / total * Math.PI * 2;
+      ctxSobre.beginPath(); ctxSobre.arc(g.x, g.y, g.r, a0, a0 + fatia);
+      ctxSobre.strokeStyle = corCategoria(k); ctxSobre.lineWidth = 4.5; ctxSobre.stroke();
+      a0 += fatia;
+    });
+    ctxSobre.beginPath(); ctxSobre.arc(g.x, g.y, g.r - 4, 0, Math.PI * 2);
+    ctxSobre.fillStyle = 'rgba(8,19,44,0.95)'; ctxSobre.fill();
+    ctxSobre.font = '600 ' + (g.r > 14 ? 13 : 11) + 'px Manrope, Arial, sans-serif';
+    ctxSobre.fillStyle = '#ffffff'; ctxSobre.textAlign = 'center'; ctxSobre.textBaseline = 'middle';
+    ctxSobre.fillText(String(total), g.x, g.y + 0.5);
+    ctxSobre.restore();
+  }
+  function desenharReligiao(w, h, agora) {
+    var mR = mesh.matrixWorld, pts = [];
+    vecReligiao.forEach(function (it) {
+      var wr = it.v.clone().applyMatrix4(mR);
+      if (wr.z < 0.05) return;
+      var pr = wr.project(camera);
+      var x = (pr.x + 1) / 2 * w, y = (1 - pr.y) / 2 * h;
+      if (x < -30 || x > w + 30 || y < -30 || y > h + 30) return;
+      pts.push({ c: it.c, x: x, y: y, prof: Math.min(1, (wr.z - 0.05) / 0.35) });
+    });
+    var sel = pts.find(function (p) { return p.c === cidadeSel; }) || null;
+    /* agrupa pontos a menos de PX_AGRUPA na tela; o selecionado fica sempre sozinho */
+    var livres = pts.filter(function (p) { return p !== sel; }), usados = new Set();
+    var solos = sel ? [sel] : [];
+    clustersRel = [];
+    livres.forEach(function (p) {
+      if (usados.has(p)) return;
+      var ms = livres.filter(function (q) { return !usados.has(q) && Math.hypot(q.x - p.x, q.y - p.y) < PX_AGRUPA; });
+      ms.forEach(function (q) { usados.add(q); });
+      if (ms.length === 1) { solos.push(ms[0]); return; }
+      var cx = 0, cy = 0;
+      ms.forEach(function (q) { cx += q.x; cy += q.y; });
+      var membros = ms.map(function (q) { return q.c; });
+      clustersRel.push({ x: cx / ms.length, y: cy / ms.length, r: Math.min(22, 9 + 3 * Math.sqrt(ms.length)),
+        membros: membros, key: membros.map(function (m) { return m.n; }).sort().join('|') });
+    });
+    solos.forEach(function (p) {
+      var selecionado = p === sel, sob = p.c === hoverRel;
+      var r = selecionado ? 6.5 : (sob ? 6 : 4.4);
+      ctxSobre.save();
+      ctxSobre.globalAlpha = 0.3 + 0.7 * p.prof;
+      var halo = ctxSobre.createRadialGradient(p.x, p.y, r * 0.5, p.x, p.y, r * 3.2);
+      halo.addColorStop(0, p.c.cor + 'cc'); halo.addColorStop(1, p.c.cor + '00');
+      ctxSobre.fillStyle = halo;
+      ctxSobre.beginPath(); ctxSobre.arc(p.x, p.y, r * 3.2, 0, Math.PI * 2); ctxSobre.fill();
+      var g = ctxSobre.createRadialGradient(p.x - r * 0.35, p.y - r * 0.4, r * 0.1, p.x, p.y, r);
+      g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(0.3, p.c.cor); g.addColorStop(1, p.c.cor);
+      ctxSobre.beginPath(); ctxSobre.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctxSobre.fillStyle = g; ctxSobre.fill();
+      ctxSobre.lineWidth = 1.2; ctxSobre.strokeStyle = 'rgba(2,6,18,0.9)'; ctxSobre.stroke();
+      ctxSobre.restore();
+    });
+    clustersRel.forEach(desenharGrupo);
+    if (sel) {
+      if (!reduzMov) {
+        for (var k = 0; k < 2; k++) {
+          var f = ((agora / 1400) + k * 0.5) % 1;
+          ctxSobre.beginPath(); ctxSobre.arc(sel.x, sel.y, 7 + 18 * f, 0, Math.PI * 2);
+          ctxSobre.strokeStyle = 'rgba(255,236,170,' + (0.8 * (1 - f)).toFixed(3) + ')';
+          ctxSobre.lineWidth = 1.6; ctxSobre.stroke();
+        }
+      } else {
+        ctxSobre.beginPath(); ctxSobre.arc(sel.x, sel.y, 11, 0, Math.PI * 2);
+        ctxSobre.strokeStyle = 'rgba(255,236,170,0.8)'; ctxSobre.lineWidth = 1.6; ctxSobre.stroke();
+      }
+    }
+    /* rótulo: o selecionado; senão o ponto ou o grupo sob o mouse */
+    var rot = null;
+    if (sel) rot = { x: sel.x, y: sel.y, linhas: linhasMarcador(sel.c) };
+    else if (hoverRel) {
+      var hp = solos.find(function (p) { return p.c === hoverRel; });
+      if (hp) rot = { x: hp.x, y: hp.y, linhas: linhasMarcador(hp.c) };
+    } else if (hoverClusterKey) {
+      var hg = clustersRel.find(function (g2) { return g2.key === hoverClusterKey; });
+      if (hg) rot = { x: hg.x, y: hg.y, linhas: linhasGrupo(hg) };
+    }
+    if (rot) rotuloRel(rot.x, rot.y, rot.linhas, w, h);
+    desenharOndas(agora);
+  }
+
+  /* cidades com zoom: círculos nítidos e nomes para as grandes; só o lado visível do globo */
+  function desenharSobre() {
+    var w = cena.clientWidth, h = cena.clientHeight;
+    ctxSobre.clearRect(0, 0, w, h);
+    var comZoom = camera.position.z < 2.5;
+    if (modo === 'religiao') {
+      desenharReligiao(w, h, performance.now());
+      return;
+    }
+    if (!comZoom && !cidadeSel) return;
+    var m = mesh.matrixWorld;
+    vecCidades.forEach(function (it) {
+      var ci = it.c, sel = ci === cidadeSel;
+      if (!comZoom && !sel) return;
+      var wv = it.v.clone().applyMatrix4(m);
+      if (wv.z < 0.12) return;
+      var p = wv.project(camera);
+      var x = (p.x + 1) / 2 * w, y = (1 - p.y) / 2 * h;
+      if (x < -20 || x > w + 20 || y < -20 || y > h + 20) return;
+      var r = sel ? 4.5 : (ci.p >= 1000000 ? 3 : 2);
+      ctxSobre.beginPath(); ctxSobre.arc(x, y, r, 0, Math.PI * 2);
+      ctxSobre.fillStyle = sel ? 'rgba(255,230,150,1)' : 'rgba(255,236,170,0.9)';
+      ctxSobre.fill();
+      if (sel || ci.p >= 1000000) {
+        ctxSobre.font = (sel ? '600 13px ' : '500 11px ') + 'Manrope, Arial, sans-serif';
+        ctxSobre.shadowColor = 'rgba(2,6,18,0.95)'; ctxSobre.shadowBlur = 4;
+        ctxSobre.fillStyle = 'rgba(234,244,255,0.95)';
+        ctxSobre.fillText(ci.n, x + 7, y + 4);
+        ctxSobre.shadowBlur = 0;
+      }
+    });
+  }
+
+  var ray = new THREE.Raycaster();
+  var pt = new THREE.Vector2();
+  function pick(cx, cy) {
+    var rect = renderer.domElement.getBoundingClientRect();
+    pt.x = ((cx - rect.left) / rect.width) * 2 - 1;
+    pt.y = -((cy - rect.top) / rect.height) * 2 + 1;
+    ray.setFromCamera(pt, camera);
+    var hit = ray.intersectObject(mesh, false)[0];
+    if (!hit) return null;
+    var local = mesh.worldToLocal(hit.point.clone());
+    var ll = latLonEm(local);
+    if (modo === 'religiao') { var cr = capitalReligiaoEm(ll[0], ll[1]); if (cr) return { tipo: 'cidade', c: cr }; }
+    var cid = modo === 'religiao' ? null : cidadeEm(ll[0], ll[1]);
+    if (cid) return { tipo: 'cidade', c: cid };
+    return { tipo: 'pais', n: paisEm(local) };
+  }
+
+  /* ---------- Painel e ações ---------- */
+  var painel = document.getElementById('painel');
+  var toastEl = document.getElementById('toast');
+  var toastT = 0;
+  function avisar(texto) {
+    toastEl.textContent = texto;
+    toastEl.classList.add('on');
+    clearTimeout(toastT);
+    toastT = setTimeout(function () { toastEl.classList.remove('on'); }, 2600);
+  }
+  var NOMES_PAIS = null;
+  function nomePais(cod) {
+    try { if (!NOMES_PAIS) NOMES_PAIS = new Intl.DisplayNames(['pt-BR'], { type: 'region' }); return NOMES_PAIS.of(cod) || cod; }
+    catch (e) { return cod; }
+  }
+  function ajustarPainel(kicker, nome, exemplo, labels, valores, acaoT, acaoS) {
+    document.getElementById('p-kicker').textContent = kicker;
+    document.getElementById('p-nome').textContent = nome;
+    document.getElementById('p-exemplo').textContent = exemplo;
+    document.getElementById('l-1').textContent = labels[0];
+    document.getElementById('l-2').textContent = labels[1];
+    document.getElementById('l-3').textContent = labels[2];
+    document.getElementById('n-pedidos').textContent = valores[0];
+    document.getElementById('n-chamadas').textContent = valores[1];
+    document.getElementById('n-online').textContent = valores[2];
+    document.getElementById('a-ver-t').textContent = acaoT;
+    document.getElementById('a-ver-s').textContent = acaoS;
+    document.getElementById('p-cultura').hidden = true;
+    painel.classList.add('aberto');
+    painel.setAttribute('aria-hidden', 'false');
+    document.getElementById('a-ver').focus({ preventScroll: true });
+  }
+  /* Street View do Google. A chave vem da configuração do site (window.POLARIS_CONFIG), nunca do arquivo. */
+  var cidadeAtualPainel = null, mapsPromessa = null;
+  function carregarMaps() {
+    if (window.google && window.google.maps && window.google.maps.StreetViewService) return Promise.resolve(window.google.maps);
+    var chave = (window.POLARIS_CONFIG && window.POLARIS_CONFIG.googleMapsKey) || '';
+    if (!chave) return Promise.reject(new Error('sem-chave'));
+    if (mapsPromessa) return mapsPromessa;
+    mapsPromessa = new Promise(function (resolve, reject) {
+      window.__polarisMapsOk = function () { resolve(window.google.maps); };
+      var s = document.createElement('script');
+      s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(chave) + '&callback=__polarisMapsOk';
+      s.onerror = function () { mapsPromessa = null; reject(new Error('rede')); };
+      document.head.appendChild(s);
+    });
+    return mapsPromessa;
+  }
+  function abrirRua(c) {
+    var caixa = document.getElementById('rua-caixa'), aviso = document.getElementById('rua-aviso');
+    document.getElementById('rua-titulo').textContent = c.n + ' · ' + nomePais(c.c);
+    document.getElementById('rua-mapa').innerHTML = '';
+    aviso.textContent = 'Carregando imagens de rua…';
+    caixa.hidden = false;
+    carregarMaps().then(function (gm) {
+      var respondeu = false;
+      var limite = setTimeout(function () {
+        if (!respondeu) aviso.textContent = 'O Google Maps não respondeu. Confira a chave e se o domínio está autorizado.';
+      }, 8000);
+      new gm.StreetViewService().getPanorama({ location: { lat: c.la, lng: c.lo }, radius: 5000, source: gm.StreetViewSource.OUTDOOR }, function (dados, status) {
+        respondeu = true; clearTimeout(limite);
+        if (status === 'OK' && dados && dados.location) {
+          new gm.StreetViewPanorama(document.getElementById('rua-mapa'), { position: dados.location.latLng, pov: { heading: 0, pitch: 0 }, zoom: 1 });
+          aviso.textContent = '';
+        } else if (status === 'ZERO_RESULTS') {
+          aviso.textContent = 'Sem imagem de rua perto de ' + c.n + '.';
+        } else if (status === 'REQUEST_DENIED') {
+          aviso.textContent = 'O Google recusou a chave (verifique a chave e as restrições de domínio).';
+        } else if (status === 'OVER_QUERY_LIMIT') {
+          aviso.textContent = 'Limite de uso do Google atingido por agora. Tente mais tarde.';
+        } else {
+          aviso.textContent = 'O Google respondeu com erro: ' + status + '.';
+        }
+      });
+    }).catch(function (e) {
+      aviso.textContent = e.message === 'sem-chave'
+        ? 'Street View indisponível: a chave do Google Maps não está configurada neste site.'
+        : 'Não consegui carregar o Google Maps. Verifique a conexão.';
+    });
+  }
+  document.getElementById('rua-fechar').addEventListener('click', function () { document.getElementById('rua-caixa').hidden = true; });
+  document.getElementById('a-rua').addEventListener('click', function () { if (cidadeAtualPainel) abrirRua(cidadeAtualPainel); });
+
+  function prepararEstatistica() {
+    var campo = { populacao: 'pop', densidade: 'dens' };
+    paises.forEach(function (p) {
+      var id = p.id, dp = window.PAISES_DADOS && window.PAISES_DADOS[id];
+      var pop = dp && dp.pop > 0 ? dp.pop : null;
+      var dens = dp ? PolarisEstatistica.densidade(dp.pop, dp.area) : null;
+      ESTAT.dados[p.n] = { pop: pop, dens: dens };
+    });
+    ['pop', 'dens'].forEach(function (c) {
+      var vals = paises.map(function (p) { var v = ESTAT.dados[p.n][c]; return v > 0 ? Math.log10(v) : null; }).filter(function (v) { return v !== null; });
+      ESTAT[c] = PolarisEstatistica.quantis(vals, [0.2, 0.4, 0.6, 0.8]);
+    });
+    ESTAT.classePop = {};
+    paises.forEach(function (p) {
+      var d = ESTAT.dados[p.n];
+      if (d.pop) ESTAT.classePop[p.n] = PolarisEstatistica.classeDe(Math.log10(d.pop), ESTAT.pop);
+    });
+    ESTAT.classeDens = {};
+    paises.forEach(function (p) {
+      var d = ESTAT.dados[p.n];
+      if (d.dens) ESTAT.classeDens[p.n] = PolarisEstatistica.classeDe(Math.log10(d.dens), ESTAT.dens);
+    });
+    ESTAT.classe = ESTAT.classePop;
+    ESTAT.cortes = ESTAT.pop;
+  }
+  function htmlLegendaReligiao() {
+    var cats = window.RELIGIAO_CATEGORIAS || {}, cont = window.RELIGIAO_CONTAGEM || {};
+    var linhas = Object.keys(cats).map(function (k) {
+      return '<span class="faixa" style="background:' + cats[k].cor + '"></span>' + cats[k].nome + ' (' + (cont[k] || 0) + ')';
+    });
+    return '<strong>Religião predominante na capital</strong><br>' + linhas.join('<br>') +
+      '<br><span>Fonte: artigos da Wikipédia em inglês. Não é censo oficial.</span>';
+  }
+  function aplicarCamada(nome) {
+    modo = nome;
+    ESTAT.classe = nome === 'densidade' ? ESTAT.classeDens : ESTAT.classePop;
+    ESTAT.cortes = nome === 'densidade' ? ESTAT.dens : ESTAT.pop;
+    document.querySelectorAll('.camada').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.camada === nome)); });
+    var legenda = document.getElementById('legenda-mapa');
+    var titulo = document.getElementById('titulo-camada');
+    legenda.classList.toggle('religiao', nome === 'religiao');
+    if (nome === 'religiao') {
+      titulo.textContent = 'religião predominante nas capitais (artigo da Wikipédia)';
+      legenda.innerHTML = htmlLegendaReligiao();
+      legenda.hidden = false;
+    } else if (nome === 'atividade') {
+      titulo.textContent = 'atividade de exemplo';
+      legenda.hidden = true;
+    } else {
+      var cortes = nome === 'densidade' ? ESTAT.dens : ESTAT.pop;
+      var unidade = nome === 'densidade' ? ' hab/km²' : ' hab.';
+      titulo.textContent = nome === 'densidade' ? 'densidade populacional (dado público)' : 'população (dado público)';
+      var txt = cortes.map(function (v, i) { return '<span class="faixa" style="background:' + PAL[i] + '"></span>' + fmtNum(Math.pow(10, v)) + unidade; });
+      legenda.innerHTML = '<strong>Faixas por quantis (escala log)</strong><br>' + txt.slice(0, 4).join('<br>') + '<br><span class="faixa" style="background:' + PAL[4] + '"></span>acima disso' + '<br><span class="faixa" style="background:rgba(60,80,110,0.35)"></span>sem dado';
+      legenda.hidden = false;
+    }
+    baseSuja = true; precisaDesenhar = true;
+  }
+  function fmtNum(n) {
+    if (n >= 1e6) return (n / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mi';
+    if (n >= 1e3) return (n / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) + ' mil';
+    return n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+  }
+  document.querySelectorAll('.camada').forEach(function (b) {
+    b.addEventListener('click', function () { aplicarCamada(b.dataset.camada); });
+  });
+
+  function abrirPainel(nome) {
+    var id = idPorNome[nome];
+    var dp = (window.PAISES_DADOS && id && window.PAISES_DADOS[id]) || null;
+    var pop = dp && dp.pop ? dp.pop.toLocaleString('pt-BR') : 'sem dado';
+    var area = dp && dp.area ? dp.area.toLocaleString('pt-BR') : 'sem dado';
+    var reg = dp ? (REGIAO_PT[dp.reg] || dp.reg || 'sem dado') : 'sem dado';
+    var cap = dp && dp.cap ? dp.cap : 'sem dado';
+    var rk = dp && ESTAT.dados[nome] && ESTAT.dados[nome].pop ? PolarisEstatistica.ranking(paises.map(function (p) { return ESTAT.dados[p.n].pop; }), ESTAT.dados[nome].pop) : null;
+    var rkTxt = rk ? ' · população: ' + rk.posicao + 'º de ' + rk.total : '';
+    ajustarPainel('País', dp ? dp.pt : (PT[nome] || nome), 'Capital: ' + cap + rkTxt + ' · dados públicos',
+      ['população', 'área (km²)', 'região'], [pop, area, reg],
+      'Ver atividade do país', 'A atividade real entra quando a fonte for aprovada');
+    document.getElementById('a-volta').hidden = true;
+    document.getElementById('a-rua').hidden = true;
+    mostrarReligiaoPais(nome, id, dp);
+    cidadeAtualPainel = null;
+  }
+  function abrirPainelCidade(c) {
+    ajustarPainel('Cidade · ' + nomePais(c.c), c.nome || c.n, 'População: dado público (GeoNames). Comunidade: sem dados reais ainda',
+      ['habitantes', 'latitude', 'longitude'],
+      [c.p ? c.p.toLocaleString('pt-BR') : 'sem dado', c.la.toFixed(2).replace('.', ','), c.lo.toFixed(2).replace('.', ',')],
+      'Ver comunidade da cidade', 'Sem dados reais de comunidade ainda; liga quando a fonte for aprovada');
+    document.getElementById('a-volta').hidden = false;
+    document.getElementById('a-rua').hidden = false;
+    cidadeAtualPainel = c;
+    mostrarCulturaCapital(c);
+  }
+  /* Capital com marcador de religião: código do país (cca2) + nome da capital em inglês */
+  function marcaReligiaoCapital(cca2, nomeCapital) {
+    var achada = null;
+    (window.RELIGIAO_CAPITAIS || []).forEach(function (m) { if (!achada && m.c === cca2 && m.n === nomeCapital) achada = m; });
+    return achada;
+  }
+
+  /* Geometria e nome em português do país, pela sigla (cca2) */
+  function paisPorCca2(cca2) {
+    var id = null;
+    Object.keys(window.PAISES_DADOS || {}).forEach(function (k) { if (!id && window.PAISES_DADOS[k].cca2 === cca2) id = k; });
+    if (!id) return null;
+    var geo = null;
+    paises.forEach(function (p) { if (p.id === id) geo = p.g; });
+    return { nome: window.PAISES_DADOS[id].pt, geo: geo };
+  }
+
+  /* Mapa de religião em recorte regional: centrado na capital (ou no país), com o contorno do país,
+     as fronteiras vizinhas e as capitais da região coloridas pela religião predominante.
+     marca: capital em destaque (ou null). pais: {nome, geo} do país (ou null).
+     Mesma projeção equirretangular do globo (lonLatParaPixel) e mesma imagem de fundo. */
+  function mapaReligiaoPainel(destino, marca, pais) {
+    var marcas = window.RELIGIAO_CAPITAIS || [];
+    var cats = window.RELIGIAO_CATEGORIAS || {};
+    var cont = window.RELIGIAO_CONTAGEM || {};
+    var TW = 1024, TH = 640;
+    var cor = marca ? marca.cor : '#e8eef8';
+    /* caixa do país em graus, para escolher o tamanho do recorte */
+    var minLo = 180, maxLo = -180, minLa = 90, maxLa = -90;
+    if (pais && pais.geo) {
+      var poligonos = pais.geo.type === 'Polygon' ? [pais.geo.coordinates] : pais.geo.coordinates;
+      poligonos.forEach(function (aneis) { aneis.forEach(function (anel) { anel.forEach(function (q) {
+        minLo = Math.min(minLo, q[0]); maxLo = Math.max(maxLo, q[0]); minLa = Math.min(minLa, q[1]); maxLa = Math.max(maxLa, q[1]);
+      }); }); });
+    }
+    var temCaixa = maxLo >= minLo;
+    var cLa = marca ? marca.la : (temCaixa ? (minLa + maxLa) / 2 : 0);
+    var cLo = marca ? marca.lo : (temCaixa ? (minLo + maxLo) / 2 : 0);
+    var vaoLo = temCaixa ? maxLo - minLo : 0, vaoLa = temCaixa ? (maxLa - minLa) * TW / TH : 0;
+    var hw = Math.min(80, Math.max(14, Math.max(vaoLo, vaoLa) * 0.6 + 6));   /* meia largura do recorte, em graus */
+    var hh = hw * TH / TW;                                                    /* meia altura, mesma proporção da tela */
+    var X0 = (cLo - hw + 180) / 360 * W, Y0 = (90 - (cLa + hh)) / 180 * H;  /* canto superior esquerdo, em pixels do mapa */
+    var LX = 2 * hw / 360 * W, LY = 2 * hh / 180 * H;                       /* tamanho do recorte, em pixels do mapa */
+    var kW = TW / LX, kH = TH / LY;                                          /* escala: pixels da tela por pixel do mapa */
+    var fig = document.createElement('figure');
+    fig.className = 'mapa-religiao-painel';
+    fig.style.cssText = 'margin:0 0 12px';
+    var tela = document.createElement('canvas');
+    tela.width = TW; tela.height = TH;
+    tela.style.cssText = 'width:100%;height:auto;display:block;border-radius:10px;background:#0b1424';
+    var partes = [];
+    if (pais) partes.push(pais.nome);
+    if (marca) partes.push((marca.nome || marca.n) + ': ' + (cats[marca.categoria] ? cats[marca.categoria].nome : marca.categoria));
+    tela.setAttribute('role', 'img');
+    tela.setAttribute('aria-label', 'Mapa da região com a religião predominante das capitais.' + (partes.length ? ' ' + partes.join('. ') + '.' : ''));
+    fig.appendChild(tela);
+    var ctx = tela.getContext('2d');
+    /* posição de uma coordenada na tela (graus -> pixels da tela), e se cai dentro do recorte */
+    function naTela(lo, la) {
+      var dl = lo - cLo; if (dl > 180) dl -= 360; if (dl < -180) dl += 360;
+      return { x: (dl + hw) / (2 * hw) * TW, y: (cLa + hh - la) / (2 * hh) * TH, dentro: Math.abs(dl) <= hw && Math.abs(la - cLa) <= hh };
+    }
+    function desenhar() {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, TW, TH);
+      ctx.fillStyle = '#0b1424'; ctx.fillRect(0, 0, TW, TH);
+      if (noite && noite.complete && noite.naturalWidth) {
+        ctx.globalAlpha = 0.75;
+        for (var off = -W; off <= W; off += W) {
+          var a = Math.max(X0 - off, 0), b = Math.min(X0 + LX - off, W);
+          var c0 = Math.max(Y0, 0), c1 = Math.min(Y0 + LY, H);
+          if (b > a && c1 > c0) ctx.drawImage(noite, a, c0, b - a, c1 - c0, (a + off - X0) * kW, (c0 - Y0) * kH, (b - a) * kW, (c1 - c0) * kH);
+        }
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = 'rgba(8,14,28,0.25)'; ctx.fillRect(0, 0, TW, TH);
+      ctx.save(); ctx.setTransform(kW, 0, 0, kH, -X0 * kW, -Y0 * kH);
+      /* fronteiras de todos os países, em traço fino; o país em destaque é desenhado depois */
+      ctx.strokeStyle = 'rgba(190,210,235,0.4)'; ctx.lineWidth = 1.2 / kW;
+      paises.forEach(function (p) {
+        if (!p.g || (pais && pais.geo === p.g)) return;
+        [-W, 0, W].forEach(function (dx) { caminho(ctx, p.g, dx); ctx.stroke(); });
+      });
+      if (pais && pais.geo) {
+        [-W, 0, W].forEach(function (dx) { caminho(ctx, pais.geo, dx); ctx.fillStyle = cor + '66'; ctx.fill(); });
+        [-W, 0, W].forEach(function (dx) { caminho(ctx, pais.geo, dx); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.4 / kW; ctx.stroke(); });
+      }
+      ctx.restore();
+      /* pontos: "sem dado" primeiro, para as cores com resultado ficarem por cima */
+      var dentro = marcas.filter(function (m) { return m !== marca && naTela(m.lo, m.la).dentro; });
+      dentro.filter(function (m) { return m.categoria === 'sem_dado'; })
+        .concat(dentro.filter(function (m) { return m.categoria !== 'sem_dado'; }))
+        .forEach(function (m) {
+          var q = naTela(m.lo, m.la);
+          ctx.beginPath(); ctx.arc(q.x, q.y, 10, 0, Math.PI * 2);
+          ctx.globalAlpha = m.categoria === 'sem_dado' ? 0.55 : 0.95;
+          ctx.fillStyle = m.cor; ctx.fill(); ctx.globalAlpha = 1;
+        });
+      /* rótulos das capitais da região, sem sobrepor outros rótulos */
+      var ocupados = [];
+      function rotulo(texto, x, y, tam, negrito) {
+        ctx.font = (negrito ? '700 ' : '600 ') + tam + 'px Manrope, Arial, sans-serif';
+        var larg = ctx.measureText(texto).width + tam * 0.6, alt = tam * 1.5;
+        var rx = x, ry = y - alt / 2;
+        if (rx + larg > TW - 4) rx = x - larg - 14;
+        var caixa = { x0: rx, y0: ry, x1: rx + larg, y1: ry + alt };
+        var choca = ocupados.some(function (o) { return caixa.x0 < o.x1 && caixa.x1 > o.x0 && caixa.y0 < o.y1 && caixa.y1 > o.y0; });
+        if (choca) return false;
+        ocupados.push(caixa);
+        ctx.fillStyle = 'rgba(8,14,28,0.82)'; ctx.fillRect(rx, ry, larg, alt);
+        ctx.fillStyle = '#ffffff'; ctx.textBaseline = 'middle'; ctx.fillText(texto, rx + tam * 0.3, ry + alt / 2);
+        return true;
+      }
+      if (marca) {
+        var s = naTela(marca.lo, marca.la);
+        ctx.beginPath(); ctx.arc(s.x, s.y, 26, 0, Math.PI * 2); ctx.strokeStyle = marca.cor; ctx.lineWidth = 6; ctx.stroke();
+        ctx.beginPath(); ctx.arc(s.x, s.y, 14, 0, Math.PI * 2); ctx.fillStyle = marca.cor; ctx.fill();
+        ctx.lineWidth = 4; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+        var txt = marca.nome || marca.n;
+        ctx.font = '700 52px Manrope, Arial, sans-serif';
+        var larg = ctx.measureText(txt).width + 30, rx = s.x + 36, ry = s.y - 40;
+        if (rx + larg > TW - 6) rx = s.x - 36 - larg;
+        if (ry < 6) ry = s.y + 24;
+        ocupados.push({ x0: rx, y0: ry, x1: rx + larg, y1: ry + 78 });
+        ctx.fillStyle = 'rgba(8,14,28,0.92)'; ctx.fillRect(rx, ry, larg, 78);
+        ctx.fillStyle = '#ffffff'; ctx.textBaseline = 'middle'; ctx.fillText(txt, rx + 15, ry + 39);
+      }
+      dentro.forEach(function (m) {
+        var q = naTela(m.lo, m.la);
+        rotulo(m.nome || m.n, q.x + 14, q.y, 30, false);
+      });
+    }
+    var leg = document.createElement('figcaption');
+    leg.style.cssText = 'font-size:.72rem;opacity:.85;margin-top:6px;line-height:1.5';
+    leg.textContent = 'Vista de ' + (marca ? (marca.nome || marca.n) : pais.nome) + ' e arredores. Cada ponto é uma capital, colorida pela religião predominante (artigo da Wikipédia em inglês; não é censo oficial).';
+    fig.appendChild(leg);
+    var chips = document.createElement('div');
+    chips.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:.72rem';
+    Object.keys(cont).forEach(function (key) {
+      if (!cont[key] || !cats[key]) return;
+      var item = document.createElement('span');
+      item.style.cssText = 'display:inline-flex;align-items:center;gap:5px';
+      var bola = document.createElement('i');
+      bola.style.cssText = 'width:9px;height:9px;border-radius:50%;display:inline-block;background:' + cats[key].cor;
+      item.appendChild(bola);
+      item.appendChild(document.createTextNode(cats[key].nome + ' (' + cont[key] + ')'));
+      chips.appendChild(item);
+    });
+    fig.appendChild(chips);
+    destino.appendChild(fig);
+    desenhar();
+    if (noite && !noite.complete) noite.addEventListener('load', desenhar);
+  }
+
+  /* Religião no painel do país: contorno do país, capital em destaque e o texto da religião da capital */
+  function mostrarReligiaoPais(nome, id, dp) {
+    var caixa = document.getElementById('p-cultura');
+    caixa.textContent = '';
+    var geo = null;
+    paises.forEach(function (p) { if (p.id === id) geo = p; });
+    var cats = window.RELIGIAO_CATEGORIAS || {};
+    var marca = dp && dp.cca2 && dp.cap ? marcaReligiaoCapital(dp.cca2, dp.cap) : null;
+    var h = document.createElement('h3'); h.textContent = 'Religião'; caixa.appendChild(h);
+    mapaReligiaoPainel(caixa, marca, { nome: dp && dp.pt ? dp.pt : nome, geo: geo ? geo.g : null });
+    var cult = marca && window.CAPITAIS_CULTURA ? window.CAPITAIS_CULTURA[dp.cca2] : null;
+    var txt = document.createElement('p');
+    if (marca && cult && cult.religiao) {
+      var catNome = cats[cult.religiao.categoria] ? cats[cult.religiao.categoria].nome : cult.religiao.categoria;
+      txt.textContent = (marca.nome || marca.n) + ': ' + catNome + '. ' + cult.religiao.resumo;
+    } else {
+      txt.textContent = 'Sem dado de religião para a capital deste país. O mapa mostra só o contorno.';
+    }
+    caixa.appendChild(txt);
+    var nota = document.createElement('p'); nota.className = 'fonte';
+    nota.textContent = 'Religião da capital, não do país inteiro. Fonte: artigo da Wikipédia em inglês (não é censo oficial).';
+    caixa.appendChild(nota);
+    caixa.hidden = false;
+  }
+  /* Dados culturais da capital (Wikipedia em inglês). Só aparece quando a cidade tocada é a capital. */
+  function mostrarCulturaCapital(c) {
+    var caixa = document.getElementById('p-cultura');
+    var dados = window.CAPITAIS_CULTURA && window.CAPITAIS_CULTURA[c.c];
+    if (!dados || dados.capital !== c.n) { caixa.hidden = true; caixa.textContent = ''; return; }
+    caixa.textContent = '';
+    function bloco(tag, texto, classe) { var el = document.createElement(tag); if (classe) el.className = classe; el.textContent = texto; caixa.appendChild(el); return el; }
+    var trecho = function (t, n) { return t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '…' : t; };
+    /* crédito da foto: autor, licença e link para a página do arquivo na Wikimedia Commons */
+    function creditoFoto(el, f) {
+      var legenda = document.createElement('figcaption'); legenda.className = 'credito';
+      legenda.style.cssText = 'font-size:.72rem;opacity:.8;margin-top:4px;line-height:1.4';
+      legenda.textContent = 'Foto: ' + f.autor + ' · ' + f.licenca + ' · ';
+      var link = document.createElement('a'); link.href = f.pagina || '#'; link.target = '_blank'; link.rel = 'noopener';
+      link.textContent = 'Wikimedia Commons'; legenda.appendChild(link); el.appendChild(legenda);
+    }
+    /* foto real da capital (licença verificada); sem foto aceita, não aparece nada */
+    if (dados.foto) {
+      var figCap = document.createElement('figure'); figCap.style.margin = '0 0 10px';
+      var imgCap = document.createElement('img'); imgCap.src = dados.foto.foto_url; imgCap.alt = c.nome || c.n; imgCap.loading = 'lazy';
+      imgCap.style.cssText = 'width:100%;max-height:190px;object-fit:cover;border-radius:10px;display:block';
+      figCap.appendChild(imgCap); creditoFoto(figCap, dados.foto); caixa.appendChild(figCap);
+    }
+    var rel = dados.religiao;
+    var secsRelig = dados.secoes.filter(function (s) { return /relig/i.test(s.titulo); });
+    var secsOutras = dados.secoes.filter(function (s) { return !/relig/i.test(s.titulo); });
+    if (rel || secsRelig.length) {
+      bloco('h3', 'Religião');
+      var marcaCap = marcaReligiaoCapital(c.c, dados.capital);
+      if (marcaCap) mapaReligiaoPainel(caixa, marcaCap, paisPorCca2(c.c));
+      if (rel) {
+        var catRel = window.RELIGIAO_CATEGORIAS && window.RELIGIAO_CATEGORIAS[rel.categoria];
+        bloco('p', (catRel ? catRel.nome : rel.categoria) + '. ' + rel.resumo);
+      }
+      if (secsRelig.length && !rel) bloco('p', trecho(secsRelig[0].texto, 380));
+    }
+    bloco('h3', 'Cultura e hábitos');
+    if (dados.intro) bloco('p', trecho(dados.intro, 420));
+    secsOutras.slice(0, 2).forEach(function (s) {
+      bloco('h4', s.titulo);
+      bloco('p', trecho(s.texto, 380));
+    });
+    if (dados.lugares && dados.lugares.length) {
+      bloco('h4', 'Lugares para conhecer');
+      var ul = document.createElement('ul');
+      dados.lugares.forEach(function (l) {
+        var li = document.createElement('li'); var a = document.createElement('a');
+        a.href = l.url || '#'; a.target = '_blank'; a.rel = 'noopener'; a.textContent = l.nome; li.appendChild(a);
+        var nota = document.createElement('span'); nota.textContent = ' (artigo em inglês)'; li.appendChild(nota);
+        if (l.foto) {
+          var figL = document.createElement('figure'); figL.style.margin = '6px 0 10px';
+          var imgL = document.createElement('img'); imgL.src = l.foto.foto_url; imgL.alt = l.nome; imgL.loading = 'lazy';
+          imgL.style.cssText = 'width:100%;max-height:130px;object-fit:cover;border-radius:8px;display:block';
+          figL.appendChild(imgL); creditoFoto(figL, l.foto); li.appendChild(figL);
+        }
+        ul.appendChild(li);
+      });
+      caixa.appendChild(ul);
+    }
+    bloco('p', 'Fonte: ' + dados.fonte + ' · ' + dados.licenca + ' · coletado em ' + dados.coletado_em, 'fonte');
+    caixa.hidden = false;
+  }
+  /* zoom suave: gira o globo até o ponto e aproxima a câmera */
+  function irParaCidade(c) {
+    var atualY = mesh.rotation.y;
+    var dif = (-Math.PI / 2 - c.lo * Math.PI / 180) - atualY;
+    dif = ((dif + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+    vista = { iniY: atualY, alvoY: atualY + dif, iniX: mesh.rotation.x, alvoX: Math.max(-1.3, Math.min(1.3, c.la * Math.PI / 180)),
+      iniZ: camera.position.z, alvoZ: 1.9, t0: performance.now(), dur: 900 };
+    velY = 0;
+  }
+  function voltarVisao() {
+    vista = { iniY: mesh.rotation.y, alvoY: mesh.rotation.y, iniX: mesh.rotation.x, alvoX: mesh.rotation.x,
+      iniZ: camera.position.z, alvoZ: zVisao, t0: performance.now(), dur: 900 };
+    velY = 0;
+  }
+  function fecharPainel() {
+    painel.classList.remove('aberto');
+    painel.setAttribute('aria-hidden', 'true');
+    selecionado = null;
+    precisaDesenhar = true; baseSuja = true;
+  }
+  function escolher(alvo) {
+    if (!alvo || (alvo.tipo === 'pais' && !alvo.n)) { fecharPainel(); avisar('Nada nesse ponto. Toque em um país ou cidade.'); return; }
+    if (alvo.tipo === 'cidade') {
+      selecionado = null;
+      cidadeSel = alvo.c;
+      precisaDesenhar = true; baseSuja = true;
+      abrirPainelCidade(alvo.c);
+      irParaCidade(alvo.c);
+      return;
+    }
+    selecionado = alvo.n;
+    cidadeSel = null;
+    precisaDesenhar = true; baseSuja = true;
+    abrirPainel(alvo.n);
+    if (camera.position.z < zVisao * 0.9) voltarVisao();
+  }
+  document.getElementById('a-volta').addEventListener('click', function () {
+    cidadeSel = null; baseSuja = true; precisaDesenhar = true;
+    voltarVisao();
+    fecharPainel();
+  });
+  document.getElementById('p-fechar').addEventListener('click', fecharPainel);
+  document.getElementById('a-ver').addEventListener('click', function () {
+    avisar('A atividade real entra quando a fonte for aprovada.');
+  });
+
+  /* ---------- Cena 3D ---------- */
+  compCanvas = document.createElement('canvas'); compCanvas.width = W; compCanvas.height = H;
+  compCtx = compCanvas.getContext('2d');
+  baseCanvas = document.createElement('canvas'); baseCanvas.width = W; baseCanvas.height = H;
+  baseCtx = baseCanvas.getContext('2d');
+  maskCanvas = document.createElement('canvas'); maskCanvas.width = W; maskCanvas.height = H;
+  maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
+
+  renderer = new THREE.WebGLRenderer({ antialias: !TV, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, TV ? 1 : 2));
+  msg.remove();
+  cena.appendChild(renderer.domElement);
+  var sobre = document.createElement('canvas');
+  sobre.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none';
+  cena.appendChild(sobre);
+  var ctxSobre = sobre.getContext('2d');
+  var vecCidades = [], deslocAtual = 0;
+  renderer.domElement.tabIndex = 0;
+  renderer.domElement.setAttribute('role', 'application');
+  renderer.domElement.setAttribute('aria-label', 'Globo interativo');
+
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
+  camera.position.z = 3.6;
+
+  texture = new THREE.CanvasTexture(compCanvas);
+  mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64), new THREE.MeshBasicMaterial({ map: texture }));
+  scene.add(mesh);
+  if (!TV) {
+    var halo = new THREE.Mesh(new THREE.SphereGeometry(1.035, 64, 48),
+      new THREE.MeshBasicMaterial({ color: 0x2A78FF, transparent: true, opacity: 0.09, side: THREE.BackSide }));
+    scene.add(halo);
+  }
+  /* posição inicial: Atlântico, com o Brasil de frente */
+  mesh.rotation.y = -Math.PI / 2 - (-51 * Math.PI / 180);
+  mesh.rotation.x = 0.28;
+
+  function medir() {
+    var w = cena.clientWidth || 800, h = cena.clientHeight || 600;
+    renderer.setSize(w, h, false);
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    sobre.width = Math.round(w * dpr); sobre.height = Math.round(h * dpr);
+    ctxSobre.setTransform(dpr, 0, 0, dpr, 0, 0);
+    camera.aspect = w / h;
+    /* distância que cabe a esfera inteira na menor das duas medidas (altura ou largura), com 8% de folga */
+    var vMeia = camera.fov * Math.PI / 360;
+    var hMeia = Math.atan(Math.tan(vMeia) * camera.aspect);
+    camera.position.z = Math.max(3.4, 1 / Math.sin(Math.min(vMeia, hMeia) * 0.92));
+    zVisao = camera.position.z;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', medir);
+  medir();
+
+  /* ---------- Dados e textura da noite ---------- */
+  paises = window.PAISES_GEO || [];
+  cidades = window.CIDADES_REAIS || [];
+  dotsCanvas = document.createElement('canvas'); dotsCanvas.width = W; dotsCanvas.height = H;
+  var dc = dotsCanvas.getContext('2d');
+  dc.fillStyle = 'rgba(255,236,170,0.5)';
+  cidades.forEach(function (ci) {
+    if (ci.p < 1000000) return;
+    var xy = lonLatParaPixel(ci.lo, ci.la);
+    var t = 1.6;
+    [-W, 0, W].forEach(function (dx) { dc.fillRect(xy[0] + dx - t / 2, xy[1] - t / 2, t, t); });
+  });
+  paises.forEach(function (p) { idPorNome[p.n] = p.id; });
+  cidades.forEach(function (ci) {
+    if (ci.p < 100000) return;
+    var phi = (ci.lo + 180) * Math.PI / 180, th = (90 - ci.la) * Math.PI / 180;
+    vecCidades.push({ c: ci, v: new THREE.Vector3(-Math.cos(phi) * Math.sin(th), Math.cos(th), Math.sin(phi) * Math.sin(th)) });
+  });
+  (window.RELIGIAO_CAPITAIS || []).forEach(function (m) {
+    var phiR = (m.lo + 180) * Math.PI / 180, thR = (90 - m.la) * Math.PI / 180;
+    vecReligiao.push({ c: m, v: new THREE.Vector3(-Math.cos(phiR) * Math.sin(thR), Math.cos(thR), Math.sin(phiR) * Math.sin(thR)) });
+  });
+  paises.forEach(function (p, i) {
+    nomes[i] = p.n;
+    centros[p.n] = centroide(p.g);
+  });
+  Object.keys(EXEMPLO).forEach(function (n) { acesos[n] = EXEMPLO[n][0]; });
+  construirMascara();
+  prepararEstatistica();
+  precisaDesenhar = true; baseSuja = true;
+  desenhar(performance.now());
+
+  noite = new Image();
+  noite.onload = function () { precisaDesenhar = true; baseSuja = true; };
+  noite.src = 'assets/terra-noite-2048.webp';
+
+  /* pulsos de exemplo (somente protótipo) */
+  var intervaloPulso = TV ? 4200 : 2600;
+  setInterval(function () {
+    var nomesAcesos = Object.keys(acesos);
+    if (!nomesAcesos.length || document.hidden) return;
+    var nome = nomesAcesos[Math.floor(Math.random() * nomesAcesos.length)];
+    pulsos.push({ nome: nome, t0: performance.now() });
+    precisaDesenhar = true; baseSuja = true;
+  }, intervaloPulso);
+
+  /* ---------- Arrastar, inércia e toque ---------- */
+  /* Giro por pixel calibrado pela câmera: o ponto sob o dedo acompanha o dedo na mesma proporção
+     em qualquer tela (celular, tablet, TV) e em retrato ou paisagem. Não depende da largura. */
+  function radPorPixel() {
+    var h = cena.clientHeight || 600;
+    var d = camera.position.z;
+    return 2 * Math.tan(camera.fov * Math.PI / 360) * (d - 1) / h;
+  }
+  var dom = renderer.domElement;
+  dom.addEventListener('pointerdown', function (e) {
+    voo = null;
+    arrasto = { x: e.clientX, y: e.clientY, ux: e.clientX, uy: e.clientY, moveu: false, amostras: [] };
+    velY = 0;
+    ultimaInteracao = performance.now();
+    dom.setPointerCapture(e.pointerId);
+  });
+  dom.addEventListener('pointermove', function (e) {
+    if (!arrasto) return;
+    /* zona morta: toque com pequeno tremor não gira o globo */
+    if (!arrasto.moveu) {
+      if (Math.abs(e.clientX - arrasto.x) + Math.abs(e.clientY - arrasto.y) < 10) return;
+      arrasto.moveu = true;
+      arrasto.ux = e.clientX; arrasto.uy = e.clientY;
+    }
+    var dx = e.clientX - arrasto.ux, dy = e.clientY - arrasto.uy;
+    var k = radPorPixel();
+    mesh.rotation.y += dx * k;
+    mesh.rotation.x = Math.max(-1.2, Math.min(1.2, mesh.rotation.x + dy * k));
+    var agora = performance.now();
+    arrasto.amostras.push({ t: agora, dx: dx * k });
+    arrasto.amostras = arrasto.amostras.filter(function (a) { return agora - a.t < 90; });
+    arrasto.ux = e.clientX; arrasto.uy = e.clientY;
+    ultimaInteracao = agora;
+  });
+  function soltar(e) {
+    if (!arrasto) return;
+    var tocou = !arrasto.moveu;
+    /* inércia só do movimento recente (últimos ~90 ms); um dedo parado antes de soltar não gira */
+    if (arrasto.moveu && arrasto.amostras.length) {
+      var soma = arrasto.amostras.reduce(function (acc, a) { return acc + a.dx; }, 0);
+      velY = Math.max(-0.03, Math.min(0.03, soma / 5));
+    } else {
+      velY = 0;
+    }
+    arrasto = null;
+    ultimaInteracao = performance.now();
+    if (tocou) {
+      raioToquePx = e.pointerType === 'touch' ? 26 : 12;
+      if (modo === 'religiao') {
+        var rc = cena.getBoundingClientRect();
+        var xr = e.clientX - rc.left, yr = e.clientY - rc.top;
+        ondasRel.push({ x: xr, y: yr, t0: performance.now() });
+        var grupoTocado = clusterEm(xr, yr);
+        if (grupoTocado) { zoomCluster(grupoTocado); return; }
+      }
+      escolher(pick(e.clientX, e.clientY));
+    }
+  }
+  dom.addEventListener('pointerup', soltar);
+  dom.addEventListener('pointercancel', function () { arrasto = null; velY = 0; });
+  dom.addEventListener('pointermove', function (e) {
+    var nova = null, chave = null;
+    if (modo === 'religiao' && !arrasto && e.pointerType !== 'touch') {
+      var rcH = cena.getBoundingClientRect();
+      var grupo = clusterEm(e.clientX - rcH.left, e.clientY - rcH.top);
+      if (grupo) chave = grupo.key;
+      else {
+        var alvo = pick(e.clientX, e.clientY);
+        if (alvo && alvo.tipo === 'cidade') nova = alvo.c;
+      }
+    }
+    if (chave !== hoverClusterKey) hoverClusterKey = chave;
+    if (nova !== hoverRel) hoverRel = nova;
+    dom.style.cursor = (hoverRel || hoverClusterKey) ? 'pointer' : '';
+  });
+  /* Zoom por pinça (dois dedos) e pela roda do mouse. Com dois dedos, o arraste de giro é cancelado
+     para o gesto não virar seleção de país ou cidade. */
+  var ponteiros = new Map(), pinchDist0 = 0, pinchZ0 = 0;
+  function limitesZoom() { return [1.2, zVisao * 1.3]; }
+  function distPonteiros() {
+    var v = Array.from(ponteiros.values());
+    return Math.hypot(v[0].x - v[1].x, v[0].y - v[1].y);
+  }
+  dom.addEventListener('pointerdown', function (e) {
+    ponteiros.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ponteiros.size === 2) {
+      arrasto = null; vista = null; voo = null; velY = 0;
+      pinchDist0 = distPonteiros();
+      pinchZ0 = camera.position.z;
+    }
+  });
+  dom.addEventListener('pointermove', function (e) {
+    if (!ponteiros.has(e.pointerId)) return;
+    ponteiros.get(e.pointerId).x = e.clientX;
+    ponteiros.get(e.pointerId).y = e.clientY;
+    if (ponteiros.size === 2 && pinchDist0 > 0) {
+      var f = distPonteiros() / pinchDist0;
+      var lim = limitesZoom();
+      camera.position.z = Math.max(lim[0], Math.min(lim[1], pinchZ0 / f));
+      ultimaInteracao = performance.now();
+    }
+  });
+  function fimPonteiro(e) {
+    ponteiros.delete(e.pointerId);
+    if (ponteiros.size < 2) pinchDist0 = 0;
+  }
+  dom.addEventListener('pointerup', fimPonteiro);
+  dom.addEventListener('pointercancel', fimPonteiro);
+  dom.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    vista = null;
+    var lim = limitesZoom();
+    voo = null;
+    camera.position.z = Math.max(lim[0], Math.min(lim[1], camera.position.z * (1 + e.deltaY * 0.0015)));
+    ultimaInteracao = performance.now();
+  }, { passive: false });
+
+  /* ---------- Controle remoto e teclado ---------- */
+  window.addEventListener('keydown', function (e) {
+    var k = e.keyCode || e.which;
+    if (k === 27 || k === 10009 || k === 8) {
+      if (painel.classList.contains('aberto')) { e.preventDefault(); fecharPainel(); }
+      return;
+    }
+    if (k === 37) { e.preventDefault(); mesh.rotation.y += 0.14; ultimaInteracao = performance.now(); }
+    else if (k === 39) { e.preventDefault(); mesh.rotation.y -= 0.14; ultimaInteracao = performance.now(); }
+    else if (k === 38) { e.preventDefault(); mesh.rotation.x = Math.max(-1.2, mesh.rotation.x - 0.1); ultimaInteracao = performance.now(); }
+    else if (k === 40) { e.preventDefault(); mesh.rotation.x = Math.min(1.2, mesh.rotation.x + 0.1); ultimaInteracao = performance.now(); }
+    else if (k === 13 && document.activeElement === dom) {
+      e.preventDefault();
+      var r = dom.getBoundingClientRect();
+      escolher(pick(r.left + r.width / 2, r.top + r.height / 2));
+    }
+  });
+
+  /* ---------- Minha localização: GPS -> voo de câmera até o ponto ---------- */
+  /* Converte latitude e longitude em um ponto na superfície da esfera. Mesma convenção da textura e do
+     mapa de religião. O globo deste projeto tem raio 1, então use radius = 1. O ponto fica no sistema da malha. */
+  function latLonToVector3(lat, lon, radius) {
+    var phi = (90 - lat) * (Math.PI / 180);
+    var theta = (lon + 180) * (Math.PI / 180);
+    var x = -(radius * Math.sin(phi) * Math.cos(theta));
+    var z = radius * Math.sin(phi) * Math.sin(theta);
+    var y = radius * Math.cos(phi);
+    return new THREE.Vector3(x, y, z);
+  }
+
+  /* Ângulos da malha que levam o ponto para o centro da tela, de frente para a câmera.
+     Ordem de rotação do three.js (XYZ): primeiro Y, depois X. */
+  function girosParaFrente(p) {
+    var b = Math.atan2(-p.x, p.z);                    /* gira em Y até o ponto sair do eixo X */
+    var zp = -p.x * Math.sin(b) + p.z * Math.cos(b);  /* distância ao eixo da câmera depois do giro em Y */
+    var a = Math.atan2(p.y, zp);                      /* inclina em X até a latitude ficar no centro */
+    return { y: b, x: Math.max(-1.2, Math.min(1.2, a)) };  /* mesmo limite de inclinação do arraste */
+  }
+
+  /* Voo: a câmera descreve um arco e pousa no eixo, e o globo gira até o ponto ficar de frente.
+     Ao fim, a câmera volta à posição padrão (no eixo), para o resto do globo continuar valendo. */
+  function executarFlyTo(destinoLocal, lat, lon) {
+    var giros = girosParaFrente(destinoLocal);
+    var difY = giros.y - mesh.rotation.y;
+    difY = ((difY + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;   /* caminho mais curto */
+    var zPouso = 1.7;                                  /* distância final da câmera (perto da superfície) */
+    var z0 = camera.position.z;
+    vista = null;
+    voo = {
+      t0: performance.now(), dur: 4000,
+      iniY: mesh.rotation.y, difY: difY, iniX: mesh.rotation.x, alvoX: giros.x,
+      p0: new THREE.Vector3(0, 0, z0), p1: new THREE.Vector3(0, 2.4, (z0 + zPouso) / 2), p2: new THREE.Vector3(0, 0, zPouso),
+      lat: lat, lon: lon
+    };
+    precisaDesenhar = true;
+  }
+
+  /* Botão "Minha localização": pede a posição ao navegador e leva a câmera até ela. Só usa a posição
+     na tela; não guarda nem envia. Exige página segura (https ou localhost). */
+  function iniciarEntradaLocalUsuario() {
+    if (!('geolocation' in navigator)) { avisar('Este navegador não informa a localização.'); return; }
+    avisar('Procurando sua localização…');
+    /* vigia: se o navegador não responder (pedido de permissão ignorado, por exemplo), o botão não fica preso */
+    var pendente = true;
+    var vigia = setTimeout(function () {
+      if (!pendente) return;
+      pendente = false;
+      avisar('Tempo esgotado ao buscar sua localização. Tente de novo.');
+    }, 15000);
+    navigator.geolocation.getCurrentPosition(function (posicao) {
+      pendente = false; clearTimeout(vigia);
+      var lat = posicao.coords.latitude, lon = posicao.coords.longitude;
+      var precisao = Math.round(posicao.coords.accuracy);
+      var destino = latLonToVector3(lat, lon, 1);
+      var nomeIngles = paisEm(destino);
+      var id = nomeIngles ? idPorNome[nomeIngles] : null;
+      var dp = id && window.PAISES_DADOS ? window.PAISES_DADOS[id] : null;
+      executarFlyTo(destino, lat, lon);
+      avisar('Você está em ' + (dp ? dp.pt : (nomeIngles || 'alto-mar')) + ' (precisão de ~' + precisao + ' m).');
+    }, function (erro) {
+      pendente = false; clearTimeout(vigia);
+      var msg = {
+        1: 'Permissão de localização negada. Libere o acesso nas configurações do navegador.',
+        2: 'Localização indisponível no momento.',
+        3: 'Tempo esgotado ao buscar sua localização. Tente de novo.'
+      };
+      avisar(msg[erro.code] || 'Não foi possível obter sua localização.');
+    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
+  }
+  document.getElementById('btn-local').addEventListener('click', iniciarEntradaLocalUsuario);
+
+  /* ---------- Laço de animação ---------- */
+  function laco(t) {
+    requestAnimationFrame(laco);
+    var agora = performance.now();
+    if (vista) {
+      var tt = Math.min(1, (agora - vista.t0) / vista.dur);
+      var e = 1 - Math.pow(1 - tt, 3);
+      mesh.rotation.y = vista.iniY + (vista.alvoY - vista.iniY) * e;
+      mesh.rotation.x = vista.iniX + (vista.alvoX - vista.iniX) * e;
+      camera.position.z = vista.iniZ + (vista.alvoZ - vista.iniZ) * e;
+      if (tt >= 1) vista = null;
+      ultimaInteracao = agora;
+    }
+    if (voo) {
+      var tv = Math.min(1, (agora - voo.t0) / voo.dur);
+      var ev = tv < 0.5 ? 16 * Math.pow(tv, 5) : 1 - Math.pow(-2 * tv + 2, 5) / 2;
+      mesh.rotation.y = voo.iniY + voo.difY * ev;
+      mesh.rotation.x = voo.iniX + (voo.alvoX - voo.iniX) * ev;
+      var u = 1 - ev;
+      camera.position.set(
+        u * u * voo.p0.x + 2 * u * ev * voo.p1.x + ev * ev * voo.p2.x,
+        u * u * voo.p0.y + 2 * u * ev * voo.p1.y + ev * ev * voo.p2.y,
+        u * u * voo.p0.z + 2 * u * ev * voo.p1.z + ev * ev * voo.p2.z);
+      camera.lookAt(0, 0, 0);
+      precisaDesenhar = true;
+      ultimaInteracao = agora;
+      if (tv >= 1) voo = null;
+    }
+    if (arrasto === null) {
+      if (Math.abs(velY) > 0.0008) { mesh.rotation.y += velY; velY *= 0.88; }
+      else if (agora - ultimaInteracao > 6000 && !painel.classList.contains('aberto')) {
+        mesh.rotation.y += 0.0012;
+      }
+    }
+    pulsos = pulsos.filter(function (p) { return agora - p.t0 < 1400; });
+    if (pulsos.length) precisaDesenhar = true;
+    if (precisaDesenhar && agora - ultimoDesenho > 60) {
+      desenhar(agora);
+      ultimoDesenho = agora;
+      precisaDesenhar = false;
+    }
+    var phoneFolha = cena.clientWidth < 620 && painel.classList.contains('aberto');
+    var desloc = phoneFolha ? cena.clientHeight * 0.22 : 0;
+    if (desloc !== deslocAtual) {
+      if (desloc) camera.setViewOffset(cena.clientWidth, cena.clientHeight, 0, desloc, cena.clientWidth, cena.clientHeight);
+      else camera.clearViewOffset();
+      deslocAtual = desloc;
+    }
+    renderer.render(scene, camera);
+    desenharSobre();
+  }
+  requestAnimationFrame(laco);
+})();
+</script>
+</body>
+</html>

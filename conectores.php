@@ -44,6 +44,7 @@ require_once __DIR__ . '/estado.php';
 // deploy em pasta separada (ex.: starspolaris.com/3.0/), que soma mais
 // 1 nível a essa mesma conta.
 $polarisConectoresConfigCandidatos = [
+    __DIR__ . '/../polaris-secrets/config.php',
     __DIR__ . '/../../polaris-secrets/config.php',
     __DIR__ . '/../../../polaris-secrets/config.php',
 ];
