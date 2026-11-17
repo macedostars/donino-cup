@@ -679,6 +679,182 @@
   }
 }
 
+  /* --- Tela de Entrada Uniforme (Glassora + Modo Espelho, alinhada ao Cadastro 5.0) --- */
+  .sp-login-bg {
+    position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
+    background:
+      radial-gradient(960px 600px at 88% -8%, rgba(103,212,236,.22), transparent 62%),
+      radial-gradient(820px 540px at -6% 108%, rgba(245,197,91,.16), transparent 60%),
+      radial-gradient(600px 420px at 48% 45%, rgba(42,120,255,.10), transparent 70%),
+      #060a14;
+  }
+  .sp-login-bg video {
+    width: 100%; height: 100%; object-fit: cover; opacity: .22;
+    filter: saturate(1.15) contrast(1.05);
+  }
+  .sp-login-shell {
+    position: relative; z-index: 1; min-height: calc(100vh - 88px); max-width: 1080px; margin: 0 auto;
+    padding: max(18px, env(safe-area-inset-top, 18px)) 20px max(20px, env(safe-area-inset-bottom, 20px));
+    display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 36px; align-items: center;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #eef4ff; color-scheme: dark;
+  }
+  body:has(.polaris-cookies.aberta) .sp-login-shell { padding-bottom: 108px; }
+  .sp-login-brand { display: flex; flex-direction: column; gap: 16px; }
+  .sp-login-kicker {
+    display: inline-flex; align-items: center; gap: 8px; width: fit-content;
+    padding: 6px 13px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    letter-spacing: .16em; text-transform: uppercase; color: #67d4ec;
+    background: rgba(103,212,236,.10); border: 1px solid rgba(103,212,236,.32);
+  }
+  .sp-login-dot {
+    width: 8px; height: 8px; border-radius: 50%; background: #67d4ec;
+    box-shadow: 0 0 12px #67d4ec; animation: spLoginSonar 2s infinite;
+  }
+  @keyframes spLoginSonar {
+    0% { box-shadow: 0 0 0 0 rgba(103,212,236,.7); }
+    70% { box-shadow: 0 0 0 10px transparent; }
+    100% { box-shadow: 0 0 0 0 transparent; }
+  }
+  .sp-login-brand h2 {
+    margin: 0; font-size: clamp(1.85rem, 3.5vw, 2.7rem); line-height: 1.08; letter-spacing: -.03em; font-weight: 800;
+    background: linear-gradient(125deg, #ffffff 18%, #b9ecff 65%, #f5c55b 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .sp-login-brand p { margin: 0; color: #98a9ca; font-size: 15px; line-height: 1.58; max-width: 44ch; }
+  .sp-login-coords { font-size: 11px; letter-spacing: .12em; color: #7aa3c8; }
+  .sp-login-preview-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 4px; }
+  .sp-login-mini {
+    position: relative; overflow: hidden; border-radius: 14px; border: 1px solid rgba(255,255,255,.12);
+    background: rgba(255,255,255,.04); padding: 8px; backdrop-filter: blur(10px);
+  }
+  .sp-login-mini img { width: 100%; aspect-ratio: 16/10; object-fit: cover; border-radius: 9px; display: block; }
+  .sp-login-mini span { display: block; margin-top: 6px; font-size: 11px; font-weight: 600; color: #dbeafe; text-align: center; }
+  .sp-login-card {
+    position: relative; overflow: hidden; width: 100%; max-width: 440px; justify-self: center;
+    padding: 22px 22px 18px; border-radius: 24px;
+    background: linear-gradient(155deg, rgba(255,255,255,.11) 0%, rgba(16,24,42,.74) 48%, rgba(255,255,255,.06) 100%);
+    border: 1px solid rgba(103,212,236,.28);
+    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.24), inset 0 -1px 0 rgba(103,212,236,.22), 0 28px 60px -24px rgba(0,0,0,.88);
+  }
+  .sp-login-card::before {
+    content: ""; position: absolute; top: -55%; left: -60%; width: 75%; height: 210%; pointer-events: none;
+    background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,.13) 48%, rgba(255,255,255,.03) 56%, transparent 70%);
+    transform: rotate(14deg) translateX(-18%); transition: transform .5s ease, opacity .25s ease; opacity: .55;
+  }
+  .sp-login-card:hover::before { transform: rotate(14deg) translateX(65%); opacity: .9; }
+  .sp-login-card::after {
+    content: ""; position: absolute; inset: -40% -20%; pointer-events: none; opacity: 0; transition: opacity .22s ease;
+    background: radial-gradient(circle at var(--mx,50%) var(--my,20%), rgba(103,212,236,.18), transparent 46%);
+  }
+  .sp-login-card:hover::after { opacity: 1; }
+  .sp-login-card > * { position: relative; z-index: 1; }
+  .sp-login-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+  .sp-login-emblem { position: relative; width: 74px; height: 74px; flex-shrink: 0; animation: fadeUp 0.6s ease; }
+  .sp-login-urso-wrap {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    animation: fadeUp 0.8s ease;
+  }
+  .sp-login-urso-wrap img { width: 46px; height: 46px; object-fit: contain; }
+  .sp-login-sub {
+    font-size: 11px; letter-spacing: .2em; color: #67d4ec; text-transform: uppercase;
+    font-weight: 700; margin-bottom: 2px;
+  }
+  .sp-login-title {
+    margin: 0; font-size: 28px; font-weight: 800; line-height: 1.05; letter-spacing: .05em;
+    background: linear-gradient(120deg, #ffffff 25%, #67d4ec 90%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .sp-login-lead { color: #98a9ca; font-size: 13px; margin: 4px 0 0; line-height: 1.4; }
+  .sp-login-tabs {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; margin-bottom: 14px;
+    border-radius: 999px; background: rgba(6,10,20,.65); border: 1px solid rgba(255,255,255,.12);
+  }
+  .sp-login-tab {
+    min-height: 44px; border: 0; border-radius: 999px; background: transparent; color: #98a9ca;
+    font-size: 13px; font-weight: 700; cursor: pointer; padding: 0 12px;
+    transition: background .18s, color .18s, box-shadow .18s;
+  }
+  .sp-login-tab.ativa {
+    background: linear-gradient(135deg, rgba(103,212,236,.24), rgba(59,130,246,.28));
+    color: #eef4ff; box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 0 0 1px rgba(103,212,236,.35);
+  }
+  .sp-login-form { display: flex; flex-direction: column; gap: 10px; }
+  .sp-login-saved-btn {
+    width: 100%; min-height: 46px; padding: 11px 15px; border-radius: 14px; cursor: pointer;
+    background: rgba(6,10,20,.62); border: 1px solid rgba(255,255,255,.14); color: #eef4ff;
+    font-size: 14px; font-weight: 600; text-align: left;
+    display: flex; align-items: center; justify-content: space-between;
+    transition: border-color .16s, background .16s, transform .12s;
+  }
+  .sp-login-saved-btn:hover { border-color: #67d4ec; background: rgba(16,24,42,.88); }
+  .sp-login-saved-arrow { color: #f5c55b; font-size: 18px; line-height: 1; }
+  .sp-login-input {
+    width: 100%; min-height: 44px; padding: 10px 14px; border-radius: 12px;
+    background: rgba(6,10,20,.66); border: 1px solid rgba(255,255,255,.15);
+    color: #eef4ff; font-size: 14px; outline: none; letter-spacing: .03em; color-scheme: dark;
+    transition: border-color .16s, box-shadow .16s, background .16s;
+  }
+  .sp-login-input:focus {
+    border-color: #67d4ec; background: rgba(6,10,20,.90);
+    box-shadow: 0 0 0 3px rgba(103,212,236,.20);
+  }
+  .sp-login-submit {
+    width: 100%; min-height: 48px; border: 1px solid rgba(103,212,236,.45); border-radius: 999px;
+    background: linear-gradient(135deg, #67d4ec 0%, #3b82f6 55%, #f5c55b 120%);
+    color: #050914; font-weight: 800; font-size: 14.5px; letter-spacing: .02em; cursor: pointer;
+    box-shadow: 0 14px 30px -12px rgba(103,212,236,.6); transition: transform .12s, filter .16s, opacity .16s;
+  }
+  .sp-login-submit:hover { filter: brightness(1.07); }
+  .sp-login-submit:active { transform: scale(.985); }
+  .sp-login-submit:disabled { opacity: .65; cursor: wait; }
+  .sp-login-erro {
+    padding: 10px 12px; border-radius: 11px; font-size: 13px; text-align: center;
+    background: rgba(248,113,113,.13); border: 1px solid rgba(248,113,113,.50); color: #fecaca;
+  }
+  .sp-login-link-btn {
+    background: none; border: none; color: #98a9ca; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; padding: 6px 4px; min-height: 44px; text-align: center; align-self: center;
+  }
+  .sp-login-link-btn:hover { color: #67d4ec; }
+  .sp-login-links {
+    margin-top: 14px; text-align: center; font-size: 12.5px; color: #98a9ca; line-height: 1.6;
+  }
+  .sp-login-links a { color: #67d4ec; text-decoration: none; font-weight: 600; }
+  .sp-login-links a:hover { text-decoration: underline; }
+  .sp-login-nav {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px;
+  }
+  .sp-login-nav a {
+    display: inline-flex; align-items: center; min-height: 32px; padding: 4px 12px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 600; color: #cfe7ff; text-decoration: none;
+    background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.12);
+    transition: border-color .16s, background .16s;
+  }
+  .sp-login-nav a:hover { border-color: rgba(103,212,236,.45); background: rgba(103,212,236,.10); }
+  .sp-login-foot {
+    margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.08);
+    font-size: 10.5px; letter-spacing: .12em; color: #6c7c99; text-align: center; line-height: 1.5;
+  }
+  @media (max-width: 860px) {
+    .sp-login-shell { grid-template-columns: 1fr; gap: 20px; padding-top: 20px; }
+    body:has(.polaris-cookies.aberta) .sp-login-shell { padding-bottom: 165px; }
+    .sp-login-brand { text-align: center; align-items: center; }
+    .sp-login-brand p { font-size: 14px; }
+    .sp-login-preview-grid { width: 100%; max-width: 440px; }
+  }
+  @media (max-width: 480px) {
+    .sp-login-shell { padding: 14px 14px 28px; }
+    .sp-login-card { padding: 20px 16px 16px; border-radius: 20px; }
+    .sp-login-preview-grid { gap: 7px; }
+    .sp-login-mini { padding: 6px; border-radius: 11px; }
+    .sp-login-mini span { font-size: 10px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sp-login-bg video { display: none; }
+    .sp-login-dot, .sp-login-card::before, .sp-login-card::after, .sp-login-submit { animation: none !important; transition: none !important; }
+  }
+
 </style>
 <!-- SP-VISUAL:INICIO -->
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -699,6 +875,8 @@
 <script src="polaris-portal.js?v=2026-11-05-portal-esc"></script>
 <script src="polaris-telas.js?v=2026-11-10-telas"></script>
 <!-- SP-PORTAL:FIM -->
+<link rel="stylesheet" href="/cookies.css" />
+<script src="/cookies.js" defer></script>
 </head>
 <body>
 <div id="root">
@@ -1600,16 +1778,12 @@ function LoginGate({
       setEntrandoPorEmail(false);
     }
   };
-  const corner = (top, left, right, bottom, rot) => ({
-    position: "absolute",
-    width: 14,
-    height: 14,
-    borderTop: top ? "1.5px solid #4A5568" : "none",
-    borderBottom: bottom ? "1.5px solid #4A5568" : "none",
-    borderLeft: left ? "1.5px solid #4A5568" : "none",
-    borderRight: right ? "1.5px solid #4A5568" : "none",
-    ...rot
-  });
+  const atualizarBrilhoCard = e => {
+    const r = e.currentTarget.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    e.currentTarget.style.setProperty("--mx", ((e.clientX - r.left) / r.width * 100).toFixed(1) + "%");
+    e.currentTarget.style.setProperty("--my", ((e.clientY - r.top) / r.height * 100).toFixed(1) + "%");
+  };
   const ESTRELAS_CADENTES = useMemo(() => Array.from({
     length: 5
   }, () => ({
@@ -1621,15 +1795,21 @@ function LoginGate({
   return /*#__PURE__*/React.createElement("div", {
     style: {
       minHeight: "100vh",
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      padding: ESP.lg,
-      position: "relative",
-      overflow: "hidden"
+      position: "relative"
     }
-  }, ESTRELAS_CADENTES.map((e, i) => /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "sp-login-bg",
+    "aria-hidden": "true"
+  }, /*#__PURE__*/React.createElement("video", {
+    autoPlay: true,
+    muted: true,
+    loop: true,
+    playsInline: true,
+    preload: "metadata"
+  }, /*#__PURE__*/React.createElement("source", {
+    src: "fundo/galaxia-fundo.mp4",
+    type: "video/mp4"
+  })), ESTRELAS_CADENTES.map((e, i) => /*#__PURE__*/React.createElement("div", {
     key: i,
     style: {
       position: "absolute",
@@ -1645,14 +1825,40 @@ function LoginGate({
       opacity: 0,
       pointerEvents: "none"
     }
-  })), /*#__PURE__*/React.createElement("div", {
-    style: {
-      position: "relative",
-      width: 128,
-      height: 128,
-      marginBottom: ESP.sm,
-      animation: "fadeUp 0.6s ease"
-    }
+  }))), /*#__PURE__*/React.createElement("main", {
+    className: "sp-login-shell"
+  }, /*#__PURE__*/React.createElement("section", {
+    className: "sp-login-brand"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "sp-login-kicker"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "sp-login-dot"
+  }), "Ecossistema Stars Polaris"), /*#__PURE__*/React.createElement("h2", null, "Central de Opera\xE7\xF5es e intelig\xEAncia viva em um s\xF3 lugar."), /*#__PURE__*/React.createElement("p", null, "Entre com seu token pessoal ou com seu e-mail e senha para abrir seu painel privado \u2014 com N\xFAcleo IA, Polaris Bank, Polaris Community e automa\xE7\xF5es integradas."), /*#__PURE__*/React.createElement("div", {
+    className: "polaris-mono sp-login-coords"
+  }, "89\xB015'50.8\"N \xB7 PONTO FIXO \xB7 NUNCA SE MOVE"), /*#__PURE__*/React.createElement("div", {
+    className: "sp-login-preview-grid"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "sp-login-mini"
+  }, /*#__PURE__*/React.createElement("img", {
+    src: "polaris-portal/nucleo.webp",
+    alt: "N\xFAcleo Stars Polaris"
+  }), /*#__PURE__*/React.createElement("span", null, "N\xFAcleo IA")), /*#__PURE__*/React.createElement("div", {
+    className: "sp-login-mini"
+  }, /*#__PURE__*/React.createElement("img", {
+    src: "polaris-portal/polaris-bank.webp",
+    alt: "Polaris Bank"
+  }), /*#__PURE__*/React.createElement("span", null, "Polaris Bank")), /*#__PURE__*/React.createElement("div", {
+    className: "sp-login-mini"
+  }, /*#__PURE__*/React.createElement("img", {
+    src: "polaris-portal/polaris-community.webp",
+    alt: "Polaris Community"
+  }), /*#__PURE__*/React.createElement("span", null, "Community")))), /*#__PURE__*/React.createElement("div", {
+    className: "sp-login-card",
+    onPointerMove: atualizarBrilhoCard
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "sp-login-head"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "sp-login-emblem"
   }, /*#__PURE__*/React.createElement("svg", {
     viewBox: "0 0 128 128",
     style: {
@@ -1665,8 +1871,8 @@ function LoginGate({
     cy: "64",
     r: "60",
     fill: "none",
-    stroke: "#2A3342",
-    strokeWidth: "1",
+    stroke: "rgba(103,212,236,0.34)",
+    strokeWidth: "1.2",
     strokeDasharray: "1 7"
   })), /*#__PURE__*/React.createElement("svg", {
     viewBox: "0 0 128 128",
@@ -1680,8 +1886,8 @@ function LoginGate({
     cy: "64",
     r: "46",
     fill: "none",
-    stroke: "#2A3342",
-    strokeWidth: "1"
+    stroke: "rgba(103,212,236,0.28)",
+    strokeWidth: "1.2"
   }), /*#__PURE__*/React.createElement("defs", null, /*#__PURE__*/React.createElement("radialGradient", {
     id: "estrelaMarca",
     cx: "40%",
@@ -1717,145 +1923,112 @@ function LoginGate({
     y1: "2",
     x2: "64",
     y2: "16",
-    stroke: "#4A5568",
-    strokeWidth: "1"
+    stroke: "rgba(103,212,236,0.52)",
+    strokeWidth: "1.2"
   }), /*#__PURE__*/React.createElement("line", {
     x1: "64",
     y1: "112",
     x2: "64",
     y2: "126",
-    stroke: "#4A5568",
-    strokeWidth: "1"
+    stroke: "rgba(103,212,236,0.52)",
+    strokeWidth: "1.2"
   }), /*#__PURE__*/React.createElement("line", {
     x1: "2",
     y1: "64",
     x2: "16",
     y2: "64",
-    stroke: "#4A5568",
-    strokeWidth: "1"
+    stroke: "rgba(103,212,236,0.52)",
+    strokeWidth: "1.2"
   }), /*#__PURE__*/React.createElement("line", {
     x1: "112",
     y1: "64",
     x2: "126",
     y2: "64",
-    stroke: "#4A5568",
-    strokeWidth: "1"
+    stroke: "rgba(103,212,236,0.52)",
+    strokeWidth: "1.2"
   })), /*#__PURE__*/React.createElement("div", {
-    style: {
-      position: "absolute",
-      inset: 0,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      animation: "fadeUp 0.8s ease"
-    }
+    className: "sp-login-urso-wrap"
   }, imgUrsoOk && /*#__PURE__*/React.createElement("img", {
     src: "urso-mascote.png",
     alt: "Urso Polaris",
-    style: {
-      width: 78,
-      height: 78,
-      objectFit: "contain"
-    },
     onError: () => setImgUrsoOk(false)
-  }))), /*#__PURE__*/React.createElement("div", {
-    style: {
-      fontSize: TAM.xs,
-      letterSpacing: "0.32em",
-      color: "#6B7280",
-      textTransform: "uppercase",
-      marginBottom: ESP.sm
-    }
+  }))), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    className: "sp-login-sub"
   }, "Acesso restrito"), /*#__PURE__*/React.createElement("div", {
-    className: "polaris-titulo-premium",
-    style: {
-      fontSize: 32,
-      fontWeight: 700,
-      marginBottom: ESP.xs
+    className: "polaris-titulo-premium sp-login-title"
+  }, "POLARIS"), /*#__PURE__*/React.createElement("p", {
+    className: "sp-login-lead"
+  }, "Autentica\xE7\xE3o criptografada com ponto fixo no servidor."))), /*#__PURE__*/React.createElement("div", {
+    className: "sp-login-tabs",
+    role: "tablist",
+    "aria-label": "M\xE9todo de autentica\xE7\xE3o"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    role: "tab",
+    "aria-selected": !modoEmail,
+    className: `sp-login-tab${!modoEmail ? " ativa" : ""}`,
+    onClick: () => {
+      setModoEmail(false);
+      setError("");
     }
-  }, "POLARIS"), /*#__PURE__*/React.createElement("div", {
-    className: "polaris-mono",
-    style: {
-      fontSize: TAM.xs,
-      letterSpacing: "0.12em",
-      color: "#4A5568",
-      marginBottom: 28
+  }, "Token de acesso"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    role: "tab",
+    "aria-selected": modoEmail,
+    className: `sp-login-tab${modoEmail ? " ativa" : ""}`,
+    onClick: () => {
+      setModoEmail(true);
+      setError("");
     }
-  }, "89\xB015'50.8\"N \xB7 PONTO FIXO \xB7 NUNCA SE MOVE"), !modoEmail && /*#__PURE__*/React.createElement("form", {
+  }, "E-mail e senha")), !modoEmail && /*#__PURE__*/React.createElement("form", {
     onSubmit: submit,
-    style: {
-      width: "100%",
-      maxWidth: 340,
-      position: "relative"
-    }
+    className: "sp-login-form"
   }, contasSalvas && contasSalvas.length > 0 && !mostrarOutraConta && /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: "flex",
-      flexDirection: "column",
-      gap: ESP.sm,
-      marginBottom: ESP.md
-    }
+    className: "sp-login-form"
   }, contasSalvas.map(c => /*#__PURE__*/React.createElement("button", {
     key: c.token,
     type: "button",
-    onClick: () => entrarComToken(c.token),
+    className: "sp-login-saved-btn",
+    onClick: () => entrarComToken(c.token)
+  }, /*#__PURE__*/React.createElement("span", {
     style: {
-      background: "#161B24",
-      border: "1px solid #2A3342",
-      borderRadius: RAIO.md,
-      padding: "13px 16px",
-      color: "#EDEAE3",
-      fontSize: TAM.md,
-      cursor: "pointer",
-      textAlign: "left",
       display: "flex",
       alignItems: "center",
-      justifyContent: "space-between"
-    }
-  }, /*#__PURE__*/React.createElement("span", null, c.nome), /*#__PURE__*/React.createElement("span", {
-    style: {
-      color: "#B8935A"
-    }
-  }, "\u203A"))), /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    onClick: () => setMostrarOutraConta(true),
-    style: {
-      background: "none",
-      border: "none",
-      color: "#7A8394",
-      fontSize: TAM.xs,
-      cursor: "pointer",
-      padding: "6px 0"
-    }
-  }, "+ Entrar com outro token")), mostrarOutraConta && /*#__PURE__*/React.createElement("div", {
-    style: {
-      position: "relative",
-      padding: ESP.md
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: corner(true, true, false, false)
-  }), /*#__PURE__*/React.createElement("div", {
-    style: {
-      ...corner(true, false, true, false),
-      right: 0
-    }
-  }), /*#__PURE__*/React.createElement("div", {
-    style: {
-      ...corner(false, true, false, true),
-      bottom: 0
-    }
-  }), /*#__PURE__*/React.createElement("div", {
-    style: {
-      ...corner(false, false, true, true),
-      right: 0,
-      bottom: 0
-    }
-  }), /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: "flex",
-      flexDirection: "column",
       gap: ESP.sm
     }
+  }, c.avatar_url ? /*#__PURE__*/React.createElement("img", {
+    src: c.avatar_url,
+    alt: "",
+    style: {
+      width: 28,
+      height: 28,
+      borderRadius: "999px",
+      objectFit: "cover",
+      border: "1px solid rgba(103,212,236,0.45)",
+      flexShrink: 0
+    }
+  }) : /*#__PURE__*/React.createElement("span", {
+    style: {
+      width: 28,
+      height: 28,
+      borderRadius: "999px",
+      background: "rgba(103,212,236,0.18)",
+      border: "1px solid rgba(103,212,236,0.35)",
+      display: "inline-grid",
+      placeItems: "center",
+      fontSize: TAM.xs,
+      fontWeight: 700,
+      color: "#eef4ff",
+      flexShrink: 0
+    }
+  }, (c.nome || "?").trim().charAt(0).toUpperCase()), /*#__PURE__*/React.createElement("span", null, c.nome)), /*#__PURE__*/React.createElement("span", {
+    className: "sp-login-saved-arrow"
+  }, "\u203A"))), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "sp-login-link-btn",
+    onClick: () => setMostrarOutraConta(true)
+  }, "+ Entrar com outro token")), mostrarOutraConta && /*#__PURE__*/React.createElement("div", {
+    className: "sp-login-form"
   }, /*#__PURE__*/React.createElement("input", {
     type: "password",
     value: value,
@@ -1864,104 +2037,28 @@ function LoginGate({
     onBlur: () => setFocused(false),
     placeholder: "Token de acesso",
     autoFocus: true,
-    className: "polaris-mono",
-    style: {
-      background: "#12151C",
-      border: focused ? "1px solid #B8935A" : "1px solid #2A3342",
-      borderRadius: RAIO.sm,
-      padding: "13px 14px",
-      color: "#EDEAE3",
-      fontSize: TAM.md,
-      outline: "none",
-      letterSpacing: "0.04em",
-      boxShadow: focused ? "0 0 0 3px rgba(184,147,90,0.12)" : "none",
-      transition: "border-color 0.2s, box-shadow 0.2s"
-    }
+    className: "polaris-mono sp-login-input"
   }), /*#__PURE__*/React.createElement("button", {
     type: "submit",
     disabled: verificandoToken,
-    style: {
-      background: "#B8935A",
-      border: "none",
-      borderRadius: RAIO.sm,
-      padding: "13px",
-      color: "#12151A",
-      fontWeight: 600,
-      cursor: verificandoToken ? "default" : "pointer",
-      fontSize: TAM.sm,
-      letterSpacing: "0.08em",
-      textTransform: "uppercase",
-      transition: "filter 0.2s",
-      opacity: verificandoToken ? 0.7 : 1
-    },
-    onMouseEnter: e => e.currentTarget.style.filter = "brightness(1.08)",
-    onMouseLeave: e => e.currentTarget.style.filter = "brightness(1)"
-  }, verificandoToken ? "Verificando..." : "Entrar"), error && /*#__PURE__*/React.createElement("div", {
-    style: {
-      color: "#C1443C",
-      fontSize: TAM.sm,
-      textAlign: "center"
-    }
+    className: "sp-login-submit"
+  }, verificandoToken ? "Verificando..." : "Entrar com token"), error && /*#__PURE__*/React.createElement("div", {
+    className: "sp-login-erro",
+    role: "alert"
   }, error), contasSalvas && contasSalvas.length > 0 && /*#__PURE__*/React.createElement("button", {
     type: "button",
-    onClick: () => setMostrarOutraConta(false),
-    style: {
-      background: "none",
-      border: "none",
-      color: "#7A8394",
-      fontSize: TAM.xs,
-      cursor: "pointer",
-      padding: "4px 0"
-    }
-  }, "\u2039 Ver contas salvas"), /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    onClick: () => {
-      setModoEmail(true);
-      setError("");
-    },
-    style: {
-      background: "none",
-      border: "none",
-      color: "#7A8394",
-      fontSize: TAM.xs,
-      cursor: "pointer",
-      padding: "4px 0",
-      display: "block"
-    }
-  }, "Prefiro entrar com e-mail e senha")))), modoEmail && /*#__PURE__*/React.createElement("form", {
+    className: "sp-login-link-btn",
+    onClick: () => setMostrarOutraConta(false)
+  }, "\u2039 Ver contas salvas"))), modoEmail && /*#__PURE__*/React.createElement("form", {
     onSubmit: submitPorEmail,
-    style: {
-      width: "100%",
-      maxWidth: 340,
-      position: "relative",
-      marginTop: ESP.md
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      position: "relative",
-      padding: ESP.md
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: "flex",
-      flexDirection: "column",
-      gap: ESP.sm
-    }
+    className: "sp-login-form"
   }, /*#__PURE__*/React.createElement("input", {
     type: "email",
     value: emailLogin,
     onChange: e => setEmailLogin(e.target.value),
     placeholder: "Seu e-mail",
-    className: "polaris-mono",
-    style: {
-      background: "#12151C",
-      border: "1px solid #2A3342",
-      borderRadius: RAIO.sm,
-      padding: "13px 14px",
-      color: "#EDEAE3",
-      fontSize: TAM.md,
-      outline: "none"
-    }
+    autoComplete: "email",
+    className: "polaris-mono sp-login-input"
   }), /*#__PURE__*/React.createElement("input", {
     type: "password",
     value: senhaLogin,
@@ -1969,66 +2066,30 @@ function LoginGate({
     onFocus: () => setFocused(true),
     onBlur: () => setFocused(false),
     placeholder: "Sua senha",
-    className: "polaris-mono",
-    style: {
-      background: "#12151C",
-      border: "1px solid #2A3342",
-      borderRadius: RAIO.sm,
-      padding: "13px 14px",
-      color: "#EDEAE3",
-      fontSize: TAM.md,
-      outline: "none"
-    }
+    autoComplete: "current-password",
+    className: "polaris-mono sp-login-input"
   }), /*#__PURE__*/React.createElement("button", {
     type: "submit",
     disabled: entrandoPorEmail,
-    style: {
-      background: "#B8935A",
-      border: "none",
-      borderRadius: RAIO.sm,
-      padding: "13px",
-      color: "#12151A",
-      fontWeight: 600,
-      cursor: "pointer",
-      fontSize: TAM.sm,
-      letterSpacing: "0.08em",
-      textTransform: "uppercase"
-    }
-  }, entrandoPorEmail ? "Entrando..." : "Entrar"), error && /*#__PURE__*/React.createElement("div", {
-    style: {
-      color: "#C1443C",
-      fontSize: TAM.sm,
-      textAlign: "center"
-    }
-  }, error), /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    onClick: () => {
-      setModoEmail(false);
-      setError("");
-    },
-    style: {
-      background: "none",
-      border: "none",
-      color: "#7A8394",
-      fontSize: TAM.xs,
-      cursor: "pointer",
-      padding: "4px 0"
-    }
-  }, "\u2039 Prefiro usar o token")))), /*#__PURE__*/React.createElement("div", {
-    className: "polaris-mono",
-    style: {
-      fontSize: TAM.xs,
-      letterSpacing: "0.14em",
-      color: "#3A4250",
-      marginTop: ESP.lg,
-      textAlign: "center"
-    }
-  }, "POLARIS \xB7 STARSPOLARIS", versaoServidor && /*#__PURE__*/React.createElement("div", {
-    style: {
-      marginTop: 6,
-      letterSpacing: "0.08em"
-    }
-  }, versaoServidor.versao, " \xB7 build ", versaoServidor.build)));
+    className: "sp-login-submit"
+  }, entrandoPorEmail ? "Entrando..." : "Entrar no Polaris"), error && /*#__PURE__*/React.createElement("div", {
+    className: "sp-login-erro",
+    role: "alert"
+  }, error)), /*#__PURE__*/React.createElement("div", {
+    className: "sp-login-links"
+  }, "Ainda n\xE3o tem conta? ", /*#__PURE__*/React.createElement("a", {
+    href: "/cadastro.php"
+  }, "Criar acesso gratuito"), " \xB7 ", /*#__PURE__*/React.createElement("a", {
+    href: "/planos.html"
+  }, "Ver planos")), /*#__PURE__*/React.createElement("div", {
+    className: "sp-login-nav"
+  }, /*#__PURE__*/React.createElement("a", {
+    href: "/community/"
+  }, "Community"), /*#__PURE__*/React.createElement("a", {
+    href: "/community/mapa/"
+  }, "Mapa 3D")), /*#__PURE__*/React.createElement("div", {
+    className: "polaris-mono sp-login-foot"
+  }, "POLARIS \xB7 STARSPOLARIS", versaoServidor && /*#__PURE__*/React.createElement("div", null, versaoServidor.versao, " \xB7 build ", versaoServidor.build)))));
 }
 
 // ============================================================
@@ -7302,6 +7363,7 @@ function CaixaFeedbackView({
     }
   }, linkGerado[f.id])))))));
 }
+const PERFIS_REAIS_OPCOES = ["perfis-reais/perfil-1.webp", "perfis-reais/perfil-2.webp", "perfis-reais/perfil-3.webp", "perfis-reais/perfil-4.webp", "perfis-reais/perfil-5.webp", "perfis-reais/perfil-6.webp"];
 function MeuPerfilView({
   T,
   token,
@@ -7311,6 +7373,8 @@ function MeuPerfilView({
   const [bio, setBio] = useState("");
   const [avatarPreview, setAvatarPreview] = useState(null);
   const [avatarBase64, setAvatarBase64] = useState(null);
+  const [avatarPreset, setAvatarPreset] = useState(null);
+  const [removerFoto, setRemoverFoto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [salvo, setSalvo] = useState(false);
   useEffect(() => {
@@ -7338,9 +7402,23 @@ function MeuPerfilView({
     const leitor = new FileReader();
     leitor.onload = () => {
       setAvatarBase64(leitor.result);
+      setAvatarPreset(null);
+      setRemoverFoto(false);
       setAvatarPreview(leitor.result);
     };
     leitor.readAsDataURL(arquivo);
+  };
+  const escolherPresetReal = caminho => {
+    setAvatarBase64(null);
+    setRemoverFoto(false);
+    setAvatarPreset(caminho.split("/").pop());
+    setAvatarPreview(caminho);
+  };
+  const limparFotoPerfil = () => {
+    setAvatarBase64(null);
+    setAvatarPreset(null);
+    setRemoverFoto(true);
+    setAvatarPreview(null);
   };
   const salvar = async () => {
     setSalvando(true);
@@ -7350,8 +7428,8 @@ function MeuPerfilView({
         acao: "salvar_meu_perfil",
         bio
       };
-      if (avatarBase64) corpo.foto_base64 = avatarBase64;
-      await fetch(POLARIS_API_URL, {
+      if (removerFoto) corpo.remover_foto = true;else if (avatarBase64) corpo.foto_base64 = avatarBase64;else if (avatarPreset) corpo.avatar_preset = avatarPreset;
+      const resp = await fetch(POLARIS_API_URL, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -7359,8 +7437,12 @@ function MeuPerfilView({
         },
         body: JSON.stringify(corpo)
       });
+      const data = await polarisJson(resp).catch(() => null);
+      if (data && data.avatar_url !== undefined) setAvatarPreview(data.avatar_url);
       setSalvo(true);
       setAvatarBase64(null);
+      setAvatarPreset(null);
+      setRemoverFoto(false);
       if (onAtualizado) onAtualizado();
     } catch (e) {}
     setSalvando(false);
@@ -7368,41 +7450,113 @@ function MeuPerfilView({
   return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
-      justifyContent: "center",
+      flexDirection: "column",
+      alignItems: "center",
       marginBottom: T.esp.lg
-    }
-  }, /*#__PURE__*/React.createElement("label", {
-    style: {
-      cursor: "pointer",
-      textAlign: "center"
     }
   }, /*#__PURE__*/React.createElement("div", {
     style: {
       width: 88,
       height: 88,
       borderRadius: T.raio.pill,
-      margin: "0 auto 8px",
-      background: avatarPreview ? `url(${avatarPreview}) center/cover` : T.panelAlt,
+      margin: "0 auto 10px",
+      overflow: "hidden",
+      background: T.panelAlt,
       border: `2px solid ${T.border}`,
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
-      fontSize: 28,
       color: T.muted
     }
-  }, !avatarPreview && "👤"), /*#__PURE__*/React.createElement("span", {
-    className: "polaris-mono",
+  }, avatarPreview ? /*#__PURE__*/React.createElement("img", {
+    src: avatarPreview,
+    alt: "Foto de perfil",
+    onError: () => setAvatarPreview(null),
     style: {
-      fontSize: T.tam.xs,
-      color: T.accentTexto
+      width: "100%",
+      height: "100%",
+      objectFit: "cover",
+      display: "block"
     }
-  }, "Trocar foto"), /*#__PURE__*/React.createElement("input", {
+  }) : "👤"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      alignItems: "center",
+      gap: T.esp.sm,
+      marginBottom: T.esp.md
+    }
+  }, /*#__PURE__*/React.createElement("label", {
+    style: {
+      cursor: "pointer",
+      padding: "7px 14px",
+      borderRadius: T.raio.pill,
+      border: `1px solid ${T.border}`,
+      background: T.panelAlt,
+      color: T.accentTexto,
+      fontSize: T.tam.xs,
+      fontWeight: 600
+    }
+  }, "Enviar minha foto", /*#__PURE__*/React.createElement("input", {
     type: "file",
     accept: "image/*",
     onChange: escolherFoto,
     style: {
       display: "none"
     }
+  })), avatarPreview && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: limparFotoPerfil,
+    style: {
+      cursor: "pointer",
+      padding: "7px 12px",
+      borderRadius: T.raio.pill,
+      border: `1px solid ${T.borderSoft}`,
+      background: "transparent",
+      color: T.muted,
+      fontSize: T.tam.xs
+    }
+  }, "Remover")), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: T.tam.xs,
+      color: T.muted,
+      marginBottom: T.esp.sm,
+      textAlign: "center"
+    }
+  }, "Ou escolha uma foto real de perfil"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      flexWrap: "wrap",
+      justifyContent: "center",
+      gap: T.esp.sm
+    }
+  }, PERFIS_REAIS_OPCOES.map((caminho, i) => {
+    const ativo = avatarPreset === caminho.split("/").pop();
+    return /*#__PURE__*/React.createElement("button", {
+      key: caminho,
+      type: "button",
+      onClick: () => escolherPresetReal(caminho),
+      title: `Foto real ${i + 1}`,
+      style: {
+        width: 44,
+        height: 44,
+        padding: 0,
+        borderRadius: T.raio.pill,
+        overflow: "hidden",
+        cursor: "pointer",
+        border: ativo ? `2px solid ${T.accentTexto}` : `1px solid ${T.border}`,
+        background: T.panelAlt,
+        flexShrink: 0
+      }
+    }, /*#__PURE__*/React.createElement("img", {
+      src: caminho,
+      alt: `Foto real ${i + 1}`,
+      style: {
+        width: "100%",
+        height: "100%",
+        objectFit: "cover",
+        display: "block"
+      }
+    }));
   }))), /*#__PURE__*/React.createElement("div", {
     className: "polaris-mono",
     style: {
@@ -9405,8 +9559,29 @@ function polarisCorAvatar(nome) {
 }
 function AvatarPessoa({
   nome,
+  avatarUrl,
   tamanho = 38
 }) {
+  const [erroImg, setErroImg] = useState(false);
+  useEffect(() => {
+    setErroImg(false);
+  }, [avatarUrl]);
+  if (avatarUrl && !erroImg) {
+    return /*#__PURE__*/React.createElement("img", {
+      src: avatarUrl,
+      alt: "",
+      onError: () => setErroImg(true),
+      style: {
+        flex: "none",
+        width: tamanho,
+        height: tamanho,
+        borderRadius: "999px",
+        objectFit: "cover",
+        display: "block",
+        border: "1px solid rgba(255,255,255,0.16)"
+      }
+    });
+  }
   const inicial = String(nome || "?").trim().charAt(0).toUpperCase() || "?";
   return /*#__PURE__*/React.createElement("div", {
     style: {
@@ -10382,6 +10557,7 @@ function FeedView({
     }
   }, /*#__PURE__*/React.createElement(AvatarPessoa, {
     nome: s.autor_nome,
+    avatarUrl: s.autor_avatar_url,
     tamanho: 52
   })), /*#__PURE__*/React.createElement("span", {
     style: {
@@ -10409,6 +10585,7 @@ function FeedView({
     }
   }, /*#__PURE__*/React.createElement(AvatarPessoa, {
     nome: storyAberta.autor_nome,
+    avatarUrl: storyAberta.autor_avatar_url,
     tamanho: 30
   }), /*#__PURE__*/React.createElement("span", {
     style: {
@@ -10624,6 +10801,7 @@ function FeedView({
     }
   }, /*#__PURE__*/React.createElement(AvatarPessoa, {
     nome: p.autor_nome,
+    avatarUrl: p.autor_avatar_url,
     tamanho: 36
   }), /*#__PURE__*/React.createElement("div", {
     style: {
@@ -11005,7 +11183,8 @@ function AmigosView({
       borderBottom: denunciandoSlug === p.slug ? "none" : `1px solid ${T.borderSoft}`
     }
   }, /*#__PURE__*/React.createElement(AvatarPessoa, {
-    nome: p.nome
+    nome: p.nome,
+    avatarUrl: p.avatar_url
   }), /*#__PURE__*/React.createElement("div", {
     style: {
       fontWeight: 600,
@@ -11065,7 +11244,8 @@ function AmigosView({
       marginBottom: T.esp.xs
     }
   }, /*#__PURE__*/React.createElement(AvatarPessoa, {
-    nome: p.nome
+    nome: p.nome,
+    avatarUrl: p.avatar_url
   }), /*#__PURE__*/React.createElement("div", {
     style: {
       fontWeight: 600,
@@ -11127,7 +11307,8 @@ function AmigosView({
       borderBottom: `1px solid ${T.borderSoft}`
     }
   }, /*#__PURE__*/React.createElement(AvatarPessoa, {
-    nome: p.nome
+    nome: p.nome,
+    avatarUrl: p.avatar_url
   }), /*#__PURE__*/React.createElement("div", {
     style: {
       flex: 1
@@ -11205,7 +11386,8 @@ function AmigosView({
       borderBottom: denunciandoSlug === p.slug ? "none" : `1px solid ${T.borderSoft}`
     }
   }, /*#__PURE__*/React.createElement(AvatarPessoa, {
-    nome: p.nome
+    nome: p.nome,
+    avatarUrl: p.avatar_url
   }), /*#__PURE__*/React.createElement("div", {
     style: {
       fontWeight: 600,
@@ -11303,7 +11485,8 @@ function AmigosView({
       borderBottom: `1px solid ${T.borderSoft}`
     }
   }, /*#__PURE__*/React.createElement(AvatarPessoa, {
-    nome: p.nome
+    nome: p.nome,
+    avatarUrl: p.avatar_url
   }), /*#__PURE__*/React.createElement("div", {
     style: {
       fontWeight: 600,
@@ -11332,6 +11515,7 @@ function ChatPrivadoThread({
   token,
   comQuem,
   nomeContato,
+  avatarUrlContato,
   onVoltar
 }) {
   const [mensagens, setMensagens] = useState(null);
@@ -11476,6 +11660,7 @@ function ChatPrivadoThread({
     color: T.muted3
   })), /*#__PURE__*/React.createElement(AvatarPessoa, {
     nome: nomeContato,
+    avatarUrl: avatarUrlContato,
     tamanho: 30
   }), /*#__PURE__*/React.createElement("div", {
     style: {
@@ -11799,6 +11984,7 @@ function ChatPrivadoView({
       token: token,
       comQuem: abrindo.slug,
       nomeContato: abrindo.nome,
+      avatarUrlContato: abrindo.avatar_url,
       onVoltar: () => {
         setAbrindo(null);
         carregar();
@@ -11867,7 +12053,8 @@ function ChatPrivadoView({
       setMostrarNovaConversa(false);
       setAbrindo({
         slug: p.slug,
-        nome: p.nome
+        nome: p.nome,
+        avatar_url: p.avatar_url
       });
     },
     style: {
@@ -11883,6 +12070,7 @@ function ChatPrivadoView({
     }
   }, /*#__PURE__*/React.createElement(AvatarPessoa, {
     nome: p.nome,
+    avatarUrl: p.avatar_url,
     tamanho: 30
   }), /*#__PURE__*/React.createElement("span", {
     style: {
@@ -11919,7 +12107,8 @@ function ChatPrivadoView({
     type: "button",
     onClick: () => setAbrindo({
       slug: c.slug,
-      nome: c.nome
+      nome: c.nome,
+      avatar_url: c.avatar_url
     }),
     style: {
       display: "flex",
@@ -11935,6 +12124,7 @@ function ChatPrivadoView({
     }
   }, /*#__PURE__*/React.createElement(AvatarPessoa, {
     nome: c.nome,
+    avatarUrl: c.avatar_url,
     tamanho: 44
   }), /*#__PURE__*/React.createElement("div", {
     style: {
@@ -24126,7 +24316,10 @@ function Polaris({
       })
     }).then(r => polarisJson(r)).then(data => {
       const meu = (data.perfis || [])[0];
-      if (meu) setMeuAvatarUrl(meu.avatar_url || null);
+      if (meu) {
+        setMeuAvatarUrl(meu.avatar_url || null);
+        if (onNomeCarregado) onNomeCarregado(meu.nome || null, meu.avatar_url || null);
+      }
     }).catch(() => {});
   };
   const buscarUsuarios = () => {
@@ -25540,7 +25733,9 @@ function Polaris({
       width: ALVO,
       height: ALVO,
       borderRadius: T.raio.pill,
-      background: meuAvatarUrl ? `url(${meuAvatarUrl}) center/cover` : T.panel,
+      background: T.panel,
+      overflow: "hidden",
+      padding: 0,
       border: `1px solid ${T.border}`,
       cursor: "pointer",
       flexShrink: 0,
@@ -25551,7 +25746,17 @@ function Polaris({
       color: T.muted,
       marginTop: T.esp.xs
     }
-  }, !meuAvatarUrl && (meuNome ? meuNome.charAt(0).toUpperCase() : "👤")), /*#__PURE__*/React.createElement("div", {
+  }, meuAvatarUrl ? /*#__PURE__*/React.createElement("img", {
+    src: meuAvatarUrl,
+    alt: "",
+    onError: () => setMeuAvatarUrl(null),
+    style: {
+      width: "100%",
+      height: "100%",
+      objectFit: "cover",
+      display: "block"
+    }
+  }) : meuNome ? meuNome.charAt(0).toUpperCase() : "👤"), /*#__PURE__*/React.createElement("div", {
     style: {
       textAlign: "left",
       minWidth: 0
@@ -40230,11 +40435,14 @@ function App() {
     }
   };
   const [contasSalvas, setContasSalvas] = useState(lerContasSalvas);
-  const salvarContaLocal = (tok, nome) => {
-    const lista = lerContasSalvas().filter(c => c.token !== tok);
+  const salvarContaLocal = (tok, nome, avatarUrl) => {
+    const atuais = lerContasSalvas();
+    const existente = atuais.find(c => c.token === tok);
+    const lista = atuais.filter(c => c.token !== tok);
     lista.unshift({
       token: tok,
-      nome: nome || "Conta"
+      nome: nome || (existente && existente.nome) || "Conta",
+      avatar_url: avatarUrl !== undefined ? avatarUrl : ((existente && existente.avatar_url) || null)
     });
     const limitada = lista.slice(0, 6); // até 6 contas salvas, mais recente primeiro
     localStorage.setItem(CONTAS_SALVAS_KEY, JSON.stringify(limitada));
@@ -40513,7 +40721,7 @@ function App() {
     onAtivarBiometria: ativarBiometria,
     biometriaAtiva: temBiometria,
     erroBiometria: erroBiometria,
-    onNomeCarregado: nome => nome && salvarContaLocal(token, nome)
+    onNomeCarregado: (nome, avatarUrl) => (nome || avatarUrl !== undefined) && salvarContaLocal(token, nome, avatarUrl)
   });
 }
 const root = ReactDOM.createRoot(document.getElementById("root"));

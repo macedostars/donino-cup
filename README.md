@@ -25,7 +25,7 @@ cÃƒÂ³digo estava rodando no servidor sem nenhum controle de versÃƒÂ£o.
 ## Front oficial (index.html)
 
 - O `index.html` da raiz ÃƒÂ© a **fonte oficial do front** em produÃƒÂ§ÃƒÂ£o. Foi validado na bancada em 12/11/2026 e estÃƒÂ¡ versionado exatamente como estava: sem rebuild.
-- **Hash oficial do index.html da raiz (sha256):** `09a044cafeb8a7f42a3352927a1206ac23487619b01a1eea482489346570f95c` Ã‚Â· 1.442.080 bytes. O teste `tests/versao_build_test.sh` compara o arquivo com este hash.
+- **Hash oficial do index.html da raiz (sha256):** `537cc76025f8ad519b862e7de8b9a03d4f20c6f6c3ac2f7054ed5114da8d12f5` Ã‚Â· 1.487.546 bytes. O teste `tests/versao_build_test.sh` compara o arquivo com este hash.
 - Ele **nÃƒÂ£o** ÃƒÂ© gerado a partir de `index-integrado.html`. O build desse arquivo grava em `build/index.html` (pasta ignorada pelo git) e nÃƒÂ£o substitui o oficial. Fica fora do caminho de produÃƒÂ§ÃƒÂ£o atÃƒÂ© decisÃƒÂ£o do dono.
 - O `index.html` da raiz ÃƒÂ© versionado normalmente. A regra `/index.html` do `.gitignore` foi removida nesta branch (decisÃƒÂ£o do dono). As regras `vendor/` e `node_modules/` continuam.
 - **DependÃƒÂªncias locais, nÃƒÂ£o versionadas.** O `index.html` carrega cinco arquivos de `vendor/`. A pasta continua no `.gitignore` (linha 12) e nÃƒÂ£o vai para o git. O `ferramentas/montar-pacote.js` nÃƒÂ£o inclui essa pasta: em produÃƒÂ§ÃƒÂ£o ela precisa estar no servidor. VersÃƒÂ£o lida do cabeÃƒÂ§alho de cada arquivo; onde o cabeÃƒÂ§alho nÃƒÂ£o traz versÃƒÂ£o, estÃƒÂ¡ registrado como "nÃƒÂ£o identificada".

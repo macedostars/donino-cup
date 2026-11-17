@@ -6093,29 +6093,50 @@ function polaris_ler_perfis_publicos() {
 function polaris_salvar_perfis_publicos($dados) {
     return polaris_json_escrever(PERFIS_PUBLICOS_FILE, $dados);
 }
+function polaris_resolver_preset_avatar($preset) {
+    $base = basename(trim((string) $preset));
+    if (!preg_match('/^perfil-[1-6]\.webp$/', $base)) return null;
+    foreach ([__DIR__ . '/../perfis-reais/' . $base, __DIR__ . '/perfis-reais/' . $base] as $cand) {
+        if (is_file($cand)) return $cand;
+    }
+    return null;
+}
 
 if (($body['acao'] ?? '') === 'salvar_meu_perfil') {
     $todosPerfis = polaris_ler_perfis_publicos();
     $meuPerfil = $todosPerfis[$currentUserSlug] ?? [];
     if (isset($body['bio'])) $meuPerfil['bio'] = trim($body['bio']);
 
-    if (!empty($body['foto_base64'])) {
+    if (!empty($body['remover_foto'])) {
+        unset($meuPerfil['avatar']);
+    } elseif (!empty($body['foto_base64'])) {
         if (!is_dir(AVATARES_DIR)) @mkdir(AVATARES_DIR, 0755, true);
         $dadosFoto = $body['foto_base64'];
         if (preg_match('/^data:image\/(\w+);base64,/', $dadosFoto, $m)) {
-            $extensao = $m[1] === 'jpeg' ? 'jpg' : $m[1];
-            $dadosFoto = substr($dadosFoto, strpos($dadosFoto, ',') + 1);
-            $bytesFoto = base64_decode($dadosFoto);
-            if ($bytesFoto && strlen($bytesFoto) < 8 * 1024 * 1024) { // até 8MB
-                $nomeArquivoAvatar = 'avatar-' . $currentUserSlug . '.' . $extensao;
-                @file_put_contents(AVATARES_DIR . '/' . $nomeArquivoAvatar, $bytesFoto);
+            $extensao = strtolower($m[1]) === 'jpeg' ? 'jpg' : strtolower($m[1]);
+            if (in_array($extensao, ['jpg', 'png', 'webp', 'gif'], true)) {
+                $dadosFoto = substr($dadosFoto, strpos($dadosFoto, ',') + 1);
+                $bytesFoto = base64_decode($dadosFoto);
+                if ($bytesFoto && strlen($bytesFoto) < 8 * 1024 * 1024) { // até 8MB
+                    $nomeArquivoAvatar = 'avatar-' . $currentUserSlug . '.' . $extensao;
+                    @file_put_contents(AVATARES_DIR . '/' . $nomeArquivoAvatar, $bytesFoto);
+                    $meuPerfil['avatar'] = $nomeArquivoAvatar;
+                }
+            }
+        }
+    } elseif (!empty($body['avatar_preset'])) {
+        $origemPreset = polaris_resolver_preset_avatar($body['avatar_preset']);
+        if ($origemPreset !== null) {
+            if (!is_dir(AVATARES_DIR)) @mkdir(AVATARES_DIR, 0755, true);
+            $nomeArquivoAvatar = 'avatar-' . $currentUserSlug . '.webp';
+            if (@copy($origemPreset, AVATARES_DIR . '/' . $nomeArquivoAvatar)) {
                 $meuPerfil['avatar'] = $nomeArquivoAvatar;
             }
         }
     }
     $todosPerfis[$currentUserSlug] = $meuPerfil;
     polaris_salvar_perfis_publicos($todosPerfis);
-    echo json_encode(['ok' => true, 'avatar_url' => !empty($meuPerfil['avatar']) ? 'https://' . $_SERVER['HTTP_HOST'] . '/avatares/' . $meuPerfil['avatar'] : null]);
+    echo json_encode(['ok' => true, 'avatar_url' => !empty($meuPerfil['avatar']) ? '/avatares/' . $meuPerfil['avatar'] . '?v=' . time() : null]);
     exit;
 }
 
@@ -6146,7 +6167,7 @@ if (($body['acao'] ?? '') === 'ver_perfis') {
             'slug' => $slugP,
             'nome' => $infoUsuarioPerfil['nome'],
             'bio' => $p['bio'] ?? '',
-            'avatar_url' => !empty($p['avatar']) ? 'https://' . $_SERVER['HTTP_HOST'] . '/avatares/' . $p['avatar'] : null,
+            'avatar_url' => !empty($p['avatar']) ? '/avatares/' . $p['avatar'] : null,
         ];
         if ($apenasMeuPerfil) break; // já achou o próprio, não precisa continuar o loop
     }
@@ -9588,6 +9609,16 @@ function polaris_rede_social_nomes() {
     return $nomes;
 }
 
+function polaris_rede_social_avatares() {
+    $avatares = [];
+    foreach (polaris_ler_perfis_publicos() as $slug => $p) {
+        if (is_array($p) && !empty($p['avatar'])) {
+            $avatares[(string) $slug] = '/avatares/' . $p['avatar'];
+        }
+    }
+    return $avatares;
+}
+
 if ($acaoSolicitada === 'post_criar') {
     $textoPost = trim((string) ($body['texto'] ?? ''));
     $midiaPost = polaris_rede_social_validar_midia_url($body['midia_url'] ?? '');
@@ -9698,6 +9729,7 @@ if ($acaoSolicitada === 'feed_listar') {
     $proximoCursorFeed = $temMaisFeed ? (int) $linhasFeed[count($linhasFeed) - 1]['id'] : null;
 
     $nomesFeed = polaris_rede_social_nomes();
+    $avataresFeed = polaris_rede_social_avatares();
     $resultadoFeed = [];
     if ($linhasFeed) {
         $idsFeed = array_column($linhasFeed, 'publicacao_id');
@@ -9723,6 +9755,7 @@ if ($acaoSolicitada === 'feed_listar') {
                 'id' => (int) $c['id'],
                 'autor_slug' => $c['autor_slug'],
                 'autor_nome' => $nomesFeed[$c['autor_slug']] ?? $c['autor_slug'],
+                'autor_avatar_url' => $avataresFeed[$c['autor_slug']] ?? null,
                 'texto' => $c['texto'],
                 'criado_em' => $c['criado_em'],
                 'eu_sou_autor' => $c['autor_slug'] === $currentUserSlug,
@@ -9736,6 +9769,7 @@ if ($acaoSolicitada === 'feed_listar') {
                 'tipo' => $p['tipo'],
                 'autor_slug' => $p['autor_slug'],
                 'autor_nome' => $nomesFeed[$p['autor_slug']] ?? $p['autor_slug'],
+                'autor_avatar_url' => $avataresFeed[$p['autor_slug']] ?? null,
                 'texto' => $p['texto'],
                 'midia_url' => $p['midia_url'],
                 'criado_em' => $p['criado_em'],
@@ -9953,21 +9987,22 @@ if ($acaoSolicitada === 'amigo_cancelar') {
 if ($acaoSolicitada === 'amigos_listar') {
     $pdoListarAmigos = polaris_db();
     $nomesListarAmigos = polaris_rede_social_nomes();
+    $avataresListarAmigos = polaris_rede_social_avatares();
 
     $aceitosSlugs = polaris_rede_social_amigos_aceitos($pdoListarAmigos, $currentUserSlug);
-    $aceitos = array_map(fn($s) => ['slug' => $s, 'nome' => $nomesListarAmigos[$s] ?? $s], $aceitosSlugs);
+    $aceitos = array_map(fn($s) => ['slug' => $s, 'nome' => $nomesListarAmigos[$s] ?? $s, 'avatar_url' => $avataresListarAmigos[$s] ?? null], $aceitosSlugs);
 
     $stmtRecebidosAmigos = $pdoListarAmigos->prepare("SELECT solicitante_slug, criado_em FROM amizades WHERE destinatario_slug = :eu AND status = 'pendente' ORDER BY criado_em DESC");
     $stmtRecebidosAmigos->execute(['eu' => $currentUserSlug]);
     $recebidos = array_map(
-        fn($r) => ['slug' => $r['solicitante_slug'], 'nome' => $nomesListarAmigos[$r['solicitante_slug']] ?? $r['solicitante_slug'], 'criado_em' => $r['criado_em']],
+        fn($r) => ['slug' => $r['solicitante_slug'], 'nome' => $nomesListarAmigos[$r['solicitante_slug']] ?? $r['solicitante_slug'], 'avatar_url' => $avataresListarAmigos[$r['solicitante_slug']] ?? null, 'criado_em' => $r['criado_em']],
         $stmtRecebidosAmigos->fetchAll()
     );
 
     $stmtEnviadosAmigos = $pdoListarAmigos->prepare("SELECT destinatario_slug, criado_em FROM amizades WHERE solicitante_slug = :eu AND status = 'pendente' ORDER BY criado_em DESC");
     $stmtEnviadosAmigos->execute(['eu' => $currentUserSlug]);
     $enviados = array_map(
-        fn($r) => ['slug' => $r['destinatario_slug'], 'nome' => $nomesListarAmigos[$r['destinatario_slug']] ?? $r['destinatario_slug'], 'criado_em' => $r['criado_em']],
+        fn($r) => ['slug' => $r['destinatario_slug'], 'nome' => $nomesListarAmigos[$r['destinatario_slug']] ?? $r['destinatario_slug'], 'avatar_url' => $avataresListarAmigos[$r['destinatario_slug']] ?? null, 'criado_em' => $r['criado_em']],
         $stmtEnviadosAmigos->fetchAll()
     );
 
@@ -10022,11 +10057,12 @@ if ($acaoSolicitada === 'amigos_pessoas_disponiveis') {
         $slugsBloqueados[$b['bloqueador_slug'] === $currentUserSlug ? $b['bloqueado_slug'] : $b['bloqueador_slug']] = true;
     }
 
+    $avataresDisponiveis = polaris_rede_social_avatares();
     $pessoasDisponiveis = [];
     foreach (polaris_todos_usuarios() as $pessoa) {
         $slugPessoa = $pessoa['slug'] ?? '';
         if ($slugPessoa === '' || $slugPessoa === $currentUserSlug || !empty($pessoa['crianca']) || isset($slugsBloqueados[$slugPessoa])) continue;
-        $pessoasDisponiveis[] = ['slug' => $slugPessoa, 'nome' => $pessoa['nome'] ?? $slugPessoa, 'relacao' => $relacoes[$slugPessoa] ?? 'nenhuma'];
+        $pessoasDisponiveis[] = ['slug' => $slugPessoa, 'nome' => $pessoa['nome'] ?? $slugPessoa, 'avatar_url' => $avataresDisponiveis[$slugPessoa] ?? null, 'relacao' => $relacoes[$slugPessoa] ?? 'nenhuma'];
     }
     // polaris_todos_usuarios() pode repetir slug entre pré-cadastro e
     // admin-extra em cenário de migração; de-duplicar pelo slug evita
@@ -10219,6 +10255,7 @@ if ($acaoSolicitada === 'chats_listar') {
     $pdoChats = polaris_db();
     $amigosChats = polaris_rede_social_amigos_aceitos($pdoChats, $currentUserSlug);
     $nomesChats = polaris_rede_social_nomes();
+    $avataresChats = polaris_rede_social_avatares();
 
     $stmtUltima = $pdoChats->prepare(
         'SELECT autor_slug, texto, midia_url, midia_tipo, visualizacao_unica, apagada, criado_em
@@ -10240,6 +10277,7 @@ if ($acaoSolicitada === 'chats_listar') {
         $resultadoChats[] = [
             'slug' => $amigoChat,
             'nome' => $nomesChats[$amigoChat] ?? $amigoChat,
+            'avatar_url' => $avataresChats[$amigoChat] ?? null,
             'ultima_mensagem' => polaris_rede_social_preview_mensagem($ultimaMsg),
             'ultima_apagada' => (bool) $ultimaMsg['apagada'],
             'ultima_de_mim' => $ultimaMsg['autor_slug'] === $currentUserSlug,
@@ -10300,10 +10338,11 @@ if ($acaoSolicitada === 'usuario_desbloquear') {
 if ($acaoSolicitada === 'usuario_bloqueados_listar') {
     $pdoListaBloq = polaris_db();
     $nomesListaBloq = polaris_rede_social_nomes();
+    $avataresListaBloq = polaris_rede_social_avatares();
     $stmtListaBloq = $pdoListaBloq->prepare('SELECT bloqueado_slug, criado_em FROM bloqueios WHERE bloqueador_slug = :eu ORDER BY criado_em DESC');
     $stmtListaBloq->execute(['eu' => $currentUserSlug]);
     $bloqueados = array_map(
-        fn($r) => ['slug' => $r['bloqueado_slug'], 'nome' => $nomesListaBloq[$r['bloqueado_slug']] ?? $r['bloqueado_slug'], 'criado_em' => $r['criado_em']],
+        fn($r) => ['slug' => $r['bloqueado_slug'], 'nome' => $nomesListaBloq[$r['bloqueado_slug']] ?? $r['bloqueado_slug'], 'avatar_url' => $avataresListaBloq[$r['bloqueado_slug']] ?? null, 'criado_em' => $r['criado_em']],
         $stmtListaBloq->fetchAll()
     );
     echo json_encode(['ok' => true, 'bloqueados' => $bloqueados]);
@@ -12852,6 +12891,7 @@ if ($acaoSolicitada === 'notificacoes_sociais_listar') {
     $antesDeNotif = isset($body['antes_de']) ? (int) $body['antes_de'] : null;
     $pdoNotifListar = polaris_db();
     $nomesNotif = polaris_rede_social_nomes();
+    $avataresNotif = polaris_rede_social_avatares();
     $condicaoCursorNotif = $antesDeNotif !== null ? 'AND id < :antes' : '';
     $stmtNotif = $pdoNotifListar->prepare(
         "SELECT id, tipo, ator_slug, alvo_id, criado_em, lida_em FROM notificacoes_sociais
@@ -12871,6 +12911,7 @@ if ($acaoSolicitada === 'notificacoes_sociais_listar') {
             'tipo' => $n['tipo'],
             'ator_slug' => $n['ator_slug'],
             'ator_nome' => $nomesNotif[$n['ator_slug']] ?? $n['ator_slug'],
+            'ator_avatar_url' => $avataresNotif[$n['ator_slug']] ?? null,
             'alvo_id' => $n['alvo_id'],
             'criado_em' => $n['criado_em'],
             'lida' => $n['lida_em'] !== null,

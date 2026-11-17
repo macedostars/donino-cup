@@ -9,7 +9,32 @@
   var estado = { eu: null, admin: false, naoLidas: 0 };
 
   /* ---------- utilidades ---------- */
-  function token() { try { return localStorage.getItem(CHAVE_TOKEN) || ''; } catch (e) { return ''; } }
+  function token() {
+    try {
+      var hp = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+      var sp = new URLSearchParams(window.location.search || '');
+      var urlTok = hp.get('token') || sp.get('token') || '';
+      if (urlTok) {
+        try { localStorage.setItem(CHAVE_TOKEN, urlTok); sessionStorage.setItem('polaris_token', urlTok); } catch (e) {}
+        return urlTok;
+      }
+      var t = localStorage.getItem(CHAVE_TOKEN) || sessionStorage.getItem('polaris_token') || localStorage.getItem('polaris_token') || '';
+      if (t && !localStorage.getItem(CHAVE_TOKEN)) {
+        try { localStorage.setItem(CHAVE_TOKEN, t); } catch (e) {}
+      }
+      return t;
+    } catch (e) { return ''; }
+  }
+  function ativarEspelho(nodo) {
+    if (!nodo || nodo.__espelho) return;
+    nodo.__espelho = true;
+    nodo.addEventListener('pointermove', function (ev) {
+      var r = nodo.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      nodo.style.setProperty('--mx', ((ev.clientX - r.left) / r.width * 100).toFixed(1) + '%');
+      nodo.style.setProperty('--my', ((ev.clientY - r.top) / r.height * 100).toFixed(1) + '%');
+    });
+  }
   function el(tag, attrs, filhos) {
     var e = document.createElement(tag);
     if (attrs) for (var k in attrs) {
@@ -17,10 +42,12 @@
       if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v);
       else e.setAttribute(k, v === true ? '' : v);
     }
+    if (e.className && typeof e.className === 'string' && e.className.indexOf('vidro') !== -1) ativarEspelho(e);
     (filhos || []).forEach(function (f) { if (f === null || f === undefined || f === false) return; e.appendChild(typeof f === 'string' ? document.createTextNode(f) : f); });
     return e;
   }
-  function midiaUrl(u) { return /^https?:\/\//.test(u) ? u : '../' + u; }
+  var PERFIS_REAIS = ['perfil-1.webp', 'perfil-2.webp', 'perfil-3.webp', 'perfil-4.webp', 'perfil-5.webp', 'perfil-6.webp'];
+  function midiaUrl(u) { return /^(https?:\/\/|data:|\/)/.test(u) ? u : '../' + u; }
   function quando(iso) {
     if (!iso) return ''; var d = new Date(iso.replace(' ', 'T') + (iso.length <= 19 ? 'Z' : '')), s = (Date.now() - d.getTime()) / 1000;
     if (s < 60) return 'agora'; if (s < 3600) return Math.floor(s / 60) + ' min'; if (s < 86400) return Math.floor(s / 3600) + ' h';
@@ -87,18 +114,37 @@
   /* ---------- entrada ---------- */
   function telaEntrar() {
     app.textContent = '';
-    var email = el('input', { id: 'en-email', type: 'email', autocomplete: 'username', required: true }), senha = el('input', { id: 'en-senha', type: 'password', autocomplete: 'current-password', required: true });
+    var email = el('input', { id: 'en-email', type: 'email', placeholder: 'Seu e-mail', autocomplete: 'username', required: true });
+    var senha = el('input', { id: 'en-senha', type: 'password', placeholder: 'Sua senha de acesso', autocomplete: 'current-password', required: true });
+    var botao;
+    var brand = el('section', { class: 'sp-brand' }, [
+      el('div', { class: 'sp-kicker' }, [el('span', { class: 'sp-dot' }), ' Ecossistema Stars Polaris · Rede Social']),
+      el('h2', { text: 'Conecte pessoas, empresas, creators e comunidades em um só lugar.' }),
+      el('p', { text: 'Explore publicações, grupos, vitrines do Polaris Mart, eventos e o Mapa 3D Global com a mesma conta do Stars Polaris.' }),
+      el('div', { class: 'sp-preview-grid' }, [
+        el('div', { class: 'sp-mini' }, [el('img', { src: '/polaris-portal/polaris-community.webp', alt: 'Polaris Community' }), el('span', { text: 'Community' })]),
+        el('div', { class: 'sp-mini' }, [el('img', { src: '/polaris-portal/live-location.webp', alt: 'Globo 3D' }), el('span', { text: 'Globo 3D' })]),
+        el('div', { class: 'sp-mini' }, [el('img', { src: '/polaris-portal/polaris-mart.webp', alt: 'Polaris Mart' }), el('span', { text: 'Vitrines Mart' })])
+      ])
+    ]);
     var form = el('form', { class: 'entrar vidro', onsubmit: function (ev) {
       ev.preventDefault(); botao.disabled = true;
-      api('login_por_email', { email: email.value.trim(), senha: senha.value }).then(function (d) { try { localStorage.setItem(CHAVE_TOKEN, d.token); } catch (e) {} iniciar(); })
-        .catch(function (e) { botao.disabled = false; falhou(e); });
+      api('login_por_email', { email: email.value.trim(), senha: senha.value }).then(function (d) {
+        try { localStorage.setItem(CHAVE_TOKEN, d.token); localStorage.setItem('polaris_token', d.token); sessionStorage.setItem('polaris_token', d.token); } catch (e) {}
+        iniciar();
+      }).catch(function (e) { botao.disabled = false; falhou(e); });
     } }, [
-      el('div', { class: 'marca' }, [el('span', { class: 'estrela', 'aria-hidden': 'true' }), el('span', { class: 'cromo', text: 'POLARIS COMMUNITY' })]),
-      el('p', { class: 'fraco', text: 'Entre com a mesma conta do Stars Polaris.' }),
-      el('label', { for: 'en-email', text: 'E-mail' }), email, el('label', { for: 'en-senha', text: 'Senha' }), senha,
-      (botao = el('button', { class: 'primario', type: 'submit', text: 'Entrar' }))
+      el('div', { class: 'marca' }, [el('span', { class: 'estrela', 'aria-hidden': 'true' }), el('span', { class: 'cromo', text: 'POLARIS' }), el('span', { class: 'sub', text: 'COMMUNITY' })]),
+      el('p', { class: 'fraco', text: 'Entre com o seu e-mail e a senha do Stars Polaris.' }),
+      el('label', { for: 'en-email', text: 'E-mail' }), email,
+      el('label', { for: 'en-senha', text: 'Senha' }), senha,
+      (botao = el('button', { class: 'primario', type: 'submit', text: 'Entrar na Community' })),
+      el('div', { class: 'sp-foot' }, [
+        el('span', null, ['Ainda não tem conta? ', el('a', { href: '/cadastro.php', text: 'Criar cadastro gratuito →' })]),
+        el('span', null, [el('a', { href: '/', text: '← Voltar ao Portal Stars Polaris' })])
+      ])
     ]);
-    var botao; app.appendChild(el('main', { class: 'tela-entrar', id: 'conteudo' }, [form]));
+    app.appendChild(el('main', { class: 'tela-entrar', id: 'conteudo' }, [brand, form]));
     email.focus();
   }
 
@@ -124,8 +170,9 @@
     var topo = el('header', { class: 'topo' }, [
       el('a', { href: '#/', class: 'marca' }, [el('span', { class: 'estrela', 'aria-hidden': 'true' }), el('span', { class: 'cromo', text: 'POLARIS' }), el('span', { class: 'sub', text: 'COMMUNITY' })]),
       el('form', { class: 'busca-topo', role: 'search', onsubmit: function (ev) { ev.preventDefault(); location.hash = '#/explorar?q=' + encodeURIComponent(this.q.value); } }, [el('input', { name: 'q', type: 'search', placeholder: 'Buscar pessoas, empresas, grupos, produtos', 'aria-label': 'Buscar' })]),
+      el('a', { href: '/', class: 'chip', title: 'Voltar ao Portal Stars Polaris', text: '← Portal' }),
       el('span', { class: 'tema-slot' }),
-      el('a', { href: '#/perfil/' + (estado.eu ? estado.eu.slug : ''), class: 'eu','aria-label': 'Meu perfil' }, [avatar(estado.eu && estado.eu.nome), el('span', { text: estado.eu ? estado.eu.nome.split(' ')[0] : '' })])
+      el('a', { href: '#/perfil/' + (estado.eu ? estado.eu.slug : ''), class: 'eu','aria-label': 'Meu perfil' }, [avatar(estado.eu && estado.eu.nome, estado.eu && estado.eu.avatar_url), el('span', { text: estado.eu ? estado.eu.nome.split(' ')[0] : '' })])
     ]);
     app.appendChild(topo);
     if (window.PolarisTemasSat) PolarisTemasSat.montarSeletor(topo.querySelector('.tema-slot'));
@@ -139,7 +186,7 @@
     if (it.indisponivel) return el('div', { class: 'cartao indisponivel', text: it.aviso || 'Conteúdo indisponível.' });
     var autorNome = it.pagina ? it.pagina.nome : it.autor.nome;
     var cab = el('div', { class: 'cab' }, [
-      avatar(autorNome, it.pagina && it.pagina.avatar_url),
+      avatar(autorNome, it.pagina ? it.pagina.avatar_url : (it.autor && it.autor.avatar_url)),
       el('div', { class: 'quem' }, [
         el('span', { class: 'linha-nome' }, [el('a', { href: it.pagina ? '#/pagina/' + it.pagina.slug : '#/perfil/' + it.autor.slug, class: 'nome', text: autorNome }),
           it.pagina && it.pagina.verificada ? el('span', { class: 'selo-ok', title: 'Página verificada', 'aria-label': 'Página verificada', text: '✓' }) : null]),
@@ -301,7 +348,7 @@
       if (campo.value.trim().length < 2) return; res.textContent = 'Buscando…';
       api('cg_buscar', { q: campo.value.trim() }).then(function (d) {
         res.textContent = '';
-        secao('Pessoas', d.pessoas, function (p) { return el('div', { class: 'linha-item' }, [avatar(p.nome), el('div', { class: 'quem' }, [el('a', { href: '#/perfil/' + p.slug, class: 'nome', text: p.nome })])]); });
+        secao('Pessoas', d.pessoas, function (p) { return el('div', { class: 'linha-item' }, [avatar(p.nome, p.avatar_url), el('div', { class: 'quem' }, [el('a', { href: '#/perfil/' + p.slug, class: 'nome', text: p.nome })])]); });
         secao('Empresas e creators', d.paginas, linhaPagina); secao('Grupos', d.grupos, linhaGrupo);
         secao('Produtos do Polaris Mart', d.produtos, function (p) { return el('div', { class: 'linha-item' }, [el('div', { class: 'quem' }, [el('strong', { text: p.nome }), el('span', { class: 'meta', text: 'US$ ' + p.preco_dolar.toFixed(2).replace('.', ',') + ' · ' + (p.tipo === 'afiliado' ? 'parceiro' : 'Mart') })])]); });
         secao('Publicações', d.publicacoes, cartao);
@@ -327,7 +374,7 @@
     api('cg_grupo_ver', { grupo: id }).then(function (d) {
       var g = d.grupo, cont = el('div', null, [el('div', { class: 'capa vidro' }, [el('h1', { class: 'titulo', text: g.nome }), el('p', { class: 'fraco', text: (g.tema || 'Comunidade') + ' · ' + g.membros + ' ' + pluraliza(g.membros, 'membro', 'membros') + ' · ' + (g.privacidade === 'privado' ? 'grupo privado' : 'grupo público') }), g.descricao ? el('p', { text: g.descricao }) : null, linhaGrupo(g).lastChild])]);
       if (g.pedidos_pendentes && g.pedidos_pendentes.length) cont.appendChild(el('div', { class: 'vidro pedidos' }, [el('h2', { text: 'Pedidos para entrar' })].concat(g.pedidos_pendentes.map(function (p) {
-        return el('div', { class: 'linha-item' }, [avatar(p.nome), el('span', { class: 'quem', text: p.nome }), el('button', { class: 'chip', type: 'button', text: 'Aprovar', onclick: function () { api('cg_grupo_membro', { grupo: g.grupo_id, pessoa: p.slug, operacao: 'aprovar' }).then(function () { telaGrupo(id); }).catch(falhou); } }), el('button', { class: 'chip', type: 'button', text: 'Recusar', onclick: function () { api('cg_grupo_membro', { grupo: g.grupo_id, pessoa: p.slug, operacao: 'recusar' }).then(function () { telaGrupo(id); }).catch(falhou); } })]);
+        return el('div', { class: 'linha-item' }, [avatar(p.nome, p.avatar_url), el('span', { class: 'quem', text: p.nome }), el('button', { class: 'chip', type: 'button', text: 'Aprovar', onclick: function () { api('cg_grupo_membro', { grupo: g.grupo_id, pessoa: p.slug, operacao: 'aprovar' }).then(function () { telaGrupo(id); }).catch(falhou); } }), el('button', { class: 'chip', type: 'button', text: 'Recusar', onclick: function () { api('cg_grupo_membro', { grupo: g.grupo_id, pessoa: p.slug, operacao: 'recusar' }).then(function () { telaGrupo(id); }).catch(falhou); } })]);
       }))));
       if (g.minha_situacao === 'ativo') cont.appendChild(compositor('grupo', g.grupo_id, function () { telaGrupo(id); }));
       cont.appendChild(d.conteudo_visivel ? lista(d.publicacoes, 'Nenhuma publicação ainda.') : el('p', { class: 'vazio', text: 'Este grupo é privado. Peça para participar para ver as publicações.' }));
@@ -339,7 +386,21 @@
     var cont = el('div', null, [el('h1', { class: 'titulo', text: 'Empresas, marcas e creators' })]);
     var nome = el('input', { id: 'pg-nome', placeholder: 'Nome da página', required: true, 'aria-label': 'Nome da página' }), cat = el('input', { id: 'pg-cat', placeholder: 'Categoria (ex.: Confeitaria)', 'aria-label': 'Categoria' });
     var tipo = el('select', { id: 'pg-tipo', 'aria-label': 'Tipo' }, [['empresa', 'Empresa'], ['creator', 'Creator'], ['marca', 'Marca'], ['instituicao', 'Instituição']].map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
-    cont.appendChild(el('details', { class: 'vidro criar' }, [el('summary', { text: '+ Criar página' }), el('form', { onsubmit: function (ev) { ev.preventDefault(); api('cg_pagina_criar', { nome: nome.value, tipo: tipo.value, categoria: cat.value }).then(function (d) { location.hash = '#/pagina/' + d.pagina.slug; }).catch(falhou); } }, [nome, tipo, cat, el('button', { class: 'primario', type: 'submit', text: 'Criar' })])]));
+    var pgFotoInput = el('input', { type: 'file', id: 'pg-avatar', accept: 'image/*', class: 'oculto' });
+    var pgFotoNome = el('span', { class: 'meta', text: 'Foto de perfil da página (opcional)' });
+    pgFotoInput.addEventListener('change', function () {
+      pgFotoNome.textContent = (pgFotoInput.files && pgFotoInput.files[0]) ? 'Foto selecionada: ' + pgFotoInput.files[0].name : 'Foto de perfil da página (opcional)';
+    });
+    cont.appendChild(el('details', { class: 'vidro criar' }, [el('summary', { text: '+ Criar página' }), el('form', { onsubmit: function (ev) {
+      ev.preventDefault();
+      var enviarPg = function (avatarData) {
+        var payload = { nome: nome.value, tipo: tipo.value, categoria: cat.value };
+        if (avatarData) payload.avatar = avatarData;
+        api('cg_pagina_criar', payload).then(function (d) { location.hash = '#/pagina/' + d.pagina.slug; }).catch(falhou);
+      };
+      if (pgFotoInput.files && pgFotoInput.files[0]) arquivoParaDataUri(pgFotoInput.files[0]).then(enviarPg).catch(falhou);
+      else enviarPg(null);
+    } }, [nome, tipo, cat, el('div', { class: 'linha' }, [el('label', { class: 'chip', for: 'pg-avatar' }, ['🖼 Foto da página']), pgFotoNome, pgFotoInput]), el('button', { class: 'primario', type: 'submit', text: 'Criar' })])]));
     var minhas = el('div'), todas = el('div'); cont.appendChild(el('h2', { text: 'Minhas páginas' })); cont.appendChild(minhas); cont.appendChild(el('h2', { text: 'Descobrir' })); cont.appendChild(todas);
     api('cg_paginas_listar', { minhas: true }).then(function (d) { if (!d.paginas.length) minhas.appendChild(el('p', { class: 'vazio', text: 'Você ainda não tem páginas.' })); d.paginas.forEach(function (p) { minhas.appendChild(linhaPagina(p)); }); }).catch(falhou);
     api('cg_paginas_listar', {}).then(function (d) { d.paginas.forEach(function (p) { todas.appendChild(linhaPagina(p)); }); }).catch(falhou);
@@ -349,10 +410,20 @@
   function telaPagina(id) {
     api('cg_pagina_ver', { pagina: id }).then(function (d) {
       var p = d.pagina;
+      var trocarFotoPg = null;
+      if (p.meu_papel === 'dono' || p.meu_papel === 'admin') {
+        var inpPg = el('input', { type: 'file', id: 'pg-edit-av', accept: 'image/*', class: 'oculto' });
+        inpPg.addEventListener('change', function () {
+          var f = inpPg.files && inpPg.files[0]; if (!f) return;
+          arquivoParaDataUri(f).then(function (uri) { return api('cg_pagina_editar', { pagina: p.pagina_id, avatar: uri }); })
+            .then(function () { aviso('Foto da página atualizada.'); telaPagina(id); }).catch(falhou);
+        });
+        trocarFotoPg = el('div', { class: 'linha' }, [el('label', { class: 'chip', for: 'pg-edit-av' }, ['🖼 Trocar foto da página']), inpPg]);
+      }
       var cont = el('div', null, [el('div', { class: 'capa vidro' + (p.capa_url ? ' com-capa' : ''), style: p.capa_url ? '--capa:url("' + midiaUrl(p.capa_url).replace(/"/g, '') + '")' : null }, [
         avatar(p.nome, p.avatar_url, 'grande'), el('h1', { class: 'titulo' }, [p.nome, p.verificada ? el('span', { class: 'selo-ok', title: 'Página verificada', text: ' ✓' }) : null]),
         el('p', { class: 'fraco', text: (p.categoria || p.tipo) + ' · ' + p.seguidores + ' ' + pluraliza(p.seguidores, 'seguidor', 'seguidores') }), p.descricao ? el('p', { text: p.descricao }) : null,
-        p.site ? el('a', { href: p.site, rel: 'noopener nofollow', target: '_blank', text: p.site }) : null, linhaPagina(p).lastChild])]);
+        p.site ? el('a', { href: p.site, rel: 'noopener nofollow', target: '_blank', text: p.site }) : null, trocarFotoPg, linhaPagina(p).lastChild])]);
       if (p.meu_papel) cont.appendChild(compositor('pagina', p.pagina_id, function () { telaPagina(id); }));
       cont.appendChild(lista(d.publicacoes, 'Nenhuma publicação desta página ainda.'));
       moldura(cont);
@@ -366,8 +437,37 @@
       var p = d.perfil;
       var seguir = p.sou_eu ? null : el('button', { class: p.eu_sigo ? 'secundario' : 'primario', type: 'button', text: p.eu_sigo ? 'Seguindo' : 'Seguir', onclick: function () {
         api(p.eu_sigo ? 'cg_deixar_de_seguir' : 'cg_seguir', { alvo_tipo: 'pessoa', alvo_id: p.slug }).then(function () { telaPerfil(slug); }).catch(falhou); } });
-      var cont = el('div', null, [el('div', { class: 'capa vidro' }, [avatar(p.nome, null, 'grande'), el('h1', { class: 'titulo', text: p.nome }),
+      var cont = el('div', null, [el('div', { class: 'capa vidro' }, [avatar(p.nome, p.avatar_url, 'grande'), el('h1', { class: 'titulo', text: p.nome }),
         el('p', { class: 'numeros' }, [el('b', { text: String(p.publicacoes) }), ' ' + pluraliza(p.publicacoes, 'publicação', 'publicações') + ' · ', el('b', { text: String(p.seguidores) }), ' ' + pluraliza(p.seguidores, 'seguidor', 'seguidores') + ' · ', el('b', { text: String(p.seguindo) }), ' seguindo · ', el('b', { text: String(p.amigos) }), ' ' + pluraliza(p.amigos, 'amigo', 'amigos')]), seguir])]);
+      if (p.sou_eu) {
+        var inpMeu = el('input', { type: 'file', id: 'meu-av-up', accept: 'image/*', class: 'oculto' });
+        var aplicarFoto = function (corpo) {
+          api('salvar_meu_perfil', corpo).then(function (res) {
+            if (estado.eu) estado.eu.avatar_url = res.avatar_url || null;
+            aviso(corpo.remover_foto ? 'Foto removida.' : 'Foto de perfil atualizada.');
+            telaPerfil(slug);
+          }).catch(falhou);
+        };
+        inpMeu.addEventListener('change', function () {
+          var f = inpMeu.files && inpMeu.files[0]; if (!f) return;
+          arquivoParaDataUri(f).then(function (uri) { aplicarFoto({ foto_base64: uri }); }).catch(falhou);
+        });
+        var grade = el('div', { class: 'perfil-foto-grade' }, PERFIS_REAIS.map(function (arq, idx) {
+          return el('button', { type: 'button', class: 'perfil-foto-op', title: 'Escolher foto real ' + (idx + 1), onclick: function () { aplicarFoto({ avatar_preset: arq }); } }, [
+            el('img', { src: '../perfis-reais/' + arq, alt: 'Foto real ' + (idx + 1) })
+          ]);
+        }));
+        cont.appendChild(el('div', { class: 'vidro perfil-foto-painel' }, [
+          el('h2', { text: 'Sua foto de perfil real' }),
+          el('p', { class: 'meta', text: 'Escolha uma foto real abaixo ou envie sua própria foto do dispositivo.' }),
+          el('div', { class: 'linha' }, [
+            el('label', { class: 'chip', for: 'meu-av-up' }, ['📷 Enviar minha foto']),
+            inpMeu,
+            p.avatar_url ? el('button', { class: 'chip', type: 'button', text: 'Remover foto', onclick: function () { aplicarFoto({ remover_foto: true }); } }) : null
+          ]),
+          grade
+        ]));
+      }
       if (p.paginas.length) { cont.appendChild(el('h2', { text: 'Páginas' })); p.paginas.forEach(function (pg) { cont.appendChild(linhaPagina(pg)); }); }
       if (p.sou_eu) cont.appendChild(el('p', { class: 'fraco', text: 'Suas publicações aparecem no seu feed. Amizades e mensagens continuam no app Stars Polaris (Polaris Community).' }));
       moldura(cont);
@@ -380,7 +480,7 @@
   function telaNotificacoes() {
     api('cg_notificacoes', {}).then(function (d) {
       var l = el('div', { class: 'lista' }); if (!d.notificacoes.length) l.appendChild(el('p', { class: 'vazio', text: 'Nenhum aviso.' }));
-      d.notificacoes.forEach(function (n) { l.appendChild(el('div', { class: 'linha-item' + (n.lida ? '' : ' nova') }, [avatar(n.ator.nome), el('div', { class: 'quem' }, [el('span', null, [el('strong', { text: n.ator.nome }), ' ' + (ROTULOS[n.tipo] || n.tipo)]), el('span', { class: 'meta', text: quando(n.criado_em) })])])); });
+      d.notificacoes.forEach(function (n) { l.appendChild(el('div', { class: 'linha-item' + (n.lida ? '' : ' nova') }, [avatar(n.ator.nome, n.ator && n.ator.avatar_url), el('div', { class: 'quem' }, [el('span', null, [el('strong', { text: n.ator.nome }), ' ' + (ROTULOS[n.tipo] || n.tipo)]), el('span', { class: 'meta', text: quando(n.criado_em) })])])); });
       moldura(el('div', null, [el('h1', { class: 'titulo', text: 'Avisos' }), l]));
       api('cg_notificacoes_lidas', {}).then(function () { estado.naoLidas = 0; }).catch(function () {});
     }).catch(falhou);

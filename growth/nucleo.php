@@ -124,10 +124,30 @@ function cg_pessoas(): array
     return $mapa;
 }
 
+function cg_perfis_avatares(): array
+{
+    static $av = null;
+    if ($av !== null) return $av;
+    $av = [];
+    if (!defined('POLARIS_SECRETS_DIR')) return $av;
+    $arq = POLARIS_SECRETS_DIR . '/perfis-publicos.json';
+    if (!is_file($arq)) return $av;
+    $raw = @file_get_contents($arq);
+    $dados = $raw ? json_decode($raw, true) : null;
+    if (!is_array($dados)) return $av;
+    foreach ($dados as $slug => $info) {
+        if (is_array($info) && !empty($info['avatar'])) {
+            $av[(string)$slug] = '/avatares/' . $info['avatar'];
+        }
+    }
+    return $av;
+}
+
 function cg_pessoa_publica(string $slug): array
 {
     $p = cg_pessoas();
-    return ['slug' => $slug, 'nome' => $p[$slug] ?? $slug];
+    $av = cg_perfis_avatares();
+    return ['slug' => $slug, 'nome' => $p[$slug] ?? $slug, 'avatar_url' => $av[$slug] ?? null];
 }
 
 function cg_existe_pessoa(string $slug): bool { return isset(cg_pessoas()[$slug]); }

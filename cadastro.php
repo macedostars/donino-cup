@@ -71,6 +71,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { exit; }
 // forma que quebra no dia em que dois arquivos passarem a ser carregados
 // juntos, que é o que aconteceu ao juntar as linhagens.
 if (!defined('PRECADASTROS_FILE')) define('PRECADASTROS_FILE', POLARIS_SECRETS_DIR_CADASTRO . '/pre-cadastros.json');
+if (!defined('PERFIS_PUBLICOS_FILE')) define('PERFIS_PUBLICOS_FILE', POLARIS_SECRETS_DIR_CADASTRO . '/perfis-publicos.json');
+if (!defined('AVATARES_DIR')) define('AVATARES_DIR', __DIR__ . '/avatares');
 // Mesma versão de referência usada na Parte 3 (página /termos e checkbox
 // de aceite) — se o Termo mudar de versão, atualiza aqui também.
 if (!defined('TERMO_VERSAO')) define('TERMO_VERSAO', '2026-09-10');
@@ -396,6 +398,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $emailFoiEnviado = polaris_enviar_token_email($nome, $email);
     polaris_notificar_admin_novo_pedido($nome, $email);
 
+    // Salva foto de perfil real escolhida ou enviada no cadastro (opcional)
+    $avatarSalvoUrl = null;
+    $fotoBase64Cad = trim((string)($body['foto_base64'] ?? ''));
+    $avatarPresetCad = basename(trim((string)($body['avatar_preset'] ?? '')));
+    $arquivoAvatarNovo = null;
+    if ($fotoBase64Cad !== '' && preg_match('/^data:image\/(\w+);base64,/', $fotoBase64Cad, $mCad)) {
+        $extCad = strtolower($mCad[1]) === 'jpeg' ? 'jpg' : strtolower($mCad[1]);
+        if (in_array($extCad, ['jpg', 'png', 'webp', 'gif'], true)) {
+            $dadosCad = substr($fotoBase64Cad, strpos($fotoBase64Cad, ',') + 1);
+            $bytesCad = base64_decode($dadosCad, true);
+            if ($bytesCad && strlen($bytesCad) < 8 * 1024 * 1024) {
+                if (!is_dir(AVATARES_DIR)) @mkdir(AVATARES_DIR, 0755, true);
+                $nomeArqCad = 'avatar-' . $slug . '.' . $extCad;
+                if (@file_put_contents(AVATARES_DIR . '/' . $nomeArqCad, $bytesCad) !== false) {
+                    $arquivoAvatarNovo = $nomeArqCad;
+                }
+            }
+        }
+    } elseif ($avatarPresetCad !== '' && preg_match('/^perfil-[1-6]\.webp$/', $avatarPresetCad)) {
+        $caminhoPreset = __DIR__ . '/perfis-reais/' . $avatarPresetCad;
+        if (is_file($caminhoPreset)) {
+            if (!is_dir(AVATARES_DIR)) @mkdir(AVATARES_DIR, 0755, true);
+            $nomeArqCad = 'avatar-' . $slug . '.webp';
+            if (@copy($caminhoPreset, AVATARES_DIR . '/' . $nomeArqCad)) {
+                $arquivoAvatarNovo = $nomeArqCad;
+            }
+        }
+    }
+    if ($arquivoAvatarNovo !== null) {
+        polaris_json_transacao(PERFIS_PUBLICOS_FILE, function ($todosPerfis) use ($slug, $arquivoAvatarNovo) {
+            if (!is_array($todosPerfis)) $todosPerfis = [];
+            $atual = isset($todosPerfis[$slug]) && is_array($todosPerfis[$slug]) ? $todosPerfis[$slug] : [];
+            $atual['avatar'] = $arquivoAvatarNovo;
+            $todosPerfis[$slug] = $atual;
+            return [$todosPerfis, true];
+        });
+        $avatarSalvoUrl = '/avatares/' . $arquivoAvatarNovo;
+    }
+
     $ehMenor = !empty($perfilIdade['crianca']);
     $faixaMsg = $ehMenor && !empty($perfilIdade['faixa_etaria'])
         ? ' Conta configurada com proteção infantil e classificação indicativa (' . $perfilIdade['faixa_etaria'] . ').'
@@ -404,6 +445,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     echo json_encode([
         'ok' => true,
         'status' => 'aprovado',
+        'avatar_url' => $avatarSalvoUrl,
         'idade' => $perfilIdade['idade'] ?? null,
         'faixa_etaria' => $perfilIdade['faixa_etaria'] ?? null,
         'protecao_infantil_ativa' => $ehMenor,
@@ -424,6 +466,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <script src="/cookies.js" defer></script>
 <style>
   :root {
+    color-scheme: dark;
     --sp-bg: #060a14;
     --sp-cyan: #67d4ec;
     --sp-gold: #f5c55b;
@@ -444,8 +487,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   }
   .sp-bg video { width: 100%; height: 100%; object-fit: cover; opacity: .22; filter: saturate(1.15) contrast(1.05); }
   .sp-shell {
-    position: relative; z-index: 1; min-height: 100vh; max-width: 1080px; margin: 0 auto;
-    padding: max(24px, env(safe-area-inset-top, 24px)) 20px max(28px, env(safe-area-inset-bottom, 28px));
+    position: relative; z-index: 1; min-height: calc(100vh - 88px); max-width: 1080px; margin: 0 auto;
+    padding: max(18px, env(safe-area-inset-top, 18px)) 20px max(20px, env(safe-area-inset-bottom, 20px));
     display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 36px; align-items: center;
   }
   .sp-brand { display: flex; flex-direction: column; gap: 18px; }
@@ -474,7 +517,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   /* Card Glassora + Modo Espelho */
   .card {
     position: relative; overflow: hidden; width: 100%; max-width: 440px; justify-self: center;
-    padding: 28px 24px 24px; border-radius: 24px;
+    padding: 16px 20px 14px; border-radius: 24px;
     background: linear-gradient(155deg, rgba(255,255,255,.11) 0%, rgba(16,24,42,.72) 48%, rgba(255,255,255,.06) 100%);
     border: 1px solid rgba(103,212,236,.28);
     backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
@@ -493,50 +536,85 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   .card:hover::after { opacity: 1; }
   .card > * { position: relative; z-index: 1; }
 
-  .sub { font-size: 11px; letter-spacing: .2em; color: var(--sp-cyan); text-transform: uppercase; font-weight: 700; margin-bottom: 4px; }
+  .sub { font-size: 11px; letter-spacing: .2em; color: var(--sp-cyan); text-transform: uppercase; font-weight: 700; margin-bottom: 2px; }
   h1 {
-    font-size: 26px; letter-spacing: .04em; margin: 0 0 6px; font-weight: 800;
+    font-size: 24px; letter-spacing: .04em; margin: 0 0 3px; font-weight: 800;
     background: linear-gradient(120deg, #ffffff 25%, var(--sp-cyan) 90%);
     -webkit-background-clip: text; background-clip: text; color: transparent;
   }
-  .lead { color: var(--sp-muted); font-size: 13.5px; margin: 0 0 18px; line-height: 1.5; }
+  .lead { color: var(--sp-muted); font-size: 13px; margin: 0 0 10px; line-height: 1.4; }
   input:not([type="checkbox"]) {
-    width: 100%; background: rgba(6,10,20,.62); border: 1px solid var(--sp-border); border-radius: 12px;
-    padding: 12px 14px; min-height: 46px; color: var(--sp-text); font-size: 14px; margin-bottom: 11px; outline: none;
+    width: 100%; background: rgba(6,10,20,.62); border: 1px solid var(--sp-border); border-radius: 11px;
+    padding: 7px 12px; min-height: 36px; color: var(--sp-text); font-size: 13.5px; margin-bottom: 6px; outline: none;
     transition: border-color .16s, box-shadow .16s, background .16s;
   }
   input:not([type="checkbox"]):focus {
     border-color: var(--sp-cyan); background: rgba(6,10,20,.85);
     box-shadow: 0 0 0 3px rgba(103,212,236,.20);
   }
-  button[type="button"] {
-    width: 100%; min-height: 48px; border: 1px solid rgba(103,212,236,.45); border-radius: 999px;
+  button[type="button"]:not(.sp-avatar-op):not(.sp-avatar-limpar) {
+    width: 100%; min-height: 44px; border: 1px solid rgba(103,212,236,.45); border-radius: 999px;
     background: linear-gradient(135deg, #67d4ec 0%, #3b82f6 55%, #f5c55b 120%);
     color: #050914; font-weight: 800; font-size: 14.5px; letter-spacing: .02em; cursor: pointer;
     box-shadow: 0 14px 30px -12px rgba(103,212,236,.6); transition: transform .12s, filter .16s;
   }
-  button[type="button"]:hover { filter: brightness(1.07); }
-  button[type="button"]:active { transform: scale(.985); }
-  button[type="button"][disabled] { opacity: .6; cursor: wait; }
+  button[type="button"]:not(.sp-avatar-op):not(.sp-avatar-limpar):hover { filter: brightness(1.07); }
+  button[type="button"]:not(.sp-avatar-op):not(.sp-avatar-limpar):active { transform: scale(.985); }
+  button[type="button"]:not(.sp-avatar-op):not(.sp-avatar-limpar)[disabled] { opacity: .6; cursor: wait; }
 
-  .campo-data { display: block; margin-bottom: 6px; }
-  .campo-data > span { display: block; font-size: 12px; font-weight: 600; color: #cfe7ff; margin-bottom: 6px; letter-spacing: .04em; }
-  .campo-data input[type="date"] { color-scheme: dark; margin-bottom: 5px; }
-  .campo-data small { display: block; font-size: 11.5px; color: var(--sp-muted); line-height: 1.45; margin-bottom: 12px; }
+  .sp-avatar-box {
+    margin-bottom: 8px; padding: 8px 10px; border-radius: 13px;
+    background: rgba(6,10,20,.54); border: 1px solid rgba(255,255,255,.12);
+  }
+  .sp-avatar-topo { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .sp-avatar-preview {
+    width: 40px; height: 40px; border-radius: 999px; flex: none; overflow: hidden;
+    background: rgba(16,24,42,.9) url('/perfis-reais/perfil-1.webp') center/cover;
+    border: 2px solid rgba(103,212,236,.5); display: flex; align-items: center; justify-content: center;
+    font-size: 16px; color: var(--sp-muted);
+  }
+  .sp-avatar-meta { min-width: 0; flex: 1; }
+  .sp-avatar-meta strong { display: block; font-size: 11.5px; color: #dbeafe; font-weight: 700; }
+  .sp-avatar-meta small { display: block; font-size: 10.5px; color: var(--sp-muted); margin-top: 1px; }
+  .sp-avatar-acoes { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .sp-avatar-upload {
+    display: inline-flex; align-items: center; min-height: 28px; padding: 0 9px; border-radius: 999px;
+    background: rgba(103,212,236,.14); border: 1px solid rgba(103,212,236,.4);
+    color: var(--sp-cyan); font-size: 11px; font-weight: 700; cursor: pointer;
+  }
+  .sp-avatar-upload:hover { background: rgba(103,212,236,.24); }
+  .sp-avatar-limpar {
+    background: none; border: 1px solid rgba(255,255,255,.16); color: var(--sp-muted);
+    border-radius: 999px; min-height: 28px; padding: 0 8px; font-size: 10.5px; cursor: pointer; display: inline-flex; align-items: center;
+  }
+  .sp-avatar-grade { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .sp-avatar-op {
+    width: 32px; height: 32px; padding: 0; border-radius: 999px; overflow: hidden; cursor: pointer;
+    border: 2px solid rgba(255,255,255,.16); background: #0d162a; flex: none;
+    transition: transform .12s, border-color .15s, box-shadow .15s;
+  }
+  .sp-avatar-op img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .sp-avatar-op:hover { transform: scale(1.06); border-color: rgba(103,212,236,.7); }
+  .sp-avatar-op.ativo { border-color: var(--sp-cyan); box-shadow: 0 0 0 2px rgba(103,212,236,.32); }
 
-  .termo-check { display: flex; align-items: flex-start; gap: 10px; font-size: 11.5px; color: var(--sp-muted); line-height: 1.5; margin-bottom: 16px; cursor: pointer; }
-  .termo-check input { width: 18px; height: 18px; margin: 2px 0 0; flex-shrink: 0; accent-color: var(--sp-cyan); }
+  .campo-data { display: block; margin-bottom: 4px; }
+  .campo-data > span { display: block; font-size: 11.5px; font-weight: 600; color: #cfe7ff; margin-bottom: 4px; letter-spacing: .04em; }
+  .campo-data input[type="date"] { color-scheme: dark; margin-bottom: 3px; }
+  .campo-data small { display: block; font-size: 11px; color: var(--sp-muted); line-height: 1.35; margin-bottom: 7px; }
+
+  .termo-check { display: flex; align-items: flex-start; gap: 8px; font-size: 11px; color: var(--sp-muted); line-height: 1.38; margin-bottom: 10px; cursor: pointer; }
+  .termo-check input { width: 16px; height: 16px; margin: 2px 0 0; flex-shrink: 0; accent-color: var(--sp-cyan); }
   .termo-check a { color: var(--sp-gold); text-decoration: underline; }
 
   #veioPorIndicacao {
     display: none; margin-bottom: 14px; padding: 11px 13px; border: 1px solid rgba(245,197,91,.45);
     border-radius: 12px; background: rgba(245,197,91,.10); color: var(--sp-text); font-size: 13px; line-height: 1.45;
   }
-  #resultado { margin-top: 14px; font-size: 13px; line-height: 1.55; padding: 13px; border-radius: 12px; display: none; }
+  #resultado { margin-top: 10px; font-size: 13px; line-height: 1.5; padding: 12px; border-radius: 12px; display: none; }
   #resultado.ok { background: rgba(52,211,153,.12); border: 1px solid rgba(52,211,153,.55); color: #d1fae5; display: block; }
   #resultado.erro { background: rgba(248,113,113,.12); border: 1px solid rgba(248,113,113,.55); color: #fecaca; display: block; }
   .token { font-family: ui-monospace, Menlo, monospace; word-break: break-all; background: rgba(6,10,20,.72); padding: 8px; border-radius: 8px; margin-top: 8px; display: block; }
-  .sp-foot { margin-top: 14px; text-align: center; font-size: 12.5px; color: var(--sp-muted); }
+  .sp-foot { margin-top: 9px; text-align: center; font-size: 12px; color: var(--sp-muted); }
   .sp-foot a { color: var(--sp-cyan); text-decoration: none; font-weight: 600; }
 
   @media (max-width: 860px) {
@@ -595,9 +673,72 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       <input id="nascimento" type="date" min="1900-01-01" autocomplete="bday" />
       <small>Usamos a data só para liberar recursos por idade. Escolha no calendário.</small>
     </label>
+    <div class="sp-avatar-box">
+      <div class="sp-avatar-topo">
+        <div class="sp-avatar-preview" id="avatarPreviewCad"></div>
+        <div class="sp-avatar-meta">
+          <strong>Foto de perfil real</strong>
+          <small id="avatarLegendaCad">Foto selecionada ou envie a sua</small>
+        </div>
+        <div class="sp-avatar-acoes">
+          <label class="sp-avatar-upload">
+            Enviar foto
+            <input type="file" id="fotoUploadCad" accept="image/*" style="display:none" />
+          </label>
+          <button type="button" id="btnLimparAvatarCad" class="sp-avatar-limpar" onclick="limparFotoCad()">Limpar</button>
+        </div>
+      </div>
+      <div class="sp-avatar-grade" aria-label="Escolher foto de perfil real">
+        <button type="button" class="sp-avatar-op ativo" data-preset="perfil-1.webp" onclick="selecionarPresetCad(this)" title="Foto real 1"><img src="/perfis-reais/perfil-1.webp" alt="Opção de perfil 1" /></button>
+        <button type="button" class="sp-avatar-op" data-preset="perfil-2.webp" onclick="selecionarPresetCad(this)" title="Foto real 2"><img src="/perfis-reais/perfil-2.webp" alt="Opção de perfil 2" /></button>
+        <button type="button" class="sp-avatar-op" data-preset="perfil-3.webp" onclick="selecionarPresetCad(this)" title="Foto real 3"><img src="/perfis-reais/perfil-3.webp" alt="Opção de perfil 3" /></button>
+        <button type="button" class="sp-avatar-op" data-preset="perfil-4.webp" onclick="selecionarPresetCad(this)" title="Foto real 4"><img src="/perfis-reais/perfil-4.webp" alt="Opção de perfil 4" /></button>
+        <button type="button" class="sp-avatar-op" data-preset="perfil-5.webp" onclick="selecionarPresetCad(this)" title="Foto real 5"><img src="/perfis-reais/perfil-5.webp" alt="Opção de perfil 5" /></button>
+        <button type="button" class="sp-avatar-op" data-preset="perfil-6.webp" onclick="selecionarPresetCad(this)" title="Foto real 6"><img src="/perfis-reais/perfil-6.webp" alt="Opção de perfil 6" /></button>
+      </div>
+    </div>
     <script>
       document.getElementById('nascimento').max = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      var spFotoBase64Cad = '';
+      var spAvatarPresetCad = 'perfil-1.webp';
+      function atualizarPreviewAvatarCad(srcUrl, legenda, mostrarLimpar) {
+        var prev = document.getElementById('avatarPreviewCad');
+        var leg = document.getElementById('avatarLegendaCad');
+        var btnL = document.getElementById('btnLimparAvatarCad');
+        if (prev) {
+          prev.style.backgroundImage = srcUrl ? ('url("' + srcUrl + '")') : 'none';
+          prev.textContent = srcUrl ? '' : '👤';
+        }
+        if (leg && legenda) leg.textContent = legenda;
+        if (btnL) btnL.style.display = mostrarLimpar ? 'inline-flex' : 'none';
+      }
+      function selecionarPresetCad(btn) {
+        spFotoBase64Cad = '';
+        spAvatarPresetCad = btn.getAttribute('data-preset') || '';
+        document.querySelectorAll('.sp-avatar-op').forEach(function(b){ b.classList.remove('ativo'); });
+        btn.classList.add('ativo');
+        atualizarPreviewAvatarCad('/perfis-reais/' + spAvatarPresetCad, 'Foto real selecionada', true);
+      }
+      function limparFotoCad() {
+        spFotoBase64Cad = '';
+        spAvatarPresetCad = '';
+        document.querySelectorAll('.sp-avatar-op').forEach(function(b){ b.classList.remove('ativo'); });
+        atualizarPreviewAvatarCad('', 'Opcional — escolha abaixo ou envie a sua', false);
+      }
       (function(){
+        var inp = document.getElementById('fotoUploadCad');
+        if (inp) inp.addEventListener('change', function(){
+          var f = inp.files && inp.files[0];
+          if (!f) return;
+          var rd = new FileReader();
+          rd.onload = function(){
+            spFotoBase64Cad = String(rd.result || '');
+            spAvatarPresetCad = '';
+            document.querySelectorAll('.sp-avatar-op').forEach(function(b){ b.classList.remove('ativo'); });
+            atualizarPreviewAvatarCad(spFotoBase64Cad, 'Sua foto carregada ✓', true);
+          };
+          rd.readAsDataURL(f);
+        });
         var c = document.getElementById('spCard');
         if (!c) return;
         c.addEventListener('pointermove', function(e){
@@ -617,7 +758,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <a href="/termos" target="_blank" rel="noopener noreferrer">Ler o Termo de Uso, Coleta de Dados e Aceite de Permissões</a>.
       </span>
     </label>
-    <button type="button" onclick="enviar()">Fazer cadastro</button>
+    <button type="button" id="btnCadastrar" onclick="enviar()">Fazer cadastro</button>
     <div id="resultado"></div>
     <div class="sp-foot">Já tem acesso? <a href="/">Entrar no Stars Polaris</a></div>
   </div>
@@ -661,7 +802,7 @@ function codigoIndicacaoDaUrl() {
   caixa.style.display = 'block';
 })();
 async function enviar() {
-  const botao = document.querySelector('button');
+  const botao = document.getElementById('btnCadastrar');
   const nome = document.getElementById('nome').value.trim();
   const email = document.getElementById('email').value.trim();
   const senha = document.getElementById('senha').value;
@@ -710,6 +851,7 @@ async function enviar() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ nome: nome, email: email, senha: senha, termo_aceito: termoAceito, nascimento: nascimento,
+                             foto_base64: spFotoBase64Cad || undefined, avatar_preset: spAvatarPresetCad || undefined,
                              codigo_indicacao: codigoIndicacaoDaUrl() }),
     });
     const data = await resp.json();
@@ -733,9 +875,9 @@ async function enviar() {
     var entrar = document.createElement('a');
     entrar.href = '/index.html';
     entrar.textContent = 'Entrar no Polaris →';
-    entrar.style.cssText = 'display:block;margin-top:14px;background:#B8935A;color:#12151A;'
-      + 'text-align:center;padding:13px;border-radius:8px;font-weight:600;'
-      + 'text-decoration:none;min-height:44px;box-sizing:border-box;';
+    entrar.style.cssText = 'display:block;margin-top:14px;background:linear-gradient(135deg,#67d4ec 0%,#3b82f6 55%,#f5c55b 120%);color:#050914;'
+      + 'text-align:center;padding:13px;border-radius:999px;font-weight:800;border:1px solid rgba(103,212,236,.45);'
+      + 'text-decoration:none;min-height:46px;box-sizing:border-box;box-shadow:0 12px 26px -10px rgba(103,212,236,.55);';
     div.appendChild(entrar);
     botao.textContent = 'Enviado ✓';
   } catch (e) {

@@ -306,6 +306,7 @@ for (const [pasta, dentro, rotulo] of [
   ['temas',                 'temas',                 'raiz E 3.0'],
   ['vendor',                'vendor',                'raiz E 3.0'],
   ['polaris-portal',        'polaris-portal',        'raiz E 3.0'],
+  ['perfis-reais',          'perfis-reais',          'raiz E 3.0'],
 ]) {
   adicionarPastaModular(pasta, dentro, rotulo);
 }

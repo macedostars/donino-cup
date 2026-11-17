@@ -2,89 +2,230 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mapa do mundo — Polaris Community</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mapa do Mundo 3D — Polaris Community</title>
+<link rel="stylesheet" href="/temas/temas-tokens.css">
+<script src="/temas/temas-satelites.js"></script>
 <style>
-:root{--ink:#EAF4FF;--muted:#A9BCD8;--dim:#7F95B8;--cyan:#19D7FF;--blue:#2A78FF;--gold:#E5C158;--edge:rgba(145,215,255,.42)}
+:root{
+  --sp-bg:#060a14;
+  --ink:#eef4ff;
+  --muted:#98a9ca;
+  --dim:#7f95b8;
+  --cyan:#67d4ec;
+  --blue:#3b82f6;
+  --gold:#f5c55b;
+  --edge:rgba(103,212,236,.32);
+}
 *{box-sizing:border-box;margin:0}
 html,body{height:100%;overflow:hidden}
-body{background:#020612;color:var(--ink);font-family:Manrope,"Segoe UI",Roboto,Arial,sans-serif;overflow:hidden;
-  background:radial-gradient(900px 600px at 50% 45%,rgba(42,120,255,.16),transparent 65%),#020612}
-header{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px 24px;z-index:3;pointer-events:none}
-.logo{font-weight:800;letter-spacing:.22em;font-size:.75rem;color:var(--gold)}
-.titulo{font-size:.9rem;color:var(--muted)}
+body{
+  background:var(--sp-bg);color:var(--ink);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;overflow:hidden;
+  background:
+    radial-gradient(960px 600px at 88% -8%,rgba(103,212,236,.20),transparent 62%),
+    radial-gradient(820px 540px at -6% 108%,rgba(245,197,91,.14),transparent 60%),
+    radial-gradient(760px 540px at 50% 48%,rgba(42,120,255,.16),transparent 68%),
+    var(--sp-bg);
+}
+header{
+  position:absolute;left:16px;right:16px;top:14px;
+  display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px 14px;
+  padding:10px 16px;z-index:3;pointer-events:auto;
+  border-radius:999px;border:1px solid var(--edge);
+  background:linear-gradient(155deg,rgba(255,255,255,.09) 0%,rgba(10,16,30,.82) 100%);
+  backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 18px 40px -18px rgba(0,0,0,.78);
+}
+.sp-head-left{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{
+  display:inline-flex;align-items:center;gap:8px;
+  font-weight:800;letter-spacing:.16em;font-size:.74rem;text-transform:uppercase;color:var(--cyan);
+  padding:5px 12px;border-radius:999px;background:rgba(103,212,236,.10);border:1px solid rgba(103,212,236,.32);
+}
+.sp-dot{width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 10px var(--cyan);animation:spSonar 2s infinite}
+@keyframes spSonar{0%{box-shadow:0 0 0 0 rgba(103,212,236,.7)}70%{box-shadow:0 0 0 9px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.titulo{font-size:.88rem;font-weight:600;color:var(--ink)}
+.titulo span{color:var(--gold);font-weight:700}
+
 #cena{position:absolute;inset:0}
 #cena canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none;outline:none}
 #cena canvas:active{cursor:grabbing}
 #cena canvas:focus-visible{box-shadow:inset 0 0 0 2px var(--gold)}
-.msg{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);text-align:center;padding:24px}
-.legenda{position:absolute;left:24px;bottom:18px;font-size:.8rem;color:var(--muted);z-index:3;max-width:62ch;line-height:1.5;pointer-events:none}
-.aviso{position:absolute;right:24px;bottom:18px;font-size:.75rem;color:var(--gold);z-index:3;text-align:right;pointer-events:none}
-.painel{position:fixed;right:24px;top:72px;width:min(340px,calc(100% - 48px));border-radius:22px;padding:20px;z-index:4;border:1px solid var(--edge);
-  background:linear-gradient(160deg,rgba(18,40,86,.9),rgba(8,19,44,.94));box-shadow:0 24px 60px rgba(0,3,12,.7);
-  transform:translateX(calc(100% + 40px));transition:transform .4s cubic-bezier(.2,.8,.2,1)}
+.msg{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);text-align:center;padding:24px;font-weight:600}
+
+.legenda{
+  position:absolute;left:20px;bottom:16px;font-size:.76rem;color:var(--muted);z-index:3;max-width:60ch;line-height:1.45;pointer-events:none;
+  padding:8px 13px;border-radius:14px;background:rgba(6,10,20,.68);border:1px solid rgba(255,255,255,.10);backdrop-filter:blur(12px);
+}
+.aviso{
+  position:absolute;right:20px;bottom:16px;font-size:.73rem;color:var(--gold);z-index:3;text-align:right;pointer-events:none;
+  padding:7px 12px;border-radius:999px;background:rgba(6,10,20,.68);border:1px solid rgba(245,197,91,.28);backdrop-filter:blur(12px);
+  transition:opacity .25s ease;
+}
+body:has(.painel.aberto) .aviso{opacity:0;visibility:hidden}
+
+/* Painel Glassora + Modo Espelho */
+.painel{
+  position:fixed;right:20px;top:76px;width:min(360px,calc(100% - 40px));
+  max-height:calc(100vh - 96px);overflow-y:auto;overflow-x:hidden;
+  scrollbar-width:thin;scrollbar-color:rgba(103,212,236,.32) transparent;
+  border-radius:24px;padding:18px 18px 18px;z-index:4;
+  border:1px solid rgba(103,212,236,.34);
+  background:linear-gradient(155deg,rgba(255,255,255,.11) 0%,rgba(12,20,38,.88) 48%,rgba(255,255,255,.06) 100%);
+  backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.24),inset 0 -1px 0 rgba(103,212,236,.22),0 28px 60px -20px rgba(0,0,0,.88);
+  transform:translateX(calc(100% + 40px));transition:transform .4s cubic-bezier(.2,.8,.2,1);
+}
+.painel::-webkit-scrollbar{width:6px}
+.painel::-webkit-scrollbar-track{background:transparent}
+.painel::-webkit-scrollbar-thumb{background:rgba(103,212,236,.28);border-radius:999px}
+.painel::before{
+  content:"";position:absolute;top:-55%;left:-60%;width:75%;height:210%;pointer-events:none;z-index:0;
+  background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.12) 48%,rgba(255,255,255,.03) 56%,transparent 70%);
+  transform:rotate(14deg) translateX(-18%);transition:transform .5s ease,opacity .25s ease;opacity:.55;
+}
+.painel:hover::before{transform:rotate(14deg) translateX(65%);opacity:.9}
+.painel::after{
+  content:"";position:absolute;inset:-40% -20%;pointer-events:none;opacity:0;transition:opacity .22s ease;z-index:0;
+  background:radial-gradient(circle at var(--mx,50%) var(--my,20%),rgba(103,212,236,.18),transparent 46%);
+}
+.painel:hover::after{opacity:1}
+.painel > *{position:relative;z-index:1}
 .painel.aberto{transform:none}
-.painel .k{font-family:"JetBrains Mono",Consolas,monospace;font-size:.7rem;letter-spacing:.14em;text-transform:uppercase;color:var(--cyan)}
-.painel h2{font-size:1.45rem;font-weight:800;margin-top:6px}
-.exemplo{font-size:.72rem;color:var(--gold);margin:8px 0 0}
-.nums{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}
-.nums div{border-top:1px solid var(--edge);padding-top:10px}
-.nums b{display:block;font-size:1.15rem;font-variant-numeric:tabular-nums}
-.nums span{font-size:.72rem;color:var(--dim)}
-.btns{display:grid;gap:10px}
-button.acao{font:inherit;font-weight:700;font-size:.92rem;padding:12px 14px;border-radius:14px;border:1px solid var(--edge);background:rgba(8,19,44,.6);color:var(--ink);cursor:pointer;text-align:left}
-button.acao.primaria{background:linear-gradient(135deg,#B9F3FF,var(--cyan) 42%,var(--blue));color:#021024;border-color:transparent}
-button.acao small{display:block;font-weight:400;color:var(--dim);font-size:.75rem;margin-top:2px}
-button.acao.primaria small{color:#0b3550}
-.fechar{position:absolute;right:12px;top:10px;background:none;border:0;color:var(--muted);font-size:1.4rem;cursor:pointer;padding:4px 8px}
-button:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
-.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:64px;background:rgba(8,19,44,.94);border:1px solid var(--edge);padding:10px 16px;border-radius:12px;font-size:.85rem;opacity:0;transition:opacity .3s;pointer-events:none;z-index:5;max-width:90%;text-align:center}
+.painel .k{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.7rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--cyan)}
+.painel h2{
+  font-size:1.4rem;font-weight:800;margin-top:4px;padding-right:36px;
+  background:linear-gradient(120deg,#ffffff 25%,var(--cyan) 95%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.exemplo{font-size:.73rem;color:var(--gold);margin:4px 0 0}
+.nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.nums div{
+  border:1px solid rgba(255,255,255,.10);background:rgba(6,10,20,.55);
+  border-radius:14px;padding:9px 8px;text-align:center;
+}
+.nums b{display:block;font-size:1.08rem;font-weight:800;color:#fff;font-variant-numeric:tabular-nums}
+.nums span{font-size:.69rem;color:var(--muted)}
+.btns{display:grid;gap:8px}
+button.acao{
+  font:inherit;font-weight:700;font-size:.9rem;padding:12px 16px;border-radius:16px;
+  border:1px solid var(--edge);background:rgba(6,10,20,.65);color:var(--ink);cursor:pointer;text-align:left;
+  transition:transform .12s ease,filter .16s ease,border-color .16s ease;
+}
+button.acao:hover{border-color:var(--cyan)}
+button.acao.primaria{
+  background:linear-gradient(135deg,#67d4ec 0%,#3b82f6 55%,#f5c55b 120%);
+  color:#050914;border-color:rgba(103,212,236,.45);
+  box-shadow:0 12px 26px -10px rgba(103,212,236,.58);
+}
+button.acao.primaria:hover{filter:brightness(1.07)}
+button.acao small{display:block;font-weight:500;color:var(--muted);font-size:.74rem;margin-top:2px}
+button.acao.primaria small{color:rgba(5,9,20,.78)}
+.fechar{
+  position:absolute !important;right:12px;top:12px;z-index:5 !important;width:32px;height:32px;border-radius:50%;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);
+  color:var(--ink);font-size:1.2rem;cursor:pointer;display:grid;place-items:center;
+}
+.fechar:hover{border-color:var(--cyan);background:rgba(103,212,236,.14)}
+button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+
+.toast{
+  position:absolute;left:50%;transform:translateX(-50%);bottom:64px;
+  background:rgba(10,16,30,.92);border:1px solid var(--edge);backdrop-filter:blur(16px);
+  padding:10px 18px;border-radius:999px;font-size:.85rem;font-weight:600;
+  opacity:0;transition:opacity .3s;pointer-events:none;z-index:5;max-width:90%;text-align:center;
+  box-shadow:0 16px 36px rgba(0,0,0,.65);
+}
 .toast.on{opacity:1}
-@media (max-width:620px){
+
+#camadas{display:flex;gap:6px;flex-wrap:wrap;align-items:center;pointer-events:auto}
+.camada,#btn-local,.btn-voltar-mapa{
+  font:inherit;font-size:.78rem;font-weight:600;padding:7px 13px;border-radius:999px;
+  border:1px solid rgba(255,255,255,.14);background:rgba(6,10,20,.62);color:var(--muted);
+  cursor:pointer;text-decoration:none;transition:all .16s ease;
+}
+.camada:hover,#btn-local:hover,.btn-voltar-mapa:hover{color:var(--ink);border-color:var(--cyan);background:rgba(103,212,236,.10)}
+.camada[aria-pressed="true"]{
+  color:#050914;background:linear-gradient(135deg,#67d4ec 0%,#3b82f6 55%,#f5c55b 120%);
+  border-color:rgba(103,212,236,.45);font-weight:800;
+  box-shadow:0 8px 20px -8px rgba(103,212,236,.55);
+}
+
+#legenda-mapa{
+  position:absolute;left:20px;bottom:62px;z-index:3;font-size:.75rem;color:var(--ink);
+  background:linear-gradient(155deg,rgba(255,255,255,.08),rgba(10,16,30,.86));
+  border:1px solid var(--edge);backdrop-filter:blur(16px);border-radius:16px;padding:10px 14px;
+  pointer-events:none;max-width:60%;box-shadow:0 16px 36px -14px rgba(0,0,0,.7);
+}
+#legenda-mapa[hidden]{display:none}
+#legenda-mapa.religiao{top:84px;bottom:auto;left:20px;max-width:310px;font-size:.78rem}
+#legenda-mapa .faixa{display:inline-block;width:14px;height:10px;margin-right:6px;vertical-align:middle;border-radius:3px}
+
+#rua-caixa{position:fixed;inset:0;z-index:80;background:var(--sp-bg);display:flex;flex-direction:column}
+#rua-caixa[hidden]{display:none}
+#rua-topo{
+  display:flex;justify-content:space-between;align-items:center;padding:12px 18px;gap:12px;
+  background:rgba(10,16,30,.92);border-bottom:1px solid var(--edge);backdrop-filter:blur(16px);
+}
+#rua-titulo{font-weight:800;font-size:1rem;color:var(--cyan)}
+#rua-fechar{
+  font:inherit;font-size:1.2rem;font-weight:700;background:rgba(255,255,255,.06);color:var(--ink);
+  border:1px solid var(--edge);border-radius:999px;padding:4px 14px;cursor:pointer;
+}
+#rua-mapa{flex:1;min-height:0}
+#rua-aviso{padding:8px 16px;color:var(--gold);font-size:.85rem;min-height:1.2em}
+
+@media (max-width:720px){
+  header{border-radius:20px;padding:10px 12px;left:10px;right:10px;top:10px}
   .painel{left:12px;right:12px;top:auto;bottom:12px;width:auto;transform:translateY(calc(100% + 40px))}
   .painel.aberto{transform:none}
   .legenda,.aviso{display:none}
+  #legenda-mapa.religiao{top:128px;left:12px}
 }
-#camadas{position:absolute;right:24px;top:52px;z-index:3;display:flex;gap:6px;pointer-events:auto}
-.camada{font:inherit;font-size:.78rem;padding:6px 10px;border-radius:999px;border:1px solid var(--edge);background:rgba(8,19,44,.7);color:var(--muted);cursor:pointer}
-.camada[aria-pressed="true"]{color:#021024;background:linear-gradient(135deg,#B9F3FF,var(--cyan));border-color:transparent;font-weight:700}
-@media (max-width:620px){#camadas{left:12px;right:12px;flex-wrap:wrap;justify-content:flex-start}}
-#legenda-mapa{position:absolute;left:24px;bottom:56px;z-index:3;font-size:.75rem;color:var(--muted);background:rgba(8,19,44,.75);border:1px solid var(--edge);border-radius:12px;padding:8px 10px;pointer-events:none;max-width:60%}
-#legenda-mapa[hidden]{display:none}
-#legenda-mapa.religiao{top:88px;bottom:auto;left:24px;max-width:300px;font-size:.78rem}
-#legenda-mapa .faixa{display:inline-block;width:14px;height:10px;margin-right:6px;vertical-align:middle;border-radius:2px}
-#rua-caixa{position:fixed;inset:0;z-index:80;background:#020612;display:flex;flex-direction:column}
-#rua-caixa[hidden]{display:none}
-#rua-topo{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;gap:12px}
-#rua-titulo{font-weight:700;font-size:1rem}
-#rua-fechar{font:inherit;font-size:1.4rem;background:rgba(8,19,44,.8);color:var(--ink);border:1px solid var(--edge);border-radius:12px;padding:4px 12px;cursor:pointer}
-#rua-mapa{flex:1;min-height:0}
-#rua-aviso{padding:8px 16px;color:var(--gold);font-size:.85rem;min-height:1.2em}
-#btn-local{position:absolute;left:24px;top:52px;z-index:3;pointer-events:auto;font:inherit;font-size:.78rem;padding:6px 10px;border-radius:999px;border:1px solid var(--edge);background:rgba(8,19,44,.7);color:var(--muted);cursor:pointer}
-#btn-local:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 html.tv header .titulo{font-size:1.2rem}
 html.tv .painel h2{font-size:2rem}
 html.tv button.acao{font-size:1.2rem;padding:16px}
 html.tv .legenda{font-size:1.1rem}
 html.tv .nums b{font-size:1.6rem}
-@media (prefers-reduced-motion:reduce){.painel{transition:none}}
+@media (prefers-reduced-motion:reduce){.painel,.sp-dot,.painel::before,.painel::after{transition:none;animation:none}}
 </style>
 </head>
 <body>
 <header>
-  <div class="logo">★ POLARIS</div>
-  <div class="titulo">Mapa · <span id="titulo-camada">atividade de exemplo</span></div>
+  <div class="sp-head-left">
+    <div class="logo"><span class="sp-dot"></span> STARS POLARIS</div>
+    <div class="titulo">Globo 3D · <span id="titulo-camada">atividade de exemplo</span></div>
+  </div>
   <div id="camadas" role="group" aria-label="Camada do globo">
     <button type="button" class="camada" data-camada="atividade" aria-pressed="true">Atividade (exemplo)</button>
     <button type="button" class="camada" data-camada="populacao" aria-pressed="false">População</button>
     <button type="button" class="camada" data-camada="densidade" aria-pressed="false">Densidade</button>
     <button type="button" class="camada" data-camada="religiao" aria-pressed="false">Religião (capitais)</button>
+    <button type="button" id="btn-local">📍 Minha localização</button>
+    <a href="/community/" id="link-voltar-comunidade" class="btn-voltar-mapa">← Community</a>
   </div>
-  <button type="button" id="btn-local">Minha localização</button>
 </header>
 <script>
-  /* Dentro da Community (?comunidade=1) o GPS fica de fora: a posição não é pedida nesta tela. */
-  if (/[?&]comunidade=1(&|$)/.test(location.search)) document.getElementById('btn-local').style.display = 'none';
+  /* Dentro da Community (?comunidade=1) o GPS e o botão redundante ficam de fora. */
+  if (/[?&]comunidade=1(&|$)/.test(location.search)) {
+    document.getElementById('btn-local').style.display = 'none';
+    var lk = document.getElementById('link-voltar-comunidade');
+    if (lk) lk.style.display = 'none';
+  }
+  (function(){
+    document.addEventListener('DOMContentLoaded', function(){
+      var p = document.getElementById('painel');
+      if (!p) return;
+      p.addEventListener('pointermove', function(e){
+        var r = p.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        p.style.setProperty('--mx', ((e.clientX - r.left) / r.width * 100).toFixed(1) + '%');
+        p.style.setProperty('--my', ((e.clientY - r.top) / r.height * 100).toFixed(1) + '%');
+      });
+    });
+  })();
 </script>
 
 <div id="cena" aria-label="Mapa do mundo. Países destacados mostram atividade de exemplo. Arraste para girar, toque em um país para abrir o painel."><div class="msg" id="msg">Carregando o globo…</div></div>

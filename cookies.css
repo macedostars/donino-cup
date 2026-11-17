@@ -1,73 +1,67 @@
 /* Barra de consentimento de cookies — usada por planos.html, cadastro.php
    e landing.html.
- 
-   POR QUE ESTE ARQUIVO EXISTE
-   A barra nasceu embutida no planos.html. Replicar o bloco nas outras duas
-   páginas daria três cópias do mesmo CSS e da mesma lógica — e três cópias
-   de uma regra de consentimento é o pior lugar possível pra divergência:
-   basta uma delas ficar pra trás numa mudança de termo pra registrar
-   consentimento que não corresponde ao texto que a pessoa leu. Uma fonte só.
- 
-   AS CORES VÊM DA PÁGINA, NÃO DAQUI
-   planos.html e cadastro.php compartilham a mesma paleta (dourado sobre
-   azul-petróleo). A landing.html tem paleta própria (turquesa sobre
-   azul-marinho). Impor uma cor única deixaria a barra estrangeira numa das
-   duas. Então a estrutura e o comportamento são idênticos, e cada página
-   declara os seus tokens --ck-*; os valores abaixo são o padrão de quem
-   não declarar nada. */
+   Unificada no Design System Stars Polaris 5.0 (Glassora + Modo Espelho). */
 
 .polaris-cookies {
   position: fixed; left: 0; right: 0; bottom: 0;
-  /* Abaixo do overlay de checkout do planos.html, que usa 50. Quem está no
-     meio do pagamento não pode ter a barra por cima do formulário. */
+  /* Abaixo do overlay de checkout do planos.html, que usa 50. */
   z-index: 40;
-  background: var(--ck-painel, #161B24);
-  border-top: 1px solid var(--ck-borda, #2A3342);
-  box-shadow: 0 -8px 24px rgba(6, 10, 16, 0.5);
-  padding: 14px 16px calc(14px + env(safe-area-inset-bottom));
-  font-family: inherit;
+  background: var(--ck-painel, rgba(10, 16, 30, 0.88));
+  background-image: linear-gradient(155deg, rgba(255, 255, 255, 0.08) 0%, rgba(10, 16, 30, 0.88) 52%, rgba(103, 212, 236, 0.05) 100%);
+  border-top: 1px solid var(--ck-borda, rgba(103, 212, 236, 0.30));
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 -18px 44px rgba(0, 0, 0, 0.72);
+  padding: 14px 18px calc(14px + env(safe-area-inset-bottom));
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   display: none;
 }
 .polaris-cookies.aberta { display: block; }
 
 .polaris-cookies .ck-inner {
-  max-width: 760px; margin: 0 auto;
+  max-width: 980px; margin: 0 auto;
   display: flex; align-items: center; justify-content: space-between;
-  gap: 14px; flex-wrap: wrap;
+  gap: 16px; flex-wrap: wrap;
 }
 .polaris-cookies p {
   margin: 0; flex: 1 1 260px; min-width: 0;
   font-size: 12.5px; line-height: 1.55;
-  color: var(--ck-texto-fraco, #8A8F98);
+  color: var(--ck-texto-fraco, #98a9ca);
 }
-.polaris-cookies a { color: var(--ck-destaque, #B8935A); text-decoration: underline; }
+.polaris-cookies a {
+  color: var(--ck-destaque, #67d4ec);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 
 .polaris-cookies .ck-botoes { display: flex; gap: 10px; flex-shrink: 0; }
-/* 44px é o piso de alvo de toque do resto do ecossistema (Apple 44pt /
-   Android 48dp). Botão de consentimento abaixo disso vira clique errado, e
-   clique errado em consentimento é o pior lugar pra ter um. */
 .polaris-cookies button {
-  min-height: 44px; padding: 12px 18px; border-radius: 8px;
-  font-family: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer;
-  white-space: nowrap;
+  min-height: 44px; padding: 11px 20px; border-radius: 999px;
+  font-family: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer;
+  white-space: nowrap; transition: transform 0.12s ease, filter 0.16s ease, border-color 0.16s ease;
 }
 .polaris-cookies .ck-aceitar {
-  background: var(--ck-destaque, #B8935A); border: none;
-  color: var(--ck-destaque-texto, #12151A);
+  background: var(--ck-destaque, #67d4ec);
+  background-image: linear-gradient(135deg, #67d4ec 0%, #3b82f6 55%, #f5c55b 120%);
+  border: 1px solid rgba(103, 212, 236, 0.45);
+  color: var(--ck-destaque-texto, #050914);
+  box-shadow: 0 10px 24px -10px rgba(103, 212, 236, 0.58);
 }
 .polaris-cookies .ck-aceitar:hover { filter: brightness(1.08); }
+.polaris-cookies .ck-aceitar:active { transform: scale(0.985); }
 .polaris-cookies .ck-essenciais {
-  background: none; border: 1px solid var(--ck-borda, #2A3342);
-  color: var(--ck-texto-fraco, #8A8F98); font-weight: 500;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--ck-borda, rgba(103, 212, 236, 0.28));
+  color: var(--ck-texto-fraco, #cfe7ff);
+  font-weight: 600;
 }
-.polaris-cookies .ck-essenciais:hover { color: var(--ck-texto, #EDEAE3); }
+.polaris-cookies .ck-essenciais:hover {
+  color: var(--ck-texto, #eef4ff);
+  border-color: rgba(103, 212, 236, 0.55);
+  background: rgba(103, 212, 236, 0.08);
+}
 
-/* Em tela estreita os botões passam a ocupar a linha inteira, lado a lado —
-   nada de botão espremido na quina.
-   O reset do flex do parágrafo NÃO é enfeite: em modo coluna o flex-basis
-   passa a valer como ALTURA, e o "flex: 1 1 260px" de cima fazia a barra
-   ocupar 345px de um celular de 360px — quase metade da tela, para um
-   aviso. Com o reset, 182px. */
 @media (max-width: 520px) {
   .polaris-cookies .ck-inner { flex-direction: column; align-items: stretch; gap: 12px; }
   .polaris-cookies p { flex: 0 1 auto; }
@@ -75,7 +69,6 @@
   .polaris-cookies .ck-botoes button { flex: 1 1 0; padding: 12px 10px; }
 }
 
-/* O deslizar é enfeite; quem pediu menos movimento não recebe movimento. */
 @media (prefers-reduced-motion: no-preference) {
   .polaris-cookies.aberta { animation: ck-subir 0.28s ease-out; }
   @keyframes ck-subir { from { transform: translateY(100%); } to { transform: translateY(0); } }

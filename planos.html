@@ -2,124 +2,267 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Planos — StarsPolaris</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Orbitron:wght@600;700;800&display=swap" rel="stylesheet">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Planos — Stars Polaris</title>
 <link rel="stylesheet" href="/cookies.css" />
 <script src="/cookies.js" defer></script>
 <style>
+  :root {
+    color-scheme: dark;
+    --sp-bg: #060a14;
+    --sp-cyan: #67d4ec;
+    --sp-gold: #f5c55b;
+    --sp-text: #eef4ff;
+    --sp-muted: #98a9ca;
+    --sp-border: rgba(255,255,255,.14);
+  }
   * { box-sizing: border-box; }
-  body {
-    margin: 0; min-height: 100vh; background: #0B0E14; color: #EDEAE3;
-    font-family: 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    padding: 32px 16px 60px; display: flex; flex-direction: column; align-items: center;
+  html, body {
+    margin: 0; min-height: 100%; background: var(--sp-bg); color: var(--sp-text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
-  .titulo-premium { font-family: 'Orbitron', 'Space Grotesk', sans-serif; letter-spacing: 0.06em; }
-  .topo { text-align: center; margin-bottom: 28px; max-width: 480px; }
-  .topo .sub { font-size: 11px; letter-spacing: 0.2em; color: #7A8394; text-transform: uppercase; margin-bottom: 6px; }
-  .topo h1 { font-size: 28px; letter-spacing: 0.04em; margin: 0 0 10px; }
-  .topo p { color: #8A8F98; font-size: 13.5px; line-height: 1.6; margin: 0; }
+  .sp-bg {
+    position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
+    background:
+      radial-gradient(960px 600px at 88% -8%, rgba(103,212,236,.22), transparent 62%),
+      radial-gradient(820px 540px at -6% 108%, rgba(245,197,91,.16), transparent 60%),
+      radial-gradient(600px 420px at 48% 45%, rgba(42,120,255,.10), transparent 70%),
+      var(--sp-bg);
+  }
+  .sp-bg video { width: 100%; height: 100%; object-fit: cover; opacity: .22; filter: saturate(1.15) contrast(1.05); }
 
-  .planos { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 16px; }
+  .sp-wrap {
+    position: relative; z-index: 1; min-height: 100vh; max-width: 1080px; margin: 0 auto;
+    padding: max(32px, env(safe-area-inset-top, 32px)) 20px max(64px, env(safe-area-inset-bottom, 64px));
+    display: flex; flex-direction: column; align-items: center;
+  }
+
+  .topo { text-align: center; margin-bottom: 32px; max-width: 620px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .sp-kicker {
+    display: inline-flex; align-items: center; gap: 8px; width: fit-content;
+    padding: 6px 14px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    letter-spacing: .16em; text-transform: uppercase; color: var(--sp-cyan);
+    background: rgba(103,212,236,.10); border: 1px solid rgba(103,212,236,.32);
+  }
+  .sp-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sp-cyan); box-shadow: 0 0 12px var(--sp-cyan); animation: spSonar 2s infinite; }
+  @keyframes spSonar { 0%{box-shadow:0 0 0 0 rgba(103,212,236,.7)} 70%{box-shadow:0 0 0 10px transparent} 100%{box-shadow:0 0 0 0 transparent} }
+
+  .topo h1 {
+    margin: 0; font-size: clamp(2rem, 4vw, 2.85rem); line-height: 1.08; letter-spacing: -.02em; font-weight: 800;
+    background: linear-gradient(125deg, #ffffff 18%, #b9ecff 65%, #f5c55b 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .topo p { color: var(--sp-muted); font-size: 15px; line-height: 1.6; margin: 0; }
+
+  .planos {
+    width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 22px; align-items: stretch;
+  }
+
+  /* Card Glassora + Modo Espelho */
+  .plano-card, .folha, .retorno-card {
+    position: relative; overflow: hidden; border-radius: 24px;
+    background: linear-gradient(155deg, rgba(255,255,255,.11) 0%, rgba(16,24,42,.74) 48%, rgba(255,255,255,.06) 100%);
+    border: 1px solid rgba(103,212,236,.26);
+    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.24), inset 0 -1px 0 rgba(103,212,236,.18), 0 28px 60px -24px rgba(0,0,0,.88);
+  }
   .plano-card {
-    background: #161B24; border: 1px solid #2A3342; border-radius: 14px; padding: 20px;
-    position: relative;
+    padding: 28px 24px 24px; display: flex; flex-direction: column;
+    transition: transform .22s ease, border-color .22s ease, box-shadow .22s ease;
   }
-  .plano-card.destaque { border-color: #B8935A; box-shadow: 0 0 0 1px #B8935A inset; }
-  .plano-card .selo {
-    position: absolute; top: -10px; right: 16px; background: #B8935A; color: #12151A;
-    font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
-    padding: 3px 10px; border-radius: 999px;
+  .plano-card:hover {
+    transform: translateY(-4px);
+    border-color: rgba(103,212,236,.52);
   }
-  .plano-card .nome { font-size: 18px; font-weight: 700; margin-bottom: 2px; }
-  .plano-card .preco { font-size: 26px; font-weight: 700; color: #B8935A; margin-bottom: 4px; }
-  .plano-card .preco span { font-size: 12px; color: #7A8394; font-weight: 400; }
-  .plano-card ul { list-style: none; margin: 12px 0 16px; padding: 0; font-size: 12.5px; color: #C7CCD4; }
-  .plano-card li { padding: 3px 0; }
-  .plano-card li.off { color: #5C6068; text-decoration: line-through; }
-  .plano-card button {
-    width: 100%; background: #B8935A; border: none; border-radius: 8px; padding: 12px;
-    color: #12151A; font-weight: 600; font-size: 14px; cursor: pointer;
+  .plano-card::before, .folha::before {
+    content: ""; position: absolute; top: -55%; left: -60%; width: 75%; height: 210%; pointer-events: none;
+    background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,.13) 48%, rgba(255,255,255,.03) 56%, transparent 70%);
+    transform: rotate(14deg) translateX(-18%); transition: transform .5s ease, opacity .25s ease; opacity: .55;
   }
-  .plano-card button:hover { filter: brightness(1.08); }
+  .plano-card:hover::before, .folha:hover::before { transform: rotate(14deg) translateX(65%); opacity: .9; }
+  .plano-card::after, .folha::after {
+    content: ""; position: absolute; inset: -40% -20%; pointer-events: none; opacity: 0; transition: opacity .22s ease;
+    background: radial-gradient(circle at var(--mx,50%) var(--my,20%), rgba(103,212,236,.18), transparent 46%);
+  }
+  .plano-card:hover::after, .folha:hover::after { opacity: 1; }
+  .plano-card > *, .folha > *, .retorno-card > * { position: relative; z-index: 1; }
 
-  .ja-tem-conta { margin-top: 6px; text-align: center; font-size: 12.5px; color: #7A8394; }
-  .ja-tem-conta a { color: #B8935A; cursor: pointer; text-decoration: underline; }
+  .plano-card.destaque {
+    border-color: rgba(245,197,91,.62);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.30), inset 0 -1px 0 rgba(245,197,91,.35), 0 30px 68px -22px rgba(245,197,91,.22), 0 28px 60px -24px rgba(0,0,0,.9);
+  }
+  .plano-card .selo {
+    align-self: flex-start; margin-bottom: 10px;
+    background: linear-gradient(135deg, #f5c55b 0%, #67d4ec 120%);
+    color: #050914; font-size: 10.5px; font-weight: 800; letter-spacing: .1em;
+    text-transform: uppercase; padding: 4px 12px; border-radius: 999px;
+    box-shadow: 0 6px 18px -6px rgba(245,197,91,.6);
+  }
+  .plano-card .nome {
+    font-size: 20px; font-weight: 800; margin-bottom: 6px; letter-spacing: .01em;
+    background: linear-gradient(120deg, #ffffff 30%, var(--sp-cyan) 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .plano-card .preco {
+    font-size: 32px; font-weight: 800; color: #ffffff; margin-bottom: 6px; letter-spacing: -.02em;
+  }
+  .plano-card.destaque .preco { color: var(--sp-gold); }
+  .plano-card .preco span { font-size: 13px; color: var(--sp-muted); font-weight: 500; }
+
+  .plano-card ul {
+    list-style: none; margin: 16px 0 22px; padding: 14px 0 0;
+    border-top: 1px solid rgba(255,255,255,.10);
+    font-size: 13.5px; color: #dbeafe; flex: 1;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .plano-card li { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+  .plano-card li .ico-ok { color: #34d399; font-weight: 800; }
+  .plano-card li.off { color: rgba(152,169,202,.52); text-decoration: line-through; }
+  .plano-card li.off .ico-off { color: rgba(152,169,202,.45); }
+
+  .plano-card button, .folha button.confirmar, .retorno a.entrar {
+    width: 100%; min-height: 48px; border: 1px solid rgba(103,212,236,.45); border-radius: 999px;
+    background: linear-gradient(135deg, #67d4ec 0%, #3b82f6 55%, #f5c55b 120%);
+    color: #050914; font-weight: 800; font-size: 14.5px; letter-spacing: .02em; cursor: pointer;
+    box-shadow: 0 14px 30px -12px rgba(103,212,236,.58);
+    transition: transform .12s ease, filter .16s ease;
+    text-decoration: none; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .plano-card button:hover, .folha button.confirmar:hover, .retorno a.entrar:hover { filter: brightness(1.07); }
+  .plano-card button:active, .folha button.confirmar:active, .retorno a.entrar:active { transform: scale(.985); }
+  .folha button.confirmar:disabled { opacity: .6; cursor: wait; }
+
+  .sp-rodape-links {
+    margin-top: 28px; display: flex; flex-wrap: wrap; gap: 14px 24px;
+    justify-content: center; align-items: center; font-size: 13.5px; color: var(--sp-muted);
+  }
+  .sp-rodape-links a { color: var(--sp-cyan); font-weight: 700; text-decoration: none; }
+  .sp-rodape-links a:hover { text-decoration: underline; }
 
   /* --- Overlay de checkout (modo novo/existente) --- */
   .overlay {
-    position: fixed; inset: 0; background: rgba(6,10,16,0.82); display: none;
-    align-items: flex-end; justify-content: center; z-index: 50;
+    position: fixed; inset: 0; background: rgba(4, 7, 16, 0.80);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    display: none; align-items: center; justify-content: center;
+    padding: 16px; z-index: 50;
   }
   .overlay.aberto { display: flex; }
   .folha {
-    width: 100%; max-width: 420px; background: #161B24; border-radius: 16px 16px 0 0;
-    padding: 22px 20px 28px; border: 1px solid #2A3342; border-bottom: none;
-    max-height: 88vh; overflow-y: auto;
+    width: 100%; max-width: 440px; padding: 24px 22px 20px;
+    max-height: 92vh; overflow-y: auto;
+    scrollbar-width: thin; scrollbar-color: rgba(103,212,236,.32) transparent;
   }
-  .folha h2 { font-size: 17px; margin: 0 0 4px; }
-  .folha .plano-resumo { font-size: 12.5px; color: #7A8394; margin-bottom: 18px; }
-  .toggle-modo { display: flex; gap: 8px; margin-bottom: 16px; }
+  .folha::-webkit-scrollbar { width: 6px; }
+  .folha::-webkit-scrollbar-track { background: transparent; }
+  .folha::-webkit-scrollbar-thumb { background: rgba(103,212,236,.28); border-radius: 999px; }
+  .folha .sub { font-size: 11px; letter-spacing: .2em; color: var(--sp-cyan); text-transform: uppercase; font-weight: 700; margin-bottom: 4px; }
+  .folha h2 {
+    font-size: 23px; margin: 0 0 6px; font-weight: 800;
+    background: linear-gradient(120deg, #ffffff 25%, var(--sp-cyan) 90%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .folha .plano-resumo { font-size: 13px; color: var(--sp-muted); margin-bottom: 18px; line-height: 1.5; }
+  .toggle-modo { display: flex; gap: 8px; margin-bottom: 16px; background: rgba(6,10,20,.55); padding: 4px; border-radius: 999px; border: 1px solid var(--sp-border); }
   .toggle-modo button {
-    flex: 1; background: #12151A; border: 1px solid #2A3342; border-radius: 8px; padding: 9px;
-    color: #8A8F98; font-size: 12.5px; cursor: pointer;
+    flex: 1; background: transparent; border: none; border-radius: 999px; padding: 10px 12px;
+    color: var(--sp-muted); font-size: 12.5px; font-weight: 600; cursor: pointer; transition: all .16s ease;
   }
-  .toggle-modo button.ativo { background: rgba(184,147,90,0.14); border-color: #B8935A; color: #EDEAE3; font-weight: 600; }
-  input {
-    width: 100%; background: #12151A; border: 1px solid #2A3342; border-radius: 8px;
-    padding: 12px 14px; color: #EDEAE3; font-size: 14px; margin-bottom: 10px; outline: none;
+  .toggle-modo button.ativo {
+    background: rgba(103,212,236,.16); color: var(--sp-text); font-weight: 700;
+    box-shadow: inset 0 0 0 1px rgba(103,212,236,.42);
   }
-  .termo-check { display: flex; align-items: flex-start; gap: 8px; font-size: 11.5px; color: #8A8F98; line-height: 1.5; margin-bottom: 16px; }
-  .termo-check input { width: auto; margin: 2px 0 0; flex-shrink: 0; }
-  .termo-check a { color: #B8935A; }
-  .folha button.confirmar {
-    width: 100%; background: #B8935A; border: none; border-radius: 8px; padding: 13px;
-    color: #12151A; font-weight: 600; font-size: 14px; cursor: pointer;
+  input:not([type="checkbox"]) {
+    width: 100%; background: rgba(6,10,20,.62); border: 1px solid var(--sp-border); border-radius: 12px;
+    padding: 12px 14px; min-height: 46px; color: var(--sp-text); font-size: 14px; margin-bottom: 11px; outline: none;
+    transition: border-color .16s, box-shadow .16s, background .16s;
   }
-  .folha button.confirmar:disabled { opacity: 0.6; cursor: default; }
+  input:not([type="checkbox"]):focus {
+    border-color: var(--sp-cyan); background: rgba(6,10,20,.85);
+    box-shadow: 0 0 0 3px rgba(103,212,236,.20);
+  }
+  .campo-data { display: block; margin-bottom: 6px; }
+  .campo-data > span { display: block; font-size: 12px; font-weight: 600; color: #cfe7ff; margin-bottom: 6px; letter-spacing: .04em; }
+  .campo-data input[type="date"] { color-scheme: dark; margin-bottom: 10px; }
+
+  .termo-check { display: flex; align-items: flex-start; gap: 10px; font-size: 11.5px; color: var(--sp-muted); line-height: 1.5; margin-bottom: 16px; cursor: pointer; }
+  .termo-check input { width: 18px; height: 18px; margin: 2px 0 0; flex-shrink: 0; accent-color: var(--sp-cyan); }
+  .termo-check a { color: var(--sp-gold); text-decoration: underline; }
+
   .folha button.fechar {
-    width: 100%; background: none; border: none; color: #7A8394; font-size: 12.5px;
-    padding: 10px; cursor: pointer; margin-top: 4px;
+    width: 100%; background: none; border: none; color: var(--sp-muted); font-size: 13px; font-weight: 600;
+    padding: 11px; cursor: pointer; margin-top: 6px; border-radius: 999px;
   }
+  .folha button.fechar:hover { color: var(--sp-text); background: rgba(255,255,255,.05); }
   #erroCheckout {
-    display: none; background: rgba(193,68,60,0.12); border: 1px solid #C1443C; color: #E38B84;
-    font-size: 12.5px; border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; line-height: 1.5;
+    display: none; background: rgba(248,113,113,.12); border: 1px solid rgba(248,113,113,.55); color: #fecaca;
+    font-size: 12.5px; border-radius: 12px; padding: 11px 13px; margin-bottom: 14px; line-height: 1.5;
   }
 
   /* --- Tela de retorno (polling pós-pagamento) --- */
-  .retorno { width: 100%; max-width: 380px; text-align: center; }
-  .retorno .icone { font-size: 44px; margin-bottom: 14px; }
-  .retorno h2 { font-size: 19px; margin: 0 0 10px; }
-  .retorno p { color: #8A8F98; font-size: 13.5px; line-height: 1.6; margin: 0 0 16px; }
-  .retorno .token-mostrado { font-family: monospace; word-break: break-all; background: #12151A; padding: 10px; border-radius: 8px; margin-top: 6px; display: block; color: #B8935A; }
-  .retorno a.entrar {
-    display: inline-block; background: #B8935A; border-radius: 8px; padding: 12px 22px;
-    color: #12151A; font-weight: 600; font-size: 14px; text-decoration: none; margin-top: 6px;
+  .retorno { width: 100%; max-width: 440px; text-align: center; }
+  .retorno-card { padding: 32px 26px; }
+  .retorno .icone {
+    width: 56px; height: 56px; border-radius: 50%; margin: 0 auto 16px;
+    display: grid; place-items: center; font-size: 26px; font-weight: 800;
+    background: rgba(103,212,236,.14); border: 1px solid rgba(103,212,236,.4); color: var(--sp-cyan);
+  }
+  .retorno h2 { font-size: 22px; margin: 0 0 10px; font-weight: 800; }
+  .retorno p { color: var(--sp-muted); font-size: 14px; line-height: 1.6; margin: 0 0 18px; }
+  .retorno .token-mostrado {
+    font-family: ui-monospace, Menlo, monospace; word-break: break-all;
+    background: rgba(6,10,20,.72); border: 1px solid var(--sp-border);
+    padding: 10px 12px; border-radius: 12px; margin: 0 0 16px; display: block; color: var(--sp-gold);
   }
   .spinner {
-    width: 28px; height: 28px; border: 3px solid #2A3342; border-top-color: #B8935A;
+    width: 34px; height: 34px; border: 3px solid rgba(103,212,236,.2); border-top-color: var(--sp-cyan);
     border-radius: 50%; margin: 0 auto 16px; animation: girar 0.8s linear infinite;
   }
   @keyframes girar { to { transform: rotate(360deg); } }
 
+  @media (max-width: 860px) {
+    .planos { grid-template-columns: 1fr; max-width: 440px; }
+  }
+  @media (max-width: 480px) {
+    .sp-wrap { padding: 20px 14px 48px; }
+    .plano-card, .folha, .retorno-card { padding: 22px 18px 20px; border-radius: 20px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sp-bg video { display: none; }
+    .sp-dot, .plano-card, .plano-card::before, .plano-card::after, .folha::before, .folha::after, button {
+      animation: none !important; transition: none !important;
+    }
+  }
 </style>
 </head>
 <body>
-
-<div class="topo">
-  <div class="sub">StarsPolaris</div>
-  <h1 class="titulo-premium">Planos</h1>
-  <p>Escolhe o plano certo pra você. Pagamento processado pelo MercadoPago — seu acesso é liberado assim que o pagamento é confirmado.</p>
+<div class="sp-bg" aria-hidden="true">
+  <video autoplay muted loop playsinline preload="metadata">
+    <source src="/fundo/galaxia-fundo.mp4" type="video/mp4" />
+  </video>
 </div>
 
-<div class="planos" id="listaPlanos"></div>
+<main class="sp-wrap">
+  <div class="topo">
+    <div class="sp-kicker"><span class="sp-dot"></span> Ecossistema Stars Polaris · Assinaturas</div>
+    <h1>Planos Stars Polaris</h1>
+    <p>Escolha o plano ideal para o seu momento. Pagamento processado com segurança pelo Mercado Pago — seu acesso é liberado automaticamente assim que confirmado.</p>
+  </div>
 
-<div class="retorno" id="telaRetorno" style="display:none;"></div>
+  <div class="planos" id="listaPlanos"></div>
+
+  <div class="retorno" id="telaRetorno" style="display:none;"></div>
+
+  <div class="sp-rodape-links">
+    <span>Quer começar grátis no plano Free? <a href="/cadastro.php">Criar conta gratuita →</a></span>
+    <span>Já tem acesso? <a href="/">Entrar no Stars Polaris</a></span>
+  </div>
+</main>
 
 <div class="overlay" id="overlayCheckout">
-  <div class="folha">
+  <div class="folha" id="folhaCard">
+    <div class="sub">Checkout Seguro</div>
     <h2 id="folhaTitulo">Comprar plano</h2>
     <div class="plano-resumo" id="folhaResumo"></div>
     <div id="erroCheckout"></div>
@@ -130,10 +273,13 @@
     </div>
 
     <div id="camposNovo">
-      <input id="campoNome" placeholder="Seu nome completo" />
-      <input id="campoEmail" type="email" placeholder="Seu e-mail" />
-      <input id="campoSenha" type="password" placeholder="Crie uma senha de acesso (mín. 6 caracteres)" />
-      <input id="campoNascimento" type="date" aria-label="Data de nascimento" title="Data de nascimento" />
+      <input id="campoNome" placeholder="Seu nome completo" autocomplete="name" />
+      <input id="campoEmail" type="email" placeholder="Seu e-mail" autocomplete="email" />
+      <input id="campoSenha" type="password" placeholder="Crie uma senha de acesso (mín. 6 caracteres)" autocomplete="new-password" />
+      <label class="campo-data">
+        <span>Data de nascimento</span>
+        <input id="campoNascimento" type="date" min="1900-01-01" aria-label="Data de nascimento" title="Data de nascimento" autocomplete="bday" />
+      </label>
       <label class="termo-check">
         <input type="checkbox" id="campoTermo" />
         <span>
@@ -163,6 +309,23 @@ function escHtml(s) {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+function ativarModoEspelho(el) {
+  if (!el || el.__espelhoAtivo) return;
+  el.__espelhoAtivo = true;
+  el.addEventListener('pointermove', function (e) {
+    var r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    el.style.setProperty('--mx', ((e.clientX - r.left) / r.width * 100).toFixed(1) + '%');
+    el.style.setProperty('--my', ((e.clientY - r.top) / r.height * 100).toFixed(1) + '%');
+  });
+}
+
+(function initMaxDateAndMirror() {
+  var nasc = document.getElementById('campoNascimento');
+  if (nasc) nasc.max = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  ativarModoEspelho(document.getElementById('folhaCard'));
+})();
+
 async function carregarPlanos() {
   const container = document.getElementById('listaPlanos');
   try {
@@ -175,7 +338,9 @@ async function carregarPlanos() {
       const p = data.planos[id];
       if (!p) return '';
       const destaque = id === 'plus';
-      const recursos = Object.keys(NOME_RECURSO).map((r) => `<li class="${p[r] ? '' : 'off'}">${p[r] ? '✓' : '✕'} ${NOME_RECURSO[r]}</li>`).join('');
+      const recursos = Object.keys(NOME_RECURSO).map((r) =>
+        `<li class="${p[r] ? '' : 'off'}"><span class="${p[r] ? 'ico-ok' : 'ico-off'}">${p[r] ? '✓' : '✕'}</span> ${NOME_RECURSO[r]}</li>`
+      ).join('');
       return `
         <div class="plano-card ${destaque ? 'destaque' : ''}">
           ${destaque ? '<div class="selo">Mais popular</div>' : ''}
@@ -185,8 +350,9 @@ async function carregarPlanos() {
           <button type="button" onclick="abrirCheckout('${escHtml(id)}')">Comprar ${escHtml(p.nome)}</button>
         </div>`;
     }).join('');
+    container.querySelectorAll('.plano-card').forEach(ativarModoEspelho);
   } catch (e) {
-    container.innerHTML = '<p style="color:#E38B84; text-align:center;">Não foi possível carregar os planos agora. Recarregue a página em instantes.</p>';
+    container.innerHTML = '<p style="color:#fecaca; text-align:center; grid-column:1/-1;">Não foi possível carregar os planos agora. Recarregue a página em instantes.</p>';
   }
 }
 
@@ -264,7 +430,8 @@ function renderRetorno(html) {
   document.querySelector('.topo').style.display = 'none';
   const tela = document.getElementById('telaRetorno');
   tela.style.display = 'block';
-  tela.innerHTML = html;
+  tela.innerHTML = '<div class="retorno-card">' + html + '</div>';
+  ativarModoEspelho(tela.querySelector('.retorno-card'));
 }
 
 async function pollStatus(slug, plano, tentativa) {
@@ -276,7 +443,7 @@ async function pollStatus(slug, plano, tentativa) {
       renderRetorno(`
         <div class="icone">✓</div>
         <h2>Pagamento confirmado!</h2>
-        <p>Seu plano já está ativo. Entra agora com seu usuário e a senha que você escolheu na hora da compra.</p>
+        <p>Seu plano já está ativo. Entre agora com seu usuário e a senha que você escolheu na hora da compra.</p>
         <span class="token-mostrado">usuário: ${escHtml(slug)}</span>
         <a class="entrar" href="/index.html">Entrar no Polaris</a>
       `);
@@ -294,15 +461,18 @@ async function pollStatus(slug, plano, tentativa) {
       renderRetorno(`
         <div class="icone">⏳</div>
         <h2>Ainda confirmando...</h2>
-        <p>Seu pagamento está sendo processado — isso às vezes leva alguns minutos. Seu pagamento não se perde; atualiza esta página daqui a pouco ou volta mais tarde.</p>
+        <p>Seu pagamento está sendo processado — isso às vezes leva alguns minutos. Seu pagamento não se perde; atualize esta página daqui a pouco ou volte mais tarde.</p>
       `);
       return;
     }
     setTimeout(() => pollStatus(slug, plano, tentativa + 1), 3000);
   } catch (e) {
     if (tentativa >= 40) {
-      document.getElementById('statusPagamento').innerHTML =
-        '<div class="status-msg pend">Não foi possível confirmar automaticamente agora. Recarregue a página ou tente entrar com seu e-mail e senha.</div>';
+      renderRetorno(`
+        <div class="icone">⏳</div>
+        <h2>Não foi possível confirmar automaticamente agora</h2>
+        <p>Recarregue a página em instantes ou tente entrar com seu e-mail e senha.</p>
+      `);
       return;
     }
     setTimeout(() => pollStatus(slug, plano, tentativa + 1), 3000);
@@ -333,7 +503,6 @@ function iniciarTelaRetorno() {
 if (!iniciarTelaRetorno()) {
   carregarPlanos();
 }
-
 </script>
 </body>
 </html>
