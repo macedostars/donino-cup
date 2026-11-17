@@ -1,0 +1,120 @@
+# Stars Polaris — Stack Oracle Cloud Always Free (ARM64 / AMD64)
+# Nunca expõe MySQL, PostgreSQL ou serviços internos na interface pública.
+
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: polaris-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ../../:/var/www/html:ro
+      - media_data:/var/www/html/imagens-geradas
+      - ./nginx/starspolaris.conf:/etc/nginx/conf.d/default.conf:ro
+      - certbot_etc:/etc/letsencrypt:ro
+      - certbot_www:/var/www/certbot:ro
+    depends_on:
+      php:
+        condition: service_healthy
+    networks:
+      - polaris_net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/polaris-portal.js >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  php:
+    build:
+      context: ./php
+      dockerfile: Dockerfile
+    container_name: polaris-php
+    restart: unless-stopped
+    environment:
+      TZ: America/Sao_Paulo
+      POLARIS_ENV: ${POLARIS_ENV:-production}
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: ${MYSQL_DATABASE:-polaris}
+      DB_DATABASE: ${MYSQL_DATABASE:-polaris}
+      DB_USER: ${MYSQL_USER:-polaris_app}
+      DB_USERNAME: ${MYSQL_USER:-polaris_app}
+      DB_PASS: ${MYSQL_PASSWORD}
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+    volumes:
+      - ../../:/var/www/html
+      - media_data:/var/www/html/imagens-geradas
+      - ${POLARIS_SECRETS_HOST_DIR:-./secrets}:/var/www/polaris-secrets
+      - ${POLARIS_SECRETS_HOST_DIR:-./secrets}:/var/polaris-secrets
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - polaris_net
+    healthcheck:
+      test: ["CMD-SHELL", "php-fpm -t >/dev/null 2>&1 && php -v >/dev/null 2>&1 || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  mysql:
+    image: mariadb:10.11
+    container_name: polaris-mysql
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${MYSQL_DATABASE:-polaris}
+      MARIADB_USER: ${MYSQL_USER:-polaris_app}
+      MARIADB_PASSWORD: ${MYSQL_PASSWORD:?Defina MYSQL_PASSWORD no .env}
+      MARIADB_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Defina MYSQL_ROOT_PASSWORD no .env}
+      TZ: America/Sao_Paulo
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - backups_data:/backups
+    networks:
+      - polaris_net
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 90s
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: polaris-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-polaris_core}
+      POSTGRES_USER: ${POSTGRES_USER:-polaris_pg}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
+      TZ: America/Sao_Paulo
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - backups_data:/backups
+    networks:
+      - polaris_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-polaris_pg} -d ${POSTGRES_DB:-polaris_core}"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 90s
+
+volumes:
+  mysql_data:
+  pg_data:
+  media_data:
+  backups_data:
+  certbot_etc:
+  certbot_www:
+
+networks:
+  polaris_net:
+    driver: bridge

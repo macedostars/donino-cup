@@ -56,9 +56,9 @@ if (strpos($_SERVER['REQUEST_URI'], '/v1/payments/search') !== 0) {
 }
 echo json_encode(['paging' => ['total' => 3, 'limit' => 50, 'offset' => 0], 'results' => [
     ['id' => 111, 'status' => 'approved', 'transaction_amount' => 19.90,
-     'external_reference' => 'ana|mensal',     'date_created' => gmdate('c')],
+     'external_reference' => 'ana:mensal',     'date_created' => gmdate('c')],
     ['id' => 222, 'status' => 'approved', 'transaction_amount' => 7.77,
-     'external_reference' => 'bruno|saldo:x',  'date_created' => gmdate('c')],
+     'external_reference' => 'bruno:saldo:x',  'date_created' => gmdate('c')],
     ['id' => 333, 'status' => 'approved', 'transaction_amount' => 50.00,
      'external_reference' => '',               'date_created' => gmdate('c')],
 ]]);

@@ -9,6 +9,7 @@ export interface AcessoChamadas {
   ok: boolean;
   nome?: string;
   slug?: string;
+  bloqueados?: string[];
   erro?: string;
 }
 
@@ -30,6 +31,8 @@ export class PolarisAuthService {
    */
   async verificarAcesso(token: string): Promise<AcessoChamadas> {
     if (!token) return { ok: false, erro: 'token ausente' };
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 8000);
     try {
       const resp = await fetch(POLARIS_PHP_URL, {
         method: 'POST',
@@ -38,11 +41,17 @@ export class PolarisAuthService {
           'X-Polaris-Token': token,
         },
         body: JSON.stringify({ acao: 'chamada_verificar_acesso' }),
+        signal: ac.signal,
       });
+      if (!resp.ok) {
+        return { ok: false, erro: `Erro ao validar acesso no Polaris (HTTP ${resp.status}).` };
+      }
       const data = (await resp.json()) as AcessoChamadas;
       return data;
     } catch (e) {
       return { ok: false, erro: 'Falha ao validar token com o Polaris.' };
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -52,6 +61,8 @@ export class PolarisAuthService {
    * mesmo token pro polaris.php responder o de sempre.
    */
   async listarPessoas(token: string): Promise<PessoaChamavel[]> {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 8000);
     try {
       const resp = await fetch(POLARIS_PHP_URL, {
         method: 'POST',
@@ -60,11 +71,15 @@ export class PolarisAuthService {
           'X-Polaris-Token': token,
         },
         body: JSON.stringify({ acao: 'chamada_listar_pessoas' }),
+        signal: ac.signal,
       });
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status} ao listar pessoas.`);
+      }
       const data = (await resp.json()) as { pessoas?: PessoaChamavel[] };
-      return data.pessoas || [];
-    } catch (e) {
-      return [];
+      return Array.isArray(data.pessoas) ? data.pessoas : [];
+    } finally {
+      clearTimeout(timer);
     }
   }
 }

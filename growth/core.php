@@ -588,7 +588,7 @@ function cg_acao_comentario_apagar(CgPessoa $p, array $b): array
     $st = cg_db()->prepare("SELECT * FROM cg_comentarios WHERE comentario_id = ?"); $st->execute([(string)($b['id'] ?? '')]); $cm = $st->fetch();
     if (!$cm || $cm['estado'] !== 'publicado') throw new CgErro('Comentário não encontrado.', 'nao_encontrado', 404);
     $c = cg_conteudo($cm['conteudo_id']);
-    if ($cm['autor_slug'] !== $p->slug && !$p->admin && !($c && cg_pode_apagar($c, $p) && $c['autor_slug'] !== $p->slug)) throw new CgErro('Você não pode apagar este comentário.', 'sem_permissao', 403);
+    if ($cm['autor_slug'] !== $p->slug && !$p->admin && !($c && cg_pode_apagar($c, $p))) throw new CgErro('Você não pode apagar este comentário.', 'sem_permissao', 403);
     cg_db()->prepare("UPDATE cg_comentarios SET estado = 'removido' WHERE comentario_id = ?")->execute([$cm['comentario_id']]);
     cg_auditar($p->slug, 'comentario_apagar', 'comentario', $cm['comentario_id']);
     return ['ok' => true];

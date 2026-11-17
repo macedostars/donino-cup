@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Polaris\Connectors;
 
+require_once __DIR__ . '/WebhookSecurity.php';
+
 /**
  * Conector Oficial MercadoPago
  * 
@@ -117,7 +119,8 @@ class MercadoPagoConnector implements ConnectorInterface
             return polaris_mp_verificar_assinatura($xSignature, $xRequestId, $dataId);
         }
 
-        if (!defined('MERCADOPAGO_WEBHOOK_SECRET') || !$xSignature || !$dataId) {
+        $secret = WebhookSecurity::secretConfigured('MERCADOPAGO_WEBHOOK_SECRET');
+        if ($secret === null || !$xSignature || !$dataId) {
             return false;
         }
 
@@ -131,12 +134,13 @@ class MercadoPagoConnector implements ConnectorInterface
 
         $ts = $parts['ts'] ?? null;
         $v1 = $parts['v1'] ?? null;
-        if (!$ts || !$v1) {
+        if (!$ts || !$v1 || !ctype_digit((string)$ts) || abs(time() - (int)$ts) > 3600) {
             return false;
         }
 
-        $manifest = "id:{$dataId};request-id:{$xRequestId};ts:{$ts};";
-        $calculated = hash_hmac('sha256', $manifest, MERCADOPAGO_WEBHOOK_SECRET);
+        $idNorm = strtolower((string)$dataId);
+        $manifest = "id:{$idNorm};request-id:{$xRequestId};ts:{$ts};";
+        $calculated = hash_hmac('sha256', $manifest, $secret);
         return hash_equals($calculated, $v1);
     }
 
@@ -170,20 +174,20 @@ class MercadoPagoConnector implements ConnectorInterface
 
     public function handleWebhook(array $payload, array $headers = []): array
     {
-        $xSignature = $headers['HTTP_X_SIGNATURE'] ?? $headers['x-signature'] ?? null;
-        $xRequestId = $headers['HTTP_X_REQUEST_ID'] ?? $headers['x-request-id'] ?? null;
-        $dataId = (string)($_GET['data_id'] ?? $_GET['id'] ?? $payload['data']['id'] ?? '');
+        $xSignature = WebhookSecurity::header($headers, 'X-Signature');
+        $xRequestId = WebhookSecurity::header($headers, 'X-Request-Id');
+        $dataId = trim((string)($_GET['data_id'] ?? $_GET['id'] ?? $payload['data']['id'] ?? ''));
 
-        // Validação da assinatura se secret estiver ativo
-        if (defined('MERCADOPAGO_WEBHOOK_SECRET') && trim((string)MERCADOPAGO_WEBHOOK_SECRET) !== '') {
-            if (!$this->verifySignature($xSignature, $xRequestId, $dataId)) {
-                return ['ok' => false, 'erro' => 'Assinatura inválida'];
-            }
+        if ($dataId === '' || WebhookSecurity::secretConfigured('MERCADOPAGO_WEBHOOK_SECRET') === null) {
+            return ['ok' => false, 'verified' => false, 'source' => 'mercadopago', 'is_approved' => false, 'erro' => 'Segredo webhook Mercado Pago não configurado ou data.id ausente'];
+        }
+        if (!$this->verifySignature($xSignature, $xRequestId, $dataId)) {
+            return ['ok' => false, 'verified' => false, 'source' => 'mercadopago', 'is_approved' => false, 'erro' => 'Assinatura inválida'];
         }
 
         $pagamento = $this->getPayment($dataId);
         if (!$pagamento) {
-            return ['ok' => false, 'erro' => 'Pagamento não encontrado na API MercadoPago'];
+            return ['ok' => false, 'verified' => false, 'source' => 'mercadopago', 'is_approved' => false, 'erro' => 'Pagamento não encontrado na API MercadoPago'];
         }
 
         $status = $pagamento['status'] ?? '';
@@ -193,6 +197,7 @@ class MercadoPagoConnector implements ConnectorInterface
 
         return [
             'ok' => true,
+            'verified' => true,
             'source' => 'mercadopago',
             'is_approved' => $isApproved,
             'transaction_id' => (string)($pagamento['id'] ?? $dataId),

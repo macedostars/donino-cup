@@ -23,7 +23,12 @@
 // quase todo o tráfego, a correção feita no polaris.php quase não valia.
 // Num ataque de força bruta as requisições são simultâneas POR DEFINIÇÃO,
 // que é justamente o único cenário para o qual este contador existe.
-require_once __DIR__ . '/../estado.php';
+foreach ([__DIR__ . '/../estado.php', __DIR__ . '/../../estado.php'] as $candEstado) {
+    if (file_exists($candEstado)) {
+        require_once $candEstado;
+        break;
+    }
+}
 
 define('POLARIS_CORE_ANTIFRAUDE_JANELA_SEGUNDOS', 300);
 define('POLARIS_CORE_ANTIFRAUDE_LIMITE_FALHAS', 5);

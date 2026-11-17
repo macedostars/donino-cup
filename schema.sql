@@ -399,3 +399,30 @@ CREATE TABLE IF NOT EXISTS denuncias (
     status ENUM('pendente','analisada') NOT NULL DEFAULT 'pendente',
     INDEX idx_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS polaris_videos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    slug VARCHAR(120) NOT NULL UNIQUE,
+    titulo VARCHAR(255) NOT NULL,
+    tipo VARCHAR(50) DEFAULT 'filme',
+    categoria VARCHAR(100) DEFAULT 'Filmes',
+    ano INT DEFAULT 2026,
+    pais VARCHAR(100) DEFAULT 'Brasil',
+    temporada INT NULL,
+    episodio INT NULL,
+    sinopse TEXT NULL,
+    thumbnail VARCHAR(255) NULL,
+    manifesto_url VARCHAR(500) NULL,
+    espelhos_json LONGTEXT NULL,
+    link_afiliado_contextual VARCHAR(255) NULL,
+    afiliado_tag VARCHAR(100) DEFAULT 'Stars Polaris 3.0',
+    afiliado_titulo VARCHAR(255) DEFAULT 'Planos Oficiais Polaris',
+    afiliado_cta VARCHAR(100) DEFAULT 'Ver Planos',
+    status ENUM('pending', 'processing', 'ready', 'error') DEFAULT 'ready',
+    duracao_segundos INT DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_polaris_videos_slug (slug),
+    INDEX idx_polaris_videos_status (status),
+    INDEX idx_polaris_videos_categoria (categoria)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

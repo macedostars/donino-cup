@@ -74,37 +74,64 @@ PLANO_VISTO=$(curl -s -X POST "http://127.0.0.1:8841/api/polaris.php" \
 check "e vê o plano que comprou"   "plus"    "$PLANO_VISTO"
 
 echo ""
-echo "=== 2. Duas pessoas escolheram a mesma senha ==="
-# Cadastro de verdade, pelo HTTP, duas vezes com a mesma senha.
+echo "=== 2. Duas pessoas podem escolher a mesma senha sem oráculo nem colisão ==="
 : > "$CAIXA/polaris-secrets/pre-cadastros.json"
 cadastrar() {
   curl -s -X POST "http://127.0.0.1:8841/api/cadastro.php" \
     -H 'Content-Type: application/json' \
-    -d "{\"nome\":\"$1\",\"email\":\"$2\",\"senha\":\"$3\",\"termo_aceito\":true}"
+    -d "{\"nome\":\"$1\",\"email\":\"$2\",\"senha\":\"$3\",\"nascimento\":\"1990-05-15\",\"termo_aceito\":true}"
 }
 R1=$(cadastrar "Ana Primeira"  "ana@exemplo.com"   "senha-comum-123")
 check "a primeira se cadastra"        "true" "$(echo "$R1" | campo ok)"
 check "e já entra liberada"           "aprovado" "$(echo "$R1" | campo status)"
 
 R2=$(cadastrar "Bruno Segundo" "bruno@exemplo.com" "senha-comum-123")
-check "a segunda é RECUSADA"          "false"           "$(echo "$R2" | campo ok)"
-check "e o motivo é o token repetido" "token_ja_existe" "$(echo "$R2" | campo motivo)"
+check "a segunda TAMBÉM cadastra sem oráculo de senha" "true" "$(echo "$R2" | campo ok)"
+check "sem devolver motivo 'token_ja_existe'"          ""     "$(echo "$R2" | campo motivo)"
 
 QUANTOS=$(php -r 'echo count(json_decode(file_get_contents($argv[1]),true) ?: []);' "$CAIXA/polaris-secrets/pre-cadastros.json")
-check "só uma conta foi criada"       "1" "$QUANTOS"
+check "as duas contas foram gravadas" "2" "$QUANTOS"
 
-echo "  --- e o token da Ana continua sendo o da Ana:"
-SLUG_DA_SESSAO=$(curl -s -X POST "http://127.0.0.1:8841/api/polaris.php" \
+HASH_OK=$(php -r '
+  $d = json_decode(file_get_contents($argv[1]), true) ?: [];
+  $ok = count($d) === 2
+    && !empty($d[0]["senha_hash"]) && password_verify("senha-comum-123", $d[0]["senha_hash"])
+    && !empty($d[1]["senha_hash"]) && password_verify("senha-comum-123", $d[1]["senha_hash"])
+    && strpos($d[0]["token"] ?? "", "spc_") === 0
+    && strpos($d[1]["token"] ?? "", "spc_") === 0
+    && ($d[0]["token"] ?? "") !== ($d[1]["token"] ?? "");
+  echo $ok ? 1 : 0;
+' "$CAIXA/polaris-secrets/pre-cadastros.json")
+check "tokens aleatórios distintos e senha apenas em hash" "1" "$HASH_OK"
+
+STATUS_SENHA_DIRETA=$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:8841/api/polaris.php" \
   -H 'X-Forwarded-Proto: https' -H 'X-Polaris-Token: senha-comum-123' \
+  -H 'Content-Type: application/json' -d '{"acao":"meu_plano"}')
+check "a senha em texto puro NÃO abre sessão como token (401)" "401" "$STATUS_SENHA_DIRETA"
+
+L_ANA=$(curl -s -X POST "http://127.0.0.1:8841/api/polaris.php" \
+  -H 'X-Forwarded-Proto: https' -H 'Content-Type: application/json' \
+  -d '{"acao":"login_por_email","email":"ana@exemplo.com","senha":"senha-comum-123"}')
+TOK_ANA=$(echo "$L_ANA" | campo token)
+L_BRUNO=$(curl -s -X POST "http://127.0.0.1:8841/api/polaris.php" \
+  -H 'X-Forwarded-Proto: https' -H 'Content-Type: application/json' \
+  -d '{"acao":"login_por_email","email":"bruno@exemplo.com","senha":"senha-comum-123"}')
+TOK_BRUNO=$(echo "$L_BRUNO" | campo token)
+check "Ana entra por e-mail e recebe token único" "true" "$(echo "$L_ANA" | campo ok)"
+check "Bruno entra com a mesma senha e recebe token diferente" "sim" "$([ -n "$TOK_ANA" ] && [ -n "$TOK_BRUNO" ] && [ "$TOK_ANA" != "$TOK_BRUNO" ] && echo sim || echo nao)"
+
+SLUG_DA_SESSAO=$(curl -s -X POST "http://127.0.0.1:8841/api/polaris.php" \
+  -H 'X-Forwarded-Proto: https' -H "X-Polaris-Token: ${TOK_ANA}" \
   -H 'Content-Type: application/json' -d '{"acao":"meu_plano"}' -o /dev/null -w '%{http_code}')
-check "a sessão abre (200)"           "200" "$SLUG_DA_SESSAO"
+check "o token aleatório da Ana abre sessão (200)" "200" "$SLUG_DA_SESSAO"
 
 echo ""
-echo "=== E quem retoma o PRÓPRIO cadastro pode repetir a senha ==="
-# O checkout reaproveita um cadastro abandonado do mesmo e-mail; a trava
-# não pode fazer a pessoa colidir consigo mesma.
-check "a trava ignora o dono do e-mail" "1" "$(grep -c 'emailDono !== null' "$RAIZ/cadastro.php")"
-check "idem no checkout"                "1" "$(grep -c 'emailDono !== null' "$RAIZ/checkout_self_service.php")"
+echo "=== Cadastro sem oráculo público e gravação transacional ==="
+check "cadastro.php não contém motivo token_ja_existe" "0" "$(grep -c 'token_ja_existe' "$RAIZ/cadastro.php")"
+check "cadastro.php gera hash de senha" "1" "$(grep -c 'password_hash(' "$RAIZ/cadastro.php")"
+check "cadastro.php grava pré-cadastros via polaris_json_transacao" "1" "$(grep -c 'polaris_json_transacao(PRECADASTROS_FILE' "$RAIZ/cadastro.php")"
+check "checkout não contém motivo token_ja_existe" "0" "$(grep -c 'token_ja_existe' "$RAIZ/checkout_self_service.php")"
+check "checkout gera hash de senha e grava via transação" "1" "$([ "$(grep -c 'password_hash(' "$RAIZ/checkout_self_service.php")" -ge 1 ] && [ "$(grep -c 'polaris_json_transacao(PRECADASTROS_FILE_CHECKOUT' "$RAIZ/checkout_self_service.php")" -ge 1 ] && echo 1 || echo 0)"
 
 echo ""
 echo "=== As DUAS cópias de polaris_atualizar_plano_usuario liberam acesso ==="

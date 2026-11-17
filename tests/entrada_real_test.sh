@@ -35,11 +35,28 @@ trap derrubar_polaris EXIT
 # porque no teste de rede a URL é fixada no config.
 echo "=== O router descobre sozinho em que pasta está ==="
 calc() {
-  php -r '$s=$argv[1]; echo preg_replace("#/api/core/router\.php$#", "", $s);' "$1"
+  MSYS_NO_PATHCONV=1 php -r '$s=$argv[1]; echo preg_replace("#/api/core/router\.php$#", "", $s);' "$1"
 }
 check "na raiz, a base fica vazia"        ""      "$(calc '/api/core/router.php')"
 check "na 3.0, a base vira /3.0"          "/3.0"  "$(calc '/3.0/api/core/router.php')"
 check "em pasta aninhada, idem"           "/a/b"  "$(calc '/a/b/api/core/router.php')"
+
+echo ""
+echo "=== Anti-SSRF: cabeçalho Host forjado é ignorado no router ==="
+HOST_RESULT=$(php -r '
+  define("ALLOWED_ORIGIN", "https://starspolaris.com");
+  $_SERVER["HTTP_HOST"] = "evil.attacker.com";
+  $_SERVER["SCRIPT_NAME"] = "/api/core/router.php";
+  preg_match("/function polaris_core_hosts_permitidos\\(\\).*?^}/ms", file_get_contents($argv[1]), $m);
+  eval($m[0]);
+  $hostsPermitidos = polaris_core_hosts_permitidos();
+  $hostCanonico = $hostsPermitidos[0] ?? "starspolaris.com";
+  $hostReq = strtolower(trim((string)($_SERVER["HTTP_HOST"] ?? "")));
+  $escolhido = (preg_match("/^[a-z0-9.-]+(?::\d{1,5})?$/", $hostReq) && in_array($hostReq, $hostsPermitidos, true))
+    ? $hostReq : $hostCanonico;
+  echo $escolhido;
+' "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/api/core/router.php" 2>/dev/null)
+check "Host forjado cai no host canônico confiável" "starspolaris.com" "$HOST_RESULT"
 
 # --- A mesma bateria nas duas implantações -------------------------------
 bateria() {
@@ -89,6 +106,23 @@ bateria() {
   # E o polaris.php direto continua de pé (o app nativo usa esse).
   cod="$(polaris_status 'TOKEN_COMUM' '{"acao":"rewards_resgatar","pontos":0}')"
   check "[${nome}] polaris.php direto também responde" "200" "$cod"
+
+  # Ações públicas passam pelo router sem exigir token.
+  cod="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/core/router.php" \
+        -H 'X-Forwarded-Proto: https' -H 'Content-Type: application/json' -d '{"acao":"versao"}')"
+  check "[${nome}] ação pública 'versao' atravessa router (200)" "200" "$cod"
+
+  cod="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/core/router.php" \
+        -H 'X-Forwarded-Proto: https' -H 'Content-Type: application/json' -d '{"acao":"login_por_email","email":"x@y.com","senha":"err"}')"
+  check "[${nome}] login_por_email errado via router -> 401" "401" "$cod"
+
+  # Admin extra promovido preserva master_admin em identidade.php.
+  cat > "$SEGREDOS/admins-extra.json" <<'JSONAE'
+[{"slug":"promovido","nome":"Promovido","email":"prom@exemplo.com","token":"TOK_AE_PROM","master_admin":true,"status":"ativo"}]
+JSONAE
+  corpo="$(router_post 'TOK_AE_PROM' '{"acao":"diagnostico_configuracao"}')"
+  check "[${nome}] admin extra master_admin não toma 'Restrito ao Master Admin.'" "0" \
+    "$(echo "$corpo" | grep -c 'Restrito ao Master Admin.')"
 }
 
 echo ""

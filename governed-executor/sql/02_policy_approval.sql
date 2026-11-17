@@ -21,11 +21,12 @@ CREATE TABLE IF NOT EXISTS approval_requests (
     params_summary TEXT NOT NULL,
     risk_level     ENUM('low','medium','high') NOT NULL,
     mode           ENUM('test','live') NOT NULL,
-    status         ENUM('pending','approved','rejected','expired') NOT NULL DEFAULT 'pending',
+    status         ENUM('pending','approved','rejected','expired','consumed') NOT NULL DEFAULT 'pending',
     requested_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     decided_by     VARCHAR(120) NULL,
     decided_at     DATETIME NULL,
     decision_reason VARCHAR(500) NULL,
+    consumed_at    DATETIME NULL,
     CONSTRAINT fk_ar_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE CASCADE,
     CONSTRAINT fk_ar_connector FOREIGN KEY (connector_id) REFERENCES connectors(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

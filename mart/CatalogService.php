@@ -73,46 +73,12 @@ class CatalogService
 
     private function loadStaticCatalog(): array
     {
-        if (function_exists('polaris_json_ler')) {
+        if (function_exists('polaris_json_ler') && file_exists($this->catalogFile)) {
             $data = polaris_json_ler($this->catalogFile);
-            if (!empty($data)) return $data;
+            if (is_array($data)) {
+                return $data;
+            }
         }
-
-        // Catálogo Curado de Infoprodutos & Serviços Polaris (Fallback inicial)
-        return [
-            [
-                'id' => 'info_001',
-                'platform' => 'hotmart',
-                'title' => 'Formação Arquiteto Cloud & IA Polaris',
-                'description' => 'Domine microsserviços, inteligência artificial aplicada e governança moderna.',
-                'price' => 497.00,
-                'image_url' => 'https://starspolaris.com/assets/img/cloud_arch.png',
-                'raw_url' => 'https://pay.hotmart.com/PROD_CLOUD_001',
-                'category' => 'educacao',
-                'tags' => ['tecnologia', 'programacao', 'ia', 'nuvem'],
-            ],
-            [
-                'id' => 'info_002',
-                'platform' => 'kiwify',
-                'title' => 'Kit Sobrevivência & Energia Solar Autônoma',
-                'description' => 'Guia definitivo de geradores solares e infraestrutura resiliente para tempestades.',
-                'price' => 197.00,
-                'image_url' => 'https://starspolaris.com/assets/img/solar_resilience.png',
-                'raw_url' => 'https://kiwify.com.br/checkout/KIT_SOLAR_002',
-                'category' => 'resiliencia',
-                'tags' => ['clima', 'tempestade', 'energia', 'solar', 'emergencia'],
-            ],
-            [
-                'id' => 'info_003',
-                'platform' => 'eduzz',
-                'title' => 'Manual de Gestão Financeira & Criptoativos',
-                'description' => 'Estratégias avançadas de custódia e liquidez descentralizada com Polaris Coin.',
-                'price' => 297.00,
-                'image_url' => 'https://starspolaris.com/assets/img/fin_crypto.png',
-                'raw_url' => 'https://sun.eduzz.com/CRIPTO_003',
-                'category' => 'financas',
-                'tags' => ['financas', 'cripto', 'investimento', 'banco'],
-            ]
-        ];
+        return [];
     }
 }

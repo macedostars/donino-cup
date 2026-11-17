@@ -18,14 +18,13 @@ declare(strict_types=1);
 //           'port'     => getenv('GE_DB_PORT') ?: '3306',
 //           'name'     => getenv('GE_DB_NAME') ?: 'governed_executor',
 //           'user'     => getenv('GE_DB_USER') ?: 'ge_app',
-//           'password' => getenv('GE_DB_PASSWORD') ?: 'TROQUE_ESTA_SENHA',
+//           'password' => getenv('GE_DB_PASSWORD') ?: '',
 //           'charset'  => 'utf8mb4',
 //       ],
 //   ];
 //
-// Se GE_DB_PASSWORD não for criada no painel, ele cai no fallback
-// 'TROQUE_ESTA_SENHA' — ou seja, a env var é OBRIGATÓRIA na prática,
-// não é só recomendada.
+// Sem GE_DB_PASSWORD configurada, DB::conn() falha fechado com exceção
+// explícita — nenhuma senha padrão/fallback é aceita em runtime.
 
 // ============================================================
 // ENV VARS OBRIGATÓRIAS — banco do próprio kernel (sempre necessárias)

@@ -166,6 +166,13 @@ rodar "Briefing de agenda na Central" tests/agentes_agenda_tela_test.sh
 rodar "Pós-reunião/ligação" tests/agentes_posreuniao_test.sh
 rodar "Pós-reunião na Central" tests/agentes_posreuniao_tela_test.sh
 rodar "Painel em vidro na Central" tests/painel_glass_test.sh
+rodar "Gateway de chamadas" tests/chamada_gateway_test.sh
+rodar "Contraste dos temas" tests/contraste_temas_test.sh
+rodar "Insumo de IA e reserva" tests/insumo_ia_test.sh
+rodar "Nome do dono fora das telas" tests/nome_do_dono_test.sh
+rodar "Nome no prompt da IA" tests/nome_no_prompt_test.sh
+rodar "Saldo extra em USD" tests/saldo_extra_test.sh
+rodar "Token do Agora (satélite)" tests/token_agora_test.sh
 
 echo ""
 echo "================= RESUMO ================="

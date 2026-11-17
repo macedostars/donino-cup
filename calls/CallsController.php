@@ -28,90 +28,101 @@ class CallsController
         $this->openWa = $openWa ?? new OpenWaConnector();
     }
 
-    public function handle(string $action, array $params = []): void
+    public function handle(string $action, array $params = [], ?string $tokenOverride = null, ?array $resolvedUser = null): void
     {
         switch ($action) {
             case 'chamada_verificar_acesso':
             case 'verificar_acesso':
-                $token = $params['token'] ?? null;
+                $token = $params['token'] ?? $tokenOverride;
                 $res = $this->client->verifyCallAccess($token);
                 polaris_json_response($res, $res['status_code'] ?? 200);
                 break;
 
             case 'chamada_listar_pessoas':
             case 'listar_pessoas':
-                $user = $this->authService->resolveCurrentUser();
+                $user = $resolvedUser ?? $this->authService->resolveCurrentUser($tokenOverride);
                 if (!$user) {
                     polaris_json_response(['ok' => false, 'error' => 'Não autenticado'], 401);
                 }
-
-                $access = $this->client->verifyCallAccess();
-                if (empty($access['ok'])) {
-                    polaris_json_response(['pessoas' => []], 200);
+                if (!empty($user['crianca'])) {
+                    polaris_json_response(['ok' => false, 'erro' => 'Chamadas não disponíveis para contas infantis.', 'pessoas' => []], 403);
                 }
 
-                $pessoas = $this->listCallableUsers($user['slug']);
+                $access = $resolvedUser ? ['ok' => true] : $this->client->verifyCallAccess($tokenOverride);
+                if (empty($access['ok'])) {
+                    polaris_json_response(['ok' => false, 'erro' => $access['erro'] ?? 'Acesso negado', 'pessoas' => []], (int)($access['status_code'] ?? 403));
+                }
+
+                $pessoas = $this->listCallableUsers((string)$user['slug']);
                 polaris_json_response(['ok' => true, 'pessoas' => $pessoas], 200);
                 break;
 
             case 'chamadas_disponivel':
-                $access = $this->client->verifyCallAccess();
-                $hostAtual = $_SERVER['HTTP_HOST'] ?? 'localhost';
-                $hostSemPorta = explode(':', $hostAtual)[0];
+                $access = $this->client->verifyCallAccess($tokenOverride);
+                $hostSeguro = $this->resolvePublicHost();
+                $chamadasUrl = defined('POLARIS_CHAMADAS_URL') && trim((string)POLARIS_CHAMADAS_URL) !== ''
+                    ? rtrim((string)POLARIS_CHAMADAS_URL, '/')
+                    : ('https://' . $hostSeguro . '/chamadas');
                 polaris_json_response([
                     'ok' => true,
                     'liberado' => !empty($access['ok']),
-                    'url' => 'http://' . $hostSemPorta . ':2705',
+                    'url' => $chamadasUrl,
                     'webrtc_port' => 2705,
-                    'openwa_url' => 'http://' . $hostSemPorta . ':2785',
                     'openwa_port' => 2785,
-                    'openwa_status' => $this->openWa->isConfigured() ? 'online' : 'pronto',
+                    'openwa_status' => $this->openWa->isConfigured() ? 'online' : 'nao_configurado',
                 ], 200);
                 break;
 
             case 'notificar_whatsapp_chamada':
             case 'disparar_template_pos_chamada':
-                // Só admin dispara. Sem isto, qualquer pessoa — sem login —
-                // mandava pelo número oficial da plataforma o texto e o link
-                // que quisesse (medido em 18/10/2026: "Checkout Seguro Mercado
-                // Pago: https://golpe.example/checkout" saiu sem token nenhum).
-                $usuarioDisparo = $this->authService->resolveCurrentUser();
-                if (!$usuarioDisparo || empty($usuarioDisparo['admin'])) {
+                // Só admin dispara (sempre via servidor).
+                $usuarioDisparo = $resolvedUser ?? $this->authService->resolveCurrentUser($tokenOverride);
+                if (!$usuarioDisparo) {
                     polaris_json_response(['ok' => false, 'error' => 'Não autenticado'], 401);
                 }
+                if (empty($usuarioDisparo['admin']) || !empty($usuarioDisparo['crianca'])) {
+                    polaris_json_response(['ok' => false, 'error' => 'Ação restrita a administradores.'], 403);
+                }
+                if (!$this->openWa->isConfigured()) {
+                    polaris_json_response(['ok' => false, 'erro' => 'Canal OpenWA não configurado neste servidor.'], 503);
+                }
                 // Dispara aviso de chamada ou template pós-chamada via OpenWA (Porta 2785)
-                $destinoNumero = $params['telefone'] ?? '';
-                $remetenteNome = $params['remetente_nome'] ?? 'Polaris Master Admin';
-                $tipoTemplate = $params['tipo_template'] ?? 'pos_chamada';
-                $hostAtual = $_SERVER['HTTP_HOST'] ?? 'localhost';
-                $hostSemPorta = explode(':', $hostAtual)[0];
+                $destinoNumero = trim((string)($params['telefone'] ?? ''));
+                $remetenteNome = (string)($params['remetente_nome'] ?? 'Polaris Master Admin');
+                $tipoTemplate = (string)($params['tipo_template'] ?? 'pos_chamada');
+                $hostSeguro = $this->resolvePublicHost();
                 // O link sai do endereço da plataforma, nunca do corpo do pedido:
                 // a mensagem vai pelo número oficial e não pode apontar pra fora.
-                $linkChamada = defined('POLARIS_CHAMADAS_URL') ? (string) POLARIS_CHAMADAS_URL : ('http://' . $hostSemPorta . ':2705');
-                $conteudoExtra = $params['mensagem'] ?? '';
+                $linkChamada = defined('POLARIS_CHAMADAS_URL') && trim((string)POLARIS_CHAMADAS_URL) !== ''
+                    ? rtrim((string)POLARIS_CHAMADAS_URL, '/')
+                    : ('https://' . $hostSeguro . '/chamadas');
+                $conteudoExtra = (string)($params['mensagem'] ?? '');
 
                 if ($destinoNumero !== '') {
                     $msg = "⚡ *STARS POLARIS 3.0 · PROTOCOLO DE ATENDIMENTO*\n\n";
                     if ($tipoTemplate === 'pos_chamada') {
                         $msg .= "Olá! Sua sessão de alinhamento com *{$remetenteNome}* foi concluída com sucesso.\n\n";
                         $msg .= "📋 *Resumo da Sessão:* {$conteudoExtra}\n";
-                        // Sem a linha "+25 PLC creditados na sua carteira": nada era
-                        // creditado. Mensagem que promete o que não acontece é tela falsa.
                         $msg .= "🔗 *Painel do Membro:* {$linkChamada}\n\n";
                         $msg .= "Qualquer dúvida, responda diretamente a esta mensagem.";
                     } elseif ($tipoTemplate === 'proposta_comercial') {
                         $msg .= "Olá! Conforme alinhado em nossa chamada, segue a proposta de aceleração comercial Polaris:\n\n";
                         $msg .= "💰 *Condição Especial:* {$conteudoExtra}\n";
-                        $msg .= "💳 *Checkout Seguro Mercado Pago:* {$linkChamada}/checkout\n\n";
+                        $msg .= "💳 *Checkout Seguro Mercado Pago:* https://{$hostSeguro}/planos.html\n\n";
                         $msg .= "Aguardamos sua confirmação para ativação do ecossistema.";
                     } else {
                         $msg .= "📞 *Chamada de Áudio/Vídeo Iniciada*\n{$remetenteNome} está disponível na sala de operações.\n\n";
                         $msg .= "Acesse o link direto: {$linkChamada}";
                     }
 
-                    $envio = $this->openWa->isConfigured() 
-                        ? $this->openWa->sendMessage($destinoNumero, $msg)
-                        : ['status' => 'simulado_sucesso', 'destinatario' => $destinoNumero, 'conteudo' => $msg];
+                    $envio = $this->openWa->sendMessage($destinoNumero, $msg);
+                    if (empty($envio['ok'])) {
+                        polaris_json_response([
+                            'ok' => false,
+                            'erro' => $envio['erro'] ?? 'Falha ao enviar notificação via OpenWA.',
+                            'envio' => $envio,
+                        ], 502);
+                    }
 
                     polaris_json_response([
                         'ok' => true,
@@ -128,14 +139,35 @@ class CallsController
         }
     }
 
+    private function resolvePublicHost(): string
+    {
+        if (defined('POLARIS_HOST_PUBLICO') && trim((string)POLARIS_HOST_PUBLICO) !== '') {
+            $h = parse_url(trim((string)POLARIS_HOST_PUBLICO), PHP_URL_HOST) ?: trim((string)POLARIS_HOST_PUBLICO);
+            $h = trim((string)$h, '/');
+            if ($h !== '' && preg_match('/^[a-z0-9.-]+$/i', $h)) {
+                return $h;
+            }
+        }
+        if (defined('ALLOWED_ORIGIN') && trim((string)ALLOWED_ORIGIN) !== '') {
+            $h = parse_url(trim((string)ALLOWED_ORIGIN), PHP_URL_HOST);
+            if (is_string($h) && $h !== '' && preg_match('/^[a-z0-9.-]+$/i', $h)) {
+                return $h;
+            }
+        }
+        return 'starspolaris.com';
+    }
+
     private function listCallableUsers(string $currentUserSlug): array
     {
         $allUsers = $this->authService->getAllUsers();
+        $bloqueados = CallsCoreClient::blockedSlugsFor($currentUserSlug);
         $result = [];
 
         foreach ($allUsers as $u) {
-            $slug = $u['slug'] ?? '';
+            $slug = (string)($u['slug'] ?? '');
             if ($slug === '' || $slug === $currentUserSlug) continue;
+            if (!empty($u['crianca'])) continue;
+            if (in_array($slug, $bloqueados, true)) continue;
 
             $isAdmin = !empty($u['admin']);
             $areas = $u['areas'] ?? [];
@@ -146,41 +178,9 @@ class CallsController
                     'slug' => $slug,
                     'nome' => $u['nome'] ?? $slug,
                     'admin' => $isAdmin,
-                    'avatar_url' => 'https://starspolaris.com/avatares/' . $slug . '.jpg',
+                    'avatar_url' => null,
                 ];
             }
-        }
-
-        if (empty($result)) {
-            $result = [
-                [
-                    'slug' => 'macedo-stars-exec',
-                    'nome' => 'Macedo Stars · Diretoria Executiva',
-                    'cargo' => 'Diretor de Operações',
-                    'telefone' => '+5511999990001',
-                    'status' => 'online',
-                    'admin' => true,
-                    'avatar_url' => 'icone-192.png',
-                ],
-                [
-                    'slug' => 'central-cftv-osiris',
-                    'nome' => 'Central de Monitoramento & Radar Stars Polaris',
-                    'cargo' => 'Operador Tático de Segurança',
-                    'telefone' => '+5511999990002',
-                    'status' => 'online',
-                    'admin' => true,
-                    'avatar_url' => 'icone-192.png',
-                ],
-                [
-                    'slug' => 'suporte-vip-polaris',
-                    'nome' => 'Suporte VIP & Onboarding de Afiliados',
-                    'cargo' => 'Gerente de Contas Master',
-                    'telefone' => '+5511999990003',
-                    'status' => 'disponivel',
-                    'admin' => false,
-                    'avatar_url' => 'icone-192.png',
-                ]
-            ];
         }
 
         return $result;

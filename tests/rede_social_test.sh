@@ -683,6 +683,10 @@ check "o arquivo existe de verdade no disco antes de ser consumido" "200" "$STAT
 RESP_HIST_MARINA_PRIMEIRA="$(polaris_post TOKEN_MARINA '{"acao":"chat_privado_historico","com_slug":"leonardo"}')"
 URL_MIDIA_UNICA="$(echo "$RESP_HIST_MARINA_PRIMEIRA" | campo_mensagem "$ID_MSG_UNICA" midia_url)"
 check "a Marina vê a mídia na PRIMEIRA leitura (é a vez dela)" "1" "$([ -n "$URL_MIDIA_UNICA" ] && [ "$URL_MIDIA_UNICA" != "AUSENTE" ] && echo 1 || echo 0)"
+STATUS_DURANTE_DOWNLOAD="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/${CAMINHO_ARQUIVO_UNICO}")"
+check "o arquivo segue acessível para download antes da confirmação pós-download" "200" "$STATUS_DURANTE_DOWNLOAD"
+RESP_CONSUMO_MARINA="$(polaris_post TOKEN_MARINA "{\"acao\":\"chat_privado_consumir_midia\",\"mensagem_id\":${ID_MSG_UNICA}}")"
+check "confirmação pós-download apaga a mídia" "true" "$(echo "$RESP_CONSUMO_MARINA" | campo ok)"
 
 RESP_HIST_MARINA_SEGUNDA="$(polaris_post TOKEN_MARINA '{"acao":"chat_privado_historico","com_slug":"leonardo"}')"
 check "reabrir de novo — a mídia já não está mais lá (consumida na primeira vez)" "AUSENTE" "$(echo "$RESP_HIST_MARINA_SEGUNDA" | campo_mensagem "$ID_MSG_UNICA" midia_url)"
@@ -712,7 +716,7 @@ check "pra Marina, a mensagem apagada vira 'Mensagem apagada', nunca mostrou a m
 
 echo ""
 echo "=== Chat: vídeo também funciona, não só foto ==="
-VIDEO_FAKE="$(printf 'bytes de video fake' | base64 -w0)"
+VIDEO_FAKE="$(printf '\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom' | base64 -w0)"
 RESP_MSG_VIDEO="$(polaris_post TOKEN_LEONARDO "{\"acao\":\"chat_privado_mandar_mensagem\",\"destinatario_slug\":\"marina\",\"midia_base64\":\"data:video/mp4;base64,${VIDEO_FAKE}\"}")"
 ID_MSG_VIDEO="$(echo "$RESP_MSG_VIDEO" | campo mensagem_id)"
 RESP_HIST_VIDEO="$(polaris_post TOKEN_MARINA '{"acao":"chat_privado_historico","com_slug":"leonardo"}')"

@@ -44,7 +44,7 @@ if (PHP_SAPI !== 'cli') {
 require_once __DIR__ . '/../estado.php';
 
 $raiz = dirname(__DIR__);
-foreach ([$raiz . '/../polaris-secrets/config.php', $raiz . '/config.php'] as $tentativa) {
+foreach ([$raiz . '/../polaris-secrets/config.php', $raiz . '/../../polaris-secrets/config.php', $raiz . '/config.php'] as $tentativa) {
     if (is_file($tentativa)) { require_once $tentativa; break; }
 }
 if (!defined('POLARIS_SECRETS_DIR')) {
@@ -54,6 +54,18 @@ if (!defined('POLARIS_SECRETS_DIR')) {
 if (!defined('MERCADOPAGO_ACCESS_TOKEN') || MERCADOPAGO_ACCESS_TOKEN === '') {
     fwrite(STDERR, "MERCADOPAGO_ACCESS_TOKEN esta vazio no config.php. Sem ele nao da pra perguntar nada.\n");
     exit(1);
+}
+if (!defined('FUNDO_INFRA_PERCENTUAL')) {
+    define('FUNDO_INFRA_PERCENTUAL', 0.30);
+}
+foreach ([$raiz . '/conectores.php', $raiz . '/api/conectores.php'] as $conectaArq) {
+    if ((!function_exists('polaris_atualizar_plano_usuario') || !function_exists('polaris_fundo_infra_reservar')) && is_file($conectaArq)) {
+        if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) {
+            define('POLARIS_CONECTORES_SO_FUNCOES', true);
+        }
+        require_once $conectaArq;
+        break;
+    }
 }
 
 $aplicar = in_array('--aplicar', $argv, true);
@@ -146,7 +158,7 @@ foreach ($pagamentos as $p) {
     // De onde sai o dono do pagamento. A MercadoPago devolve o que mandamos
     // na criacao da cobranca: external_reference no formato "slug|plano".
     $ref = (string) ($p['external_reference'] ?? '');
-    $partes = explode('|', $ref);
+    $partes = explode(':', $ref, 2);
     $slug  = trim($partes[0] ?? '');
     $plano = trim($partes[1] ?? '');
     $valor = (float) ($p['transaction_amount'] ?? 0);
@@ -165,11 +177,16 @@ foreach ($pagamentos as $p) {
         if ($aplicar) {
             polaris_json_transacao(POLARIS_SECRETS_DIR . '/pagamentos-pendentes-revisao.json',
                 function ($pend) use ($id, $slug, $plano, $valor, $decisao) {
+                    foreach ($pend as $pExistente) {
+                        if ((string) ($pExistente['payment_id'] ?? '') === (string) $id) {
+                            return [null, false];
+                        }
+                    }
                     $pend[] = ['payment_id' => $id, 'slug' => $slug, 'plano' => $plano,
                                'valor' => $valor, 'motivo' => $decisao['motivo'],
                                'achado_por' => 'conciliacao', 'ts' => time()];
-                    return [$pend, null];
-                }, null);
+                    return [$pend, true];
+                }, false);
         }
         continue;
     }
@@ -199,12 +216,26 @@ foreach ($pagamentos as $p) {
         'conciliacao-mercadopago'
     );
     if ($novoSaldo === null) {
+        if (function_exists('polaris_mp_desmarcar_processado')) {
+            polaris_mp_desmarcar_processado($id);
+        }
         conciliar_log("  ERRO   {$id}: a gravacao do saldo falhou. O extrato tem a linha RECUSADO.");
         continue;
     }
 
     if ($plano && strpos($plano, 'saldo:') !== 0 && function_exists('polaris_atualizar_plano_usuario')) {
         polaris_atualizar_plano_usuario($slug, $plano);
+    }
+
+    $valorReservadoFundo = round($valor * FUNDO_INFRA_PERCENTUAL, 2);
+    if (function_exists('polaris_fundo_infra_reservar')) {
+        polaris_fundo_infra_reservar($valorReservadoFundo);
+    } else {
+        polaris_json_transacao(POLARIS_SECRETS_DIR . '/fundo-infra.json', function ($d) use ($valorReservadoFundo) {
+            $d = is_array($d) ? $d : [];
+            $d['disponivel'] = round(($d['disponivel'] ?? 0) + $valorReservadoFundo, 2);
+            return [$d, true];
+        }, false);
     }
 
     $creditados++;

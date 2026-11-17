@@ -134,6 +134,10 @@ h1 .selo-ok { width: 22px; height: 22px; font-size: 13px; }
 .criar form { display: grid; gap: 10px; padding: 0 16px 16px; }
 .criar form .primario { justify-self: start; }
 .busca { display: flex; gap: 8px; padding: 10px; }
+.abas-explorar { display: flex; gap: 4px; width: max-content; max-width: 100%; box-sizing: border-box; margin: 0 0 14px; padding: 4px; border: 1px solid var(--borda); border-radius: 999px; background: var(--vidro); }
+.abas-explorar a { padding: 7px 14px; border-radius: 999px; color: var(--texto2); font-size: 14px; font-weight: 600; text-decoration: none; }
+.abas-explorar a.ativo { background: var(--azul); color: var(--fundo); }
+.mapa-quadro { display: block; width: 100%; height: calc(100vh - 240px); min-height: 440px; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--fundo); }
 .linha-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; }
 .linha-item:hover { background: color-mix(in srgb, var(--tema-acento) 6%, transparent); }
 .linha-item.nova { background: color-mix(in srgb, var(--tema-rosa) 7%, transparent); box-shadow: inset 3px 0 0 var(--rosa); }

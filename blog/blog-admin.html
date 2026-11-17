@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-sp-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Painel do Redator — Stars Polaris Blog & Media Network</title>
+  <link rel="stylesheet" href="design-system/polaris-glass-tokens.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      min-height: 100vh;
+      background: var(--sp-bg-deep, #020612);
+      color: var(--sp-text-primary, #F8FAFC);
+      font-family: 'Space Grotesk', -apple-system, sans-serif;
+    }
+    .top-nav {
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(2, 6, 23, 0.85); backdrop-filter: blur(20px);
+      border-bottom: 1px solid rgba(145, 215, 255, 0.12);
+      padding: 16px 32px; display: flex; align-items: center; justify-content: space-between;
+      gap: 16px; flex-wrap: wrap;
+    }
+    .brand-wrap { display: flex; align-items: center; gap: 14px; text-decoration: none; color: inherit; }
+    .brand-logo { width: 40px; height: 40px; border-radius: 10px; }
+    .brand-title { font-family: 'Orbitron', sans-serif; font-size: 18px; font-weight: 800; color: #38BDF8; }
+    .btn-portal {
+      padding: 10px 18px; border-radius: 12px; font-size: 13.5px; font-weight: 700;
+      text-decoration: none; display: inline-flex; align-items: center; gap: 8px;
+      transition: all 0.25s ease; border: 1px solid transparent; cursor: pointer;
+    }
+    .btn-primary { background: linear-gradient(135deg, #0284C7, #2563EB); color: #FFF; }
+    .btn-primary:hover { filter: brightness(1.15); }
+    .btn-ai { background: linear-gradient(135deg, #8B5CF6, #6366F1); color: #FFF; box-shadow: 0 0 15px rgba(139, 92, 246, 0.3); }
+    .btn-ai:hover { filter: brightness(1.2); }
+    .btn-outline { background: rgba(15, 23, 42, 0.6); color: #CBD5E1; border-color: rgba(148, 163, 184, 0.25); }
+    .btn-outline:hover { background: rgba(30, 41, 59, 0.8); color: #FFF; }
+    .btn-danger { background: rgba(239, 68, 68, 0.15); color: #FCA5A5; border-color: rgba(239, 68, 68, 0.3); }
+    .btn-danger:hover { background: rgba(239, 68, 68, 0.28); color: #FFF; }
+
+    .main-wrap { max-width: 1240px; margin: 0 auto; padding: 36px 24px 80px; }
+
+    .auth-gate {
+      max-width: 480px; margin: 60px auto;
+      background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 24px; padding: 36px; backdrop-filter: blur(20px);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+    }
+    .auth-tabs { display: flex; gap: 8px; margin-bottom: 20px; }
+    .auth-tab {
+      flex: 1; padding: 10px; border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(2, 6, 23, 0.5); color: #94A3B8; font-weight: 700; cursor: pointer; font-size: 13px;
+    }
+    .auth-tab.active { background: rgba(56, 189, 248, 0.18); border-color: #38BDF8; color: #38BDF8; }
+    .auth-erro {
+      display: none; margin-bottom: 16px; padding: 12px; border-radius: 10px;
+      background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.35);
+      color: #FCA5A5; font-size: 13px;
+    }
+
+    .ai-assist-box {
+      background: linear-gradient(135deg, rgba(30, 27, 75, 0.7), rgba(15, 23, 42, 0.8));
+      border: 1px solid rgba(167, 139, 250, 0.35); border-radius: 20px;
+      padding: 24px 28px; margin-bottom: 32px; display: flex; align-items: center; justify-content: space-between;
+      gap: 20px; flex-wrap: wrap; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+    }
+    .ai-assist-title { font-family: 'Orbitron', sans-serif; font-size: 16px; font-weight: 800; color: #C4B5FD; margin-bottom: 6px; }
+    .ai-assist-sub { font-size: 13px; color: #94A3B8; }
+    .ai-btns { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+    .editor-layout {
+      display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 32px;
+    }
+    .glass-card {
+      background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(145, 215, 255, 0.15);
+      border-radius: 20px; padding: 32px; backdrop-filter: blur(20px);
+    }
+    .card-heading { font-family: 'Orbitron', sans-serif; font-size: 18px; font-weight: 700; color: #38BDF8; margin-bottom: 20px; }
+    
+    .form-group { margin-bottom: 18px; }
+    .form-group label { display: block; font-size: 13px; font-weight: 700; color: #CBD5E1; margin-bottom: 6px; }
+    .form-control {
+      width: 100%; padding: 12px 14px; border-radius: 10px;
+      background: rgba(2, 6, 23, 0.8); border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #FFF; font-size: 14px; font-family: inherit; outline: none;
+    }
+    .form-control:focus { border-color: #38BDF8; box-shadow: 0 0 12px rgba(56, 189, 248, 0.25); }
+
+    .articles-table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    .articles-table th { text-align: left; padding: 10px 12px; font-size: 12px; color: #94A3B8; border-bottom: 1px solid rgba(148, 163, 184, 0.2); }
+    .articles-table td { padding: 14px 12px; font-size: 13px; border-bottom: 1px solid rgba(148, 163, 184, 0.1); color: #E2E8F0; }
+    .status-badge {
+      padding: 3px 8px; border-radius: 8px; font-size: 11px; font-weight: 700;
+      background: rgba(34, 197, 94, 0.15); color: #4ADE80; border: 1px solid rgba(34, 197, 94, 0.3);
+    }
+    .status-badge.rascunho {
+      background: rgba(250, 204, 21, 0.15); color: #FACC15; border-color: rgba(250, 204, 21, 0.3);
+    }
+    .action-icon-btn {
+      background: transparent; border: none; color: #38BDF8; cursor: pointer; font-size: 14px; padding: 4px;
+    }
+    .action-icon-btn:hover { color: #FFF; }
+
+    /* MODAL DE DERIVAÇÃO */
+    .deriv-box {
+      margin-top: 24px; padding: 18px; border-radius: 12px;
+      background: rgba(2, 6, 23, 0.8); border: 1px solid rgba(56, 189, 248, 0.3);
+      display: none;
+    }
+    .deriv-title { font-family: 'Orbitron', sans-serif; font-size: 14px; color: #38BDF8; margin-bottom: 12px; }
+    .deriv-item { margin-bottom: 14px; font-size: 13px; color: #CBD5E1; }
+    .deriv-item strong { color: #FFF; display: block; margin-bottom: 4px; }
+
+    @media (max-width: 900px) {
+      .editor-layout { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top-nav">
+    <a href="./" class="brand-wrap">
+      <img src="mascote/urso-real-principal-v1.png" alt="Stars Polaris" class="brand-logo" />
+      <div>
+        <div class="brand-title">STARS POLARIS</div>
+        <div style="font-size: 11px; color: #94A3B8;">Painel Editorial & Inteligência 6.0</div>
+      </div>
+    </a>
+    <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+      <span id="adminUserBadge" style="display: none; font-size: 12.5px; color: #38BDF8; font-weight: 700;"></span>
+      <a href="./" class="btn-portal btn-outline">👁️ Ver Portal Público</a>
+      <button id="btnSair" class="btn-portal btn-danger" style="display: none;" onclick="sairAdmin()">Sair</button>
+    </div>
+  </header>
+
+  <main class="main-wrap">
+    <!-- TELA DE AUTENTICAÇÃO (exigirMaster) -->
+    <section id="authGate" class="auth-gate" style="display: none;">
+      <h2 class="card-heading" style="margin-bottom: 8px;">Acesso Restrito à Redação</h2>
+      <p style="font-size: 13.5px; color: #94A3B8; margin-bottom: 20px;">
+        Publicar, editar, excluir e visualizar rascunhos exige autenticação da administração da plataforma.
+      </p>
+      <div id="authErro" class="auth-erro"></div>
+
+      <div class="auth-tabs">
+        <button type="button" id="tabToken" class="auth-tab active" onclick="trocarAbaAuth('token')">Token Admin</button>
+        <button type="button" id="tabEmail" class="auth-tab" onclick="trocarAbaAuth('email')">E-mail & Senha</button>
+      </div>
+
+      <form id="formAuthToken" onsubmit="entrarComToken(event)">
+        <div class="form-group">
+          <label>Token Administrativo (`POLARIS_ADMIN_TOKEN` ou Sessão Master)</label>
+          <input type="password" id="inputAdminToken" class="form-control" placeholder="Cole seu token administrativo..." required autocomplete="off" />
+        </div>
+        <button type="submit" class="btn-portal btn-primary" style="width: 100%; justify-content: center;">Entrar no Painel 🔐</button>
+      </form>
+
+      <form id="formAuthEmail" onsubmit="entrarComEmail(event)" style="display: none;">
+        <div class="form-group">
+          <label>E-mail do Administrador</label>
+          <input type="email" id="inputAdminEmail" class="form-control" placeholder="admin@starspolaris.com" required />
+        </div>
+        <div class="form-group">
+          <label>Senha</label>
+          <input type="password" id="inputAdminSenha" class="form-control" placeholder="Sua senha..." required />
+        </div>
+        <button type="submit" class="btn-portal btn-primary" style="width: 100%; justify-content: center;">Autenticar 🔐</button>
+      </form>
+    </section>
+
+    <!-- ÁREA EDITORIAL PROTEGIDA -->
+    <div id="adminWorkspace" style="display: none;">
+      <!-- CAIXA DE ASSISTÊNCIA DE IA EDITORIAL -->
+      <section class="ai-assist-box">
+        <div>
+          <div class="ai-assist-title">🤖 Assistência Editorial Autônoma (Growth Engine)</div>
+          <div class="ai-assist-sub">Utilize os modelos de apoio para estruturar pautas, rascunhos de matérias e metadados SEO.</div>
+        </div>
+        <div class="ai-btns">
+          <button type="button" class="btn-portal btn-ai" onclick="gerarPautaIA()">⚡ Sugerir Pauta</button>
+          <button type="button" class="btn-portal btn-ai" onclick="elaborarArtigoIA()">✍️ Rascunho Base</button>
+          <button type="button" class="btn-portal btn-ai" onclick="otimizarSEO()">🎯 Otimizar SEO</button>
+        </div>
+      </section>
+
+      <div class="editor-layout">
+        <!-- FORMULÁRIO DE REDAÇÃO / EDIÇÃO -->
+        <section class="glass-card">
+          <h2 class="card-heading" id="formHeader">Novo Artigo Editorial</h2>
+
+          <form id="artigoForm" onsubmit="salvarArtigo(event)">
+            <input type="hidden" id="editPostId" value="" />
+
+            <div class="form-group">
+              <label>Título Principal do Artigo</label>
+              <input type="text" id="titulo" class="form-control" placeholder="Ex.: A Nova Arquitetura de IA do Stars Polaris" required />
+            </div>
+
+            <div class="form-group">
+              <label>Subtítulo / Linha Fina</label>
+              <input type="text" id="subtitulo" class="form-control" placeholder="Contextualização editorial em uma ou duas frases" />
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+              <div class="form-group">
+                <label>Categoria Editorial</label>
+                <select id="categoria" class="form-control">
+                  <option value="Tecnologia & IA">Tecnologia & IA</option>
+                  <option value="Negócios & Finanças">Negócios & Finanças</option>
+                  <option value="Mídia & Criação">Mídia & Criação</option>
+                  <option value="Comunidade">Comunidade Stars</option>
+                  <option value="Bastidores">Bastidores</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Tempo de Leitura Estimado (min)</label>
+                <input type="number" id="tempoLeituraMin" class="form-control" value="5" min="1" max="60" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>Imagem de Capa (caminho /... ou URL https://...)</label>
+              <input type="text" id="imagemCapa" class="form-control" placeholder="/mascote/urso-real-principal-v1.png" />
+            </div>
+
+            <div class="form-group">
+              <label>Resumo Executivo (Meta Descrição SEO)</label>
+              <textarea id="resumo" class="form-control" style="height: 70px;" placeholder="Resumo em 2 a 3 linhas para busca e redes sociais..." required></textarea>
+            </div>
+
+            <div class="form-group">
+              <label>Conteúdo Completo (HTML Formatado — sanitizado no servidor)</label>
+              <textarea id="conteudoHtml" class="form-control" style="height: 220px; font-family: monospace; font-size: 13px;" placeholder="<p>Escreva os parágrafos do artigo aqui...</p>" required></textarea>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+              <div class="form-group">
+                <label>Tags (separadas por vírgula)</label>
+                <input type="text" id="tags" class="form-control" placeholder="IA, Soberania, Finanças, 6.0" />
+              </div>
+              <div class="form-group">
+                <label>Status de Publicação</label>
+                <select id="status" class="form-control">
+                  <option value="publicado">Publicado Imediatamente</option>
+                  <option value="rascunho">Salvar como Rascunho</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group" style="display: flex; align-items: center; gap: 10px;">
+              <input type="checkbox" id="destaque" style="width: 18px; height: 18px; cursor: pointer;" />
+              <label for="destaque" style="margin: 0; cursor: pointer;">Definir como Matéria em Destaque no Portal (Hero Banner)</label>
+            </div>
+
+            <div style="display: flex; gap: 12px; margin-top: 24px;">
+              <button type="submit" class="btn-portal btn-primary" id="btnSalvar">Publicar Artigo 🚀</button>
+              <button type="button" class="btn-portal btn-outline" onclick="limparFormulario()">Limpar / Novo</button>
+            </div>
+          </form>
+
+          <!-- CAIXA DE DERIVAÇÃO DE CONTEÚDO -->
+          <div id="derivBox" class="deriv-box">
+            <div class="deriv-title">🔄 Derivações Multimídia Geradas</div>
+            <div class="deriv-item" id="derivCommunity"></div>
+            <div class="deriv-item" id="derivVideo"></div>
+            <div class="deriv-item" id="derivCarousel"></div>
+            <div class="deriv-item" id="derivNewsletter"></div>
+          </div>
+        </section>
+
+        <!-- LISTA DE ARTIGOS EXISTENTES -->
+        <section class="glass-card">
+          <h2 class="card-heading">Acervo de Matérias</h2>
+          <div style="overflow-x: auto;">
+            <table class="articles-table">
+              <thead>
+                <tr>
+                  <th>Título</th>
+                  <th>Categoria</th>
+                  <th>Status</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="tabelaPostsCorpo">
+                <!-- Preenchido via JS -->
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const TOKEN_KEY = 'sp_blog_admin_token';
+    let BLOG_ADMIN_API = '../api/polaris.php';
+    let postsList = [];
+
+    async function blogAdminApi(acao, corpo = {}, tokenOverride = null) {
+      const t = tokenOverride !== null ? tokenOverride : getToken();
+      const headers = { 'Content-Type': 'application/json' };
+      if (t) headers['X-Polaris-Token'] = t;
+      const payload = JSON.stringify({ acao, ...corpo });
+      const enviar = async (url) => {
+        const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
+        try {
+          return await fetch(url, { method: 'POST', headers, body: payload, signal: ctrl ? ctrl.signal : undefined });
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      };
+      let resp = await enviar(BLOG_ADMIN_API);
+      if (resp.status === 404 && BLOG_ADMIN_API === '../api/polaris.php') {
+        const respAlt = await enviar('../polaris.php');
+        if (respAlt.status !== 404) { BLOG_ADMIN_API = '../polaris.php'; resp = respAlt; }
+      }
+      const dados = await resp.json().catch(() => ({}));
+      return { resp, dados };
+    }
+
+    function esc(v) {
+      return String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function getToken() {
+      return sessionStorage.getItem(TOKEN_KEY) || '';
+    }
+
+    function setToken(t) {
+      if (t) sessionStorage.setItem(TOKEN_KEY, t);
+      else sessionStorage.removeItem(TOKEN_KEY);
+    }
+
+    function authHeaders(extra = {}) {
+      const t = getToken();
+      return t ? { ...extra, Authorization: `Bearer ${t}` } : { ...extra };
+    }
+
+    function mostrarGate(msgErro = '') {
+      document.getElementById('adminWorkspace').style.display = 'none';
+      document.getElementById('btnSair').style.display = 'none';
+      document.getElementById('adminUserBadge').style.display = 'none';
+      document.getElementById('authGate').style.display = 'block';
+      const errEl = document.getElementById('authErro');
+      if (msgErro) {
+        errEl.textContent = msgErro;
+        errEl.style.display = 'block';
+      } else {
+        errEl.style.display = 'none';
+      }
+    }
+
+    function mostrarWorkspace(nomeAdmin) {
+      document.getElementById('authGate').style.display = 'none';
+      document.getElementById('adminWorkspace').style.display = 'block';
+      document.getElementById('btnSair').style.display = 'inline-flex';
+      const badge = document.getElementById('adminUserBadge');
+      badge.textContent = `Conectado: ${nomeAdmin || 'Administrador'}`;
+      badge.style.display = 'inline-block';
+    }
+
+    function trocarAbaAuth(aba) {
+      document.getElementById('tabToken').classList.toggle('active', aba === 'token');
+      document.getElementById('tabEmail').classList.toggle('active', aba === 'email');
+      document.getElementById('formAuthToken').style.display = aba === 'token' ? 'block' : 'none';
+      document.getElementById('formAuthEmail').style.display = aba === 'email' ? 'block' : 'none';
+    }
+
+    async function verificarSessaoEIniciar() {
+      const t = getToken();
+      if (!t) {
+        mostrarGate();
+        return;
+      }
+      try {
+        const { resp, dados: data } = await blogAdminApi('usuarios', {}, t);
+        if (!resp.ok || data.error || !(data.admin || data.master)) {
+          setToken('');
+          mostrarGate(data.erro || data.error || 'Sessão expirada ou sem permissão de administrador da plataforma.');
+          return;
+        }
+        mostrarWorkspace(data.meu_nome || 'Administrador');
+        await carregarListaAdmin();
+      } catch (e) {
+        mostrarGate(e && e.name === 'AbortError' ? 'Tempo limite ao conectar com o servidor.' : 'Falha de conexão com o servidor do blog.');
+      }
+    }
+
+    async function entrarComToken(ev) {
+      ev.preventDefault();
+      const token = document.getElementById('inputAdminToken').value.trim();
+      if (!token) return;
+      setToken(token);
+      await verificarSessaoEIniciar();
+    }
+
+    async function entrarComEmail(ev) {
+      ev.preventDefault();
+      const email = document.getElementById('inputAdminEmail').value.trim();
+      const senha = document.getElementById('inputAdminSenha').value;
+      try {
+        const { resp, dados: data } = await blogAdminApi('login_por_email', { email, senha }, '');
+        if (!resp.ok || !data.ok || !data.token) {
+          mostrarGate(data.erro || data.error || 'Falha na autenticação.');
+          return;
+        }
+        setToken(data.token);
+        await verificarSessaoEIniciar();
+      } catch (e) {
+        mostrarGate('Erro de rede ao autenticar: ' + e.message);
+      }
+    }
+
+    function sairAdmin() {
+      setToken('');
+      postsList = [];
+      document.getElementById('inputAdminToken').value = '';
+      mostrarGate();
+    }
+
+    async function carregarListaAdmin() {
+      try {
+        const { resp, dados } = await blogAdminApi('listar_posts_blog_admin');
+        if (resp.status === 401 || resp.status === 403) {
+          setToken('');
+          mostrarGate('Sessão inválida. Entre novamente.');
+          return;
+        }
+        const listaBruta = Array.isArray(dados.posts) ? dados.posts : (Array.isArray(dados) ? dados : []);
+        postsList = listaBruta.map(p => ({
+          ...p,
+          id: p.id || p.slug,
+          categoria: p.categoria || 'Tecnologia & IA',
+          status: p.status || (p.publicado ? 'publicado' : 'rascunho'),
+          conteudoHtml: p.conteudoHtml || p.conteudo || ''
+        }));
+        renderizarTabela();
+      } catch (e) {
+        console.error('Erro ao carregar acervo:', e);
+      }
+    }
+
+    function renderizarTabela() {
+      const tbody = document.getElementById('tabelaPostsCorpo');
+      if (postsList.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; color: #94A3B8;">Nenhum artigo cadastrado.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = postsList.map(p => `
+        <tr>
+          <td>
+            <div style="font-weight: 700; color: #FFF; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${esc(p.titulo)}</div>
+            <div style="font-size: 11px; color: #94A3B8;">/blog/${esc(p.slug)}</div>
+          </td>
+          <td><span style="font-size: 11.5px; color: #38BDF8;">${esc(p.categoria)}</span></td>
+          <td><span class="status-badge ${p.status === 'rascunho' ? 'rascunho' : ''}">${esc(p.status)}</span></td>
+          <td>
+            <button class="action-icon-btn" data-id="${esc(p.id)}" onclick="editarArtigo(this.dataset.id)" title="Editar">✏️</button>
+            <button class="action-icon-btn" data-slug="${esc(p.slug)}" onclick="derivarArtigo(this.dataset.slug)" title="Gerar Derivações (Vídeo/Community)">🔄</button>
+            <button class="action-icon-btn" data-id="${esc(p.id)}" onclick="excluirArtigo(this.dataset.id)" title="Excluir" style="color: #F87171;">🗑️</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function limparFormulario() {
+      document.getElementById('editPostId').value = '';
+      document.getElementById('titulo').value = '';
+      document.getElementById('subtitulo').value = '';
+      document.getElementById('imagemCapa').value = '';
+      document.getElementById('resumo').value = '';
+      document.getElementById('conteudoHtml').value = '';
+      document.getElementById('tags').value = '';
+      document.getElementById('destaque').checked = false;
+      document.getElementById('status').value = 'publicado';
+      document.getElementById('formHeader').textContent = 'Novo Artigo Editorial';
+      document.getElementById('btnSalvar').textContent = 'Publicar Artigo 🚀';
+      document.getElementById('derivBox').style.display = 'none';
+    }
+
+    function editarArtigo(id) {
+      const p = postsList.find(x => x.id === id);
+      if (!p) return;
+      document.getElementById('editPostId').value = p.id;
+      document.getElementById('titulo').value = p.titulo || '';
+      document.getElementById('subtitulo').value = p.subtitulo || '';
+      document.getElementById('categoria').value = p.categoria || 'Tecnologia & IA';
+      document.getElementById('tempoLeituraMin').value = p.tempoLeituraMin || 5;
+      document.getElementById('imagemCapa').value = p.imagemCapa || '';
+      document.getElementById('resumo').value = p.resumo || '';
+      document.getElementById('conteudoHtml').value = p.conteudoHtml || '';
+      document.getElementById('tags').value = (p.tags || []).join(', ');
+      document.getElementById('destaque').checked = Boolean(p.destaque);
+      document.getElementById('status').value = p.status || 'publicado';
+      document.getElementById('formHeader').textContent = 'Editar Artigo';
+      document.getElementById('btnSalvar').textContent = 'Salvar Alterações 💾';
+      window.scrollTo({ top: 150, behavior: 'smooth' });
+    }
+
+    async function salvarArtigo(ev) {
+      ev.preventDefault();
+      const id = document.getElementById('editPostId').value;
+      const capa = document.getElementById('imagemCapa').value.trim();
+      const payload = {
+        titulo: document.getElementById('titulo').value,
+        subtitulo: document.getElementById('subtitulo').value,
+        categoria: document.getElementById('categoria').value,
+        tempoLeituraMin: Number(document.getElementById('tempoLeituraMin').value) || 5,
+        ...(capa ? { imagemCapa: capa } : {}),
+        resumo: document.getElementById('resumo').value,
+        conteudoHtml: document.getElementById('conteudoHtml').value,
+        tags: document.getElementById('tags').value.split(',').map(t => t.trim()).filter(Boolean),
+        destaque: document.getElementById('destaque').checked,
+        status: document.getElementById('status').value
+      };
+
+      try {
+        const postExistente = id ? postsList.find(x => (x.id || x.slug) === id) : null;
+        const acao = id ? 'editar_post_blog' : 'publicar_post_blog';
+        const corpo = id ? { id, slug: postExistente ? postExistente.slug : id, ...payload } : payload;
+        const { resp, dados: res } = await blogAdminApi(acao, corpo);
+        if (resp.status === 401 || resp.status === 403) {
+          setToken('');
+          mostrarGate(res.erro || res.error || 'Sessão expirada.');
+          return;
+        }
+        if (!resp.ok || res.ok === false || res.erro) throw new Error(res.erro || res.error || 'Falha ao salvar');
+
+        alert(id ? 'Artigo atualizado com sucesso!' : 'Artigo publicado com sucesso no Stars Polaris Blog!');
+        limparFormulario();
+        carregarListaAdmin();
+      } catch (err) {
+        alert('Erro ao salvar artigo: ' + err.message);
+      }
+    }
+
+    async function excluirArtigo(id) {
+      if (!confirm('Deseja realmente remover esta matéria do portal?')) return;
+      try {
+        const postExistente = postsList.find(x => (x.id || x.slug) === id);
+        const { resp, dados: res } = await blogAdminApi('excluir_post_blog', { id, slug: postExistente ? postExistente.slug : id });
+        if (resp.status === 401 || resp.status === 403) {
+          setToken('');
+          mostrarGate(res.erro || res.error || 'Sessão expirada.');
+          return;
+        }
+        if (resp.ok && res.ok) {
+          carregarListaAdmin();
+        } else {
+          alert('Erro ao excluir: ' + (res.erro || res.error || 'Falha desconhecida'));
+        }
+      } catch (err) {
+        alert('Erro ao excluir: ' + err.message);
+      }
+    }
+
+    async function derivarArtigo(slug) {
+      const p = postsList.find(x => x.slug === slug || x.id === slug);
+      if (!p) {
+        alert('Artigo não encontrado para gerar prévia.');
+        return;
+      }
+      const titulo = String(p.titulo || '');
+      const resumo = String(p.resumo || '');
+      const d = {
+        postCommunity: { conteudo: `🌟 ${titulo}\n\n${resumo}\n\nLeia na íntegra em /blog/?post=${encodeURIComponent(p.slug)}` },
+        roteiroVideoCurto: {
+          cenas: [
+            { segundo: '0-5s', acao: `Gancho: "${titulo}"` },
+            { segundo: '5-20s', acao: resumo || 'Resumo executivo dos pontos principais do artigo.' },
+            { segundo: '20-30s', acao: 'CTA: Acesse o Blog Stars Polaris para a matéria completa.' }
+          ]
+        },
+        carrosselSocial: {
+          slides: [
+            { slide: 1, tipo: 'Capa', texto: titulo },
+            { slide: 2, tipo: 'Insight', texto: resumo || 'Principais takeaways da pauta.' },
+            { slide: 3, tipo: 'CTA', texto: 'Leia o artigo completo no portal Stars Polaris.' }
+          ]
+        },
+        newsletterExecutiva: {
+          assunto: `[Stars Polaris Blog] ${titulo}`,
+          corpo: `${resumo}\n\nLink direto: /blog/?post=${encodeURIComponent(p.slug)}`
+        }
+      };
+      const box = document.getElementById('derivBox');
+      box.style.display = 'block';
+
+      document.getElementById('derivCommunity').innerHTML = `
+          <strong>📢 Post Formatado para a Stars Polaris Community:</strong>
+          <div style="background: rgba(15,23,42,0.6); padding: 10px; border-radius: 8px; margin-top: 4px; white-space: pre-wrap;">${esc(d.postCommunity?.conteudo)}</div>
+        `;
+
+      document.getElementById('derivVideo').innerHTML = `
+          <strong>🎬 Roteiro de Vídeo Curto (Visual Studio 3D / Reels):</strong>
+          <div style="background: rgba(15,23,42,0.6); padding: 10px; border-radius: 8px; margin-top: 4px;">
+            ${(d.roteiroVideoCurto?.cenas || []).map(c => `<div>• <b>${esc(c.segundo)}</b>: ${esc(c.acao)}</div>`).join('')}
+          </div>
+        `;
+
+      document.getElementById('derivCarousel').innerHTML = `
+          <strong>📱 Estrutura de Carrossel Social:</strong>
+          <div style="background: rgba(15,23,42,0.6); padding: 10px; border-radius: 8px; margin-top: 4px;">
+            ${(d.carrosselSocial?.slides || []).map(s => `<div>Slide ${esc(s.slide)} (${esc(s.tipo)}): ${esc(s.texto)}</div>`).join('')}
+          </div>
+        `;
+
+      document.getElementById('derivNewsletter').innerHTML = `
+          <strong>✉️ Prévia de Newsletter Executiva:</strong>
+          <div style="background: rgba(15,23,42,0.6); padding: 10px; border-radius: 8px; margin-top: 4px; white-space: pre-wrap;"><b>Assunto:</b> ${esc(d.newsletterExecutiva?.assunto)}\n\n${esc(d.newsletterExecutiva?.corpo)}</div>
+        `;
+
+      box.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    // AÇÕES DE APOIO EDITORIAL
+    function gerarPautaIA() {
+      const pautasSugeridas = [
+        {
+          titulo: 'Como Reduzir Custos com a Unificação de Plataformas SaaS em 2026',
+          categoria: 'Negócios & Finanças',
+          sub: 'O impacto econômico direto da substituição de múltiplas licenças dispersas por um ecossistema holístico soberano.',
+          resumo: 'Estudo prático demonstrando como lideranças empresariais reduzem despesas operacionais integrando produção multimídia e finanças em uma só arquitetura.'
+        },
+        {
+          titulo: 'Produção de Vídeos em 60 FPS com Three.js e IA Neural no Stars Polaris Studio',
+          categoria: 'Tecnologia & IA',
+          sub: 'Bastidores da engenharia de renderização em tempo real e síntese vocal Gemini.',
+          resumo: 'Análise aprofundada da pipeline técnica que transforma roteiros em animações 3D sem depender de softwares proprietários de edição externa.'
+        }
+      ];
+
+      const p = pautasSugeridas[Math.floor(Math.random() * pautasSugeridas.length)];
+      document.getElementById('titulo').value = p.titulo;
+      document.getElementById('subtitulo').value = p.sub;
+      document.getElementById('categoria').value = p.categoria;
+      document.getElementById('resumo').value = p.resumo;
+    }
+
+    function elaborarArtigoIA() {
+      document.getElementById('conteudoHtml').value = `
+        <p class="lead">A evolução contínua da governança de dados exige que organizações adotem ferramentas centralizadas e tecnicamente auditáveis.</p>
+        
+        <h2>1. Contextualização e Desafios Atuais</h2>
+        <p>No cenário corporativo moderno, a dispersão de informações entre ferramentas fragmentadas compromete a velocidade de decisão e a rastreabilidade financeira.</p>
+
+        <h2>2. A Solução Implementada</h2>
+        <p>Ao conectar a orquestração do Autonomous Growth Engine ao rigor contábil de partida dobrada e ao Estúdio 3D, o Stars Polaris oferece às empresas um ambiente coeso, seguro e altamente eficiente.</p>
+
+        <blockquote>"A excelência operacional nasce da integração perfeita entre inteligência de mercado, velocidade criativa e controle financeiro."</blockquote>
+
+        <h2>3. Conclusão e Aplicação Prática</h2>
+        <p>Com recursos imediatamente acessíveis através da Polaris Home e do novo portal editorial, os gestores contam com autonomia completa para acelerar seus negócios.</p>
+      `.trim();
+    }
+
+    function otimizarSEO() {
+      const tit = document.getElementById('titulo').value;
+      if (!tit) {
+        alert('Preencha o título antes de otimizar o SEO.');
+        return;
+      }
+      document.getElementById('tags').value = 'Stars Polaris, Tecnologia, IA, Gestão, Inovação, 2026';
+      document.getElementById('resumo').value = `Confira a análise aprofundada sobre ${tit}. Saiba como a soberania tecnológica e a automação orientada a agentes transformam os negócios em 2026.`;
+    }
+
+    // Inicialização
+    verificarSessaoEIniciar();
+  </script>
+</body>
+</html>

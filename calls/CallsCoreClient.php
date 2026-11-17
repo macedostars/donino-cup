@@ -44,6 +44,15 @@ class CallsCoreClient
             ];
         }
 
+        if (!empty($user['crianca'])) {
+            $this->logger->log($user['slug'], 'chamada_acesso_negado', 'Conta infantil bloqueada para Chamadas');
+            return [
+                'ok' => false,
+                'erro' => 'Chamadas não estão disponíveis para contas infantis.',
+                'status_code' => 403
+            ];
+        }
+
         // Checa se o usuário é admin ou tem permissão calls.access / área chamadas
         $hasPermission = !empty($user['admin']) || $this->rbacService->hasPermission($user, 'calls.access');
 
@@ -61,7 +70,32 @@ class CallsCoreClient
             'slug' => $user['slug'],
             'nome' => $user['nome'] ?? $user['slug'],
             'admin' => !empty($user['admin']),
+            'bloqueados' => self::blockedSlugsFor((string)$user['slug']),
             'status_code' => 200
         ];
+    }
+
+    /**
+     * @return string[]
+     */
+    public static function blockedSlugsFor(string $slug): array
+    {
+        if ($slug === '' || !function_exists('polaris_get_db')) {
+            return [];
+        }
+        try {
+            $pdo = polaris_get_db();
+            if (!$pdo) {
+                return [];
+            }
+            $st = $pdo->prepare(
+                "SELECT CASE WHEN bloqueador_slug = :s THEN bloqueado_slug ELSE bloqueador_slug END AS outro
+                 FROM bloqueios WHERE bloqueador_slug = :s OR bloqueado_slug = :s"
+            );
+            $st->execute(['s' => $slug]);
+            return array_values(array_unique(array_filter(array_map('strval', $st->fetchAll(\PDO::FETCH_COLUMN) ?: []))));
+        } catch (\Throwable $e) {
+            return [];
+        }
     }
 }

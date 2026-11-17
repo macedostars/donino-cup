@@ -40,14 +40,47 @@
   var tAviso; function aviso(t, erro) { var a = document.querySelector('.aviso') || document.body.appendChild(el('div', { class: 'aviso', role: 'status' })); a.textContent = t; a.classList.toggle('erro', !!erro); a.classList.add('on'); clearTimeout(tAviso); tAviso = setTimeout(function () { a.classList.remove('on'); }, 3800); }
   function arquivoParaDataUri(f) { return new Promise(function (ok, falha) { var r = new FileReader(); r.onload = function () { ok(r.result); }; r.onerror = falha; r.readAsDataURL(f); }); }
 
+  function requisicaoApi(url, payload, timeoutMs) {
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, timeoutMs) : null;
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Polaris-Token': token() },
+      body: payload,
+      signal: ctrl ? ctrl.signal : undefined
+    }).then(function (r) {
+      if (timer) clearTimeout(timer);
+      return r;
+    }, function (err) {
+      if (timer) clearTimeout(timer);
+      throw err;
+    });
+  }
+
   function api(acao, corpo) {
-    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Polaris-Token': token() }, body: JSON.stringify(Object.assign({ acao: acao }, corpo || {})) })
-      .then(function (r) { return r.json().catch(function () { return { ok: false, erro: 'Resposta inválida do servidor.' }; }).then(function (d) { d.__http = r.status; return d; }); })
-      .then(function (d) {
-        if (d.__http === 401 && acao !== 'login_por_email') { telaEntrar(); throw new Error('sem sessão'); }
-        if (d.ok === false || d.error) { var m = d.erro || d.error || 'Não consegui concluir agora.'; var e = new Error(m); e.dados = d; throw e; }
-        return d;
-      });
+    var payload = JSON.stringify(Object.assign({ acao: acao }, corpo || {}));
+    return requisicaoApi(API, payload, 15000).then(function (r) {
+      if (r.status === 404 && API === '../api/polaris.php') {
+        return requisicaoApi('../polaris.php', payload, 15000).then(function (r2) {
+          if (r2.status !== 404) API = '../polaris.php';
+          return r2;
+        });
+      }
+      return r;
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, erro: 'Resposta inválida do servidor.' }; }).then(function (d) { d.__http = r.status; return d; });
+    }).then(function (d) {
+      if (d.__http === 401 && acao !== 'login_por_email') { telaEntrar(); throw new Error('sem sessão'); }
+      if (d.ok === false || d.error) { var m = d.erro || d.error || 'Não consegui concluir agora.'; var e = new Error(m); e.dados = d; throw e; }
+      return d;
+    }).catch(function (err) {
+      if (err && err.name === 'AbortError') {
+        var e = new Error('A requisição demorou demais. Tente novamente.');
+        e.dados = { ok: false, codigo: 'timeout' };
+        throw e;
+      }
+      throw err;
+    });
   }
   function falhou(e) { if (e && e.message !== 'sem sessão') aviso(e.message || 'Não consegui concluir agora.', true); }
 
@@ -72,6 +105,7 @@
   /* ---------- estrutura ---------- */
   var NAV = [['#/', 'Início', 'casa'], ['#/explorar', 'Explorar', 'lupa'], ['#/grupos', 'Grupos', 'grupo'], ['#/paginas', 'Páginas', 'loja'], ['#/eventos', 'Eventos', 'agenda'], ['#/notificacoes', 'Avisos', 'sino']];
   var ICONES = {
+    pin: 'M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z',
     casa: 'M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', lupa: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm9 16-4.3-4.3',
     grupo: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 3-5 6-5s6 2 6 5M14 15c3 0 8 1 8 5', loja: 'M4 9h16l-1-5H5zm1 0v11h14V9M9 20v-6h6v6',
     agenda: 'M5 5h14v15H5zM5 10h14M9 3v4M15 3v4', sino: 'M6 9a6 6 0 1 1 12 0c0 6 3 8 3 8H3s3-2 3-8m4 11a2 2 0 0 0 4 0', escudo: 'M12 3 20 6v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z'
@@ -81,7 +115,7 @@
   function moldura(conteudo, lateral) {
     app.textContent = '';
     var rota = location.hash || '#/';
-    var links = NAV.concat(estado.admin ? [['#/moderacao', 'Moderação', 'escudo']] : []).map(function (n) {
+    var links = NAV.concat([['#/prova', 'Meu local', 'pin']]).concat(estado.admin ? [['#/moderacao', 'Moderação', 'escudo'], ['#/revisao-prova', 'Revisar local', 'pin']] : []).map(function (n) {
       var ativo = (n[0] === '#/' ? rota === '#/' || rota === '' : rota.indexOf(n[0]) === 0);
       var a = el('a', { href: n[0], class: ativo ? 'ativo' : '', 'aria-current': ativo ? 'page' : null }, [icone(n[2]), el('span', { text: n[1] })]);
       if (n[2] === 'sino' && estado.naoLidas) a.appendChild(el('b', { class: 'contagem', text: String(Math.min(99, estado.naoLidas)) }));
@@ -248,10 +282,20 @@
     return el('div', { class: 'linha-item' }, [el('span', { class: 'avatar grupo', 'aria-hidden': 'true', text: iniciais(g.nome) }), el('div', { class: 'quem' }, [el('a', { href: '#/grupo/' + g.slug, class: 'nome', text: g.nome }), el('span', { class: 'meta', text: (g.tema || 'Comunidade') + ' · ' + g.membros + ' ' + pluraliza(g.membros, 'membro', 'membros') + ' · ' + (g.privacidade === 'privado' ? 'privado' : 'público') })]), b]);
   }
 
+  /* Abas da Explorar: a busca por pessoas e páginas e o mapa do mundo (protótipo do globo, em mapa/). */
+  function abasExplorar(atual) {
+    function aba(id, rotulo, href) { return el('a', { href: href, class: atual === id ? 'ativo' : '', 'aria-current': atual === id ? 'page' : null, text: rotulo }); }
+    return el('nav', { class: 'abas-explorar', 'aria-label': 'Modo de exploração' }, [aba('pessoas', 'Pessoas e páginas', '#/explorar'), aba('mapa', 'Mapa', '#/explorar/mapa')]);
+  }
+  /* O mapa só é carregado quando a aba abre. Dentro da Community o GPS fica de fora (?comunidade=1). */
+  function telaMapa() {
+    var quadro = el('iframe', { src: 'mapa/index.html?comunidade=1', title: 'Mapa do mundo: países, capitais e municípios do Brasil', class: 'mapa-quadro' });
+    moldura(el('div', null, [el('h1', { class: 'titulo', text: 'Explorar' }), abasExplorar('mapa'), quadro, el('p', { class: 'fraco', text: 'Toque num ponto para abrir o lugar.' })]));
+  }
   function telaExplorar(q) {
     var campo = el('input', { type: 'search', id: 'ex-q', value: q || '', placeholder: 'O que você procura?', 'aria-label': 'Buscar' });
     var res = el('div', { class: 'resultados' });
-    var cont = el('div', null, [el('h1', { class: 'titulo', text: 'Explorar' }), el('form', { class: 'busca vidro', role: 'search', onsubmit: function (ev) { ev.preventDefault(); buscar(); } }, [campo, el('button', { class: 'primario', type: 'submit', text: 'Buscar' })]), res]);
+    var cont = el('div', null, [el('h1', { class: 'titulo', text: 'Explorar' }), abasExplorar('pessoas'), el('form', { class: 'busca vidro', role: 'search', onsubmit: function (ev) { ev.preventDefault(); buscar(); } }, [campo, el('button', { class: 'primario', type: 'submit', text: 'Buscar' })]), res]);
     function secao(t, itens, f) { if (!itens || !itens.length) return; res.appendChild(el('h2', { text: t })); itens.forEach(function (x) { res.appendChild(f(x)); }); }
     function buscar() {
       if (campo.value.trim().length < 2) return; res.textContent = 'Buscando…';
@@ -354,19 +398,166 @@
         el('button', { class: 'primario pequeno', type: 'button', text: 'Aprovar patrocínio', onclick: function () { api('cg_moderacao_decidir', { patrocinio_id: c.id, aprovar: true }).then(telaModeracao).catch(falhou); } }),
         el('button', { class: 'secundario pequeno', type: 'button', text: 'Recusar', onclick: function () { api('cg_moderacao_decidir', { patrocinio_id: c.id, aprovar: false }).then(telaModeracao).catch(falhou); } })])); });
       moldura(cont);
-    }).catch(falhou);
+    }).catch(function (e) {
+      if (ehProvaIndisponivel(e)) {
+        moldura(el('div', null, [el('h1', { class: 'titulo', text: 'Revisão de provas' }), el('p', { class: 'vazio', text: MSG_PROVA.acao_desconhecida })]));
+        return;
+      }
+      falhou(e);
+    });
+  }
+
+  /* ---------- prova de localização (fase 2) ---------- */
+  var MSG_PROVA = {
+    idade_nao_declarada: 'Informe sua data de nascimento para usar esta parte.',
+    idade_restrita: 'Esta parte da Community não está disponível para a sua idade.',
+    sem_consentimento: 'Aceite o termo de localização para continuar.',
+    codigo_expirado: 'Esse código venceu. Gere outro.',
+    codigo_usado: 'Esse código já foi usado. Gere outro.',
+    codigo_invalido: 'Código inválido. Gere outro.',
+    precisao_baixa: 'Ative a localização precisa do aparelho e tente de novo.',
+    captura_antiga: 'A foto precisa ser tirada agora, na hora do envio.',
+    prova_pendente: 'Você já tem uma prova em revisão. Aguarde a decisão.',
+    acao_desconhecida: 'A verificação por Prova de Localização ainda não está ativada neste servidor.'
+  };
+  function ehProvaIndisponivel(e) {
+    var c = e && e.dados && e.dados.codigo;
+    return c === 'acao_desconhecida' || (e && e.dados && e.dados.__http === 404);
+  }
+  function msgProva(e) { var c = e && e.dados && e.dados.codigo; return MSG_PROVA[c] || (e && e.message) || 'Não consegui concluir agora.'; }
+  function pararCamera() { if (estado.stream) { estado.stream.getTracks().forEach(function (t) { t.stop(); }); estado.stream = null; } }
+  function posicaoAgora() {
+    return new Promise(function (ok, falha) {
+      if (!navigator.geolocation) return falha(new Error('Este aparelho não informa a posição.'));
+      navigator.geolocation.getCurrentPosition(ok, function () { falha(new Error('Permita a localização do navegador para enviar a prova.')); },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    });
+  }
+
+  function telaProva() {
+    api('cg_prova_minha', {}).then(mostraProva).catch(function (e) {
+      if (e && e.dados && e.dados.codigo === 'sem_consentimento') return mostraTermoProva();
+      moldura(el('div', null, [el('h1', { class: 'titulo', text: 'Prova de localização' }), el('p', { class: 'vazio', text: ehProvaIndisponivel(e) ? MSG_PROVA.acao_desconhecida : msgProva(e) })]));
+    });
+  }
+
+  function mostraTermoProva() {
+    var aceito = el('input', { type: 'checkbox', id: 'aceito-prova' });
+    moldura(el('div', { class: 'vidro' }, [
+      el('h1', { class: 'titulo', text: 'Prova de localização' }),
+      el('p', { text: 'Com a sua foto e a sua posição, confirmamos que você está na área que informa. A foto e a posição ficam privadas: só a equipe de revisão vê. A comunidade vê apenas o nome do município mais próximo.' }),
+      el('p', { text: 'Você pode revogar quando quiser. Ao revogar, a foto e a posição são apagadas e o selo sai do seu perfil.' }),
+      el('label', { class: 'linha' }, [aceito, el('span', { text: ' Li e concordo com o termo de localização.' })]),
+      el('button', { class: 'primario', type: 'button', text: 'Continuar', onclick: function () {
+        if (!aceito.checked) return aviso('Marque que concorda para continuar.', true);
+        api('cg_prova_consentir', { aceito: true }).then(telaProva).catch(function (e) { aviso(msgProva(e), true); });
+      } })
+    ]));
+  }
+
+  function mostraProva(d) {
+    var provas = d.provas || [];
+    var ultima = provas[0];
+    var cont = el('div', null, [el('h1', { class: 'titulo', text: 'Prova de localização' })]);
+    if (ultima && ultima.estado === 'aprovada') cont.appendChild(el('p', { class: 'vidro', text: 'Local comprovado · ' + ultima.area }));
+    else cont.appendChild(el('p', { class: 'vazio', text: 'Você ainda não tem local comprovado.' }));
+    if (ultima && ultima.estado === 'em_revisao') cont.appendChild(el('p', { text: 'Sua última prova está em revisão. Enquanto isso, não dá para enviar outra.' }));
+    if (ultima && ultima.estado === 'reprovada') cont.appendChild(el('p', { class: 'vazio', text: 'Sua última prova não foi aceita' + (ultima.motivo ? ': ' + ultima.motivo : '.') }));
+    if (!ultima || ultima.estado !== 'em_revisao') cont.appendChild(el('button', { class: 'primario', type: 'button', text: 'Enviar foto agora', onclick: function () { location.hash = '#/prova/captura'; } }));
+    cont.appendChild(el('button', { class: 'secundario', type: 'button', text: 'Revogar consentimento', onclick: function () {
+      if (!confirm('Revogar? A foto e a posição serão apagadas e o selo sai do seu perfil.')) return;
+      api('cg_prova_revogar', {}).then(telaProva).catch(function (e) { aviso(msgProva(e), true); });
+    } }));
+    moldura(cont);
+  }
+
+  function telaCapturaProva() {
+    api('cg_prova_desafio', {}).then(function (d) {
+      var video = el('video', { autoplay: true, playsinline: true, muted: true, 'aria-label': 'Visualização da câmera', style: 'width:100%;border-radius:12px;background:#000' });
+      var botao = el('button', { class: 'primario', type: 'button', text: 'Tirar foto e enviar' });
+      moldura(el('div', null, [
+        el('h1', { class: 'titulo', text: 'Foto do local' }),
+        el('p', { class: 'titulo', text: d.codigo, 'aria-label': 'Código do desafio: ' + d.codigo.split('').join(' ') }),
+        el('p', { class: 'meta', text: 'Escreva o código num papel e mostre-o na frente da câmera, junto do local. A foto só é aceita tirada agora, pela câmera do app.' }),
+        video, botao
+      ]));
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+        .then(function (stream) { pararCamera(); estado.stream = stream; video.srcObject = stream; video.play().catch(function () {}); })
+        .catch(function () { aviso('Não consegui acessar a câmera. Confira a permissão do navegador.', true); botao.disabled = true; });
+      botao.onclick = function () {
+        if (!estado.stream || !video.videoWidth) return aviso('A câmera ainda não está pronta.', true);
+        botao.disabled = true; botao.textContent = 'Enviando…';
+        posicaoAgora().then(function (pos) {
+          var f = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight));
+          var c = document.createElement('canvas');
+          c.width = Math.round(video.videoWidth * f); c.height = Math.round(video.videoHeight * f);
+          c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+          return api('cg_prova_enviar', { codigo: d.codigo, foto: c.toDataURL('image/jpeg', 0.85),
+            latitude: pos.coords.latitude, longitude: pos.coords.longitude,
+            precisao_m: Math.round(pos.coords.accuracy), capturada_em: Math.floor(Date.now() / 1000) });
+        }).then(function () { pararCamera(); aviso('Prova enviada. A equipe vai revisar.'); location.hash = '#/prova'; })
+          .catch(function (e) {
+            botao.disabled = false; botao.textContent = 'Tirar foto e enviar';
+            aviso(msgProva(e), true);
+            if (e && e.dados && /^codigo_/.test(e.dados.codigo || '')) telaCapturaProva();
+          });
+      };
+    }).catch(function (e) {
+      moldura(el('div', null, [el('h1', { class: 'titulo', text: 'Foto do local' }), el('p', { class: 'vazio', text: ehProvaIndisponivel(e) ? MSG_PROVA.acao_desconhecida : msgProva(e) })]));
+      if (e && e.dados && e.dados.codigo === 'sem_consentimento') mostraTermoProva();
+    });
+  }
+
+  function telaRevisaoProva() {
+    if (!estado.admin) { location.hash = '#/'; return; }
+    api('cg_prova_fila', {}).then(function (d) {
+      var cont = el('div', null, [el('h1', { class: 'titulo', text: 'Revisão de provas' }),
+        el('p', { class: 'meta', text: 'Só a revisão vê a foto e a posição. Quem revisa não decide a própria prova.' })]);
+      if (!d.provas.length) cont.appendChild(el('p', { class: 'vazio', text: 'Nenhuma prova aguardando revisão.' }));
+      d.provas.forEach(function (p) {
+        var fotoArea = el('div', null);
+        var lugar = p.cidade_proxima ? 'perto de ' + p.cidade_proxima + ' (a ' + Math.round(p.distancia_cidade_m) + ' m da sede)' : 'sem município a até 15 km';
+        cont.appendChild(el('div', { class: 'vidro linha-item' }, [
+          el('div', { class: 'quem' }, [el('strong', { text: 'Prova ' + p.prova_id.slice(-6) + ' · ' + p.pessoa_slug }),
+            el('span', { class: 'meta', text: lugar + ' · precisão ' + p.precisao_m + ' m · enviada ' + quando(p.enviada_em) })]),
+          el('button', { class: 'chip', type: 'button', text: 'Ver foto', onclick: function () {
+            api('cg_prova_foto', { prova_id: p.prova_id }).then(function (f) {
+              fotoArea.textContent = '';
+              fotoArea.appendChild(el('img', { src: f.foto, alt: 'Foto enviada para a prova', style: 'max-width:100%;border-radius:12px' }));
+            }).catch(falhou);
+          } }),
+          el('button', { class: 'primario pequeno', type: 'button', text: 'Aprovar', onclick: function () {
+            api('cg_prova_decidir', { prova_id: p.prova_id, decisao: 'aprovar' }).then(telaRevisaoProva).catch(falhou); } }),
+          el('button', { class: 'secundario pequeno', type: 'button', text: 'Reprovar', onclick: function () {
+            var m = prompt('Motivo da reprovação:'); if (!m) return;
+            api('cg_prova_decidir', { prova_id: p.prova_id, decisao: 'reprovar', motivo: m }).then(telaRevisaoProva).catch(falhou); } }),
+          fotoArea
+        ]));
+      });
+      moldura(cont);
+    }).catch(function (e) {
+      if (ehProvaIndisponivel(e)) {
+        moldura(el('div', null, [el('h1', { class: 'titulo', text: 'Revisão de provas' }), el('p', { class: 'vazio', text: MSG_PROVA.acao_desconhecida })]));
+        return;
+      }
+      falhou(e);
+    });
   }
 
   /* ---------- rotas ---------- */
   function rotear() {
     var h = location.hash || '#/', m;
+    pararCamera();
     window.scrollTo(0, 0);
+    if (h === '#/explorar/mapa') return telaMapa();
     if ((m = h.match(/^#\/explorar(?:\?q=(.*))?$/))) return telaExplorar(m[1] ? decodeURIComponent(m[1]) : '');
     if ((m = h.match(/^#\/grupo\/(.+)$/))) return telaGrupo(decodeURIComponent(m[1]));
     if ((m = h.match(/^#\/pagina\/(.+)$/))) return telaPagina(decodeURIComponent(m[1]));
     if ((m = h.match(/^#\/perfil\/(.+)$/))) return telaPerfil(decodeURIComponent(m[1]));
     if (h === '#/grupos') return telaGrupos(); if (h === '#/paginas') return telaPaginas(); if (h === '#/eventos') return telaEventos();
     if (h === '#/notificacoes') return telaNotificacoes(); if (h === '#/moderacao') return telaModeracao();
+    if (h === '#/prova') return telaProva(); if (h === '#/prova/captura') return telaCapturaProva();
+    if (h === '#/revisao-prova') return telaRevisaoProva();
     return telaFeed();
   }
 

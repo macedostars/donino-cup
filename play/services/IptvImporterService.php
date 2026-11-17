@@ -32,17 +32,19 @@ class IptvImporterService
             }
         }
 
-        $hosts = [
-            getenv('DB_HOST') ?: '127.0.0.1',
-            'polaris-db',
-            'polaris-database',
+        $hosts = array_values(array_unique(array_filter([
+            getenv('DB_HOST') ?: null,
             '127.0.0.1',
-            'localhost'
-        ];
-        $user = (getenv('DB_USER') ?: (defined('DB_USER') ? (string)DB_USER : ''));
-        $pass = (getenv('DB_PASS') ?: (defined('DB_PASS') ? (string)DB_PASS : ''));
-        $name = getenv('DB_NAME') ?: 'serg6465_Polaris';
+            'localhost',
+        ])));
+        $user = (string)(getenv('DB_USERNAME') ?: getenv('DB_USER') ?: (defined('DB_USER') ? DB_USER : ''));
+        $pass = (string)(getenv('DB_PASSWORD') ?: getenv('DB_PASS') ?: (defined('DB_PASS') ? DB_PASS : ''));
+        $name = (string)(getenv('DB_DATABASE') ?: getenv('DB_NAME') ?: (defined('DB_NAME') ? DB_NAME : ''));
         $port = (int)(getenv('DB_PORT') ?: 3306);
+
+        if ($user === '' || $name === '') {
+            return null;
+        }
 
         foreach ($hosts as $host) {
             try {
@@ -90,6 +92,7 @@ class IptvImporterService
                 CURLOPT_RESOLVE        => [$fixo],
                 CURLOPT_TIMEOUT        => 60,
                 CURLOPT_CONNECTTIMEOUT => 15,
+                CURLOPT_MAXFILESIZE    => 5 * 1024 * 1024,
                 CURLOPT_SSL_VERIFYPEER => true,
                 CURLOPT_SSL_VERIFYHOST => 2,
                 CURLOPT_ENCODING       => '', // Aceita gzip/deflate automaticamente
@@ -153,7 +156,14 @@ class IptvImporterService
      */
     public function importFromContent(string $m3uContent, ?string $affiliateLink = null): array
     {
-        $affLink = $affiliateLink ?: 'https://starspolaris.com?aff=contatostarspolaris@gmail.com';
+        if (strlen($m3uContent) > 5 * 1024 * 1024) {
+            return ['ok' => false, 'error' => 'Conteúdo da lista M3U excede o limite de 5 MB.'];
+        }
+
+        $affLink = trim((string)($affiliateLink ?? ''));
+        if ($affLink !== '' && !str_starts_with($affLink, 'https://')) {
+            $affLink = '';
+        }
 
         // 1. Remove UTF-8 BOM se presente
         $content = preg_replace('/^\xEF\xBB\xBF/', '', trim($m3uContent));
@@ -170,7 +180,7 @@ class IptvImporterService
         // 3. Captura robusta via Regex:
         // Encontra #EXTINF:<atributos/título>, ignora linhas de comentários intermediárias (#EXTVLCOPT, #EXTGRP, etc.)
         // e captura a linha da URL de streaming logo abaixo.
-        $pattern = '/#EXTINF:[ \t]*([^\n]+)(?:\n[ \t]*#[^\n]*)*\n[ \t]*((?:https?|rtmp|rtsp|mms):\/\/[^\s\n]+)/i';
+        $pattern = '/#EXTINF:[ \t]*([^\n]+)(?:\n[ \t]*#[^\n]*)*\n[ \t]*(https?:\/\/[^\s\n]+)/i';
 
         preg_match_all($pattern, $content, $matches, PREG_SET_ORDER);
 
@@ -199,10 +209,8 @@ class IptvImporterService
                     $currentInfo = $this->parseExtInf($raw);
                 } elseif (!str_starts_with($line, '#')) {
                     if ($currentInfo !== null && (
-                        str_starts_with($line, 'http://') || 
-                        str_starts_with($line, 'https://') || 
-                        str_starts_with($line, 'rtmp://') ||
-                        str_starts_with($line, 'rtsp://')
+                        str_starts_with($line, 'http://') ||
+                        str_starts_with($line, 'https://')
                     )) {
                         $currentInfo['stream_url'] = $line;
                         $items[] = $currentInfo;
@@ -219,25 +227,40 @@ class IptvImporterService
             ];
         }
 
-        // 5. Salva os itens no MySQL
+        if (count($items) > 5000) {
+            $items = array_slice($items, 0, 5000);
+        }
+
+        if (!$this->db) {
+            return [
+                'ok'           => false,
+                'error'        => 'Banco de dados indisponível para salvar os canais importados.',
+                'total_parsed' => count($items),
+            ];
+        }
+
+        // 5. Salva os itens no MySQL na tabela canônica polaris_videos
         $savedCount = 0;
+        $errorCount = 0;
+        $lastError = null;
         $categoriesMap = [];
 
-        if ($this->db) {
-            $sql = "INSERT INTO polaris_videos (
-                slug, titulo, categoria, thumbnail, manifesto_url,
-                link_afiliado_contextual, afiliado_tag, afiliado_titulo, afiliado_cta, status, duracao_segundos
-            ) VALUES (
-                :slug, :titulo, :categoria, :thumbnail, :manifesto_url,
-                :link_afiliado, :afiliado_tag, :afiliado_titulo, :afiliado_cta, 'ready', :duracao
-            ) ON DUPLICATE KEY UPDATE
-                titulo                   = VALUES(titulo),
-                categoria                = VALUES(categoria),
-                thumbnail                = VALUES(thumbnail),
-                manifesto_url            = VALUES(manifesto_url),
-                link_afiliado_contextual = VALUES(link_afiliado_contextual),
-                updated_at               = CURRENT_TIMESTAMP";
+        $sql = "INSERT INTO polaris_videos (
+            slug, titulo, tipo, categoria, thumbnail, manifesto_url,
+            link_afiliado_contextual, afiliado_tag, afiliado_titulo, afiliado_cta, status, duracao_segundos
+        ) VALUES (
+            :slug, :titulo, :tipo, :categoria, :thumbnail, :manifesto_url,
+            :link_afiliado, :afiliado_tag, :afiliado_titulo, :afiliado_cta, 'ready', :duracao
+        ) ON DUPLICATE KEY UPDATE
+            titulo                   = VALUES(titulo),
+            tipo                     = VALUES(tipo),
+            categoria                = VALUES(categoria),
+            thumbnail                = VALUES(thumbnail),
+            manifesto_url            = VALUES(manifesto_url),
+            link_afiliado_contextual = VALUES(link_afiliado_contextual),
+            updated_at               = CURRENT_TIMESTAMP";
 
+        try {
             $stmt = $this->db->prepare($sql);
             $this->db->beginTransaction();
 
@@ -245,11 +268,12 @@ class IptvImporterService
                 try {
                     $stmt->execute([
                         ':slug'           => $item['slug'],
-                        ':titulo'         => $item['titulo'],
-                        ':categoria'      => $item['categoria'],
-                        ':thumbnail'      => $item['logo'],
-                        ':manifesto_url'  => $item['stream_url'],
-                        ':link_afiliado'  => $affLink,
+                        ':titulo'         => mb_substr((string)$item['titulo'], 0, 255),
+                        ':tipo'           => $item['is_live'] ? 'canal' : 'filme',
+                        ':categoria'      => mb_substr((string)$item['categoria'], 0, 80),
+                        ':thumbnail'      => mb_substr((string)$item['logo'], 0, 255),
+                        ':manifesto_url'  => mb_substr((string)$item['stream_url'], 0, 500),
+                        ':link_afiliado'  => $affLink !== '' ? $affLink : null,
                         ':afiliado_tag'   => '⚡ Recomendação Master • STARS POLARIS 3.0',
                         ':afiliado_titulo'=> 'Acesso Exclusivo Polaris VIP • Cashback PLC',
                         ':afiliado_cta'   => 'Garantir Acesso ↗',
@@ -258,21 +282,44 @@ class IptvImporterService
                     $savedCount++;
                     $categoriesMap[$item['categoria']] = ($categoriesMap[$item['categoria']] ?? 0) + 1;
                 } catch (Exception $e) {
-                    // Prossegue com os demais canais caso ocorra algum erro pontual
+                    $errorCount++;
+                    $lastError = $e->getMessage();
                 }
+            }
+
+            if ($savedCount === 0 && $errorCount > 0) {
+                if ($this->db->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                return [
+                    'ok'           => false,
+                    'error'        => 'Falha ao persistir canais IPTV no banco de dados.',
+                    'erros'        => $errorCount,
+                    'total_parsed' => count($items),
+                ];
             }
 
             if ($this->db->inTransaction()) {
                 $this->db->commit();
             }
+        } catch (Exception $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            return [
+                'ok'           => false,
+                'error'        => 'Erro de banco de dados ao importar lista IPTV.',
+                'total_parsed' => count($items),
+            ];
         }
 
         return [
             'ok'             => true,
             'total_parsed'   => count($items),
             'total_imported' => $savedCount,
+            'erros'          => $errorCount,
             'categorias'     => $categoriesMap,
-            'amostra'        => array_slice($items, 0, 5)
+            'amostra'        => array_slice($items, 0, 5),
         ];
     }
 
@@ -333,15 +380,12 @@ class IptvImporterService
             $categoria = $group;
         }
 
-        // Thumbnail fallback de alta qualidade se ausente
+        // Só mantém thumbnail segura (https:// ou caminho relativo do próprio domínio)
+        if ($logo !== '' && !str_starts_with($logo, 'https://') && !str_starts_with($logo, '/')) {
+            $logo = '';
+        }
         if ($logo === '') {
-            if ($categoria === 'Filmes Lançamentos') {
-                $logo = 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?auto=format&fit=crop&w=600&q=80';
-            } elseif ($categoria === 'Séries') {
-                $logo = 'https://images.unsplash.com/photo-1522869635100-9f4c5e86aa37?auto=format&fit=crop&w=600&q=80';
-            } else {
-                $logo = 'https://images.unsplash.com/photo-1598899134739-24c46f58b8c0?auto=format&fit=crop&w=600&q=80';
-            }
+            $logo = '/icone-512.png';
         }
 
         // Gera slug único e sanitizado

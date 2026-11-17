@@ -111,6 +111,36 @@ echo json_encode(polaris_ler_contatos_pessoais());
 ' "$AREA/base.php" 2>&1)"
 check "cifra inválida devolve vazio em vez de estourar" "[]" "$R"
 
+R="$(php -r '
+require $argv[1];
+$enc = polaris_encrypt("segredo-real");
+$raw = base64_decode($enc, true);
+$raw[0] = chr(ord($raw[0]) ^ 0xFF);
+$adulterado = base64_encode($raw);
+echo polaris_decrypt($adulterado) === null ? "NULL" : "DECIFROU";
+' "$AREA/base.php" 2>&1)"
+check "HMAC adulterado aborta polaris_decrypt retornando null" "NULL" "$R"
+
+R="$(php -r '
+require $argv[1];
+$arqEnc = dirname($argv[1]) . "/preservado.enc";
+$orig = ["manter" => "sim"];
+polaris_json_escrever($arqEnc, $orig, 0, true);
+$gravouCorrompido = file_get_contents($arqEnc);
+$rawCor = base64_decode($gravouCorrompido, true);
+$rawCor[0] = chr(ord($rawCor[0]) ^ 0xFF);
+$adulteradoEnc = base64_encode($rawCor);
+file_put_contents($arqEnc, $adulteradoEnc);
+$chamouMutador = 0;
+[$n, $ret] = polaris_json_transacao($arqEnc, function ($d) use (&$chamouMutador) {
+    $chamouMutador++;
+    return [["sobrescreveu" => true], "ok"];
+}, "ABORTADO", 0, true);
+$depois = file_get_contents($arqEnc);
+echo ($n === null && $ret === "ABORTADO" && $chamouMutador === 0 && $depois === $adulteradoEnc) ? "PRESERVADO" : "SOBRESCREVEU";
+' "$AREA/base.php" 2>&1)"
+check "falha ao decifrar aborta polaris_json_transacao sem sobrescrever" "PRESERVADO" "$R"
+
 # ----------------------------------------------------------------------
 echo ""
 echo "=== Limitador de login: o contador tem que ser exato sob ataque ==="

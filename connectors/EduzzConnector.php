@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Polaris\Connectors;
 
+require_once __DIR__ . '/WebhookSecurity.php';
+
 /**
  * Conector Oficial Eduzz
  * 
@@ -61,12 +63,26 @@ class EduzzConnector implements ConnectorInterface
 
     public function handleWebhook(array $payload, array $headers = []): array
     {
+        $secret = WebhookSecurity::secretConfigured('EDUZZ_WEBHOOK_SECRET', 'EDUZZ_ORIGIN_KEY', 'EDUZZ_WEBHOOK_TOKEN');
+        $rawBody = WebhookSecurity::rawBody($headers, $payload);
+        $sigHeader = WebhookSecurity::header($headers, 'X-Eduzz-Signature', 'X-Signature');
+        $tokHeader = WebhookSecurity::header($headers, 'X-Eduzz-Token', 'X-Origin-Key')
+            ?? (isset($payload['origin']) && is_string($payload['origin']) ? trim($payload['origin']) : null);
+        $valido = ($sigHeader !== null && WebhookSecurity::verifyHmacHex($rawBody, $secret, $sigHeader, 'sha256'))
+            || WebhookSecurity::verifySharedSecret($tokHeader, $secret);
+        if (!$valido) {
+            return ['ok' => false, 'verified' => false, 'source' => 'eduzz', 'is_approved' => false, 'erro' => 'Assinatura/token Eduzz ausente ou inválido'];
+        }
+
         // Postback Eduzz
         // trans_status: 3 = Paga, 4 = Cancelada, 6 = Aguardando Reembolso, 7 = Reembolsada
         $status = (int)($payload['trans_status'] ?? $payload['status'] ?? 0);
         $isApproved = ($status === 3);
 
-        $transactionId = (string)($payload['trans_cod'] ?? $payload['transaction_id'] ?? uniqid('eduzz_'));
+        $transactionId = trim((string)($payload['trans_cod'] ?? $payload['transaction_id'] ?? ''));
+        if ($transactionId === '') {
+            return ['ok' => false, 'verified' => false, 'source' => 'eduzz', 'is_approved' => false, 'erro' => 'transaction_id ausente'];
+        }
         $amount = (float)($payload['trans_value'] ?? $payload['valor'] ?? 0.0);
         $buyerEmail = (string)($payload['cus_email'] ?? $payload['email'] ?? '');
         $buyerName = (string)($payload['cus_name'] ?? $payload['nome'] ?? '');
@@ -75,6 +91,7 @@ class EduzzConnector implements ConnectorInterface
 
         return [
             'ok' => true,
+            'verified' => true,
             'source' => 'eduzz',
             'is_approved' => $isApproved,
             'transaction_id' => $transactionId,

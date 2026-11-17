@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Mundo Real — GPS Tático 360° | Stars Polaris Premium</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" />
+
+  <style>
+    /* ═══════════════════════════════════════════════════════════════════
+       MUNDO REAL — GPS TÁTICO 360° | STARS POLARIS PREMIUM 2.0
+       OpenStreetMap HD + Google Satellite Hybrid + Live Telemetry + 360°
+       ═══════════════════════════════════════════════════════════════════ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: #02060e;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #e2e8f0;
+    }
+
+    #map { width: 100%; height: 100%; z-index: 1; }
+
+    /* Customização elegante do Leaflet */
+    .leaflet-container { background: #070d18 !important; }
+    .leaflet-control-attribution {
+      background: rgba(4, 12, 24, 0.85) !important;
+      color: #94a3b8 !important;
+      font-size: 10px !important;
+      backdrop-filter: blur(8px);
+      border-radius: 4px;
+      padding: 2px 6px;
+    }
+    .leaflet-control-attribution a { color: #38bdf8 !important; }
+    .leaflet-bar a {
+      background: rgba(8, 20, 36, 0.92) !important;
+      color: #00f2fe !important;
+      border-color: rgba(0, 242, 254, 0.3) !important;
+    }
+    .leaflet-bar a:hover {
+      background: #00f2fe !important;
+      color: #020617 !important;
+    }
+
+    /* Modal de Consentimento de Localização */
+    #modal-consentimento {
+      position: fixed; inset: 0; z-index: 25000;
+      background: rgba(2, 6, 14, 0.88);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      display: flex; align-items: center; justify-content: center;
+      padding: 24px;
+    }
+    .consentimento-card {
+      max-width: 460px; width: 100%;
+      background: rgba(8, 20, 38, 0.96);
+      border: 1px solid rgba(0, 242, 254, 0.4);
+      border-radius: 20px; padding: 32px 26px;
+      box-shadow: 0 25px 60px rgba(0, 0, 0, 0.85), 0 0 35px rgba(0, 242, 254, 0.2);
+      text-align: center;
+    }
+    .badge-privacidade {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(0, 242, 254, 0.12);
+      border: 1px solid rgba(0, 242, 254, 0.35);
+      padding: 6px 14px; border-radius: 999px;
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 11px; color: #00f2fe; text-transform: uppercase;
+      letter-spacing: 0.08em; margin-bottom: 18px;
+    }
+    .consentimento-titulo {
+      font-size: 20px; font-weight: 800; color: #fff;
+      margin-bottom: 12px; letter-spacing: -0.01em;
+    }
+    .consentimento-texto {
+      font-size: 13px; color: #94a3b8; line-height: 1.6;
+      margin-bottom: 24px;
+    }
+    .btn-consentir {
+      width: 100%; padding: 14px 20px;
+      background: linear-gradient(135deg, #00f2fe, #0077fe);
+      border: none; border-radius: 12px;
+      color: #020617; font-weight: 700; font-size: 14px;
+      cursor: pointer; transition: all 0.2s ease;
+      box-shadow: 0 4px 18px rgba(0, 242, 254, 0.4);
+    }
+    .btn-consentir:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 24px rgba(0, 242, 254, 0.6);
+    }
+
+    /* Top HUD */
+    #top-hud {
+      position: fixed; top: 16px; left: 16px; right: 16px;
+      z-index: 1000; pointer-events: none;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      gap: 12px;
+    }
+    .hud-box {
+      pointer-events: auto;
+      background: rgba(3, 10, 22, 0.92);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(0, 242, 254, 0.3);
+      border-radius: 14px; padding: 12px 18px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+      display: flex; align-items: center; gap: 14px;
+    }
+    .hud-titulo {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 13px; font-weight: 700; color: #00f2fe;
+      letter-spacing: 0.05em; display: flex; align-items: center; gap: 8px;
+    }
+    .hud-telemetria {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 11px; color: #94a3b8;
+      display: flex; gap: 12px;
+    }
+    .hud-telemetria b { color: #fff; }
+
+    .btn-hud {
+      pointer-events: auto;
+      background: rgba(3, 10, 22, 0.92);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(0, 242, 254, 0.35);
+      border-radius: 12px; padding: 10px 16px;
+      color: #00f2fe; font-family: 'Share Tech Mono', monospace;
+      font-size: 12px; font-weight: 700; cursor: pointer;
+      display: flex; align-items: center; gap: 8px;
+      transition: all 0.2s ease;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+    }
+    .btn-hud:hover {
+      background: rgba(0, 242, 254, 0.18);
+      border-color: #00f2fe;
+      transform: translateY(-1px);
+    }
+
+    /* Seletor de Camadas de Mapa */
+    .camadas-bar {
+      display: flex; gap: 6px; background: rgba(3, 10, 22, 0.92);
+      border: 1px solid rgba(0, 242, 254, 0.3);
+      padding: 4px; border-radius: 12px;
+      pointer-events: auto;
+    }
+    .btn-camada {
+      padding: 6px 12px; border-radius: 8px; border: none;
+      background: transparent; color: #94a3b8;
+      font-family: 'Share Tech Mono', monospace; font-size: 11px; font-weight: 700;
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .btn-camada.ativo {
+      background: #00f2fe; color: #020817;
+      box-shadow: 0 0 10px rgba(0, 242, 254, 0.5);
+    }
+
+    /* Painel Lateral de Operadores e Contas do Ecossistema (Master View) */
+    #painel-operadores {
+      position: fixed; top: 80px; left: 16px; bottom: 85px; width: 330px;
+      z-index: 1000;
+      background: rgba(3, 10, 22, 0.94);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(0, 242, 254, 0.3);
+      border-radius: 16px;
+      box-shadow: 0 15px 40px rgba(0, 0, 0, 0.7);
+      display: flex; flex-direction: column; overflow: hidden;
+      transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    #painel-operadores.recolhido {
+      transform: translateX(-355px);
+    }
+    .painel-header {
+      padding: 14px 16px;
+      border-bottom: 1px solid rgba(0, 242, 254, 0.2);
+      display: flex; justify-content: space-between; align-items: center;
+      background: rgba(0, 242, 254, 0.05);
+    }
+    .painel-titulo {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 12px; font-weight: 700; color: #00f2fe;
+      letter-spacing: 0.05em;
+    }
+    .badge-master {
+      background: rgba(0, 255, 136, 0.15);
+      border: 1px solid #00ff88; border-radius: 6px;
+      padding: 2px 7px; font-size: 9px; color: #00ff88;
+      font-family: 'Share Tech Mono', monospace; font-weight: 700;
+    }
+    .painel-corpo {
+      flex: 1; overflow-y: auto; padding: 12px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .painel-corpo::-webkit-scrollbar { width: 5px; }
+    .painel-corpo::-webkit-scrollbar-thumb { background: rgba(0, 242, 254, 0.25); border-radius: 4px; }
+
+    .op-item {
+      background: rgba(8, 20, 38, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      border-left: 3px solid #00f2fe;
+      border-radius: 10px; padding: 10px 12px;
+      display: flex; justify-content: space-between; align-items: center;
+      font-family: 'Share Tech Mono', monospace;
+      transition: all 0.2s ease;
+    }
+    .op-item:hover {
+      background: rgba(0, 242, 254, 0.12);
+      border-color: rgba(0, 242, 254, 0.4);
+      transform: translateX(3px);
+    }
+    .op-item .nome {
+      font-size: 12px; font-weight: 700; color: #fff;
+    }
+
+    #btnTogglePainel {
+      position: absolute; top: 12px; right: -36px;
+      width: 32px; height: 32px;
+      background: rgba(3, 10, 22, 0.95);
+      border: 1px solid rgba(0, 242, 254, 0.4);
+      border-left: none; border-radius: 0 8px 8px 0;
+      color: #00f2fe; font-size: 13px; font-weight: bold;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+    }
+
+    /* Bottom HUD / Painel de Telemetria */
+    #bottom-hud {
+      position: fixed; bottom: 16px; left: 16px; right: 16px;
+      z-index: 1000; pointer-events: none;
+      display: flex; justify-content: space-between; align-items: flex-end;
+    }
+    .telemetria-card {
+      pointer-events: auto;
+      background: rgba(3, 10, 22, 0.94);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(0, 242, 254, 0.3);
+      border-radius: 14px; padding: 12px 20px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+      display: flex; gap: 24px;
+    }
+    .stat-col {
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    .stat-label {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 10px; color: #64748b; letter-spacing: 0.05em;
+    }
+    .stat-valor {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 15px; font-weight: 700; color: #00f2fe;
+    }
+    .btn-recentralizar {
+      pointer-events: auto;
+      width: 46px; height: 46px;
+      background: rgba(3, 10, 22, 0.94);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(0, 242, 254, 0.4);
+      border-radius: 12px; color: #00f2fe;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+      transition: all 0.2s ease;
+    }
+    .btn-recentralizar:hover {
+      background: #00f2fe; color: #020814;
+      transform: scale(1.05);
+    }
+
+    /* ═══════════════════════════════════════════════════════════════════
+       VIEWPORT 360° INTERATIVO PREMIUM (ESFERA THREE.JS + STREET VIEW)
+       ═══════════════════════════════════════════════════════════════════ */
+    #container-360 {
+      position: fixed; inset: 0; z-index: 50000;
+      background: #000; display: none;
+      flex-direction: column;
+    }
+    #viewport-canvas-360 {
+      width: 100%; height: 100%; position: absolute; inset: 0;
+    }
+    #viewport-iframe-360 {
+      width: 100%; height: 100%; position: absolute; inset: 0;
+      border: none; display: none;
+    }
+    .hud-360-topo {
+      position: absolute; top: 18px; left: 18px; right: 18px; z-index: 51000;
+      display: flex; justify-content: space-between; align-items: center;
+      pointer-events: none;
+    }
+    .hud-360-box {
+      pointer-events: auto;
+      background: rgba(2, 8, 20, 0.88);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(0, 242, 254, 0.4);
+      border-radius: 12px; padding: 10px 18px;
+      font-family: 'Share Tech Mono', monospace;
+      color: #00f2fe; font-size: 13px; font-weight: bold;
+      display: flex; align-items: center; gap: 12px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
+    }
+    .hud-360-controles {
+      pointer-events: auto;
+      display: flex; gap: 10px;
+    }
+    .btn-360-acao {
+      background: rgba(2, 8, 20, 0.88);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(0, 242, 254, 0.4);
+      border-radius: 10px; padding: 9px 16px;
+      color: #fff; font-family: 'Share Tech Mono', monospace; font-size: 12px;
+      cursor: pointer; transition: all 0.2s ease;
+    }
+    .btn-360-acao:hover, .btn-360-acao.ativo {
+      background: #00f2fe; color: #020817; font-weight: bold;
+      border-color: #00f2fe;
+    }
+    .hud-360-mira {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 60px; height: 60px; pointer-events: none; z-index: 50500;
+      border: 1px dashed rgba(0, 242, 254, 0.4); border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .hud-360-mira::before {
+      content: ''; width: 6px; height: 6px; background: #00ff88; border-radius: 50%;
+      box-shadow: 0 0 8px #00ff88;
+    }
+    .hud-360-instrucoes {
+      position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
+      background: rgba(3, 10, 22, 0.85); backdrop-filter: blur(8px);
+      padding: 6px 18px; border-radius: 20px; border: 1px solid rgba(0, 242, 254, 0.3);
+      font-family: 'Share Tech Mono', monospace; font-size: 11px; color: #94a3b8;
+      pointer-events: none; z-index: 51000; text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Modal de Consentimento de Localização GPS -->
+  <div id="modal-consentimento">
+    <div class="consentimento-card">
+      <div class="badge-privacidade">🔒 PRIVACIDADE & SEGURANÇA WGS84</div>
+      <h2 class="consentimento-titulo">Compartilhar Localização GPS</h2>
+      <p class="consentimento-texto">
+        O <b>Mundo Real — GPS Tático</b> utiliza os sensores do seu aparelho para sincronizar sua posição e telemetria na malha viária em tempo real junto aos demais operadores autorizados do Stars Polaris.
+      </p>
+      <button id="btnConcederGPS" class="btn-consentir">
+        🛰️ ATIVAR GPS DO APARELHO & ENTRAR
+      </button>
+    </div>
+  </div>
+
+  <!-- Top HUD -->
+  <div id="top-hud">
+    <div class="hud-box">
+      <div class="hud-titulo">
+        <span style="font-size:16px;">🛰️</span> MUNDO REAL — GPS TÁTICO
+      </div>
+      <div style="width:1px; height:20px; background:rgba(0,242,254,0.25);"></div>
+      <div class="hud-telemetria">
+        <span>SALA: <b style="color:#00ff88;">GLOBAL ECOSSISTEMA</b></span>
+        <span>OPERADORES: <b id="qtd-operadores">...</b></span>
+        <span id="txt-status-gps" style="color:#00f2fe;">PRECISÃO: SINCRONIZANDO...</span>
+      </div>
+    </div>
+
+    <!-- Seletor de Camadas de Ruas -->
+    <div class="camadas-bar">
+      <button id="btnCamadaOSM" class="btn-camada ativo" title="OpenStreetMap: Ruas, Avenidas e Bairros">🗺️ Ruas OSM</button>
+      <button id="btnCamadaSat" class="btn-camada" title="Satélite Real com Ruas e Cidades">🛰️ Satélite Híbrido</button>
+      <button id="btnCamadaDark" class="btn-camada" title="Modo Tático Noturno">🌃 Tático Noturno</button>
+    </div>
+
+    <div style="display:flex; gap:10px;">
+      <button id="btnAbrir360" class="btn-hud" title="Abrir Visão Panorâmica 360° do Local">
+        🌐 Panorama 360°
+      </button>
+      <button id="btnVoltarPortal" class="btn-hud" title="Retornar à Área de Jogos">
+        ◀ Voltar ao Portal
+      </button>
+    </div>
+  </div>
+
+  <!-- Painel Lateral de Operadores e Contas do Ecossistema (Master View) -->
+  <div id="painel-operadores">
+    <button id="btnTogglePainel" title="Recolher / Expandir Painel">◀</button>
+    <div class="painel-header">
+      <span class="painel-titulo">APARELHOS NO ECOSSISTEMA</span>
+      <span id="txt-badge-master" class="badge-master">🛡️ MASTER TOTAL</span>
+    </div>
+    <div id="lista-ops" class="painel-corpo">
+      <div style="font-family:'Share Tech Mono', monospace; font-size:11px; color:#94a3b8; text-align:center; padding:20px;">
+        Carregando operadores ativos...
+      </div>
+    </div>
+    <div style="padding:10px 14px; border-top:1px solid rgba(0,242,254,0.2); background:rgba(2,6,16,0.9);">
+      <button id="btnVerTodos" style="width:100%; padding:9px; background:rgba(0,242,254,0.15); border:1px solid #00f2fe; border-radius:8px; color:#00f2fe; font-family:'Share Tech Mono', monospace; font-size:11px; font-weight:bold; cursor:pointer;">
+        🔍 ENQUADRAR TODOS NO MAPA
+      </button>
+    </div>
+  </div>
+
+  <!-- Bottom HUD -->
+  <div id="bottom-hud">
+    <div class="telemetria-card">
+      <div class="stat-col">
+        <span class="stat-label">LATITUDE WGS84</span>
+        <span class="stat-valor" id="lbl-lat">-22.857600</span>
+      </div>
+      <div class="stat-col">
+        <span class="stat-label">LONGITUDE WGS84</span>
+        <span class="stat-valor" id="lbl-lng">-49.253600</span>
+      </div>
+      <div class="stat-col">
+        <span class="stat-label">VELOCIDADE</span>
+        <span class="stat-valor" id="lbl-vel" style="color:#00ff88;">0.0 KM/H</span>
+      </div>
+      <div class="stat-col">
+        <span class="stat-label">RUMO MAGNÉTICO</span>
+        <span class="stat-valor" id="lbl-rumo">180° S</span>
+      </div>
+      <div class="stat-col">
+        <span class="stat-label">ALTITUDE</span>
+        <span class="stat-valor" id="lbl-alt">640 M</span>
+      </div>
+    </div>
+
+    <button id="btnRecenter" class="btn-recentralizar" title="Centralizar na sua posição">
+      🎯
+    </button>
+  </div>
+
+  <!-- Viewport 360° Interativo -->
+  <div id="container-360">
+    <div class="hud-360-topo">
+      <div class="hud-360-box">
+        <span>🌐 PANORAMA 360°</span>
+        <span style="color:#94a3b8; font-size:11px;" id="lbl-360-coords">ÁGUAS DE SANTA BÁRBARA — LAT: -22.8576, LNG: -49.2536</span>
+      </div>
+      <div class="hud-360-controles">
+        <button id="btn360ModoEsfera" class="btn-360-acao ativo">🌐 ESFERA TÁTICA 360°</button>
+        <button id="btn360ModoRua" class="btn-360-acao">📷 STREET VIEW 360°</button>
+        <button id="fechar-360" class="btn-360-acao" style="background:rgba(239,68,68,0.25); border-color:#ef4444; color:#fca5a5;">
+          ◀ VOLTAR AO MAPA
+        </button>
+      </div>
+    </div>
+
+    <div class="hud-360-mira"></div>
+    <div class="hud-360-instrucoes">
+      Arraste com o mouse ou deslize o dedo para rotacionar a câmera em 360 graus
+    </div>
+
+    <!-- Canvas para Esfera Three.js -->
+    <div id="viewport-canvas-360"></div>
+
+    <!-- Iframe para Street View Panorâmico Geográfico -->
+    <iframe id="viewport-iframe-360" allowfullscreen loading="lazy"></iframe>
+  </div>
+
+  <!-- Mapa Base Leaflet -->
+  <div id="map"></div>
+
+  <!-- Scripts -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="../acesso-gate.js" onerror="this.onerror=null;this.src='/jogos/acesso-gate.js'"></script>
+
+  <script>
+    // ═══════════════════════════════════════════════════════════════════
+    // 1. INICIALIZAÇÃO IMEDIATA DO MAPA LEAFLET & CAMADAS DE RUAS
+    // ═══════════════════════════════════════════════════════════════════
+    const posPadrao = [-22.8576, -49.2536]; // Águas de Santa Bárbara / SP (Posição confirmada do Master Admin)
+    let posAtual = { lat: posPadrao[0], lng: posPadrao[1] };
+    const boundsGrupo = [];
+    const marcadoresContas = {};
+
+    const map = L.map('map', { 
+      zoomControl: false,
+      attributionControl: true
+    }).setView(posPadrao, 14);
+    
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+    // Camadas de Ruas
+    // Camada 1: OpenStreetMap Standard — Ruas, Avenidas, Pontes e Bairros 100% nítidos
+    const camadaOSM = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      maxZoom: 19
+    });
+
+    // Camada 2: Google Satélite Híbrido com Ruas e Nomes
+    const camadaSat = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+      attribution: '&copy; Google Maps Satélite Híbrido',
+      maxZoom: 20
+    });
+
+    // Camada 3: CartoDB Dark Matter Tático
+    const camadaDark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      attribution: '&copy; CARTO &copy; OSM',
+      subdomains: 'abcd',
+      maxZoom: 20
+    });
+
+    // Adicionar camada padrão (OSM com todas as ruas perfeitamente visíveis)
+    camadaOSM.addTo(map);
+
+    // Alternador de Camadas
+    document.getElementById('btnCamadaOSM').addEventListener('click', function() {
+      map.removeLayer(camadaSat);
+      map.removeLayer(camadaDark);
+      camadaOSM.addTo(map);
+      alternarBotaoCamada(this);
+    });
+    document.getElementById('btnCamadaSat').addEventListener('click', function() {
+      map.removeLayer(camadaOSM);
+      map.removeLayer(camadaDark);
+      camadaSat.addTo(map);
+      alternarBotaoCamada(this);
+    });
+    document.getElementById('btnCamadaDark').addEventListener('click', function() {
+      map.removeLayer(camadaOSM);
+      map.removeLayer(camadaSat);
+      camadaDark.addTo(map);
+      alternarBotaoCamada(this);
+    });
+
+    function alternarBotaoCamada(btnAtivo) {
+      document.querySelectorAll('.btn-camada').forEach(b => b.classList.remove('ativo'));
+      btnAtivo.classList.add('ativo');
+    }
+
+    // Toggle do Painel Lateral
+    const painelEl = document.getElementById('painel-operadores');
+    const btnTogglePainel = document.getElementById('btnTogglePainel');
+    btnTogglePainel.addEventListener('click', () => {
+      painelEl.classList.toggle('recolhido');
+      btnTogglePainel.innerText = painelEl.classList.contains('recolhido') ? '▶' : '◀';
+    });
+
+    // Ícone Tático Pulsante
+    function criarIconeTatico(nome, cor, isUser, nivel) {
+      return L.divIcon({
+        className: '',
+        html: `
+          <div style="position:relative; width:36px; height:36px; display:flex; align-items:center; justify-content:center; cursor:pointer;" title="${nome}">
+            <div style="position:absolute; width:100%; height:100%; border-radius:50%; background:${cor}; opacity:0.4; animation:pulse-radar 2s infinite ease-out;"></div>
+            <div style="width:16px; height:16px; border-radius:50%; background:${cor}; border:2px solid #ffffff; box-shadow:0 0 12px ${cor}; display:flex; align-items:center; justify-content:center; font-size:9px; font-weight:bold; color:#020617;">
+              ${isUser ? '★' : (nivel === 'Master' ? '★' : '●')}
+            </div>
+            <div style="position:absolute; top:38px; font-family:'Share Tech Mono', monospace; font-size:10px; color:#fff; background:rgba(2,7,18,0.92); padding:3px 8px; border-radius:6px; border:1px solid ${cor}; white-space:nowrap; box-shadow:0 4px 14px rgba(0,0,0,0.7);">
+              <b style="color:${cor};">${nome}</b> ${isUser ? '<span style="color:#00ff88;">(VOCÊ)</span>' : ''}
+            </div>
+          </div>
+          <style>
+            @keyframes pulse-radar {
+              0% { transform: scale(0.6); opacity: 0.8; }
+              100% { transform: scale(2.2); opacity: 0; }
+            }
+          </style>
+        `,
+        iconSize: [36, 36],
+        iconAnchor: [18, 18]
+      });
+    }
+
+    let userMarker = null;
+    let userTrilha = L.polyline([], { color: '#00ff88', weight: 3, opacity: 0.7, dashArray: '4, 8' }).addTo(map);
+
+    // ═══════════════════════════════════════════════════════════════════
+    // 2. SINCRONIZAÇÃO COM A API REAL DE TELEMETRIA DO ECOSSISTEMA
+    // ═══════════════════════════════════════════════════════════════════
+    const activeToken = (window.PolarisAcesso && window.PolarisAcesso.token) ||
+                        sessionStorage.getItem('polaris_token') ||
+                        localStorage.getItem('polaris_token') || '';
+    let operadorAtual = { nome: 'Operador Polaris', slug: 'operador', is_master: false };
+    if (window.PolarisAcesso && window.PolarisAcesso.pronto) {
+      window.PolarisAcesso.pronto.then(d => { if (d) operadorAtual = d; }).catch(() => {});
+    }
+
+    let primeiroCarregamento = true;
+
+    function carregarContasDoEcossistema() {
+      if (!activeToken) return;
+      fetch('/api/radar_telemetria.php', {
+        headers: { 'Accept': 'application/json', 'X-Polaris-Token': activeToken }
+      })
+        .then(r => {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json();
+        })
+        .catch(() => {
+          // Fallback para api/radar_contas.php
+          return fetch('/api/radar_contas.php', {
+            headers: { 'Accept': 'application/json', 'X-Polaris-Token': activeToken }
+          }).then(r => r.json());
+        })
+        .then(data => {
+          const contas = data.aparelhos || data.contas;
+          if (!data || !contas || !Array.isArray(contas)) return;
+
+          document.getElementById('qtd-operadores').innerText = data.total_contas_ativas || data.total_aparelhos || contas.length;
+          if (data.is_master) {
+            document.getElementById('txt-badge-master').innerText = '🛡️ MASTER: VISÃO TOTAL ATIVA';
+          }
+
+          const listaEl = document.getElementById('lista-ops');
+          if (primeiroCarregamento) {
+            listaEl.innerHTML = '';
+          }
+
+          contas.forEach(conta => {
+            const { slug, nome, cargo, cidade, lat, lng, cor, veiculo, online, atividade, nivel } = conta;
+
+            if (primeiroCarregamento) {
+              boundsGrupo.push([lat, lng]);
+            }
+
+            // Atualizar ou criar marcador no mapa
+            if (marcadoresContas[slug]) {
+              marcadoresContas[slug].setLatLng([lat, lng]);
+            } else {
+              const marker = L.marker([lat, lng], { 
+                icon: criarIconeTatico(nome, cor, (slug === 'sergio'), nivel) 
+              }).addTo(map);
+
+              marker.bindPopup(`
+                <div style="font-family:'Share Tech Mono', monospace; font-size:12px; color:#03101d; padding:6px; min-width:180px;">
+                  <b style="font-size:14px; color:#0284c7;">${nome}</b><br/>
+                  <span style="color:#059669; font-weight:bold;">${cargo}</span><br/>
+                  <b>Local:</b> ${cidade}<br/>
+                  <b>Coords:</b> ${lat.toFixed(5)}, ${lng.toFixed(5)}<br/>
+                  <b>Veículo:</b> <span style="color:#7c3aed; font-weight:bold;">${veiculo}</span><br/>
+                  <b>Status:</b> ${online ? '🟢 Conectado' : '⚪ Ativo no Ecossistema'}<br/>
+                  <div style="margin-top:6px; font-size:10px; color:#64748b;">
+                    Dispositivo: ${conta.dispositivo || 'Smartphone / PC'}
+                  </div>
+                </div>
+              `);
+
+              marcadoresContas[slug] = marker;
+
+              // Adicionar ao painel lateral
+              const itemEl = document.createElement('div');
+              itemEl.className = 'op-item';
+              itemEl.id = 'op-item-' + slug;
+              itemEl.style.borderLeftColor = cor;
+              itemEl.style.cursor = 'pointer';
+              itemEl.innerHTML = `
+                <div style="display:flex; flex-direction:column;">
+                  <span class="nome">${nome}</span>
+                  <span style="font-size:9.5px; color:#94a3b8;">${cidade}</span>
+                  <span style="font-size:9px; color:${cor}; font-weight:bold;">${veiculo}</span>
+                </div>
+                <div style="text-align:right;">
+                  <span style="font-size:10px; color:${online ? '#00ff66' : '#94a3b8'};">${online ? '● Online' : atividade}</span>
+                </div>
+              `;
+              itemEl.addEventListener('click', () => {
+                map.flyTo([lat, lng], 16, { duration: 1.2 });
+                marker.openPopup();
+                posAtual = { lat, lng };
+                atualizarHudCoords(lat, lng);
+              });
+              listaEl.appendChild(itemEl);
+            }
+          });
+
+          // Enquadramento inicial elegante
+          if (primeiroCarregamento) {
+            document.getElementById('btnVerTodos').addEventListener('click', () => {
+              if (boundsGrupo.length > 0) map.fitBounds(boundsGrupo, { padding: [60, 60] });
+            });
+
+            if (boundsGrupo.length > 0) {
+              map.fitBounds(boundsGrupo, { padding: [50, 50] });
+            }
+            primeiroCarregamento = false;
+          }
+        })
+        .catch(err => console.warn('Erro na sincronização de telemetria:', err));
+    }
+
+    carregarContasDoEcossistema();
+    setInterval(carregarContasDoEcossistema, 3500);
+
+    function atualizarHudCoords(lat, lng) {
+      document.getElementById('lbl-lat').innerText = lat.toFixed(6);
+      document.getElementById('lbl-lng').innerText = lng.toFixed(6);
+      document.getElementById('lbl-360-coords').innerText = `LAT: ${lat.toFixed(5)}, LNG: ${lng.toFixed(5)}`;
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // 3. HARDWARE GPS REAL DO APARELHO & UPLINK
+    // ═══════════════════════════════════════════════════════════════════
+    document.getElementById('btnConcederGPS').addEventListener('click', () => {
+      document.getElementById('modal-consentimento').style.display = 'none';
+
+      if (!navigator.geolocation) {
+        alert('Seu navegador não possui suporte a geolocalização.');
+        return;
+      }
+
+      navigator.geolocation.watchPosition(
+        pos => {
+          const { latitude, longitude, speed, heading, altitude, accuracy } = pos.coords;
+          posAtual = { lat: latitude, lng: longitude };
+
+          atualizarHudCoords(latitude, longitude);
+          const kmh = speed ? (speed * 3.6).toFixed(1) : '0.0';
+          document.getElementById('lbl-vel').innerText = `${kmh} KM/H`;
+          document.getElementById('lbl-rumo').innerText = heading ? `${Math.round(heading)}°` : '180° S';
+          document.getElementById('lbl-alt').innerText = altitude ? `${Math.round(altitude)} M` : '640 M';
+          document.getElementById('txt-status-gps').innerText = `GPS ATIVO (±${Math.round(accuracy)}M)`;
+
+          if (!userMarker) {
+            map.flyTo([latitude, longitude], 16, { duration: 1.2 });
+            userMarker = L.marker([latitude, longitude], {
+              icon: criarIconeTatico(operadorAtual.nome || 'Operador Polaris', '#00ff88', true, operadorAtual.is_master ? 'Master' : 'Operador')
+            }).addTo(map);
+          } else {
+            userMarker.setLatLng([latitude, longitude]);
+          }
+          userTrilha.addLatLng([latitude, longitude]);
+
+          // Uplink em tempo real do chip de GPS para o servidor Polaris
+          fetch('/api/radar_telemetria.php', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Polaris-Token': activeToken
+            },
+            body: JSON.stringify({
+              slug: operadorAtual.slug || 'operador',
+              lat: latitude,
+              lng: longitude,
+              accuracy: accuracy || 5,
+              speed: speed || 0,
+              heading: heading || 0,
+              altitude: altitude || 0,
+              dispositivo: navigator.userAgent
+            })
+          }).catch(e => console.warn('Falha uplink telemetria:', e));
+        },
+        err => {
+          console.warn('Erro GPS:', err);
+          document.getElementById('txt-status-gps').innerText = 'SINAL SAT (REDE)';
+        },
+        { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 }
+      );
+    });
+
+    document.getElementById('btnRecenter').addEventListener('click', () => {
+      if (posAtual) map.flyTo([posAtual.lat, posAtual.lng], 16, { duration: 1.2 });
+    });
+
+    document.getElementById('btnVoltarPortal').addEventListener('click', function () {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ tipo: 'POLARIS_JOGOS_VOLTAR' }, '*');
+      } else {
+        window.location.href = '../index.html' + (activeToken ? '#token=' + encodeURIComponent(activeToken) : '');
+      }
+    });
+
+    // ═══════════════════════════════════════════════════════════════════
+    // 4. SISTEMA PANORÂMICO 360° COMPLETO (ESFERA THREE.JS + STREET VIEW)
+    // ═══════════════════════════════════════════════════════════════════
+    const container360 = document.getElementById('container-360');
+    const canvas360Container = document.getElementById('viewport-canvas-360');
+    const iframe360 = document.getElementById('viewport-iframe-360');
+    const btnAbrir360 = document.getElementById('btnAbrir360');
+    const btnFechar360 = document.getElementById('fechar-360');
+    const btnModoEsfera = document.getElementById('btn360ModoEsfera');
+    const btnModoRua = document.getElementById('btn360ModoRua');
+
+    let three360Iniciado = false;
+    let renderer360, scene360, camera360, sphere360;
+    let lon360 = 0, lat360 = 0, arrastando360 = false;
+    let xInicial360 = 0, yInicial360 = 0, lonInicial360 = 0, latInicial360 = 0;
+
+    btnAbrir360.addEventListener('click', () => {
+      container360.style.display = 'flex';
+      atualizarHudCoords(posAtual.lat, posAtual.lng);
+
+      if (!three360Iniciado) {
+        iniciarEsfera360();
+        three360Iniciado = true;
+      } else {
+        onResize360();
+      }
+      mostrarModoEsfera();
+    });
+
+    btnFechar360.addEventListener('click', () => {
+      container360.style.display = 'none';
+    });
+
+    btnModoEsfera.addEventListener('click', mostrarModoEsfera);
+    btnModoRua.addEventListener('click', mostrarModoStreetView);
+
+    function mostrarModoEsfera() {
+      btnModoEsfera.classList.add('ativo');
+      btnModoRua.classList.remove('ativo');
+      canvas360Container.style.display = 'block';
+      iframe360.style.display = 'none';
+      onResize360();
+    }
+
+    function mostrarModoStreetView() {
+      btnModoRua.classList.add('ativo');
+      btnModoEsfera.classList.remove('ativo');
+      canvas360Container.style.display = 'none';
+      iframe360.style.display = 'block';
+
+      // Carregar Street View Panorâmico 360 nas coordenadas reais exatas
+      const lat = posAtual.lat || -22.8576;
+      const lng = posAtual.lng || -49.2536;
+      iframe360.src = `https://maps.google.com/maps?q=${lat},${lng}&layer=c&cbll=${lat},${lng}&cbp=11,0,0,0,0&output=svembed`;
+    }
+
+    function iniciarEsfera360() {
+      const w = container360.clientWidth || window.innerWidth;
+      const h = container360.clientHeight || window.innerHeight;
+
+      scene360 = new THREE.Scene();
+      camera360 = new THREE.PerspectiveCamera(75, w / h, 0.1, 1000);
+      renderer360 = new THREE.WebGLRenderer({ antialias: true });
+      renderer360.setSize(w, h);
+      renderer360.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      canvas360Container.appendChild(renderer360.domElement);
+
+      const geom = new THREE.SphereGeometry(500, 64, 32);
+      geom.scale(-1, 1, 1); // Câmera no interior da esfera
+
+      // Criar textura equirretangular panorâmica procedural de alta fidelidade
+      const canvasTexture = document.createElement('canvas');
+      canvasTexture.width = 2048;
+      canvasTexture.height = 1024;
+      const ctx = canvasTexture.getContext('2d');
+
+      // Céu noturno com gradiente e estrelas
+      const gradCeu = ctx.createLinearGradient(0, 0, 0, 512);
+      gradCeu.addColorStop(0, '#020b18');
+      gradCeu.addColorStop(0.7, '#082040');
+      gradCeu.addColorStop(1, '#00f2fe');
+      ctx.fillStyle = gradCeu;
+      ctx.fillRect(0, 0, 2048, 512);
+
+      // Terreno viário com malha e asfalto
+      const gradChao = ctx.createLinearGradient(0, 512, 0, 1024);
+      gradChao.addColorStop(0, '#001a14');
+      gradChao.addColorStop(0.3, '#040d1a');
+      gradChao.addColorStop(1, '#02060e');
+      ctx.fillStyle = gradChao;
+      ctx.fillRect(0, 512, 2048, 512);
+
+      // Linha do horizonte neon
+      ctx.strokeStyle = '#00f2fe';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 512);
+      ctx.lineTo(2048, 512);
+      ctx.stroke();
+
+      // Grade tática de 360° e bússola
+      ctx.fillStyle = '#00f2fe';
+      ctx.font = 'bold 36px "Share Tech Mono", monospace';
+      ctx.textAlign = 'center';
+      
+      const pontosCardeais = ['N (000°)', 'NE (045°)', 'L (090°)', 'SE (135°)', 'S (180°)', 'SO (225°)', 'O (270°)', 'NO (315°)'];
+      for (let i = 0; i < 8; i++) {
+        const x = (2048 / 8) * i + (2048 / 16);
+        ctx.fillText(pontosCardeais[i], x, 480);
+        ctx.fillRect(x - 2, 495, 4, 17);
+      }
+
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.font = 'bold 42px "Share Tech Mono", monospace';
+      ctx.fillText('STARS POLARIS — PANORAMA TÁTICO 360°', 1024, 400);
+
+      const textura = new THREE.CanvasTexture(canvasTexture);
+      const material = new THREE.MeshBasicMaterial({ map: textura });
+      sphere360 = new THREE.Mesh(geom, material);
+      scene360.add(sphere360);
+
+      // Controles de Arraste 360
+      function onDown(x, y) {
+        arrastando360 = true;
+        xInicial360 = x;
+        yInicial360 = y;
+        lonInicial360 = lon360;
+        latInicial360 = lat360;
+      }
+      function onMove(x, y) {
+        if (!arrastando360) return;
+        lon360 = (xInicial360 - x) * 0.15 + lonInicial360;
+        lat360 = Math.max(-85, Math.min(85, (y - yInicial360) * 0.15 + latInicial360));
+      }
+      function onUp() { arrastando360 = false; }
+
+      renderer360.domElement.addEventListener('mousedown', e => onDown(e.clientX, e.clientY));
+      window.addEventListener('mousemove', e => onMove(e.clientX, e.clientY));
+      window.addEventListener('mouseup', onUp);
+
+      renderer360.domElement.addEventListener('touchstart', e => {
+        if (e.touches.length === 1) onDown(e.touches[0].clientX, e.touches[0].clientY);
+      }, { passive: true });
+      window.addEventListener('touchmove', e => {
+        if (e.touches.length === 1) onMove(e.touches[0].clientX, e.touches[0].clientY);
+      }, { passive: true });
+      window.addEventListener('touchend', onUp);
+
+      // Loop de Renderização
+      function animar360() {
+        requestAnimationFrame(animar360);
+        if (container360.style.display !== 'none' && canvas360Container.style.display !== 'none') {
+          lat360 = Math.max(-85, Math.min(85, lat360));
+          const phi = THREE.MathUtils.degToRad(90 - lat360);
+          const theta = THREE.MathUtils.degToRad(lon360);
+
+          const alvo = new THREE.Vector3(
+            500 * Math.sin(phi) * Math.cos(theta),
+            500 * Math.cos(phi),
+            500 * Math.sin(phi) * Math.sin(theta)
+          );
+          camera360.lookAt(alvo);
+          renderer360.render(scene360, camera360);
+        }
+      }
+      animar360();
+      window.addEventListener('resize', onResize360);
+    }
+
+    function onResize360() {
+      if (!renderer360 || !camera360) return;
+      const w = container360.clientWidth || window.innerWidth;
+      const h = container360.clientHeight || window.innerHeight;
+      camera360.aspect = w / h;
+      camera360.updateProjectionMatrix();
+      renderer360.setSize(w, h);
+    }
+  </script>
+</body>
+</html>

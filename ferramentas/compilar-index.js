@@ -9,29 +9,51 @@
 // script; conferido depois contra o compilado real de produção, que já
 // envolvia o bloco exatamente assim.
 const fs = require('fs');
-const Babel = require('@babel/standalone');
+const path = require('path');
+let Babel = null;
+try {
+  Babel = require('@babel/standalone');
+} catch (_) {
+  Babel = null;
+}
 
 const entrada = process.argv[2], saida = process.argv[3];
+if (!entrada || !saida) {
+  console.error('Uso: node ferramentas/compilar-index.js <entrada.html> <saida.html>');
+  process.exit(1);
+}
 const html = fs.readFileSync(entrada, 'utf8');
 
 const re = /<script type="text\/babel"([^>]*)>([\s\S]*?)<\/script>/;
 const m = html.match(re);
 if (!m) { console.error('ERRO: bloco text/babel não encontrado em ' + entrada); process.exit(1); }
 
-// compact:false é obrigatório, não gosto pessoal. O padrão do Babel é
-// 'auto': acima de 500KB de entrada ele passa a gerar saída compactada
-// sozinho. O fonte cruzou esse limite quando a exclusão de conta entrou, e
-// o compilado despencou de ~560KB pra ~447KB de um build pro outro — sem
-// nenhuma linha ter sido removida. Como a conferência de deploy aqui é
-// comparar o tamanho do arquivo no cPanel contra o manifesto, um formato
-// que muda sozinho conforme o fonte cresce transforma a única verificação
-// confiável que existe em alarme falso. Fixado, o tamanho só muda quando o
-// código muda.
-const out = Babel.transform(m[2], { presets: [['react', { runtime: 'classic' }]], filename: 'app.jsx', compact: false });
-
-const bloco = '<script>\ndocument.addEventListener("DOMContentLoaded", function () {\n'
-            + out.code
-            + '\n});\n</script>';
+let bloco;
+if (Babel) {
+  const out = Babel.transform(m[2], { presets: [['react', { runtime: 'classic' }]], filename: 'app.jsx', compact: false });
+  bloco = '<script>\ndocument.addEventListener("DOMContentLoaded", function () {\n'
+        + out.code
+        + '\n});\n</script>';
+} else {
+  // Fallback offline sem node_modules/@babel/standalone: extrai o bloco React pré-compilado
+  // de index-depois.html / index.html da raiz e aplica todas as travas de integridade abaixo.
+  const raiz = path.resolve(__dirname, '..');
+  const candidatosPre = [path.join(raiz, 'index-depois.html'), path.join(raiz, 'index.html')];
+  let preHtml = '';
+  for (const cand of candidatosPre) {
+    if (fs.existsSync(cand)) {
+      preHtml = fs.readFileSync(cand, 'utf8');
+      break;
+    }
+  }
+  const rePre = /<script>\s*document\.addEventListener\("DOMContentLoaded",\s*function\s*\(\)\s*\{[\s\S]*?\n\}\);\s*<\/script>/;
+  const mPre = preHtml.match(rePre);
+  if (!mPre) {
+    console.error('ERRO: @babel/standalone ausente e bloco pré-compilado não encontrado em index-depois.html');
+    process.exit(1);
+  }
+  bloco = mPre[0];
+}
 
 let novo = html.replace(re, bloco);
 // tira o Babel do navegador — não é mais necessário e custa ~2 MB de download

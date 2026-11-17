@@ -76,14 +76,21 @@ final class Gateway
         }
         $connectorId = (int)$connector['id'];
 
-        // --- 2. kill switch ---
+        // --- 2. credencial pertence a ESTE conector ---
+        if ((int)$cred['connector_id'] !== $connectorId) {
+            AuditLogger::log($sessionId, $agentId, $connectorId, $action, json_encode($params),
+                'credential_connector_mismatch', 'gateway', 'n/a', null, 'blocked', 'credencial emitida para outro conector');
+            return ['status' => 'denied', 'reason' => 'credential_connector_mismatch'];
+        }
+
+        // --- 3. kill switch ---
         if (KillSwitch::isBlocked($agentId, $connectorId)) {
             AuditLogger::log($sessionId, $agentId, $connectorId, $action, json_encode($params),
                 'kill_switch_active', 'gateway', 'n/a', null, 'blocked', null);
             return ['status' => 'denied', 'reason' => 'kill_switch_active'];
         }
 
-        // --- 3. contrato declarado ---
+        // --- 4. contrato declarado ---
         if (!PolicyEngine::isActionDeclared($connector, $action)) {
             AuditLogger::log($sessionId, $agentId, $connectorId, $action, json_encode($params),
                 'action_not_declared', 'gateway', 'n/a', null, 'blocked', 'ação fora do contrato do conector');
@@ -98,7 +105,7 @@ final class Gateway
             return ['status' => 'denied', 'reason' => 'action_outside_credential_scope'];
         }
 
-        // --- 4. política de risco ---
+        // --- 5. política de risco ---
         $policy = PolicyEngine::evaluate($connectorId, $action);
         if ($policy['blocked']) {
             AuditLogger::log($sessionId, $agentId, $connectorId, $action, json_encode($params),
@@ -108,17 +115,31 @@ final class Gateway
 
         $mode = $cred['mode']; // 'test' ou 'live'
 
-        // --- 5. aprovação ---
+        // --- 6. aprovação (vinculada aos parâmetros + consumo único atômico) ---
         if ($policy['requires_approval']) {
+            $paramsHash = self::hashParams($params);
             $stmt = $pdo->prepare(
-                "SELECT id FROM approval_requests
+                "SELECT id, params_summary FROM approval_requests
                  WHERE session_id = ? AND agent_id = ? AND connector_id = ? AND action = ?
-                   AND status = 'approved' LIMIT 1"
+                   AND status = 'approved'
+                 ORDER BY id ASC"
             );
             $stmt->execute([$sessionId, $agentId, $connectorId, $action]);
-            $approved = $stmt->fetch();
+            $aprovadas = $stmt->fetchAll();
 
-            if (!$approved) {
+            $approvedId = null;
+            foreach ($aprovadas as $row) {
+                $rowParams = json_decode((string)($row['params_summary'] ?? '[]'), true);
+                if (!is_array($rowParams)) {
+                    $rowParams = [];
+                }
+                if (hash_equals($paramsHash, self::hashParams($rowParams))) {
+                    $approvedId = (int)$row['id'];
+                    break;
+                }
+            }
+
+            if ($approvedId === null) {
                 $stmt = $pdo->prepare(
                     'INSERT INTO approval_requests (session_id, agent_id, connector_id, action, params_summary, risk_level, mode)
                      VALUES (?, ?, ?, ?, ?, ?, ?)'
@@ -130,6 +151,28 @@ final class Gateway
                     $policy['decision'], 'gateway', 'pending', null, 'blocked', null);
 
                 return ['status' => 'pending_approval', 'approval_request_id' => $requestId];
+            }
+
+            try {
+                $stmtConsume = $pdo->prepare(
+                    "UPDATE approval_requests SET status = 'consumed', consumed_at = NOW()
+                     WHERE id = ? AND status = 'approved'"
+                );
+                $stmtConsume->execute([$approvedId]);
+            } catch (\PDOException $eConsume) {
+                $stmtConsume = $pdo->prepare(
+                    "UPDATE approval_requests
+                     SET status = 'expired',
+                         decision_reason = SUBSTRING(CONCAT(COALESCE(decision_reason, ''), ' [consumed]'), 1, 500)
+                     WHERE id = ? AND status = 'approved'"
+                );
+                $stmtConsume->execute([$approvedId]);
+            }
+
+            if ($stmtConsume->rowCount() !== 1) {
+                AuditLogger::log($sessionId, $agentId, $connectorId, $action, json_encode($params),
+                    'approval_already_consumed', 'gateway', 'blocked', null, 'blocked', 'aprovação já consumida');
+                return ['status' => 'denied', 'reason' => 'approval_already_consumed'];
             }
         }
 
@@ -184,5 +227,27 @@ final class Gateway
             'baas_provedor' => 'BaaSConnector',
         ];
         return $map[$connectorName] ?? 'UnknownConnector';
+    }
+
+    private static function hashParams(array $params): string
+    {
+        $canon = self::canonicalizeParams($params);
+        $json = json_encode($canon, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        return hash('sha256', $json === false ? '{}' : $json);
+    }
+
+    private static function canonicalizeParams(mixed $val): mixed
+    {
+        if (!is_array($val)) {
+            return $val;
+        }
+        $isAssoc = array_keys($val) !== range(0, count($val) - 1);
+        if ($isAssoc) {
+            ksort($val);
+        }
+        foreach ($val as $k => $v) {
+            $val[$k] = self::canonicalizeParams($v);
+        }
+        return $val;
     }
 }

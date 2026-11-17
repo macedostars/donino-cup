@@ -27,13 +27,25 @@ final class WooCommerceConnector implements ConnectorInterface
         };
     }
 
+    private function sanitizeId(mixed $valor, string $campo): string
+    {
+        $s = trim((string)$valor);
+        if (!preg_match('/^[a-zA-Z0-9._-]{1,64}$/', $s)) {
+            throw new \InvalidArgumentException("{$campo} inválido");
+        }
+        return rawurlencode($s);
+    }
+
     private function listarPedidos(array $params, string $mode): array
     {
         if ($mode === 'test') {
             return ['simulated' => true, 'pedidos' => [], 'note' => 'modo teste — nenhuma chamada real feita'];
         }
-        $status = $params['status'] ?? 'processing';
-        return $this->httpGet("/wp-json/wc/v3/orders?status={$status}");
+        $status = (string)($params['status'] ?? 'processing');
+        if (!preg_match('/^[a-z0-9_-]{1,32}$/i', $status)) {
+            throw new \InvalidArgumentException('status inválido');
+        }
+        return $this->httpGet('/wp-json/wc/v3/orders?status=' . rawurlencode($status));
     }
 
     private function consultarPedido(array $params, string $mode): array
@@ -42,7 +54,7 @@ final class WooCommerceConnector implements ConnectorInterface
         if ($mode === 'test') {
             return ['simulated' => true, 'pedido_id' => $pedidoId, 'note' => 'modo teste'];
         }
-        return $this->httpGet("/wp-json/wc/v3/orders/{$pedidoId}");
+        return $this->httpGet('/wp-json/wc/v3/orders/' . $this->sanitizeId($pedidoId, 'pedido_id'));
     }
 
     // Estoque — risco médio: erra e vende item sem estoque real, ou trava
@@ -54,7 +66,7 @@ final class WooCommerceConnector implements ConnectorInterface
         if ($mode === 'test') {
             return ['simulated' => true, 'produto_id' => $produtoId, 'would_set_stock' => $quantidade];
         }
-        return $this->httpPut("/wp-json/wc/v3/products/{$produtoId}", ['stock_quantity' => (int)$quantidade]);
+        return $this->httpPut('/wp-json/wc/v3/products/' . $this->sanitizeId($produtoId, 'produto_id'), ['stock_quantity' => (int)$quantidade]);
     }
 
     // Preço — alto risco: afeta o que o cliente paga na hora, direto na loja
@@ -66,7 +78,7 @@ final class WooCommerceConnector implements ConnectorInterface
         if ($mode === 'test') {
             return ['simulated' => true, 'produto_id' => $produtoId, 'would_set_price' => $preco];
         }
-        return $this->httpPut("/wp-json/wc/v3/products/{$produtoId}", ['regular_price' => (string)$preco]);
+        return $this->httpPut('/wp-json/wc/v3/products/' . $this->sanitizeId($produtoId, 'produto_id'), ['regular_price' => (string)$preco]);
     }
 
     // Cupom — risco médio/alto: desconto real aplicável por qualquer cliente
@@ -87,9 +99,12 @@ final class WooCommerceConnector implements ConnectorInterface
 
     private function baseUrl(): string
     {
-        $base = getenv('WOOCOMMERCE_BASE_URL');
-        if (!$base) {
+        $base = trim((string)getenv('WOOCOMMERCE_BASE_URL'));
+        if ($base === '') {
             throw new \RuntimeException('WOOCOMMERCE_BASE_URL não configurado — modo live requer credencial real');
+        }
+        if (stripos($base, 'https://') !== 0) {
+            throw new \RuntimeException('WOOCOMMERCE_BASE_URL deve usar https:// obrigatório.');
         }
         return rtrim($base, '/');
     }

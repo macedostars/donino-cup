@@ -46,10 +46,51 @@ class RewardEngine
             return ['ok' => false, 'motivo' => 'Venda não aprovada.'];
         }
 
+        $platform = strtolower(trim((string)($saleData['source'] ?? 'desconhecido')));
+        $txId = trim((string)($saleData['transaction_id'] ?? ''));
+        if ($txId === '') {
+            return ['ok' => false, 'motivo' => 'transaction_id obrigatório para evitar emissão duplicada.'];
+        }
+
         $amountBrl = (float)($saleData['amount_brl'] ?? 0.0);
         if ($amountBrl <= 0.0) {
             return ['ok' => false, 'motivo' => 'Valor da venda zerado ou inválido.'];
         }
+
+        $dedupFile = defined('POLARIS_SECRETS_DIR')
+            ? POLARIS_SECRETS_DIR . '/rewards-sales-processed.json'
+            : __DIR__ . '/../../polaris-secrets/rewards-sales-processed.json';
+        $dedupKey = $platform . ':' . $txId;
+        if (function_exists('polaris_json_transacao')) {
+            [$gravouDedup, $resDedup] = polaris_json_transacao($dedupFile, function (array $processed) use ($dedupKey) {
+                if (isset($processed[$dedupKey])) {
+                    return [null, ['duplicado' => true, 'dados' => $processed[$dedupKey]]];
+                }
+                $processed[$dedupKey] = ['ts' => time(), 'status' => 'processando'];
+                if (count($processed) > 10000) {
+                    $processed = array_slice($processed, -10000, null, true);
+                }
+                return [$processed, ['duplicado' => false]];
+            });
+            if (!empty($resDedup['duplicado'])) {
+                return [
+                    'ok' => true,
+                    'idempotent_duplicate' => true,
+                    'motivo' => 'Recompensa já processada anteriormente para esta transação.',
+                ];
+            }
+            if ($gravouDedup === null) {
+                return ['ok' => false, 'motivo' => 'Falha ao travar controle de idempotência de recompensas.'];
+            }
+        }
+
+        $desmarcarDedup = function () use ($dedupFile, $dedupKey) {
+            if (!function_exists('polaris_json_transacao')) return;
+            polaris_json_transacao($dedupFile, function (array $processed) use ($dedupKey) {
+                unset($processed[$dedupKey]);
+                return [$processed, true];
+            });
+        };
 
         // Identifica o usuário beneficiário através do custom_user_ref (injetado pelo AffiliateMasterService)
         $userRef = (string)($saleData['custom_user_ref'] ?? '');
@@ -76,36 +117,51 @@ class RewardEngine
         $amountPlc = round($cashbackBrl / $this->plcRateBrl, 6);
 
         // Obtém ou cria a carteira cripto do usuário
-        $wallet = $this->walletService->getOrCreateWallet($userSlug);
-        $targetAddress = $wallet['address'];
+        try {
+            $wallet = $this->walletService->getOrCreateWallet($userSlug);
+            $targetAddress = $wallet['address'];
 
-        // Cunhagem (Minting) no Ledger
-        $metadata = [
-            'reason' => 'cashback_marketplace_sale',
-            'platform' => $saleData['source'] ?? 'desconhecido',
-            'transaction_id' => $saleData['transaction_id'] ?? '',
-            'product_name' => $saleData['product_name'] ?? '',
-            'sale_amount_brl' => $amountBrl,
-            'cashback_brl' => $cashbackBrl,
-            'user_slug' => $userSlug,
-        ];
+            // Cunhagem (Minting) no Ledger
+            $metadata = [
+                'reason' => 'cashback_marketplace_sale',
+                'platform' => $platform,
+                'transaction_id' => $txId,
+                'product_name' => $saleData['product_name'] ?? '',
+                'sale_amount_brl' => $amountBrl,
+                'cashback_brl' => $cashbackBrl,
+                'user_slug' => $userSlug,
+            ];
 
-        $mintResult = $this->ledger->appendTransaction(
-            'mint',
-            PolarisCoinLedger::SYSTEM_MINT_ADDRESS,
-            $targetAddress,
-            $amountPlc,
-            $metadata,
-            'polaris_system_mint_signature'
-        );
-
-        if (!empty($mintResult['ok'])) {
-            $this->logger->log(
-                $userSlug,
-                'cashback_mint_sucesso',
-                "Cunhados " . sprintf('%.4f', $amountPlc) . " PLC (R$ {$cashbackBrl}) da venda {$saleData['transaction_id']} ({$saleData['source']})"
+            $mintResult = $this->ledger->appendTransaction(
+                'mint',
+                PolarisCoinLedger::SYSTEM_MINT_ADDRESS,
+                $targetAddress,
+                $amountPlc,
+                $metadata,
+                'polaris_system_mint_signature'
             );
+        } catch (\Throwable $e) {
+            $desmarcarDedup();
+            return ['ok' => false, 'motivo' => 'Falha ao processar recompensa no ledger.'];
         }
+
+        if (empty($mintResult['ok'])) {
+            $desmarcarDedup();
+            return ['ok' => false, 'motivo' => $mintResult['erro'] ?? 'Falha ao cunhar recompensa no ledger.'];
+        }
+
+        if (function_exists('polaris_json_transacao')) {
+            polaris_json_transacao($dedupFile, function (array $processed) use ($dedupKey, $userSlug, $amountPlc) {
+                $processed[$dedupKey] = ['ts' => time(), 'status' => 'concluido', 'user_slug' => $userSlug, 'amount_plc' => $amountPlc];
+                return [$processed, true];
+            });
+        }
+
+        $this->logger->log(
+            $userSlug,
+            'cashback_mint_sucesso',
+            "Cunhados " . sprintf('%.4f', $amountPlc) . " PLC (R$ {$cashbackBrl}) da venda {$txId} ({$platform})"
+        );
 
         return [
             'ok' => true,
@@ -119,12 +175,45 @@ class RewardEngine
 
     private function findUserSlugByEmail(string $email): ?string
     {
-        $precadastrosFile = defined('POLARIS_SECRETS_DIR') ? POLARIS_SECRETS_DIR . '/pre-cadastros.json' : '';
-        if (file_exists($precadastrosFile)) {
-            $list = function_exists('polaris_json_ler') ? polaris_json_ler($precadastrosFile) : [];
-            foreach ($list as $pc) {
-                if (strcasecmp($pc['email'] ?? '', $email) === 0) {
-                    return $pc['slug'] ?? null;
+        $email = trim($email);
+        if ($email === '') return null;
+
+        if (defined('POLARIS_USERS')) {
+            foreach (POLARIS_USERS as $info) {
+                if (!empty($info['email']) && strcasecmp((string)$info['email'], $email) === 0) {
+                    return $info['slug'] ?? null;
+                }
+            }
+        }
+
+        if (function_exists('polaris_get_db')) {
+            $db = polaris_get_db();
+            if ($db !== null) {
+                try {
+                    $st = $db->prepare('SELECT slug FROM polaris_users WHERE LOWER(email) = LOWER(?) AND status = ? LIMIT 1');
+                    $st->execute([$email, 'aprovado']);
+                    $slug = $st->fetchColumn();
+                    if (is_string($slug) && $slug !== '') return $slug;
+                } catch (\Throwable $e) {}
+            }
+        }
+
+        $secretsDir = defined('POLARIS_SECRETS_DIR') ? POLARIS_SECRETS_DIR : '';
+        if ($secretsDir !== '') {
+            $adminsFile = $secretsDir . '/admins-extra.json';
+            if (file_exists($adminsFile) && function_exists('polaris_json_ler')) {
+                foreach (polaris_json_ler($adminsFile) as $ae) {
+                    if (($ae['status'] ?? 'ativo') === 'ativo' && !empty($ae['email']) && strcasecmp((string)$ae['email'], $email) === 0) {
+                        return $ae['slug'] ?? null;
+                    }
+                }
+            }
+            $precadastrosFile = $secretsDir . '/pre-cadastros.json';
+            if (file_exists($precadastrosFile) && function_exists('polaris_json_ler')) {
+                foreach (polaris_json_ler($precadastrosFile) as $pc) {
+                    if (($pc['status'] ?? '') === 'aprovado' && !empty($pc['email']) && strcasecmp((string)$pc['email'], $email) === 0) {
+                        return $pc['slug'] ?? null;
+                    }
                 }
             }
         }

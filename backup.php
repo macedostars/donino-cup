@@ -33,7 +33,7 @@
 // script morria calado fora da raiz — e um backup que não roda é pior que
 // nenhum, porque ninguém percebe.
 $polarisBackupSecretsDir = null;
-foreach ([__DIR__ . '/../../polaris-secrets', __DIR__ . '/../../../polaris-secrets'] as $candidatoSecrets) {
+foreach ([__DIR__ . '/../../polaris-secrets', __DIR__ . '/../../../polaris-secrets', __DIR__ . '/../polaris-secrets'] as $candidatoSecrets) {
     if (is_dir($candidatoSecrets) && is_file($candidatoSecrets . '/config.php')) {
         $polarisBackupSecretsDir = $candidatoSecrets;
         break;
@@ -65,60 +65,87 @@ $dataHoje = date('Y-m-d');
 $nomeZip = "backup-polaris-{$dataHoje}.zip";
 $caminhoZip = $pastaBackups . '/' . $nomeZip;
 
-// --- Monta o ZIP com tudo de polaris-secrets, EXCETO config.php
+// --- Monta o ZIP com tudo de polaris-secrets (incluindo subpastas), EXCETO config.php e backups/
 // (as chaves de API não devem estar no backup por e-mail) ---
 $zip = new ZipArchive();
 if ($zip->open($caminhoZip, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true) {
-    $arquivos = glob($pastaSecrets . '/*');
-    foreach ($arquivos as $caminho) {
-        $nomeArquivo = basename($caminho);
-        if ($nomeArquivo === 'config.php' || $nomeArquivo === 'backups') continue;
-        if (is_file($caminho)) {
-            $zip->addFile($caminho, $nomeArquivo);
-        }
+    $realSecrets = realpath($pastaSecrets) ?: $pastaSecrets;
+    $itSecrets = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($realSecrets, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::SELF_FIRST
+    );
+    foreach ($itSecrets as $item) {
+        if (!$item->isFile()) continue;
+        $caminhoAbs = $item->getPathname();
+        $rel = ltrim(str_replace('\\', '/', substr($caminhoAbs, strlen($realSecrets))), '/');
+        if ($rel === '' || $rel === 'config.php' || strpos($rel, 'backups/') === 0) continue;
+        $zip->addFile($caminhoAbs, $rel);
     }
-    $zip->close();
+    if (!$zip->close() || !is_file($caminhoZip) || filesize($caminhoZip) === 0) {
+        error_log("backup.php: falha ao finalizar ou gravar {$caminhoZip}");
+        echo "Falha ao finalizar o ZIP de segredos.\n";
+        exit(1);
+    }
+    @chmod($caminhoZip, 0600);
     echo "Backup criado: {$nomeZip}\n";
 } else {
     echo "Falha ao criar o ZIP.\n";
-    exit;
+    exit(1);
 }
 
 // --- Rotação: apaga backups com mais de 7 dias ---
-foreach (glob($pastaBackups . '/backup-polaris-*.zip') as $antigo) {
+foreach (glob($pastaBackups . '/backup-polaris-*.zip') ?: [] as $antigo) {
     if (filemtime($antigo) < strtotime('-7 days')) {
         @unlink($antigo);
     }
 }
 
 // --- Segundo ZIP: arquivos de mídia de produção (public_html) ---
-// __DIR__ é public_html/api (onde este script vive) — '..' sobe pra
-// public_html. Lista explícita de pastas/arquivos, não glob solto na
-// raiz inteira: evita pegar HTML/PHP (código já está no git) e mantém
-// claro exatamente o que é "produção de mídia" vs "código".
-$pastaPublicHtml = __DIR__ . '/..';
+// Suporta execução a partir de public_html/api ou diretamente da raiz public_html.
+$pastaPublicHtml = is_file(__DIR__ . '/index.html') ? __DIR__ : (__DIR__ . '/..');
 $nomeZipMidia = "backup-midia-{$dataHoje}.zip";
 $caminhoZipMidia = $pastaBackups . '/' . $nomeZipMidia;
-$pastasMidia = ['videos', 'mascote'];
+$pastasMidia = ['videos', 'mascote', 'midia'];
 $arquivosMidiaRaiz = ['urso-mascote.png', 'icone-192.png', 'icone-180.png', 'sw.js', 'manifest.json'];
 
 $zipMidia = new ZipArchive();
 $midiaOk = false;
+$arquivosMidiaAdicionados = 0;
 if ($zipMidia->open($caminhoZipMidia, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true) {
     foreach ($pastasMidia as $pasta) {
         $caminhoPasta = $pastaPublicHtml . '/' . $pasta;
         if (!is_dir($caminhoPasta)) continue;
-        foreach (glob($caminhoPasta . '/*') as $arquivo) {
-            if (is_file($arquivo)) $zipMidia->addFile($arquivo, $pasta . '/' . basename($arquivo));
+        $realMidiaPasta = realpath($caminhoPasta) ?: $caminhoPasta;
+        $itMidia = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($realMidiaPasta, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::SELF_FIRST
+        );
+        foreach ($itMidia as $itemM) {
+            if (!$itemM->isFile()) continue;
+            $absM = $itemM->getPathname();
+            $relM = ltrim(str_replace('\\', '/', substr($absM, strlen($realMidiaPasta))), '/');
+            if ($relM !== '' && $zipMidia->addFile($absM, $pasta . '/' . $relM)) {
+                $arquivosMidiaAdicionados++;
+            }
         }
     }
     foreach ($arquivosMidiaRaiz as $nomeArquivo) {
         $caminhoArquivo = $pastaPublicHtml . '/' . $nomeArquivo;
-        if (is_file($caminhoArquivo)) $zipMidia->addFile($caminhoArquivo, $nomeArquivo);
+        if (is_file($caminhoArquivo) && $zipMidia->addFile($caminhoArquivo, $nomeArquivo)) {
+            $arquivosMidiaAdicionados++;
+        }
     }
-    $zipMidia->close();
-    $midiaOk = true;
-    echo "Backup de mídia criado: {$nomeZipMidia}\n";
+    $fechouMidia = $zipMidia->close();
+    if ($arquivosMidiaAdicionados === 0) {
+        echo "Nenhum arquivo de mídia encontrado para compactar.\n";
+    } elseif ($fechouMidia && is_file($caminhoZipMidia) && filesize($caminhoZipMidia) > 0) {
+        @chmod($caminhoZipMidia, 0600);
+        $midiaOk = true;
+        echo "Backup de mídia criado: {$nomeZipMidia}\n";
+    } else {
+        error_log("backup.php: falha ao fechar o ZIP de mídia {$caminhoZipMidia}");
+        echo "Falha ao finalizar o ZIP de mídia.\n";
+    }
 } else {
     echo "Falha ao criar o ZIP de mídia.\n";
 }
@@ -163,66 +190,124 @@ if ($midiaOk && $midiaGrandeDemais) {
 // (precisa o admin ter conectado o próprio Gmail em "+" → Conectores)
 define('CONECTORES_PESSOAIS_FILE', $pastaSecrets . '/conectores-pessoais.enc');
 function polaris_decrypt_backup($encoded) {
-    $raw = base64_decode($encoded);
-    if ($raw === false || strlen($raw) < 17) return null;
-    $iv = substr($raw, 0, 16);
-    $cipherText = substr($raw, 16);
+    if (!defined('POLARIS_ENCRYPTION_KEY') || POLARIS_ENCRYPTION_KEY === '') return null;
+    if (!is_string($encoded) || trim($encoded) === '') return null;
+    $raw = base64_decode(trim($encoded), true);
+    if ($raw === false || strlen($raw) < 49) return null;
+    $mac = substr($raw, 0, 32);
+    $iv = substr($raw, 32, 16);
+    $cipherText = substr($raw, 48);
+    $macKey = hash_hmac('sha256', 'polaris-hmac-v1', POLARIS_ENCRYPTION_KEY, true);
+    $macEsperado = hash_hmac('sha256', $iv . $cipherText, $macKey, true);
+    if (!hash_equals($macEsperado, $mac)) {
+        return null;
+    }
     $plain = openssl_decrypt($cipherText, 'aes-256-cbc', POLARIS_ENCRYPTION_KEY, 0, $iv);
     return $plain === false ? null : $plain;
 }
 
-$slugAdmin = null;
-foreach (POLARIS_USERS as $info) {
-    if (!empty($info['admin'])) { $slugAdmin = $info['slug']; break; }
+$slugsAdmins = [];
+if (defined('POLARIS_USERS') && is_array(POLARIS_USERS)) {
+    foreach (POLARIS_USERS as $info) {
+        if (!empty($info['admin']) && !empty($info['slug'])) {
+            $slugsAdmins[] = (string)$info['slug'];
+        }
+    }
 }
+$arqAdminsExtra = $pastaSecrets . '/admins-extra.json';
+if (is_file($arqAdminsExtra)) {
+    $extras = json_decode((string)@file_get_contents($arqAdminsExtra), true);
+    if (is_array($extras)) {
+        $agora = time();
+        foreach ($extras as $adm) {
+            if (!is_array($adm) || !empty($adm['revogado_em']) || ($adm['status'] ?? 'ativo') !== 'ativo') continue;
+            if (!empty($adm['expira_em']) && strtotime((string)$adm['expira_em']) !== false && strtotime((string)$adm['expira_em']) < $agora) continue;
+            if (!empty($adm['slug'])) {
+                $slugsAdmins[] = (string)$adm['slug'];
+            }
+        }
+    }
+}
+$slugsAdmins = array_values(array_unique($slugsAdmins));
 
 $emailEnviado = false;
-if ($slugAdmin && file_exists(CONECTORES_PESSOAIS_FILE)) {
-    $encoded = file_get_contents(CONECTORES_PESSOAIS_FILE);
+if (!empty($slugsAdmins) && file_exists(CONECTORES_PESSOAIS_FILE)) {
+    $encoded = (string)@file_get_contents(CONECTORES_PESSOAIS_FILE);
     $raw = polaris_decrypt_backup($encoded);
     $todosConectores = $raw ? (json_decode($raw, true) ?: []) : [];
-    $credGmail = $todosConectores[$slugAdmin]['gmail'] ?? null;
+    $credGmail = null;
+    foreach ($slugsAdmins as $candSlug) {
+        if (!empty($todosConectores[$candSlug]['gmail']['email']) && !empty($todosConectores[$candSlug]['gmail']['app_password'])) {
+            $credGmail = $todosConectores[$candSlug]['gmail'];
+            break;
+        }
+    }
 
     if ($credGmail && !empty($credGmail['email']) && !empty($credGmail['app_password'])) {
-        $destino = (defined('BACKUP_EMAIL_DESTINO') && strpos(BACKUP_EMAIL_DESTINO, 'COLE_') !== 0) ? BACKUP_EMAIL_DESTINO : $credGmail['email'];
-        $emailRemetente = $credGmail['email'];
-        $senhaApp = str_replace(' ', '', $credGmail['app_password']);
-        $zipBase64 = base64_encode(file_get_contents($caminhoZip));
-        $boundary = md5(uniqid());
+        $destinoBruto = (defined('BACKUP_EMAIL_DESTINO') && trim((string)BACKUP_EMAIL_DESTINO) !== '' && strpos((string)BACKUP_EMAIL_DESTINO, 'COLE_') !== 0)
+            ? (string)BACKUP_EMAIL_DESTINO
+            : (string)$credGmail['email'];
+        $destino = str_replace(["\r", "\n"], '', trim($destinoBruto));
+        $emailRemetente = str_replace(["\r", "\n"], '', trim((string)$credGmail['email']));
+        $senhaApp = str_replace([' ', "\r", "\n"], '', (string)$credGmail['app_password']);
 
-        $conexao = @stream_socket_client('ssl://smtp.gmail.com:465', $codErro, $msgErro, 15);
-        if ($conexao) {
-            $ler = function () use ($conexao) { return fgets($conexao, 515); };
-            $enviar = function ($cmd) use ($conexao) { fwrite($conexao, $cmd . "\r\n"); };
-            $ler();
-            $enviar('EHLO starspolaris.com'); $ler();
-            $enviar('AUTH LOGIN'); $ler();
-            $enviar(base64_encode($emailRemetente)); $ler();
-            $enviar(base64_encode($senhaApp)); $respAuth = $ler();
-            if (strpos($respAuth, '235') === 0) {
-                $enviar("MAIL FROM:<{$emailRemetente}>"); $ler();
-                $enviar("RCPT TO:<{$destino}>"); $ler();
-                $enviar('DATA'); $ler();
-                $textoAviso = "Backup automático em anexo.";
-                $textoAviso .= $anexarMidiaNoEmail ? "\r\nInclui também os arquivos de mídia (vídeos/imagens) que mudaram desde o último backup." : "";
-                $corpo = "Subject: Backup diário do Polaris - {$dataHoje}\r\n";
-                $corpo .= "From: {$emailRemetente}\r\nTo: {$destino}\r\n";
-                $corpo .= "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"{$boundary}\"\r\n\r\n";
-                $corpo .= "--{$boundary}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n{$textoAviso}\r\n\r\n";
-                $corpo .= "--{$boundary}\r\nContent-Type: application/zip; name=\"{$nomeZip}\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"{$nomeZip}\"\r\n\r\n";
-                $corpo .= chunk_split($zipBase64);
-                if ($anexarMidiaNoEmail) {
-                    $zipMidiaBase64 = base64_encode(file_get_contents($caminhoZipMidia));
-                    $corpo .= "--{$boundary}\r\nContent-Type: application/zip; name=\"{$nomeZipMidia}\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"{$nomeZipMidia}\"\r\n\r\n";
-                    $corpo .= chunk_split($zipMidiaBase64);
+        if (filter_var($destino, FILTER_VALIDATE_EMAIL) && filter_var($emailRemetente, FILTER_VALIDATE_EMAIL)) {
+            $zipBase64 = base64_encode((string)file_get_contents($caminhoZip));
+            $boundary = md5(uniqid('', true));
+
+            $conexao = @stream_socket_client('ssl://smtp.gmail.com:465', $codErro, $msgErro, 15);
+            if ($conexao) {
+                stream_set_timeout($conexao, 20);
+                $lerResposta = function () use ($conexao): string {
+                    $resp = '';
+                    while (($linha = fgets($conexao, 515)) !== false) {
+                        $resp .= $linha;
+                        if (strlen($linha) < 4 || $linha[3] !== '-') break;
+                    }
+                    return $resp;
+                };
+                $esperaCodigo = function (array $codigos) use ($lerResposta): bool {
+                    $r = $lerResposta();
+                    foreach ($codigos as $c) {
+                        if (strpos($r, (string)$c) === 0) return true;
+                    }
+                    error_log('backup.php SMTP falhou: ' . trim($r));
+                    return false;
+                };
+                $enviar = function (string $cmd) use ($conexao): void {
+                    fwrite($conexao, $cmd . "\r\n");
+                };
+
+                $okSmtp = $esperaCodigo([220]);
+                if ($okSmtp) { $enviar('EHLO starspolaris.com'); $okSmtp = $esperaCodigo([250]); }
+                if ($okSmtp) { $enviar('AUTH LOGIN'); $okSmtp = $esperaCodigo([334]); }
+                if ($okSmtp) { $enviar(base64_encode($emailRemetente)); $okSmtp = $esperaCodigo([334]); }
+                if ($okSmtp) { $enviar(base64_encode($senhaApp)); $okSmtp = $esperaCodigo([235]); }
+                if ($okSmtp) { $enviar("MAIL FROM:<{$emailRemetente}>"); $okSmtp = $esperaCodigo([250]); }
+                if ($okSmtp) { $enviar("RCPT TO:<{$destino}>"); $okSmtp = $esperaCodigo([250, 251]); }
+                if ($okSmtp) { $enviar('DATA'); $okSmtp = $esperaCodigo([354]); }
+
+                if ($okSmtp) {
+                    $textoAviso = "Backup automático em anexo.";
+                    $textoAviso .= $anexarMidiaNoEmail ? "\r\nInclui também os arquivos de mídia (vídeos/imagens) que mudaram desde o último backup." : "";
+                    $corpo = "Subject: Backup diário do Polaris - {$dataHoje}\r\n";
+                    $corpo .= "From: {$emailRemetente}\r\nTo: {$destino}\r\n";
+                    $corpo .= "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"{$boundary}\"\r\n\r\n";
+                    $corpo .= "--{$boundary}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n{$textoAviso}\r\n\r\n";
+                    $corpo .= "--{$boundary}\r\nContent-Type: application/zip; name=\"{$nomeZip}\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"{$nomeZip}\"\r\n\r\n";
+                    $corpo .= chunk_split($zipBase64);
+                    if ($anexarMidiaNoEmail) {
+                        $zipMidiaBase64 = base64_encode((string)file_get_contents($caminhoZipMidia));
+                        $corpo .= "--{$boundary}\r\nContent-Type: application/zip; name=\"{$nomeZipMidia}\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"{$nomeZipMidia}\"\r\n\r\n";
+                        $corpo .= chunk_split($zipMidiaBase64);
+                    }
+                    $corpo .= "\r\n--{$boundary}--\r\n.";
+                    $enviar($corpo);
+                    $emailEnviado = $esperaCodigo([250]);
                 }
-                $corpo .= "\r\n--{$boundary}--\r\n.";
-                $enviar($corpo);
-                $respEnvio = $ler();
                 $enviar('QUIT');
-                $emailEnviado = strpos($respEnvio, '250') === 0;
+                fclose($conexao);
             }
-            fclose($conexao);
         }
     }
 }

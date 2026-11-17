@@ -14,9 +14,9 @@ use Polaris\Security\AuditLogger;
  *  3. getAllUsers()         → lista consolidada de usuários (POLARIS_USERS + extras)
  *
  * Prioridade de autenticação no loginByEmail:
- *  A. Master Admin (POLARIS_USERS com master_admin:true)  → role 'master'
- *  B. Admin fixo   (POLARIS_USERS com admin:true)         → role 'super_admin'
- *  C. Admins extras (admins-extra.json)                   → role 'super_admin'
+ *  A. Master Admin (POLARIS_USERS com master_admin:true)  → role 'master_admin'
+ *  B. Admin fixo   (POLARIS_USERS com admin:true)         → role 'admin'
+ *  C. Admins extras (admins-extra.json)                   → role 'admin' (ou 'master_admin')
  *  D. Pré-cadastros aprovados                             → role 'user_<plano>'
  *
  * Validação de senha:
@@ -73,9 +73,7 @@ class AuthService
                 return ['ok' => false, 'erro' => 'Seu acesso está inativo ou bloqueado. Contate o administrador.'];
             }
 
-            $isMaster = !empty($dbUser['master_admin']) || ($dbUser['role'] ?? '') === 'master';
-            $isAdmin  = !empty($dbUser['admin']) || $isMaster || ($dbUser['role'] ?? '') === 'super_admin';
-            $role     = $isMaster ? 'master' : ($isAdmin ? 'super_admin' : ($dbUser['role'] ?? ('user_' . ($dbUser['plano'] ?? 'free'))));
+            [$isMaster, $isAdmin, $role] = $this->resolveRoleFlags($dbUser);
             $slug     = $dbUser['slug'] ?? 'usuario';
             $nome     = $dbUser['nome'] ?? 'Usuário Polaris';
             $plano    = $dbUser['plano'] ?? ($isAdmin ? 'premium' : 'free');
@@ -103,7 +101,7 @@ class AuthService
                 'ok'      => true,
                 'allowed' => true,
                 'token'   => $classicToken,
-                'user'    => [
+                'user'    => $this->aplicarPerfilIdade([
                     'slug'         => $slug,
                     'nome'         => $nome,
                     'email'        => $email,
@@ -112,7 +110,7 @@ class AuthService
                     'role'         => $role,
                     'plano'        => $plano,
                     'areas'        => $areas,
-                ],
+                ], $dbUser),
             ];
         }
 
@@ -124,44 +122,48 @@ class AuthService
                 continue;
             }
 
-            if (!$this->verificarSenha($senha, $token, $info)) {
+            if (!$this->verificarSenha($senha, (string)$token, $info)) {
                 continue;
             }
 
-            $isMaster = !empty($info['master_admin']);
-            $isAdmin  = !empty($info['admin']) || $isMaster;
-            $role     = $isMaster ? 'master' : ($isAdmin ? 'super_admin' : 'user_' . ($info['plano'] ?? 'free'));
-            $slug     = $info['slug'] ?? 'admin';
-            $nome     = $info['nome'] ?? 'Administrador';
+            [$isMaster, $isAdmin, $role] = $this->resolveRoleFlags($info);
+            $slug  = $info['slug'] ?? 'admin';
+            $nome  = $info['nome'] ?? 'Administrador';
+            $plano = $info['plano'] ?? ($isAdmin ? 'premium' : 'free');
+            $areas = $info['areas'] ?? ($isAdmin ? ['*'] : []);
 
-            $jwt = $this->jwtService->generateToken([
-                'sub'          => $slug,
-                'slug'         => $slug,
-                'nome'         => $nome,
-                'email'        => $email,
-                'admin'        => $isAdmin,
-                'master_admin' => $isMaster,
-                'role'         => $role,
-                'plano'        => $info['plano'] ?? ($isAdmin ? 'premium' : 'free'),
-                'areas'        => $info['areas'] ?? ($isAdmin ? ['*'] : []),
-            ]);
-
-            $this->auditLogger->log($slug, 'login_sucesso_admin', "Admin autenticado: {$email} | role={$role}", 'info');
-
-            return [
-                'ok'      => true,
-                'allowed' => true,
-                'token'   => (string)$token,
-                'user'    => [
+            try {
+                $jwt = $this->jwtService->generateToken([
+                    'sub'          => $slug,
                     'slug'         => $slug,
                     'nome'         => $nome,
                     'email'        => $email,
                     'admin'        => $isAdmin,
                     'master_admin' => $isMaster,
                     'role'         => $role,
-                    'plano'        => $info['plano'] ?? ($isAdmin ? 'premium' : 'free'),
-                    'areas'        => $info['areas'] ?? ($isAdmin ? ['*'] : []),
-                ],
+                    'plano'        => $plano,
+                    'areas'        => $areas,
+                ]);
+            } catch (\Throwable $eTok) {
+                return ['ok' => false, 'erro' => 'Sessão indisponível no momento. Tente novamente mais tarde.'];
+            }
+
+            $this->auditLogger->log($slug, 'login_sucesso_admin', "Admin autenticado: {$email} | role={$role}", 'info');
+
+            return [
+                'ok'      => true,
+                'allowed' => true,
+                'token'   => $jwt,
+                'user'    => $this->aplicarPerfilIdade([
+                    'slug'         => $slug,
+                    'nome'         => $nome,
+                    'email'        => $email,
+                    'admin'        => $isAdmin,
+                    'master_admin' => $isMaster,
+                    'role'         => $role,
+                    'plano'        => $plano,
+                    'areas'        => $areas,
+                ], $info),
             ];
         }
 
@@ -188,10 +190,9 @@ class AuthService
                 return ['ok' => false, 'allowed' => false, 'erro' => 'Token expirado. Peça para renovar seu acesso.'];
             }
 
-            $isMaster = !empty($ae['master_admin']);
-            $role     = $isMaster ? 'master' : 'super_admin';
-            $slug     = $ae['slug'] ?? 'admin-extra';
-            $nome     = $ae['nome'] ?? 'Administrador';
+            [$isMaster, , $role] = $this->resolveRoleFlags($ae, true);
+            $slug = $ae['slug'] ?? 'admin-extra';
+            $nome = $ae['nome'] ?? 'Administrador';
 
             $this->auditLogger->log($slug, 'login_sucesso_admin_extra', "Admin extra autenticado: {$email}", 'info');
 
@@ -208,6 +209,7 @@ class AuthService
                     'role'         => $role,
                     'plano'        => 'premium',
                     'areas'        => ['*'],
+                    'crianca'      => false,
                 ],
             ];
         }
@@ -239,9 +241,7 @@ class AuthService
                 ];
             }
 
-            $isMaster = !empty($pc['master_admin']) || ($pc['role'] ?? '') === 'master';
-            $isAdmin  = !empty($pc['admin']) || $isMaster || ($pc['role'] ?? '') === 'super_admin';
-            $role     = $isMaster ? 'master' : ($isAdmin ? 'super_admin' : ($pc['role'] ?? ('user_' . ($pc['plano'] ?? 'free'))));
+            [$isMaster, $isAdmin, $role] = $this->resolveRoleFlags($pc);
             $slug     = $pc['slug']  ?? 'usuario';
             $nome     = $pc['nome']  ?? 'Usuário Polaris';
             $plano    = $pc['plano'] ?? ($isAdmin ? 'premium' : 'free');
@@ -253,7 +253,7 @@ class AuthService
                 'ok'      => true,
                 'allowed' => true,
                 'token'   => (string)$pc['token'],
-                'user'    => [
+                'user'    => $this->aplicarPerfilIdade([
                     'slug'         => $slug,
                     'nome'         => $nome,
                     'email'        => $email,
@@ -262,7 +262,7 @@ class AuthService
                     'role'         => $role,
                     'plano'        => $plano,
                     'areas'        => $areas,
-                ],
+                ], $pc),
             ];
         }
 
@@ -303,14 +303,48 @@ class AuthService
         return null;
     }
 
+    private function resolveRoleFlags(array $registro, bool $defaultAdmin = false): array
+    {
+        $roleRaw  = strtolower(trim((string)($registro['role'] ?? '')));
+        $isMaster = !empty($registro['master_admin']) || in_array($roleRaw, ['master', 'master_admin'], true);
+        $isAdmin  = $defaultAdmin || !empty($registro['admin']) || $isMaster || in_array($roleRaw, ['super_admin', 'admin'], true);
+        $plano    = (string)($registro['plano'] ?? ($isAdmin ? 'premium' : 'free'));
+        if ($isMaster) {
+            $role = 'master_admin';
+        } elseif ($isAdmin) {
+            $role = 'admin';
+        } else {
+            $role = $roleRaw !== '' ? $roleRaw : ('user_' . $plano);
+        }
+        return [$isMaster, $isAdmin, $role];
+    }
+
+    private function aplicarPerfilIdade(array $destino, ?array $origem = null): array
+    {
+        if (!function_exists('polaris_pi_aplicar_idade')) {
+            foreach ([__DIR__ . '/../protecao-infantil.php', __DIR__ . '/../../protecao-infantil.php'] as $_piAuth) {
+                if (file_exists($_piAuth)) {
+                    require_once $_piAuth;
+                    break;
+                }
+            }
+        }
+        $base = $origem ?? $destino;
+        foreach (['nascimento', 'idade', 'cg_idade_declarada', 'faixa_etaria', 'crianca'] as $campo) {
+            if (array_key_exists($campo, $base) && !array_key_exists($campo, $destino)) {
+                $destino[$campo] = $base[$campo];
+            }
+        }
+        return function_exists('polaris_pi_aplicar_idade') ? polaris_pi_aplicar_idade($destino) : $destino;
+    }
+
     /**
      * Monta o usuário resolvido a partir do registro ARMAZENADO (nunca de claims do token).
      */
     private function montarUsuario(array $u, string $token, bool $isJwt): array
     {
-        $isMaster = !empty($u['master_admin']) || ($u['role'] ?? '') === 'master';
-        $isAdmin  = !empty($u['admin']) || $isMaster || ($u['role'] ?? '') === 'super_admin';
-        $plano    = (string)($u['plano'] ?? ($isAdmin ? 'premium' : 'free'));
+        [$isMaster, $isAdmin, $role] = $this->resolveRoleFlags($u);
+        $plano = (string)($u['plano'] ?? ($isAdmin ? 'premium' : 'free'));
 
         $areas = $u['areas'] ?? null;
         if (is_string($areas)) {
@@ -321,42 +355,76 @@ class AuthService
             $areas = ($isJwt && $isAdmin) ? ['*'] : [];
         }
 
+        $uComIdade = $this->aplicarPerfilIdade($u);
+
         return [
-            'slug'         => $u['slug']  ?? 'legado',
-            'nome'         => $u['nome']  ?? 'Usuário',
-            'email'        => $u['email'] ?? '',
-            'admin'        => $isAdmin,
-            'master_admin' => $isMaster,
-            'role'         => $isMaster ? 'master' : ($isAdmin ? 'super_admin' : 'user_' . $plano),
-            'plano'        => $plano,
-            'areas'        => $areas,
-            'token'        => $token,
-            'is_jwt'       => $isJwt,
-            'crianca'      => !empty($u['crianca']),
+            'slug'               => $uComIdade['slug']  ?? 'legado',
+            'nome'               => $uComIdade['nome']  ?? 'Usuário',
+            'email'              => $uComIdade['email'] ?? '',
+            'admin'              => $isAdmin,
+            'master_admin'       => $isMaster,
+            'role'               => $role,
+            'plano'              => $plano,
+            'areas'              => $areas,
+            'token'              => $token,
+            'is_jwt'             => $isJwt,
+            'nascimento'         => $uComIdade['nascimento'] ?? null,
+            'idade'              => $uComIdade['idade'] ?? null,
+            'cg_idade_declarada' => $uComIdade['cg_idade_declarada'] ?? null,
+            'faixa_etaria'       => $uComIdade['faixa_etaria'] ?? null,
+            'crianca'            => !empty($uComIdade['crianca']),
         ];
     }
 
     /**
-     * Cadastro ATIVO na tabela polaris_users pelo slug. O JWT só é emitido para usuários do banco,
-     * então só o banco é consultado (um slug igual ao de um cadastro em arquivo não herda permissão).
-     * Usuário inativo ou bloqueado não é devolvido.
+     * Busca registro ativo pelo slug: prioriza tabela `polaris_users` no MySQL
+     * (falha fechada se inativo/bloqueado lá) e cai em fallback para POLARIS_USERS,
+     * admins-extra.json e pre-cadastros.json aprovados quando ausente ou sem banco.
      */
     private function buscarRegistroPorSlug(string $slug): ?array
     {
+        if ($slug === '') {
+            return null;
+        }
+
         $pdo = $this->getDbConnection();
-        if ($pdo === null) {
-            return null;
-        }
-        try {
-            $stmt = $pdo->prepare('SELECT * FROM `polaris_users` WHERE `slug` = :slug LIMIT 1');
-            $stmt->execute([':slug' => $slug]);
-            $row = $stmt->fetch();
-            if (is_array($row) && ($row['status'] ?? 'ativo') === 'ativo') {
-                return $row;
+        if ($pdo !== null) {
+            try {
+                $stmt = $pdo->prepare('SELECT * FROM `polaris_users` WHERE `slug` = :slug LIMIT 1');
+                $stmt->execute([':slug' => $slug]);
+                $row = $stmt->fetch();
+                if (is_array($row)) {
+                    return ($row['status'] ?? 'ativo') === 'ativo' ? $row : null;
+                }
+            } catch (\Throwable $e) {
+                // Banco indisponível na consulta — segue para fallback em arquivo/config.
             }
-        } catch (\Throwable $e) {
-            return null;
         }
+
+        $polarisUsers = defined('POLARIS_USERS') ? POLARIS_USERS : [];
+        foreach ($polarisUsers as $info) {
+            if (is_array($info) && ($info['slug'] ?? '') === $slug) {
+                return $info + ['slug' => $slug];
+            }
+        }
+
+        foreach ($this->lerAdminsExtra() as $ae) {
+            if (
+                is_array($ae)
+                && ($ae['slug'] ?? '') === $slug
+                && ($ae['status'] ?? 'ativo') === 'ativo'
+                && (empty($ae['expira_em']) || strtotime((string)$ae['expira_em']) >= time())
+            ) {
+                return $ae + ['admin' => true, 'plano' => 'premium', 'areas' => ['*']];
+            }
+        }
+
+        foreach ($this->lerPrecadastros() as $pc) {
+            if (is_array($pc) && ($pc['slug'] ?? '') === $slug && ($pc['status'] ?? '') === 'aprovado') {
+                return $pc;
+            }
+        }
+
         return null;
     }
 
@@ -375,7 +443,7 @@ class AuthService
         // Pré-cadastros aprovados
         foreach ($this->lerPrecadastros() as $pc) {
             if (($pc['status'] ?? '') === 'aprovado' && !empty($pc['token'])) {
-                $lista[$pc['token']] = [
+                $item = [
                     'slug'  => $pc['slug']  ?? '',
                     'nome'  => $pc['nome']  ?? '',
                     'email' => $pc['email'] ?? '',
@@ -383,6 +451,13 @@ class AuthService
                     'plano' => $pc['plano'] ?? 'free',
                     'areas' => $pc['areas'] ?? [],
                 ];
+                foreach (['nascimento', 'idade', 'cg_idade_declarada', 'faixa_etaria', 'crianca'] as $_ci) {
+                    if (isset($pc[$_ci])) { $item[$_ci] = $pc[$_ci]; }
+                }
+                if (function_exists('polaris_pi_aplicar_idade')) {
+                    $item = polaris_pi_aplicar_idade($item);
+                }
+                $lista[$pc['token']] = $item;
             }
         }
 

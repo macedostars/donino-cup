@@ -10,18 +10,23 @@ declare(strict_types=1);
  * (polaris-secrets/); sem ele o sistema responde 500 e não sobe.
  */
 
-// Ambiente de desenvolvimento: só vale com POLARIS_ENV=development E pedido vindo
-// de loopback ou rede privada. Em produção (variável ausente) é sempre falso.
+// Ambiente de desenvolvimento: exige POLARIS_ENV=development explicitamente
+// (qualquer definição de POLARIS_ENV=production vence) e pedido vindo de loopback local.
+// Nunca confia em faixas privadas RFC1918 atrás de proxy/Docker.
 if (!function_exists('polaris_ambiente_dev')) {
     function polaris_ambiente_dev(): bool
     {
-        $env = getenv('POLARIS_ENV') ?: (defined('POLARIS_ENV') ? (string)POLARIS_ENV : 'production');
+        $envConst = defined('POLARIS_ENV') ? strtolower(trim((string)POLARIS_ENV)) : '';
+        $envVar   = strtolower(trim((string)(getenv('POLARIS_ENV') ?: ($_ENV['POLARIS_ENV'] ?? ''))));
+        if ($envConst === 'production' || $envVar === 'production') {
+            return false;
+        }
+        $env = $envConst !== '' ? $envConst : ($envVar !== '' ? $envVar : 'production');
         if ($env !== 'development') {
             return false;
         }
         $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '');
-        return $ip === '127.0.0.1' || $ip === '::1'
-            || preg_match('/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/', $ip) === 1;
+        return PHP_SAPI === 'cli' || $ip === '127.0.0.1' || $ip === '::1';
     }
 }
 
@@ -36,12 +41,20 @@ if (!function_exists('polaris_carregar_env')) {
         $linhas = @file($caminho, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
         foreach ($linhas as $l) {
             $l = trim($l);
+            if (str_starts_with($l, 'export ')) {
+                $l = trim(substr($l, 7));
+            }
             if ($l === '' || str_starts_with($l, '#') || !str_contains($l, '=')) {
                 continue;
             }
             [$k, $v] = explode('=', $l, 2);
             $k = trim($k);
             $v = trim($v);
+            if (preg_match('/^"([^"]*)"(?:\s+#.*)?$/', $v, $m) || preg_match("/^'([^']*)'(?:\s+#.*)?$/", $v, $m)) {
+                $v = $m[1];
+            } elseif (preg_match('/^([^#]*?)\s+#/', $v, $m)) {
+                $v = trim($m[1]);
+            }
             if (preg_match('/^[A-Z][A-Z0-9_]*$/', $k) !== 1) {
                 continue;
             }
@@ -56,23 +69,31 @@ if (!function_exists('polaris_carregar_env')) {
     }
 }
 
-// 1. Configuração e segredos (mesmos caminhos do polaris.legacy.php, fora do public_html)
-$polarisConfigCandidatos = [
-    __DIR__ . '/../../polaris-secrets/config.php',
-    __DIR__ . '/../../../polaris-secrets/config.php',
-];
+// 1. Configuração e segredos (suporta raiz /../, api/ /../../ e pasta 3.0/api/ /../../../)
 $polarisConfigEncontrado = null;
-foreach ($polarisConfigCandidatos as $candidato) {
-    if (file_exists($candidato)) {
-        $polarisConfigEncontrado = $candidato;
-        break;
+if (defined('POLARIS_SECRETS_DIR') && defined('POLARIS_ENCRYPTION_KEY')) {
+    $candidatoDefinido = rtrim((string)POLARIS_SECRETS_DIR, '/\\') . '/config.php';
+    $polarisConfigEncontrado = file_exists($candidatoDefinido) ? $candidatoDefinido : (string)POLARIS_SECRETS_DIR;
+} else {
+    $polarisConfigCandidatos = [
+        __DIR__ . '/../polaris-secrets/config.php',
+        __DIR__ . '/../../polaris-secrets/config.php',
+        __DIR__ . '/../../../polaris-secrets/config.php',
+    ];
+    foreach ($polarisConfigCandidatos as $candidato) {
+        if (file_exists($candidato)) {
+            $polarisConfigEncontrado = $candidato;
+            break;
+        }
     }
 }
 
 if ($polarisConfigEncontrado !== null) {
-    require_once $polarisConfigEncontrado;
+    if (is_file($polarisConfigEncontrado)) {
+        require_once $polarisConfigEncontrado;
+    }
     if (!defined('POLARIS_SECRETS_DIR')) {
-        define('POLARIS_SECRETS_DIR', dirname($polarisConfigEncontrado));
+        define('POLARIS_SECRETS_DIR', is_dir($polarisConfigEncontrado) ? $polarisConfigEncontrado : dirname($polarisConfigEncontrado));
     }
     // .env opcional (Docker local): só completa o que o config.php não definiu.
     polaris_carregar_env(__DIR__ . '/../.env');
@@ -127,16 +148,63 @@ foreach ($aliasesBanco as $grupo) {
     }
 }
 
-// 2. Porta de estado unificada (carregada quando existe, como no polaris.legacy.php)
-if (file_exists(__DIR__ . '/estado.php')) {
-    require_once __DIR__ . '/estado.php';
+// 2. Porta de estado unificada (carregada quando ainda não carregada pelo entrypoint)
+if (!function_exists('polaris_json_ler')) {
+    foreach ([__DIR__ . '/estado.php', __DIR__ . '/api/estado.php', dirname(__DIR__) . '/estado.php'] as $candEstado) {
+        if (file_exists($candEstado)) {
+            require_once $candEstado;
+            break;
+        }
+    }
+}
+
+// 2b. Primitivas Encrypt-then-MAC disponíveis para módulos OOP (Bank WalletService, Core router)
+if (!function_exists('polaris_mac_key')) {
+    function polaris_mac_key() {
+        if (!defined('POLARIS_ENCRYPTION_KEY') || POLARIS_ENCRYPTION_KEY === '') {
+            return '';
+        }
+        return hash_hmac('sha256', 'polaris-hmac-v1', POLARIS_ENCRYPTION_KEY, true);
+    }
+}
+if (!function_exists('polaris_encrypt')) {
+    function polaris_encrypt($plainText) {
+        if (!defined('POLARIS_ENCRYPTION_KEY') || POLARIS_ENCRYPTION_KEY === '') {
+            return false;
+        }
+        $iv = openssl_random_pseudo_bytes(16);
+        $cipherText = openssl_encrypt($plainText, 'aes-256-cbc', POLARIS_ENCRYPTION_KEY, 0, $iv);
+        if ($cipherText === false) {
+            return false;
+        }
+        $mac = hash_hmac('sha256', $iv . $cipherText, polaris_mac_key(), true);
+        return base64_encode($mac . $iv . $cipherText);
+    }
+}
+if (!function_exists('polaris_decrypt')) {
+    function polaris_decrypt($encoded) {
+        if (!defined('POLARIS_ENCRYPTION_KEY') || POLARIS_ENCRYPTION_KEY === '') {
+            return null;
+        }
+        if (!is_string($encoded) || trim($encoded) === '') return null;
+        $raw = base64_decode(trim($encoded), true);
+        if ($raw === false || strlen($raw) < 49) return null;
+        $mac = substr($raw, 0, 32);
+        $iv = substr($raw, 32, 16);
+        $cipherText = substr($raw, 48);
+        $macEsperado = hash_hmac('sha256', $iv . $cipherText, polaris_mac_key(), true);
+        if (!hash_equals($macEsperado, $mac)) {
+            return null;
+        }
+        $plain = openssl_decrypt($cipherText, 'aes-256-cbc', POLARIS_ENCRYPTION_KEY, 0, $iv);
+        return $plain === false ? null : $plain;
+    }
 }
 
 // 3. Autoloader PSR-4 para o namespace Polaris\*. Pastas em minúsculas (auth/, bank/...)
 //    e classes em CamelCase, o que também funciona em servidores Linux (sensíveis a maiúsculas).
 spl_autoload_register(function (string $class) {
     $prefix = 'Polaris\\';
-    $baseDir = __DIR__ . '/';
 
     $len = strlen($prefix);
     if (strncmp($prefix, $class, $len) !== 0) {
@@ -147,10 +215,13 @@ spl_autoload_register(function (string $class) {
     $parts = explode('\\', $relativeClass);
     $className = array_pop($parts);
     $subDir = strtolower(implode('/', $parts));
+    $relPath = ($subDir ? $subDir . '/' : '') . $className . '.php';
 
-    $file = $baseDir . ($subDir ? $subDir . '/' : '') . $className . '.php';
-    if (file_exists($file)) {
-        require_once $file;
+    foreach ([__DIR__ . '/' . $relPath, dirname(__DIR__) . '/' . $relPath] as $file) {
+        if (file_exists($file)) {
+            require_once $file;
+            return;
+        }
     }
 });
 

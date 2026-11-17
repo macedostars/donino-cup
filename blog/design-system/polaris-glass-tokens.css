@@ -1,0 +1,189 @@
+/* ==========================================================================
+   STARS POLARIS — OFFICIAL GLOBAL DESIGN SYSTEM v3.0 (MACEDO STARS)
+   Glassmorphism Premium · Galactic Depth · Dual Theme · WCAG AA · Mobile-First
+   ========================================================================== */
+
+:root,
+html[data-sp-theme="dark"],
+html[data-tema="escuro"] {
+  --sp-bg-deep: #020612;
+  --sp-bg-nebula:
+    radial-gradient(1100px 620px at 14% -8%, rgba(42, 120, 255, 0.24), transparent 62%),
+    radial-gradient(920px 540px at 88% 6%, rgba(25, 215, 255, 0.17), transparent 58%),
+    radial-gradient(840px 580px at 52% 108%, rgba(212, 175, 55, 0.11), transparent 64%),
+    linear-gradient(180deg, #020612 0%, #040B1E 48%, #020510 100%);
+  --sp-starfield:
+    radial-gradient(1.2px 1.2px at 18% 24%, rgba(255, 255, 255, 0.65), transparent),
+    radial-gradient(1px 1px at 74% 16%, rgba(155, 225, 255, 0.58), transparent),
+    radial-gradient(1.4px 1.4px at 42% 68%, rgba(255, 232, 175, 0.5), transparent),
+    radial-gradient(1px 1px at 86% 77%, rgba(255, 255, 255, 0.48), transparent),
+    radial-gradient(1.2px 1.2px at 8% 82%, rgba(125, 211, 252, 0.52), transparent);
+
+  /* Camadas de Vidro com Transparência Controlada */
+  --sp-glass-1: rgba(8, 19, 44, 0.62);
+  --sp-glass-2: rgba(12, 28, 62, 0.72);
+  --sp-glass-elevated: rgba(16, 36, 78, 0.82);
+  --sp-glass-modal: rgba(6, 14, 32, 0.92);
+  --sp-glass-hover: rgba(22, 48, 98, 0.78);
+
+  /* Bordas de Cristal & Reflexos */
+  --sp-border-subtle: rgba(120, 185, 255, 0.18);
+  --sp-border-crystal: rgba(145, 215, 255, 0.34);
+  --sp-border-gold: rgba(212, 175, 55, 0.44);
+  --sp-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(25, 215, 255, 0.08);
+  --sp-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.03) 36%, transparent 65%);
+
+  /* Sombras Realistas em Camadas */
+  --sp-shadow-sm: 0 6px 18px rgba(1, 5, 16, 0.42);
+  --sp-shadow-md: 0 14px 36px rgba(1, 5, 18, 0.56), 0 0 28px rgba(42, 120, 255, 0.10);
+  --sp-shadow-lg: 0 24px 64px rgba(0, 3, 12, 0.72), 0 0 44px rgba(25, 215, 255, 0.15);
+
+  /* Tipografia & Cores Acessíveis (WCAG AA >= 4.5:1) */
+  --sp-text-primary: #F8FAFC;
+  --sp-text-secondary: #CBD5E1;
+  --sp-text-muted: #94A3B8;
+  --sp-accent-cyan: #19D7FF;
+  --sp-accent-blue: #2A78FF;
+  --sp-accent-gold: #E5C158;
+  --sp-accent-emerald: #34D399;
+  --sp-accent-rose: #FB7185;
+  --sp-accent-violet: #A78BFA;
+
+  --sp-blur-md: blur(16px) saturate(165%);
+  --sp-blur-lg: blur(24px) saturate(185%);
+  --sp-radius-sm: 10px;
+  --sp-radius-md: 16px;
+  --sp-radius-lg: 22px;
+  --sp-radius-pill: 999px;
+
+  --sp-font-display: 'Manrope', 'Inter', system-ui, -apple-system, sans-serif;
+  --sp-font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --sp-font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+  --sp-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Tema Claro Cristalino (Compatível com Identidade Stars Polaris & WCAG AA) */
+html[data-sp-theme="light"],
+html[data-tema="claro"] {
+  --sp-bg-deep: #EEF4FF;
+  --sp-bg-nebula:
+    radial-gradient(1000px 560px at 12% -5%, rgba(42, 120, 255, 0.16), transparent 60%),
+    radial-gradient(880px 500px at 90% 8%, rgba(14, 165, 233, 0.14), transparent 58%),
+    radial-gradient(760px 480px at 50% 105%, rgba(212, 175, 55, 0.12), transparent 62%),
+    linear-gradient(180deg, #F4F8FF 0%, #E8F0FE 52%, #EEF4FF 100%);
+  --sp-starfield: none;
+
+  --sp-glass-1: rgba(255, 255, 255, 0.74);
+  --sp-glass-2: rgba(255, 255, 255, 0.86);
+  --sp-glass-elevated: rgba(255, 255, 255, 0.94);
+  --sp-glass-modal: rgba(248, 251, 255, 0.97);
+  --sp-glass-hover: rgba(238, 246, 255, 0.95);
+
+  --sp-border-subtle: rgba(30, 64, 175, 0.14);
+  --sp-border-crystal: rgba(37, 99, 235, 0.28);
+  --sp-border-gold: rgba(180, 130, 20, 0.42);
+  --sp-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(37, 99, 235, 0.08);
+  --sp-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.65) 0%, rgba(255, 255, 255, 0.15) 45%, transparent 70%);
+
+  --sp-shadow-sm: 0 6px 16px rgba(15, 35, 95, 0.08);
+  --sp-shadow-md: 0 14px 34px rgba(15, 35, 95, 0.12);
+  --sp-shadow-lg: 0 24px 56px rgba(15, 35, 95, 0.18);
+
+  --sp-text-primary: #0B1730;
+  --sp-text-secondary: #1E3A5F;
+  --sp-text-muted: #475569;
+  --sp-accent-cyan: #0284C7;
+  --sp-accent-blue: #1D4ED8;
+  --sp-accent-gold: #B45309;
+  --sp-accent-emerald: #047857;
+  --sp-accent-rose: #BE123C;
+  --sp-accent-violet: #6D28D9;
+}
+
+/* Superfícies de Vidro Reutilizáveis */
+.sp-glass-panel {
+  position: relative;
+  background: var(--sp-glass-1);
+  backdrop-filter: var(--sp-blur-md);
+  -webkit-backdrop-filter: var(--sp-blur-md);
+  border: 1px solid var(--sp-border-subtle);
+  border-radius: var(--sp-radius-md);
+  box-shadow: var(--sp-shadow-md), var(--sp-specular-top);
+  transition: transform 240ms var(--sp-ease-spring), border-color 240ms ease, box-shadow 240ms ease, background 240ms ease;
+}
+
+.sp-glass-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--sp-sheen);
+  pointer-events: none;
+}
+
+.sp-glass-card-interactive {
+  cursor: pointer;
+}
+
+.sp-glass-card-interactive:hover {
+  transform: translateY(-4px);
+  background: var(--sp-glass-hover);
+  border-color: var(--sp-border-crystal);
+  box-shadow: var(--sp-shadow-lg), var(--sp-specular-top);
+}
+
+/* Reflexo Espelhado de Piso (Glassmorphism Premium) */
+.sp-reflect-floor {
+  -webkit-box-reflect: below 8px linear-gradient(transparent 62%, rgba(25, 215, 255, 0.16));
+}
+
+/* Estados de Carregamento (Skeleton Shimmer) */
+@keyframes spShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.sp-skeleton {
+  background: linear-gradient(90deg, rgba(148, 163, 184, 0.08) 25%, rgba(148, 163, 184, 0.22) 50%, rgba(148, 163, 184, 0.08) 75%);
+  background-size: 200% 100%;
+  animation: spShimmer 1.6s infinite linear;
+  border-radius: var(--sp-radius-sm);
+}
+
+/* Foco Acessível por Teclado */
+.sp-focus-ring:focus-visible,
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--sp-accent-cyan);
+  outline-offset: 2px;
+}
+
+/* Alvos de Toque Mobile (>= 44px para Google Play / App Store HIG) */
+@media (max-width: 900px) {
+  .sp-touch-target {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+/* Respeito Integral à Preferência de Movimento Reduzido do Sistema Operacional */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .sp-glass-card-interactive:hover {
+    transform: none !important;
+  }
+}
+
+html.sp-reduce-motion *,
+html.reduzir-movimento * {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}

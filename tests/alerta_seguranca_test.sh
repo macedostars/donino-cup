@@ -152,4 +152,31 @@ for arq in polaris.php api/core/antifraude.php; do
   check "$arq deduplica por IP" "1" "$(grep -c "marcaDoIp = 'bruteforce:'" "$RAIZ/$arq")"
 done
 
+echo ""
+echo "=== C) login_por_email com admins-extra e proteção contra força bruta ==="
+echo '[]' > "$SEGREDOS/notificacoes.json"
+echo '{}' > "$SEGREDOS/tentativas-login.json"
+cat > "$SEGREDOS/admins-extra.json" <<'JSONADM'
+[{"slug":"adm-extra","nome":"Admin Extra","email":"extra@exemplo.com","token":"tok-adm-extra-1","status":"ativo"}]
+JSONADM
+
+RESP_ADM_EMAIL=$(curl -s -X POST "$BASE/api/polaris.php" \
+  -H 'X-Forwarded-Proto: https' -H 'Content-Type: application/json' \
+  -d '{"acao":"login_por_email","email":"extra@exemplo.com","senha":"tok-adm-extra-1"}')
+check "admin extra entra via login_por_email" "true" "$(echo "$RESP_ADM_EMAIL" | campo ok)"
+check "recebe o próprio token" "tok-adm-extra-1" "$(echo "$RESP_ADM_EMAIL" | campo token)"
+
+for _ in $(seq 1 5); do
+  CODE_FAIL=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/polaris.php" \
+    -H 'X-Forwarded-Proto: https' -H 'Content-Type: application/json' \
+    -d '{"acao":"login_por_email","email":"extra@exemplo.com","senha":"errada"}')
+done
+check "login_por_email errado responde 401" "401" "$CODE_FAIL"
+check "força bruta no login_por_email gera alerta" "1" "$(conta_no_disco)"
+
+CODE_BLOQ_EMAIL=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/polaris.php" \
+  -H 'X-Forwarded-Proto: https' -H 'Content-Type: application/json' \
+  -d '{"acao":"login_por_email","email":"extra@exemplo.com","senha":"tok-adm-extra-1"}')
+check "após 5 erros, até login_por_email válido fica bloqueado (401)" "401" "$CODE_BLOQ_EMAIL"
+
 resumo "Alerta de segurança"

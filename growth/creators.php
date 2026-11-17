@@ -195,13 +195,21 @@ function cg_acao_assinatura_confirmar(CgPessoa $p, array $b): array
     $a = cg_assinatura_ver_interno((string)($b['assinatura_id'] ?? ''));
     if (!$a) throw new CgErro('Assinatura não encontrada.', 'nao_encontrado', 404);
     $ref = cg_texto($b['pagamento_ref'] ?? null, 120, true, 'referência do pagamento');
-    $up = cg_db()->prepare("UPDATE cg_assinaturas_criador SET estado = 'ativa', pagamento_ref = ? WHERE assinatura_id = ? AND estado = 'aguardando_pagamento'");
-    $up->execute([$ref, $a['assinatura_id']]);
-    if ($up->rowCount() === 0) throw new CgErro('Esta assinatura não está aguardando pagamento.', 'estado_invalido', 409);
-    cg_auditar($p->slug, 'assinatura_ativar', 'assinatura', $a['assinatura_id'], ['referencia' => $ref]);
-    cg_evento('creator.subscription.activated', $p->slug, 'assinatura', $a['assinatura_id'],
-        ['criador_slug' => $a['criador_slug'], 'valor_usd' => (float)$a['valor_usd']], "subscription.activated:{$a['assinatura_id']}", 1, 'creators');
-    cg_receita_apurar('assinatura_criador', $a['assinatura_id'], $a['criador_slug'], (float)$a['valor_usd'], $p->slug);
+    $db = cg_db();
+    $db->beginTransaction();
+    try {
+        $up = $db->prepare("UPDATE cg_assinaturas_criador SET estado = 'ativa', pagamento_ref = ? WHERE assinatura_id = ? AND estado = 'aguardando_pagamento'");
+        $up->execute([$ref, $a['assinatura_id']]);
+        if ($up->rowCount() === 0) throw new CgErro('Esta assinatura não está aguardando pagamento.', 'estado_invalido', 409);
+        cg_auditar($p->slug, 'assinatura_ativar', 'assinatura', $a['assinatura_id'], ['referencia' => $ref]);
+        cg_evento('creator.subscription.activated', $p->slug, 'assinatura', $a['assinatura_id'],
+            ['criador_slug' => $a['criador_slug'], 'valor_usd' => (float)$a['valor_usd']], "subscription.activated:{$a['assinatura_id']}", 1, 'creators');
+        cg_receita_apurar('assinatura_criador', $a['assinatura_id'], $a['criador_slug'], (float)$a['valor_usd'], $p->slug);
+        $db->commit();
+    } catch (\Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
     return ['ok' => true, 'assinatura' => cg_assinatura_saida(cg_assinatura_ver_interno($a['assinatura_id']), $p)];
 }
 
@@ -256,13 +264,21 @@ function cg_acao_gorjeta_confirmar(CgPessoa $p, array $b): array
     $g = cg_gorjeta_ver_interno((string)($b['gorjeta_id'] ?? ''));
     if (!$g) throw new CgErro('Gorjeta não encontrada.', 'nao_encontrado', 404);
     $ref = cg_texto($b['pagamento_ref'] ?? null, 120, true, 'referência do pagamento');
-    $up = cg_db()->prepare("UPDATE cg_gorjetas SET estado = 'confirmada', pagamento_ref = ? WHERE gorjeta_id = ? AND estado = 'aguardando_pagamento'");
-    $up->execute([$ref, $g['gorjeta_id']]);
-    if ($up->rowCount() === 0) throw new CgErro('Esta gorjeta não está aguardando pagamento.', 'estado_invalido', 409);
-    cg_auditar($p->slug, 'gorjeta_confirmar', 'gorjeta', $g['gorjeta_id'], ['referencia' => $ref]);
-    cg_evento('creator.tip.confirmed', $p->slug, 'gorjeta', $g['gorjeta_id'], ['criador_slug' => $g['criador_slug'], 'valor_usd' => (float)$g['valor_usd']],
-        "tip.confirmed:{$g['gorjeta_id']}", 1, 'creators');
-    cg_receita_apurar('gorjeta', $g['gorjeta_id'], $g['criador_slug'], (float)$g['valor_usd'], $p->slug);
+    $db = cg_db();
+    $db->beginTransaction();
+    try {
+        $up = $db->prepare("UPDATE cg_gorjetas SET estado = 'confirmada', pagamento_ref = ? WHERE gorjeta_id = ? AND estado = 'aguardando_pagamento'");
+        $up->execute([$ref, $g['gorjeta_id']]);
+        if ($up->rowCount() === 0) throw new CgErro('Esta gorjeta não está aguardando pagamento.', 'estado_invalido', 409);
+        cg_auditar($p->slug, 'gorjeta_confirmar', 'gorjeta', $g['gorjeta_id'], ['referencia' => $ref]);
+        cg_evento('creator.tip.confirmed', $p->slug, 'gorjeta', $g['gorjeta_id'], ['criador_slug' => $g['criador_slug'], 'valor_usd' => (float)$g['valor_usd']],
+            "tip.confirmed:{$g['gorjeta_id']}", 1, 'creators');
+        cg_receita_apurar('gorjeta', $g['gorjeta_id'], $g['criador_slug'], (float)$g['valor_usd'], $p->slug);
+        $db->commit();
+    } catch (\Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
     return ['ok' => true, 'gorjeta' => cg_gorjeta_saida(cg_gorjeta_ver_interno($g['gorjeta_id']), $p)];
 }
 

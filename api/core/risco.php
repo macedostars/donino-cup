@@ -28,6 +28,15 @@ define('POLARIS_CORE_ACOES_RISCO_ALTO', [
     'rewards_resgatar',
     'rewards_creditar_cashback',
     'rewards_marcar_indicacao_convertida',
+    'mart_comprar',
+    'mart_salvar_produto',
+    'pix_deposito',
+    'depositar_pix',
+    'pix_saque',
+    'sacar_pix',
+    'pix_liquidar',
+    'transferir',
+    'transfer',
 ]);
 
 define('POLARIS_CORE_ACOES_LEITURA_SEM_CONFIRMACAO', [
@@ -41,6 +50,12 @@ define('POLARIS_CORE_ACOES_LEITURA_SEM_CONFIRMACAO', [
     // confirmação só pra ABRIR a tela de listagem (mesmo bug já corrigido
     // pro Security com master_kill_switch_status/master_listar_admins).
     'mp_listar_links_pagamento',
+    'mart_catalogo',
+    'meu_extrato',
+    'meu_saldo_extra',
+    'carteira',
+    'wallet',
+    'comprovantes_listar',
 ]);
 
 function polaris_core_exige_confirmacao($moduloSlug, $acaoSolicitada) {

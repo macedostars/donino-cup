@@ -25,13 +25,22 @@ final class MercadoPagoConnector implements ConnectorInterface
         };
     }
 
+    private function sanitizeId(mixed $valor, string $campo): string
+    {
+        $s = trim((string)$valor);
+        if (!preg_match('/^[a-zA-Z0-9._-]{1,64}$/', $s)) {
+            throw new \InvalidArgumentException("{$campo} inválido");
+        }
+        return rawurlencode($s);
+    }
+
     private function consultarPagamento(array $params, string $mode): array
     {
         $paymentId = $params['payment_id'] ?? throw new \InvalidArgumentException('payment_id obrigatório');
         if ($mode === 'test') {
             return ['simulated' => true, 'payment_id' => $paymentId, 'note' => 'modo teste — nenhuma chamada real feita'];
         }
-        return $this->httpGet(self::BASE_URL . "/v1/payments/{$paymentId}");
+        return $this->httpGet(self::BASE_URL . '/v1/payments/' . $this->sanitizeId($paymentId, 'payment_id'));
     }
 
     private function listarPagamentos(array $params, string $mode): array
@@ -39,8 +48,11 @@ final class MercadoPagoConnector implements ConnectorInterface
         if ($mode === 'test') {
             return ['simulated' => true, 'pagamentos' => [], 'note' => 'modo teste'];
         }
-        $dataInicial = $params['data_inicial'] ?? date('Y-m-d\T00:00:00.000-00:00', strtotime('-7 days'));
-        return $this->httpGet(self::BASE_URL . "/v1/payments/search?begin_date={$dataInicial}&sort=date_created&criteria=desc");
+        $dataInicial = (string)($params['data_inicial'] ?? date('Y-m-d\T00:00:00.000-00:00', strtotime('-7 days')));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}(?:T[0-9:.+-]+)?$/', $dataInicial)) {
+            throw new \InvalidArgumentException('data_inicial inválida');
+        }
+        return $this->httpGet(self::BASE_URL . '/v1/payments/search?begin_date=' . rawurlencode($dataInicial) . '&sort=date_created&criteria=desc');
     }
 
     // Preferência de pagamento (link de checkout) — risco médio: não move
@@ -64,7 +76,7 @@ final class MercadoPagoConnector implements ConnectorInterface
             return ['simulated' => true, 'payment_id' => $paymentId, 'would_refund' => $valor ?? 'total'];
         }
         $body = $valor !== null ? ['amount' => $valor] : [];
-        return $this->httpPost(self::BASE_URL . "/v1/payments/{$paymentId}/refunds", $body);
+        return $this->httpPost(self::BASE_URL . '/v1/payments/' . $this->sanitizeId($paymentId, 'payment_id') . '/refunds', $body);
     }
 
     private function requireToken(): string

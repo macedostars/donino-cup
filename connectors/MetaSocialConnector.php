@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Polaris\Connectors;
 
+require_once __DIR__ . '/WebhookSecurity.php';
+
 /**
  * Conector Meta Social
  * 
@@ -28,15 +30,17 @@ class MetaSocialConnector implements ConnectorInterface
             return polaris_conector_whatsapp_enviar($paraNumero, $mensagem);
         }
 
-        if (!$this->isConfigured()) {
-            return ['ok' => false, 'erro' => 'WhatsApp Cloud API não configurada.'];
+        $phoneId = WebhookSecurity::secretConfigured('WHATSAPP_PHONE_ID', 'WHATSAPP_PHONE_NUMBER_ID');
+        if (!$this->isConfigured() || $phoneId === null) {
+            return ['ok' => false, 'erro' => 'WhatsApp Cloud API não configurada (WHATSAPP_TOKEN / WHATSAPP_PHONE_ID).'];
         }
 
-        $url = 'https://graph.facebook.com/v19.0/' . WHATSAPP_PHONE_NUMBER_ID . '/messages';
+        $url = 'https://graph.facebook.com/v21.0/' . rawurlencode($phoneId) . '/messages';
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_POST => true,
+            CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT => 20,
             CURLOPT_HTTPHEADER => [
                 'Authorization: Bearer ' . WHATSAPP_TOKEN,
@@ -53,6 +57,9 @@ class MetaSocialConnector implements ConnectorInterface
         $http = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
 
+        if ($resp === false) {
+            return ['ok' => false, 'erro' => 'Falha de rede ao enviar mensagem WhatsApp'];
+        }
         return ['ok' => ($http >= 200 && $http < 300), 'resposta' => json_decode((string)$resp, true)];
     }
 
@@ -79,17 +86,27 @@ class MetaSocialConnector implements ConnectorInterface
 
     public function handleWebhook(array $payload, array $headers = []): array
     {
-        // Hub verification
+        // Hub verification (fail-closed)
         if (isset($_GET['hub_mode']) && $_GET['hub_mode'] === 'subscribe') {
-            $verifyToken = defined('WHATSAPP_VERIFY_TOKEN') ? WHATSAPP_VERIFY_TOKEN : '';
-            if (($_GET['hub_verify_token'] ?? '') === $verifyToken) {
-                echo $_GET['hub_challenge'] ?? '';
+            $verifyToken = WebhookSecurity::secretConfigured('WHATSAPP_VERIFY_TOKEN');
+            $provided = is_string($_GET['hub_verify_token'] ?? null) ? trim((string)$_GET['hub_verify_token']) : null;
+            if ($verifyToken !== null && WebhookSecurity::verifySharedSecret($provided, $verifyToken)) {
+                echo (string)($_GET['hub_challenge'] ?? '');
                 exit;
             }
+            return ['ok' => false, 'verified' => false, 'source' => 'meta', 'is_approved' => false, 'erro' => 'hub_verify_token ausente ou inválido'];
+        }
+
+        $appSecret = WebhookSecurity::secretConfigured('WHATSAPP_APP_SECRET');
+        $rawBody = WebhookSecurity::rawBody($headers, $payload);
+        $sig = WebhookSecurity::header($headers, 'X-Hub-Signature-256');
+        if (!WebhookSecurity::verifyHmacHex($rawBody, $appSecret, $sig, 'sha256', 'sha256=')) {
+            return ['ok' => false, 'verified' => false, 'source' => 'meta', 'is_approved' => false, 'erro' => 'X-Hub-Signature-256 Meta ausente ou inválida'];
         }
 
         return [
             'ok' => true,
+            'verified' => true,
             'source' => 'meta',
             'is_approved' => false,
             'raw' => $payload

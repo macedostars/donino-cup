@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Polaris\Connectors;
 
+require_once __DIR__ . '/WebhookSecurity.php';
+
 /**
  * Conector Oficial WooCommerce
  * 
@@ -90,15 +92,27 @@ class WooCommerceConnector implements ConnectorInterface
 
     public function handleWebhook(array $payload, array $headers = []): array
     {
+        $secret = WebhookSecurity::secretConfigured('WOOCOMMERCE_WEBHOOK_SECRET', 'WOO_WEBHOOK_SECRET');
+        $rawBody = WebhookSecurity::rawBody($headers, $payload);
+        $sig = WebhookSecurity::header($headers, 'X-WC-Webhook-Signature', 'X-Wc-Webhook-Signature');
+        if (!WebhookSecurity::verifyHmacBase64($rawBody, $secret, $sig, 'sha256')) {
+            return ['ok' => false, 'verified' => false, 'source' => 'woocommerce', 'is_approved' => false, 'erro' => 'Assinatura WooCommerce (X-WC-Webhook-Signature) ausente ou inválida'];
+        }
+
         // Webhook de pedido criado/pago no WooCommerce
         $status = strtolower((string)($payload['status'] ?? ''));
         $isApproved = in_array($status, ['completed', 'processing'], true);
+        $txId = trim((string)($payload['id'] ?? ''));
+        if ($txId === '') {
+            return ['ok' => false, 'verified' => false, 'source' => 'woocommerce', 'is_approved' => false, 'erro' => 'id do pedido ausente'];
+        }
 
         return [
             'ok' => true,
+            'verified' => true,
             'source' => 'woocommerce',
             'is_approved' => $isApproved,
-            'transaction_id' => (string)($payload['id'] ?? uniqid('woo_')),
+            'transaction_id' => $txId,
             'amount_brl' => (float)($payload['total'] ?? 0.0),
             'buyer_email' => (string)($payload['billing']['email'] ?? ''),
             'buyer_name' => (string)($payload['billing']['first_name'] ?? '') . ' ' . (string)($payload['billing']['last_name'] ?? ''),

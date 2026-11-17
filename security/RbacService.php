@@ -17,7 +17,9 @@ class RbacService
      */
     private const ROLE_PERMISSIONS = [
         'master_admin' => ['*'],
-        'admin' => ['*'],
+        'master'       => ['*'],
+        'admin'        => ['*'],
+        'super_admin'  => ['*'],
         'socio' => [
             'map.view_global',
             'map.view_cameras',
@@ -69,8 +71,13 @@ class RbacService
      */
     public function hasPermission(array $user, string $permission): bool
     {
+        // Trava etária (< 18 anos): contas infantis não recebem permissões no RBAC.
+        if (!empty($user['crianca'])) {
+            return false;
+        }
+
         // Administradores globais têm passe livre absoluto
-        if (!empty($user['admin'])) {
+        if (!empty($user['master_admin']) || !empty($user['admin'])) {
             return true;
         }
 
@@ -111,6 +118,20 @@ class RbacService
     }
 
     /**
+     * Valida acesso administrativo (admin ou master_admin, nunca menor de 18 anos)
+     */
+    public function requireAdmin(array $user, string $errorMessage = 'Acesso restrito a administradores.'): void
+    {
+        if (!empty($user['crianca']) || (empty($user['admin']) && empty($user['master_admin']))) {
+            polaris_json_response([
+                'ok' => false,
+                'error' => $errorMessage,
+                'required_role' => 'admin'
+            ], 403);
+        }
+    }
+
+    /**
      * Valida permissão estrita ou interrompe a execução com HTTP 403
      */
     public function enforce(array $user, string $permission, string $errorMessage = 'Acesso negado: permissão insuficiente.'): void
@@ -134,7 +155,10 @@ class RbacService
      */
     public function getGlobalMapAccessLevel(array $user): string
     {
-        if (!empty($user['admin']) || $this->hasPermission($user, 'map.view_locations')) {
+        if (!empty($user['crianca'])) {
+            return 'none';
+        }
+        if (!empty($user['master_admin']) || !empty($user['admin']) || $this->hasPermission($user, 'map.view_locations')) {
             return 'full';
         }
         if ($this->hasPermission($user, 'map.view_global')) {

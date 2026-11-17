@@ -14,7 +14,7 @@ use Polaris\Play\Services\IptvImporterService;
 class PlayController
 {
     private CoreAuthClient $authClient;
-    private StreamController $streamController;
+    private ?StreamController $streamController;
     private HlsTranscoderService $transcoderService;
     private AuthService $authService;
     private RbacService $rbacService;
@@ -31,7 +31,7 @@ class PlayController
         ?IptvImporterService $iptvImporter = null
     ) {
         $this->authClient = $authClient ?? new CoreAuthClient();
-        $this->streamController = $streamController ?? new StreamController();
+        $this->streamController = $streamController;
         $this->transcoderService = $transcoderService ?? new HlsTranscoderService();
         $this->authService = $authService ?? new AuthService();
         $this->rbacService = $rbacService ?? new RbacService();
@@ -39,18 +39,47 @@ class PlayController
         $this->iptvImporter = $iptvImporter ?? new IptvImporterService();
     }
 
-    public function handle(string $action, array $params = []): void
+    private function streamController(): StreamController
+    {
+        if ($this->streamController === null) {
+            $this->streamController = new StreamController();
+        }
+        return $this->streamController;
+    }
+
+    public function handle(string $action, array $params = [], ?string $tokenOverride = null, ?array $resolvedUser = null): void
     {
         switch ($action) {
             case 'play_verificar_acesso':
-                $res = $this->authClient->verifyPlayAccess();
+                $res = $this->authClient->verifyPlayAccess($tokenOverride, $resolvedUser);
                 polaris_json_response($res, $res['status_code'] ?? 200);
                 break;
 
             case 'play_catalogo':
             case 'listar_videos':
+                $access = $this->authClient->verifyPlayAccess($tokenOverride, $resolvedUser);
+                if (empty($access['ok'])) {
+                    polaris_json_response($access, $access['status_code'] ?? 403);
+                }
                 $categoria = !empty($params['categoria']) ? (string)$params['categoria'] : null;
-                $catalogo = $this->seederService->getCatalog($categoria);
+                $busca = !empty($params['busca']) ? (string)$params['busca'] : null;
+                $catalogo = array_map(static function (array $item): array {
+                    $espelhosPublicos = [];
+                    if (!empty($item['espelhos']) && is_array($item['espelhos'])) {
+                        foreach ($item['espelhos'] as $esp) {
+                            if (is_array($esp) && !empty($esp['nome'])) {
+                                $espelhosPublicos[] = ['nome' => (string)$esp['nome']];
+                            }
+                        }
+                    }
+                    if ($espelhosPublicos === []) {
+                        $espelhosPublicos[] = ['nome' => 'Stream Principal'];
+                    }
+                    unset($item['manifesto_url'], $item['espelhos_json']);
+                    $item['espelhos'] = $espelhosPublicos;
+                    $item['tem_stream'] = true;
+                    return $item;
+                }, $this->seederService->getCatalog($categoria, $busca));
                 polaris_json_response([
                     'ok' => true,
                     'total' => count($catalogo),
@@ -60,33 +89,32 @@ class PlayController
 
             case 'play_seeder':
             case 'seeder_executar':
-                // Só master: o semeador reescreve o catálogo (ON DUPLICATE KEY
-                // UPDATE) e rodava sem login nenhum.
-                $usuarioSemeador = $this->authService->resolveCurrentUser();
-                if (!$usuarioSemeador || empty($usuarioSemeador['master_admin'])) {
+                $usuarioSemeador = $resolvedUser ?? $this->authService->resolveCurrentUser($tokenOverride);
+                if (!$usuarioSemeador) {
+                    polaris_json_response(['ok' => false, 'error' => 'Sessão inválida ou expirada.'], 401);
+                }
+                if (empty($usuarioSemeador['master_admin']) || !empty($usuarioSemeador['crianca'])) {
                     polaris_json_response(['ok' => false, 'error' => 'Ação não disponível.'], 403);
                 }
                 $res = $this->seederService->seed();
-                polaris_json_response($res, 200);
+                polaris_json_response($res, !empty($res['ok']) ? 200 : 500);
                 break;
 
             case 'importar_iptv':
             case 'play_importar_m3u':
             case 'play_importar_lista':
-                $access = $this->authClient->verifyPlayAccess();
+                $access = $this->authClient->verifyPlayAccess($tokenOverride, $resolvedUser);
                 if (empty($access['ok'])) {
                     polaris_json_response($access, $access['status_code'] ?? 403);
                 }
 
-                // Importar lista é do admin: a URL vira uma requisição feita
-                // de DENTRO do servidor (ver IptvImporterService::destinoPublico).
-                $usuarioImporta = $this->authService->resolveCurrentUser();
-                if (!$usuarioImporta || empty($usuarioImporta['admin'])) {
+                $usuarioImporta = $resolvedUser ?? $this->authService->resolveCurrentUser($tokenOverride);
+                if (!$usuarioImporta || empty($usuarioImporta['admin']) || !empty($usuarioImporta['crianca'])) {
                     polaris_json_response(['ok' => false, 'error' => 'Só o admin importa listas.'], 403);
                 }
                 $url = trim((string)($params['url'] ?? $params['m3u_url'] ?? ''));
                 $content = trim((string)($params['m3u_content'] ?? $params['conteudo'] ?? ''));
-                $affLink = trim((string)($params['link_afiliado'] ?? 'https://starspolaris.com?aff=contatostarspolaris@gmail.com'));
+                $affLink = trim((string)($params['link_afiliado'] ?? ''));
 
                 if ($url !== '') {
                     $res = $this->iptvImporter->importFromUrl($url, $affLink);
@@ -101,12 +129,12 @@ class PlayController
 
             case 'obter_stream':
             case 'get_stream_url':
-                $access = $this->authClient->verifyPlayAccess();
+                $access = $this->authClient->verifyPlayAccess($tokenOverride, $resolvedUser);
                 if (empty($access['ok'])) {
                     polaris_json_response($access, $access['status_code'] ?? 403);
                 }
 
-                $videoId = (string)($params['video_id'] ?? 'starspolaris-abertura');
+                $videoId = trim((string)($params['video_id'] ?? $params['slug'] ?? 'starspolaris-abertura'));
                 $videoInfo = $this->seederService->getVideoBySlug($videoId);
 
                 if (!$videoInfo) {
@@ -117,49 +145,77 @@ class PlayController
                     break;
                 }
 
-                $userEmail = !empty($params['user_email'])
-                    ? (string)$params['user_email']
-                    : (!empty($access['email']) ? $access['email'] : 'contatostarspolaris@gmail.com');
-
-                $manifesto = trim((string)($videoInfo['manifesto_url'] ?? ''));
-
-                // URL externa (https://...): entregue diretamente ao Video.js sem proxy HLS
-                if (str_starts_with($manifesto, 'http://') || str_starts_with($manifesto, 'https://')) {
-                    $streamUrl = $manifesto;
-                    $protocol  = (str_ends_with($manifesto, '.mp4')) ? 'MP4' : 'HLS';
-                } else {
-                    // Arquivo local (.m3u8 / slug no container): assina via StreamController
-                    $slugForSigning = preg_replace('/\.m3u8$/', '', $manifesto) ?: $videoId;
-                    $streamUrl = $this->streamController->generateSignedStreamUrl($slugForSigning, $userEmail);
-                    $protocol  = 'HLS';
+                $userSlug = trim((string)($access['slug'] ?? ''));
+                if ($userSlug === '') {
+                    polaris_json_response(['ok' => false, 'error' => 'Sessão sem identificador válido.'], 401);
                 }
 
-                $myAffiliateLink = 'https://starspolaris.com?aff=' . urlencode($userEmail);
+                $manifesto = trim((string)($videoInfo['manifesto_url'] ?? ''));
+                $espelhoSolicitado = trim((string)($params['espelho'] ?? $params['espelho_nome'] ?? ''));
+                if ($espelhoSolicitado !== '' && !empty($videoInfo['espelhos']) && is_array($videoInfo['espelhos'])) {
+                    foreach ($videoInfo['espelhos'] as $esp) {
+                        if (is_array($esp) && (string)($esp['nome'] ?? '') === $espelhoSolicitado && !empty($esp['url'])) {
+                            $manifesto = trim((string)$esp['url']);
+                            break;
+                        }
+                    }
+                }
+
+                if ($manifesto === '') {
+                    polaris_json_response(['ok' => false, 'error' => 'Este título não possui stream configurado.'], 404);
+                }
+
+                if (str_starts_with($manifesto, 'http://') || str_starts_with($manifesto, 'https://')) {
+                    $ehHttpDev = str_starts_with($manifesto, 'http://') && function_exists('polaris_ambiente_dev') && polaris_ambiente_dev();
+                    if (str_starts_with($manifesto, 'http://') && !$ehHttpDev) {
+                        polaris_json_response(['ok' => false, 'error' => 'Stream externo requer HTTPS para reprodução segura.'], 400);
+                    }
+                    $streamUrl = $manifesto;
+                    $protocol  = (str_ends_with($manifesto, '.mp4') || str_contains($manifesto, '.mp4?')) ? 'MP4' : 'HLS';
+                } else {
+                    // Arquivo local (.m3u8 / slug no container): assina via StreamController
+                    $slugCandidate = preg_replace('#^.*/videos/hls/([^/]+)/[^/]+\.m3u8$#i', '$1', $manifesto);
+                    $slugForSigning = preg_replace('/\.m3u8$/i', '', basename((string)$slugCandidate)) ?: $videoId;
+                    try {
+                        $streamUrl = $this->streamController()->generateSignedStreamUrl($slugForSigning, $userSlug);
+                    } catch (\Throwable $eSig) {
+                        polaris_json_response(['ok' => false, 'error' => 'Serviço de assinatura HLS indisponível.'], 500);
+                    }
+                    $protocol = 'HLS';
+                }
+
+                $myAffiliateLink = 'https://starspolaris.com?aff=' . rawurlencode($userSlug);
 
                 polaris_json_response([
-                    'ok'         => true,
-                    'video_id'   => $videoId,
-                    'titulo'     => $videoInfo['titulo'] ?? $videoId,
-                    'categoria'  => $videoInfo['categoria'] ?? 'Filmes Lançamentos',
-                    'thumbnail'  => $videoInfo['thumbnail'] ?? '',
-                    'stream_url' => $streamUrl,
-                    'protocol'   => $protocol,
-                    'ttl_seconds'=> 7200,
-                    'afiliado'   => [
-                        'tag'          => $videoInfo['afiliado_tag']   ?? '⚡ Patrocínio Master • Cashback PLC',
-                        'titulo'       => $videoInfo['afiliado_titulo'] ?? 'Acesso Exclusivo Polaris VIP',
-                        'link'         => $videoInfo['link_afiliado_contextual'] ?: $myAffiliateLink,
-                        'cta'          => $videoInfo['afiliado_cta']   ?? 'Garantir Acesso ↗',
-                        'banner_imagem'=> $videoInfo['thumbnail']      ?? 'icone-192.png',
+                    'ok'          => true,
+                    'video_id'    => $videoId,
+                    'titulo'      => $videoInfo['titulo'] ?? $videoId,
+                    'categoria'   => $videoInfo['categoria'] ?? 'Filmes',
+                    'thumbnail'   => $videoInfo['thumbnail'] ?? '',
+                    'stream_url'  => $streamUrl,
+                    'protocol'    => $protocol,
+                    'ttl_seconds' => 7200,
+                    'afiliado'    => [
+                        'tag'           => $videoInfo['afiliado_tag']   ?? '⚡ Patrocínio Master • Cashback PLC',
+                        'titulo'        => $videoInfo['afiliado_titulo'] ?? 'Acesso Exclusivo Polaris VIP',
+                        'link'          => !empty($videoInfo['link_afiliado_contextual']) ? $videoInfo['link_afiliado_contextual'] : $myAffiliateLink,
+                        'cta'           => $videoInfo['afiliado_cta']   ?? 'Garantir Acesso ↗',
+                        'banner_imagem' => $videoInfo['thumbnail']      ?? 'icone-192.png',
                     ],
                 ], 200);
                 break;
 
-
             case 'status_transcode':
-                $videoId = (string)($params['video_id'] ?? '');
+                $access = $this->authClient->verifyPlayAccess($tokenOverride, $resolvedUser);
+                if (empty($access['ok'])) {
+                    polaris_json_response($access, $access['status_code'] ?? 403);
+                }
+                $videoId = trim((string)($params['video_id'] ?? ''));
+                if ($videoId === '') {
+                    polaris_json_response(['ok' => false, 'erro' => 'video_id obrigatório.'], 400);
+                }
                 $status = $this->transcoderService->getStatus($videoId);
-                polaris_json_response(['ok' => true, 'data' => $status]);
+                polaris_json_response(['ok' => ($status['status'] ?? '') !== 'invalid', 'data' => $status]);
                 break;
 
             default:

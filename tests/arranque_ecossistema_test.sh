@@ -218,6 +218,10 @@ check "só abre os jogos se a porta deles não atender" "sim" \
   "$(grep -B4 'start "POLARIS JOGOS"' <<< "$CODIGO" | grep -cF ':http "http://localhost:%PORTA_JOGOS%/"' | sed 's/^[1-9][0-9]*$/sim/; s/^0$/nao/')"
 check "só abre o túnel se não houver um aberto" "sim" \
   "$(grep -B8 '^start "NGROK TUNNEL"' <<< "$CODIGO" | grep -cF 'call :tunel_aberto' | sed 's/^[1-9][0-9]*$/sim/; s/^0$/nao/')"
+check "o túnel Ngrok vem desligado por padrão (TUNEL=0)" "1" \
+  "$(conta_codigo '^set "TUNEL=0"$')"
+check "o comando do Ngrok exige --basic-auth" "sim" \
+  "$([ "$(tem_codigo -F -e 'if not defined NGROK_AUTH')$(tem_codigo -F -e '--basic-auth "%NGROK_AUTH%"')" = simsim ] && echo sim || echo nao)"
 
 echo ""
 echo "=== O texto da tela é o texto escrito ==="

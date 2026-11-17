@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Polaris\Connectors;
 
+require_once __DIR__ . '/WebhookSecurity.php';
+
 /**
  * Conector Oficial Kiwify
  * 
@@ -82,11 +84,26 @@ class KiwifyConnector implements ConnectorInterface
 
     public function handleWebhook(array $payload, array $headers = []): array
     {
+        $secret = WebhookSecurity::secretConfigured('KIWIFY_WEBHOOK_SECRET', 'KIWIFY_WEBHOOK_TOKEN');
+        $rawBody = WebhookSecurity::rawBody($headers, $payload);
+        $sig = WebhookSecurity::header($headers, 'X-Kiwify-Signature', 'X-Signature')
+            ?? (isset($_GET['signature']) && is_string($_GET['signature']) ? trim($_GET['signature']) : null)
+            ?? (isset($payload['signature']) && is_string($payload['signature']) ? trim($payload['signature']) : null);
+        $valido = WebhookSecurity::verifyHmacHex($rawBody, $secret, $sig, 'sha1')
+            || WebhookSecurity::verifyHmacHex($rawBody, $secret, $sig, 'sha256')
+            || WebhookSecurity::verifySharedSecret(WebhookSecurity::header($headers, 'X-Kiwify-Token'), $secret);
+        if (!$valido) {
+            return ['ok' => false, 'verified' => false, 'source' => 'kiwify', 'is_approved' => false, 'erro' => 'Assinatura/token Kiwify ausente ou inválido'];
+        }
+
         // Kiwify Webhook
         $orderStatus = strtolower((string)($payload['order_status'] ?? ''));
         $isApproved = in_array($orderStatus, ['paid', 'pago', 'aprovado'], true);
 
-        $orderId = (string)($payload['order_id'] ?? uniqid('kiwify_'));
+        $orderId = trim((string)($payload['order_id'] ?? ''));
+        if ($orderId === '') {
+            return ['ok' => false, 'verified' => false, 'source' => 'kiwify', 'is_approved' => false, 'erro' => 'order_id ausente'];
+        }
         $amountCents = (int)($payload['order_amount'] ?? 0);
         $amountBrl = $amountCents > 0 ? ($amountCents / 100.0) : (float)($payload['amount'] ?? 0.0);
 
@@ -96,6 +113,7 @@ class KiwifyConnector implements ConnectorInterface
 
         return [
             'ok' => true,
+            'verified' => true,
             'source' => 'kiwify',
             'is_approved' => $isApproved,
             'transaction_id' => $orderId,

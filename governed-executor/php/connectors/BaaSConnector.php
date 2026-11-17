@@ -29,9 +29,6 @@ require_once __DIR__ . '/../ConnectorInterface.php';
  */
 final class BaaSConnector implements ConnectorInterface
 {
-    // TODO: trocar pela URL real do provedor escolhido
-    private const BASE_URL = 'https://api.SEU-PROVEDOR-BAAS.com.br';
-
     private static ?string $tokenCache = null;
     private static int $tokenExpiraEm = 0;
 
@@ -49,6 +46,27 @@ final class BaaSConnector implements ConnectorInterface
         };
     }
 
+    private function sanitizeId(mixed $valor, string $campo): string
+    {
+        $s = trim((string)$valor);
+        if (!preg_match('/^[a-zA-Z0-9._-]{1,64}$/', $s)) {
+            throw new \InvalidArgumentException("{$campo} inválido");
+        }
+        return rawurlencode($s);
+    }
+
+    private function requireBaseUrl(): string
+    {
+        $base = trim((string)getenv('BAAS_BASE_URL'));
+        if ($base === '' || stripos($base, 'SEU-PROVEDOR-BAAS') !== false) {
+            throw new \RuntimeException('BAAS_BASE_URL não configurado — modo live requer URL real');
+        }
+        if (stripos($base, 'https://') !== 0) {
+            throw new \RuntimeException('BAAS_BASE_URL deve usar https:// obrigatório.');
+        }
+        return rtrim($base, '/');
+    }
+
     // ---- Consultas (baixo risco — só leitura) ----
 
     private function consultarSaldo(array $params, string $mode): array
@@ -56,8 +74,8 @@ final class BaaSConnector implements ConnectorInterface
         if ($mode === 'test') {
             return ['simulated' => true, 'saldo' => 0, 'note' => 'modo teste — nenhuma chamada real feita'];
         }
-        $contaId = $this->requireContaId();
-        return $this->httpGet(self::BASE_URL . "/accounts/{$contaId}/balance");
+        $contaId = $this->sanitizeId($this->requireContaId(), 'BAAS_CONTA_ID');
+        return $this->httpGet($this->requireBaseUrl() . "/accounts/{$contaId}/balance");
     }
 
     private function consultarExtrato(array $params, string $mode): array
@@ -65,10 +83,13 @@ final class BaaSConnector implements ConnectorInterface
         if ($mode === 'test') {
             return ['simulated' => true, 'transacoes' => [], 'note' => 'modo teste'];
         }
-        $contaId = $this->requireContaId();
-        $dataInicial = $params['data_inicial'] ?? date('Y-m-d', strtotime('-7 days'));
-        $dataFinal = $params['data_final'] ?? date('Y-m-d');
-        return $this->httpGet(self::BASE_URL . "/accounts/{$contaId}/statement?from={$dataInicial}&to={$dataFinal}");
+        $contaId = $this->sanitizeId($this->requireContaId(), 'BAAS_CONTA_ID');
+        $dataInicial = (string)($params['data_inicial'] ?? date('Y-m-d', strtotime('-7 days')));
+        $dataFinal = (string)($params['data_final'] ?? date('Y-m-d'));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dataInicial) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $dataFinal)) {
+            throw new \InvalidArgumentException('data_inicial/data_final inválidas');
+        }
+        return $this->httpGet($this->requireBaseUrl() . "/accounts/{$contaId}/statement?from=" . rawurlencode($dataInicial) . '&to=' . rawurlencode($dataFinal));
     }
 
     private function consultarTransacao(array $params, string $mode): array
@@ -77,7 +98,7 @@ final class BaaSConnector implements ConnectorInterface
         if ($mode === 'test') {
             return ['simulated' => true, 'transacao_id' => $transacaoId, 'note' => 'modo teste'];
         }
-        return $this->httpGet(self::BASE_URL . "/transactions/{$transacaoId}");
+        return $this->httpGet($this->requireBaseUrl() . '/transactions/' . $this->sanitizeId($transacaoId, 'transacao_id'));
     }
 
     // ---- Recebimento (risco médio — cria cobrança, não move dinheiro por si só) ----
@@ -90,7 +111,7 @@ final class BaaSConnector implements ConnectorInterface
             return ['simulated' => true, 'would_create_charge' => ['valor' => $valor, 'descricao' => $descricao]];
         }
         $contaId = $this->requireContaId();
-        return $this->httpPost(self::BASE_URL . '/pix/charges', [
+        return $this->httpPost($this->requireBaseUrl() . '/pix/charges', [
             'account_id' => $contaId,
             'amount' => $valor,
             'description' => $descricao,
@@ -103,7 +124,7 @@ final class BaaSConnector implements ConnectorInterface
         if ($mode === 'test') {
             return ['simulated' => true, 'would_cancel' => $cobrancaId];
         }
-        return $this->httpPost(self::BASE_URL . "/pix/charges/{$cobrancaId}/cancel", []);
+        return $this->httpPost($this->requireBaseUrl() . '/pix/charges/' . $this->sanitizeId($cobrancaId, 'cobranca_id') . '/cancel', []);
     }
 
     private function criarBoleto(array $params, string $mode): array
@@ -115,7 +136,7 @@ final class BaaSConnector implements ConnectorInterface
             return ['simulated' => true, 'would_create_boleto' => ['valor' => $valor, 'vencimento' => $vencimento]];
         }
         $contaId = $this->requireContaId();
-        return $this->httpPost(self::BASE_URL . '/boletos', [
+        return $this->httpPost($this->requireBaseUrl() . '/boletos', [
             'account_id' => $contaId,
             'amount' => $valor,
             'due_date' => $vencimento,
@@ -136,7 +157,7 @@ final class BaaSConnector implements ConnectorInterface
             return ['simulated' => true, 'would_pay' => ['valor' => $valor, 'chave_destino' => $chaveDestino]];
         }
         $contaId = $this->requireContaId();
-        return $this->httpPost(self::BASE_URL . '/pix/payments', [
+        return $this->httpPost($this->requireBaseUrl() . '/pix/payments', [
             'account_id' => $contaId,
             'amount' => $valor,
             'destination_key' => $chaveDestino,
@@ -170,8 +191,8 @@ final class BaaSConnector implements ConnectorInterface
             throw new \RuntimeException('BAAS_CLIENT_ID / BAAS_CLIENT_SECRET não configurados — modo live requer credencial real');
         }
 
-        $baseUrl = getenv('BAAS_BASE_URL') ?: self::BASE_URL;
-        $ch = curl_init($baseUrl . '/oauth/token'); // TODO: confirmar path real
+        $baseUrl = $this->requireBaseUrl();
+        $ch = curl_init($baseUrl . '/oauth/token'); // Endpoint OAuth2 padrão; ajustar conforme provedor real.
         curl_setopt_array($ch, [
             CURLOPT_POST           => true,
             CURLOPT_POSTFIELDS     => http_build_query([

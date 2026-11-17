@@ -29,13 +29,31 @@ final class BlingConnector implements ConnectorInterface
         };
     }
 
+    private function sanitizeId(mixed $valor, string $campo): string
+    {
+        $s = trim((string)$valor);
+        if (!preg_match('/^[a-zA-Z0-9._-]{1,64}$/', $s)) {
+            throw new \InvalidArgumentException("{$campo} inválido");
+        }
+        return rawurlencode($s);
+    }
+
+    private function sanitizeDate(mixed $valor, string $campo): string
+    {
+        $s = trim((string)$valor);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2})?$/', $s)) {
+            throw new \InvalidArgumentException("{$campo} inválido");
+        }
+        return rawurlencode($s);
+    }
+
     private function consultarPedido(array $params, string $mode): array
     {
         $pedidoId = $params['pedido_id'] ?? throw new \InvalidArgumentException('pedido_id obrigatório');
         if ($mode === 'test') {
             return ['simulated' => true, 'pedido_id' => $pedidoId, 'note' => 'modo teste — nenhuma chamada real feita'];
         }
-        return $this->httpGet(self::BASE_URL . "/pedidos/vendas/{$pedidoId}");
+        return $this->httpGet(self::BASE_URL . '/pedidos/vendas/' . $this->sanitizeId($pedidoId, 'pedido_id'));
     }
 
     private function consultarEstoque(array $params, string $mode): array
@@ -44,7 +62,7 @@ final class BlingConnector implements ConnectorInterface
         if ($mode === 'test') {
             return ['simulated' => true, 'produto_id' => $produtoId, 'note' => 'modo teste'];
         }
-        return $this->httpGet(self::BASE_URL . "/estoques/saldos?idsProdutos[]={$produtoId}");
+        return $this->httpGet(self::BASE_URL . '/estoques/saldos?idsProdutos[]=' . $this->sanitizeId($produtoId, 'produto_id'));
     }
 
     private function listarNfe(array $params, string $mode): array
@@ -52,8 +70,8 @@ final class BlingConnector implements ConnectorInterface
         if ($mode === 'test') {
             return ['simulated' => true, 'nfes' => [], 'note' => 'modo teste'];
         }
-        $dataInicial = $params['data_inicial'] ?? date('Y-m-d', strtotime('-7 days'));
-        $dataFinal = $params['data_final'] ?? date('Y-m-d');
+        $dataInicial = $this->sanitizeDate($params['data_inicial'] ?? date('Y-m-d', strtotime('-7 days')), 'data_inicial');
+        $dataFinal = $this->sanitizeDate($params['data_final'] ?? date('Y-m-d'), 'data_final');
         return $this->httpGet(self::BASE_URL . "/nfe?dataEmissaoInicial={$dataInicial}&dataEmissaoFinal={$dataFinal}");
     }
 
@@ -77,7 +95,9 @@ final class BlingConnector implements ConnectorInterface
         if ($mode === 'test') {
             return ['simulated' => true, 'pedido_id' => $pedidoId, 'would_set_situacao' => $situacaoId];
         }
-        return $this->httpPatch(self::BASE_URL . "/pedidos/vendas/{$pedidoId}/situacoes/{$situacaoId}", []);
+        $pId = $this->sanitizeId($pedidoId, 'pedido_id');
+        $sId = $this->sanitizeId($situacaoId, 'situacao_id');
+        return $this->httpPatch(self::BASE_URL . "/pedidos/vendas/{$pId}/situacoes/{$sId}", []);
     }
 
     // Ajuste manual de estoque — alto risco: pode mascarar divergência real
@@ -105,7 +125,7 @@ final class BlingConnector implements ConnectorInterface
         if ($mode === 'test') {
             return ['simulated' => true, 'nfe_id' => $nfeId, 'would_cancel_with' => $justificativa];
         }
-        return $this->httpPost(self::BASE_URL . "/nfe/{$nfeId}/cancelar", ['justificativa' => $justificativa]);
+        return $this->httpPost(self::BASE_URL . '/nfe/' . $this->sanitizeId($nfeId, 'nfe_id') . '/cancelar', ['justificativa' => $justificativa]);
     }
 
     private function requireToken(): string

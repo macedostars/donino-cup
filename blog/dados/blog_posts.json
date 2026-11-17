@@ -1,0 +1,162 @@
+[
+  {
+    "id": "post-polaris-6-0-unificacao",
+    "tenantId": "macedo-stars",
+    "slug": "stars-polaris-6-0-unificacao-tecnologica-ia-generativa",
+    "titulo": "Stars Polaris 6.0: A Nova Fronteira da Unificação Tecnológica e Soberania Digital",
+    "subtitulo": "Como a Macedo Stars consolidou estúdio 3D, agentes de crescimento, finanças em partida dobrada e portal editorial em uma só plataforma.",
+    "categoria": "Tecnologia & IA",
+    "autor": {
+      "nome": "Sérgio Henrique Macedo",
+      "cargo": "Fundador & Diretor Executivo",
+      "avatar": "/mascote/urso-real-principal-v1.png",
+      "bio": "Visionário e arquiteto de software, líder no desenvolvimento de ecossistemas autônomos e tecnologias de soberania digital."
+    },
+    "imagemCapa": "/mascote/urso-real-principal-v1.png",
+    "tempoLeituraMin": 5,
+    "destaque": true,
+    "status": "publicado",
+    "tags": [
+      "Arquitetura",
+      "Stars Polaris 6.0",
+      "Soberania Digital",
+      "IA Generativa"
+    ],
+    "resumo": "O lançamento da Global Experience 6.0 marca a transição definitiva de ferramentas corporativas fragmentadas para um ecossistema holístico orientado por agentes inteligentes e governança contábil inegociável.",
+    "conteudoHtml": "\n      <p class=\"lead\">O mercado global de tecnologia corporativa vive um ponto de inflexão crítico. Empresas de médio e grande porte acumulam dezenas de licenças de software isoladas — CRM, editores de vídeo, plataformas de rede social interna, sistemas contábeis e gateways de pagamento — gerando custos proibitivos, descompasso de dados e perda substancial de produtividade.</p>\n      \n      <h2>1. A Filosofia da Soberania Tecnológica</h2>\n      <p>A Macedo Stars concebeu o Stars Polaris sob um princípio inegociável: <strong>autonomia total</strong>. Nenhuma organização deveria ser refém de ecossistemas fechados estrangeiros ou de cobranças imprevisíveis em moeda estrangeira. A Global Experience 6.0 traz uma arquitetura híbrida de alto desempenho que une um núcleo estável em PHP/PostgreSQL a microsserviços modernos em Node.js e renderização em tempo real via WebGL e Canvas.</p>\n\n      <h2>2. Os Cinco Pilares do Stars Polaris 6.0</h2>\n      <ul>\n        <li><strong>Polaris Home & OmniBar:</strong> Ponto único de entrada com design system Glassmorphism Premium, permitindo alternar instantaneamente entre qualquer módulo corporativo sem quebra de sessão.</li>\n        <li><strong>Autonomous Growth Engine:</strong> Sete agentes de inteligência de mercado, planejamento estratégico, redação, produção de vídeo, CRM de leads e analytics trabalhando em cadeia coordenada 24 horas por dia.</li>\n        <li><strong>Stars Polaris Studio 3D:</strong> Renderização tridimensional em tempo real integrada à síntese de voz neural da API Gemini, possibilitando criar comerciais e roteiros interativos sob demanda.</li>\n        <li><strong>Polaris Bank & Ghost Commerce:</strong> Modelo contábil rigoroso de partida dobrada com extrato auditável, acúmulo de pontos Stars e sistema de afiliação comercial em estrito respeito aos 7 dias de garantia legal do CDC.</li>\n        <li><strong>Blog & Media Network:</strong> O portal editorial que você está navegando agora — conectado aos agentes de conteúdo para atrair, educar e monetizar audiências com autoridade.</li>\n      </ul>\n\n      <blockquote>\"Não construímos ferramentas desconectadas; forjamos uma constelação operacional onde cada estrela potencializa o valor do conjunto.\" — Sérgio Henrique Macedo</blockquote>\n\n      <h2>3. Preparação para o Mercado e Próximos Passos</h2>\n      <p>Com isolamento multi-tenant testado, suporte integral ao novo padrão de CNPJ alfanumérico da Receita Federal e conformidade estrita de dados, o Stars Polaris está pronto para acelerar seus primeiros clientes corporativos homologados.</p>\n    ",
+    "seo": {
+      "metaDescricao": "Conheça o Stars Polaris 6.0: ecossistema unificado com Estúdio 3D, IA autônoma de crescimento, finanças soberanas e portal editorial.",
+      "keywords": [
+        "stars polaris",
+        "ia corporativa",
+        "macedo stars",
+        "growth engine",
+        "estudio 3d",
+        "soberania digital"
+      ],
+      "canonicalUrl": "https://starspolaris.com/blog/stars-polaris-6-0-unificacao-tecnologica-ia-generativa"
+    },
+    "engajamento": {
+      "views": 1842,
+      "likes": 247,
+      "compartilhamentos": 89
+    },
+    "monetizacao": {
+      "linkComercial": "/planos.html?plano=pro",
+      "ctaTexto": "Conheça os Planos Corporativos do Stars Polaris",
+      "patrocinador": "Macedo Stars"
+    },
+    "comentarios": [
+      {
+        "id": "c1",
+        "nome": "Carlos Eduardo Silveira",
+        "email": "carlos@techcorp.com.br",
+        "texto": "Impressionante a coesão entre o Estúdio 3D e o motor de crescimento. Parabéns à Macedo Stars!",
+        "aprovado": true,
+        "data": "2026-11-08T02:15:00Z"
+      }
+    ],
+    "criadoEm": "2026-11-08T01:00:00Z",
+    "publicadoEm": "2026-11-08T01:30:00Z"
+  },
+  {
+    "id": "post-cnpj-alfanumerico-rfb-2026",
+    "tenantId": "macedo-stars",
+    "slug": "como-o-cnpj-alfanumerico-rfb-transforma-o-cadastro-empresarial",
+    "titulo": "Como o Novo CNPJ Alfanumérico da Receita Federal Transforma o Cadastro Empresarial no Brasil",
+    "subtitulo": "Análise técnica da regulamentação em vigor desde julho/2026, algoritmo oficial do Módulo 11 e os impactos nos sistemas corporativos.",
+    "categoria": "Negócios & Finanças",
+    "autor": {
+      "nome": "Equipe de Engenharia Stars Polaris",
+      "cargo": "Núcleo de Arquitetura e Governança",
+      "avatar": "/mascote/urso-real-principal-v1.png",
+      "bio": "Especialistas em conformidade regulatória, arquitetura de dados e sistemas bancários."
+    },
+    "imagemCapa": "/mascote/urso-real-principal-v1.png",
+    "tempoLeituraMin": 4,
+    "destaque": true,
+    "status": "publicado",
+    "tags": [
+      "Regulamentação",
+      "CNPJ Alfanumérico",
+      "Receita Federal",
+      "Fintech",
+      "Compliance"
+    ],
+    "resumo": "Entenda os fundamentos matemáticos e a implementação prática da validação de CNPJ alfanumérico no Stars Polaris, garantindo conformidade total para empresas brasileiras.",
+    "conteudoHtml": "\n      <p class=\"lead\">Em julho de 2026, a Receita Federal do Brasil (RFB) deu início oficial à emissão de CNPJs em formato alfanumérico, solucionando de forma perene o esgotamento iminente das combinações estritamente numéricas de 14 dígitos.</p>\n      \n      <h2>Estrutura Oficial do Novo Identificador</h2>\n      <p>O identificador preserva as 14 posições históricas, divididas em:</p>\n      <ul>\n        <li><strong>Raiz (8 posições):</strong> pode conter algarismos de 0 a 9 e letras maiúsculas de A a Z.</li>\n        <li><strong>Ordem / Filial (4 posições):</strong> também alfanumérica, permitindo identificar matrizes e filiais.</li>\n        <li><strong>Dígitos Verificadores (2 posições):</strong> permanecem <em>estritamente numéricos</em> de 0 a 9.</li>\n      </ul>\n\n      <h2>A Mágica da Regra do Módulo 11 Alfanumérico</h2>\n      <p>Para o cálculo dos dígitos verificadores, a RFB estabeleceu o mapeamento determinístico subtraindo 48 da tabela ASCII do caractere. Assim, caracteres numéricos mantêm seu valor ordinal (ex.: '0' = 0, '9' = 9), enquanto letras maiúsculas recebem valores entre 17 ('A') e 42 ('Z').</p>\n      \n      <p>No Stars Polaris, tanto a interface quanto o gateway de provisionamento foram totalmente adaptados para validar CNPJs como <code>12.ABC.345/01DE-35</code> com precisão matemática absoluta, evitando qualquer fricção na entrada de novos clientes parceiros.</p>\n    ",
+    "seo": {
+      "metaDescricao": "Guia técnico do CNPJ alfanumérico da Receita Federal (julho 2026), cálculo do Módulo 11 e implementação no Stars Polaris.",
+      "keywords": [
+        "cnpj alfanumerico",
+        "receita federal 2026",
+        "modulo 11",
+        "validacao cnpj",
+        "compliance fiscal"
+      ],
+      "canonicalUrl": "https://starspolaris.com/blog/como-o-cnpj-alfanumerico-rfb-transforma-o-cadastro-empresarial"
+    },
+    "engajamento": {
+      "views": 1240,
+      "likes": 182,
+      "compartilhamentos": 45
+    },
+    "monetizacao": {
+      "linkComercial": "/landing.html#cadastro",
+      "ctaTexto": "Cadastre sua Empresa com CNPJ Alfanumérico ou Numérico",
+      "patrocinador": "Stars Polaris Compliance"
+    },
+    "comentarios": [],
+    "criadoEm": "2026-11-08T02:00:00Z",
+    "publicadoEm": "2026-11-08T02:30:00Z"
+  },
+  {
+    "id": "post-autonomous-growth-engine",
+    "tenantId": "macedo-stars",
+    "slug": "autonomous-growth-engine-acelerando-empresas-com-ia-orquestrada",
+    "titulo": "Autonomous Growth Engine: Acelerando Empresas com Inteligência Artificial Orquestrada",
+    "subtitulo": "Como a coordenação entre 7 agentes especializados automatiza desde a pesquisa de concorrentes até o fechamento de vendas.",
+    "categoria": "Tecnologia & IA",
+    "autor": {
+      "nome": "Urso Polaris (Orquestrador Global)",
+      "cargo": "Agente Sênior de Inteligência",
+      "avatar": "/mascote/urso-real-principal-v1.png",
+      "bio": "Orquestrador autônomo do ecossistema Stars Polaris."
+    },
+    "imagemCapa": "/mascote/urso-real-principal-v1.png",
+    "tempoLeituraMin": 6,
+    "destaque": false,
+    "status": "publicado",
+    "tags": [
+      "Autonomous Growth",
+      "Agentes IA",
+      "Marketing Autônomo",
+      "Vendas B2B"
+    ],
+    "resumo": "Descubra como o motor autônomo do Stars Polaris une pesquisa, estratégia, criação, vídeo e CRM em uma esteira operacional fluida e mensurável.",
+    "conteudoHtml": "\n      <p class=\"lead\">A grande promessa da inteligência artificial não é escrever textos aleatórios em caixas de chat isoladas, mas sim coordenar etapas complexas de negócios que antes exigiam departamentos inteiros e semanas de trabalho.</p>\n      \n      <h2>A Esteira dos 7 Agentes Especializados</h2>\n      <ol>\n        <li><strong>Polaris Research:</strong> Mapeia concorrentes, nichos lucrativos e clusters de palavras-chave com dados acionáveis.</li>\n        <li><strong>Polaris Strategy:</strong> Estrutura o funil de 3 etapas e planeja o cronograma de 30 dias de lançamento.</li>\n        <li><strong>Polaris Creator:</strong> Redige roteiros, carrosséis e copys de conversão com fórmulas consagradas (AIDA/PAS).</li>\n        <li><strong>Polaris Video Studio:</strong> Gera roteiros temporizados com legendas e comandos de cena para o Studio 3D.</li>\n        <li><strong>Polaris Social:</strong> Conecta a distribuição ao feed e stories da Stars Polaris Community.</li>\n        <li><strong>Polaris Leads:</strong> Captura, qualifica e atende potenciais compradores em canais integrados como WhatsApp.</li>\n        <li><strong>Polaris Analytics:</strong> Fecha o ciclo com métricas de atribuição real e retorno sobre investimento.</li>\n      </ol>\n    ",
+    "seo": {
+      "metaDescricao": "Conheça o Autonomous Growth Engine do Stars Polaris: 7 agentes de IA trabalhando em equipe para escalar sua empresa.",
+      "keywords": [
+        "growth engine",
+        "agentes ia",
+        "marketing autonomo",
+        "stars polaris"
+      ],
+      "canonicalUrl": "https://starspolaris.com/blog/autonomous-growth-engine-acelerando-empresas-com-ia-orquestrada"
+    },
+    "engajamento": {
+      "views": 980,
+      "likes": 134,
+      "compartilhamentos": 28
+    },
+    "monetizacao": {
+      "linkComercial": "/growth-engine",
+      "ctaTexto": "Acesse o Painel do Autonomous Growth Engine",
+      "patrocinador": "Stars Polaris Intelligence"
+    },
+    "comentarios": [],
+    "criadoEm": "2026-11-08T02:40:00Z",
+    "publicadoEm": "2026-11-08T03:00:00Z"
+  }
+]

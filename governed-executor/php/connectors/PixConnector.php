@@ -45,7 +45,11 @@ final class PixConnector implements ConnectorInterface
         if ($mode === 'test') {
             return ['simulated' => true, 'tx_id' => $txId];
         }
-        return $this->httpCall('GET', "/cob/{$txId}", $this->requireCreds());
+        $s = trim((string)$txId);
+        if (!preg_match('/^[a-zA-Z0-9._-]{1,64}$/', $s)) {
+            throw new \InvalidArgumentException('tx_id inválido');
+        }
+        return $this->httpCall('GET', '/cob/' . rawurlencode($s), $this->requireCreds());
     }
 
     private function createCharge(array $params, string $mode): array

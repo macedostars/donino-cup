@@ -140,7 +140,8 @@ FileETag MTime Size
 #   .ts    fonte TypeScript dos serviços Node (chamadas)
 #   .log   qualquer log que escape pra dentro do public_html
 #   .sql   dump de banco esquecido numa restauração
-#   .bak .old .orig .save  cópias que o editor/cPanel deixa pra trás
+#   .zip .py .sh .bat .yml  pacotes, scripts operacionais e configs
+#   .bak .old .orig .save   cópias que o editor/cPanel deixa pra trás
 #
 # 403 e não 404 de propósito: quem tem acesso ao cPanel precisa saber
 # que o arquivo ESTÁ lá e está protegido, não achar que não subiu.
@@ -148,7 +149,7 @@ FileETag MTime Size
 # Fora do <IfModule> por escolha: se o mod_authz_core não existir, a
 # diretiva antiga (Order/Deny) cobre; se NENHUMA funcionar, é melhor o
 # Apache reclamar alto na subida do que servir a chave calado.
-<FilesMatch "\.(md|txt|ts|log|sql|bak|old|orig|save|ini|yml|yaml)$">
+<FilesMatch "\.(md|txt|ts|log|sql|bak|old|orig|save|ini|yml|yaml|zip|py|sh|bat)$">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>
@@ -158,9 +159,19 @@ FileETag MTime Size
   </IfModule>
 </FilesMatch>
 
-# O .env fica FORA da lista acima porque a lista é por extensão, e ".env"
-# não tem extensão: depois do ponto vem "env", que não é nenhuma das treze.
-# Por isso ele precisa da própria regra, por PREFIXO.
+# Scripts CLI/operacionais e arquivos de configuração PHP nunca devem responder na web.
+<FilesMatch "^(backup|migrate-[^/]*|migrar-[^/]*|conector-worker|deletar-depois-[^/]*|config(?:-referencia-completo)?)\.php$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+# O .env e arquivos .git* / .ht* ficam FORA da lista acima porque ".env"/".gitignore"
+# começam com ponto em vez de extensão tradicional.
 #
 # Não é hipótese. O inicializador do ambiente começa com
 # `copy .env.example .env` na raiz da mesma pasta que sobe pro cPanel, e o
@@ -168,8 +179,8 @@ FileETag MTime Size
 # que o config.php não definiu). Ou seja, quando existe, é configuração
 # viva — e sem esta regra, baixável por qualquer um.
 #
-# O padrão pega .env, .env.example, .env.local e qualquer outro sufixo.
-<FilesMatch "^\.env">
+# O padrão pega .env, .env.example, .env.local, .git, .gitignore, .htaccess e .htpasswd.
+<FilesMatch "^\.(env|git|ht)">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>
@@ -179,10 +190,18 @@ FileETag MTime Size
   </IfModule>
 </FilesMatch>
 
-# A pasta do serviço de Chamadas (fonte TypeScript do Node) nunca é
-# servida pelo Apache — ela vai no pacote só pra você copiar pro
-# servidor Node, não pra ficar de pé no site.
+# Diretórios internos, backups, scripts, testes e código-fonte auxiliar nunca
+# são servidos pelo Apache.
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteRule ^nest-chamadas/ - [F,L]
+  RewriteRule (^|/)\.(git|venv)(/|$) - [F,L]
+  RewriteRule ^(?:3\.0/)?(php_server|arquivo-bancada|deploy-[^/]+|ferramentas|tests|scripts|polaris-secrets|infra)/ - [F,L]
+  # Roteia chamadas para /api/*.php aos entrypoints da raiz quando api/ não existir no layout plano
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^(?:3\.0/)?api/(polaris|conectores|checkout_self_service|fases|radar_comum|radar_contas|radar_telemetria|estado|protecao-infantil)\.php$ $1.php [L,QSA]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^(?:3\.0/)?api/mapas/get_vias\.php$ mapas/get_vias.php [L,QSA]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^(?:3\.0/)?api/play/hls\.php$ play/hls.php [L,QSA]
 </IfModule>

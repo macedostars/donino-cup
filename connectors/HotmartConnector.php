@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Polaris\Connectors;
 
+require_once __DIR__ . '/WebhookSecurity.php';
+
 /**
  * Conector Oficial Hotmart
  * 
@@ -88,24 +90,35 @@ class HotmartConnector implements ConnectorInterface
 
     public function handleWebhook(array $payload, array $headers = []): array
     {
+        $secret = WebhookSecurity::secretConfigured('HOTMART_WEBHOOK_SECRET', 'HOTMART_HOTTOK');
+        $provided = WebhookSecurity::header($headers, 'X-Hotmart-Hottok', 'X-HOTMART-HOTTOK')
+            ?? (isset($payload['hottok']) && is_string($payload['hottok']) ? trim($payload['hottok']) : null);
+        if (!WebhookSecurity::verifySharedSecret($provided, $secret)) {
+            return ['ok' => false, 'verified' => false, 'source' => 'hotmart', 'is_approved' => false, 'erro' => 'Hottok Hotmart ausente ou inválido'];
+        }
+
         // Hotmart Webhook v2.0
         $event = $payload['event'] ?? $payload['evento'] ?? '';
         $data = $payload['data'] ?? $payload;
 
-        $isApproved = in_array(strtoupper($event), ['PURCHASE_APPROVED', 'PURCHASE_COMPLETE', 'VENDA_APROVADA'], true);
+        $isApproved = in_array(strtoupper((string)$event), ['PURCHASE_APPROVED', 'PURCHASE_COMPLETE', 'VENDA_APROVADA'], true);
 
         $purchase = $data['purchase'] ?? [];
         $buyer = $data['buyer'] ?? [];
         $product = $data['product'] ?? [];
         $affiliate = $data['affiliate'] ?? [];
 
-        $transactionId = (string)($purchase['transaction'] ?? $data['transaction'] ?? uniqid('hotmart_'));
+        $transactionId = trim((string)($purchase['transaction'] ?? $data['transaction'] ?? ''));
+        if ($transactionId === '') {
+            return ['ok' => false, 'verified' => false, 'source' => 'hotmart', 'is_approved' => false, 'erro' => 'transaction_id ausente'];
+        }
         $amount = (float)($purchase['price']['value'] ?? $data['price'] ?? 0.0);
         $buyerEmail = (string)($buyer['email'] ?? $data['buyer_email'] ?? '');
         $affiliateCode = (string)($affiliate['affiliate_code'] ?? $purchase['sckCode'] ?? '');
 
         return [
             'ok' => true,
+            'verified' => true,
             'source' => 'hotmart',
             'is_approved' => $isApproved,
             'transaction_id' => $transactionId,

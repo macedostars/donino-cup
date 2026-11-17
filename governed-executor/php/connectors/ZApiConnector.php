@@ -32,7 +32,11 @@ final class ZApiConnector implements ConnectorInterface
         if ($mode === 'test') {
             return ['simulated' => true, 'telefone' => $telefone, 'note' => 'modo teste — nenhuma chamada real feita'];
         }
-        return $this->httpGet("/chats/{$telefone}/messages");
+        $telLimpo = trim((string)$telefone);
+        if (!preg_match('/^[a-zA-Z0-9.+@_-]{6,40}$/', $telLimpo)) {
+            throw new \InvalidArgumentException('telefone inválido');
+        }
+        return $this->httpGet('/chats/' . rawurlencode($telLimpo) . '/messages');
     }
 
     // Mensagem de sessão (resposta dentro de conversa já aberta pelo cliente)
@@ -61,12 +65,12 @@ final class ZApiConnector implements ConnectorInterface
 
     private function baseUrl(): string
     {
-        $instance = getenv('ZAPI_INSTANCE');
-        $token = getenv('ZAPI_TOKEN');
-        if (!$instance || !$token) {
-            throw new \RuntimeException('ZAPI_INSTANCE/ZAPI_TOKEN não configurados — modo live requer credencial real');
+        $instance = trim((string)getenv('ZAPI_INSTANCE'));
+        $token = trim((string)getenv('ZAPI_TOKEN'));
+        if (!$instance || !$token || !preg_match('/^[a-zA-Z0-9._-]{1,120}$/', $instance) || !preg_match('/^[a-zA-Z0-9._-]{1,160}$/', $token)) {
+            throw new \RuntimeException('ZAPI_INSTANCE/ZAPI_TOKEN não configurados ou inválidos — modo live requer credencial real');
         }
-        return "https://api.z-api.io/instances/{$instance}/token/{$token}";
+        return 'https://api.z-api.io/instances/' . rawurlencode($instance) . '/token/' . rawurlencode($token);
     }
 
     private function clientToken(): string

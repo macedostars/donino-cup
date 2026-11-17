@@ -28,7 +28,12 @@ function polaris_core_secrets_dir() {
     return $dir;
 }
 
-require_once __DIR__ . '/../estado.php';
+foreach ([__DIR__ . '/../estado.php', __DIR__ . '/../../estado.php'] as $candEstado) {
+    if (file_exists($candEstado)) {
+        require_once $candEstado;
+        break;
+    }
+}
 
 function polaris_core_config_carregado() {
     static $ok = null;
@@ -36,8 +41,20 @@ function polaris_core_config_carregado() {
     $dir = polaris_core_secrets_dir();
     if ($dir === false || !file_exists($dir . '/config.php')) { $ok = false; return $ok; }
     require_once($dir . '/config.php');
+    if (!defined('POLARIS_SECRETS_DIR')) define('POLARIS_SECRETS_DIR', $dir);
     $ok = true;
     return $ok;
+}
+
+function polaris_core_carregar_auth_service() {
+    if (class_exists('\\Polaris\\Auth\\AuthService')) return true;
+    foreach ([__DIR__ . '/../bootstrap.php', __DIR__ . '/../../bootstrap.php'] as $boot) {
+        if (file_exists($boot)) {
+            require_once $boot;
+            if (class_exists('\\Polaris\\Auth\\AuthService')) return true;
+        }
+    }
+    return false;
 }
 
 function polaris_core_ler_admins_extra() {
@@ -77,7 +94,7 @@ function polaris_core_resolver_usuario($sentToken) {
                 'slug' => $ae['slug'],
                 'nome' => $ae['nome'],
                 'admin' => true,
-                'master_admin' => false,
+                'master_admin' => !empty($ae['master_admin']),
                 'origem' => 'admin_extra',
             ];
         }
@@ -85,12 +102,39 @@ function polaris_core_resolver_usuario($sentToken) {
 
     foreach (polaris_core_ler_precadastros() as $pc) {
         if (($pc['status'] ?? '') === 'aprovado' && hash_equals((string)$pc['token'], (string)$sentToken)) {
+            $ehCriancaPc = !empty($pc['crianca']);
+            if (!$ehCriancaPc && !empty($pc['nascimento']) && is_string($pc['nascimento'])) {
+                $dNasc = DateTimeImmutable::createFromFormat('!Y-m-d', trim($pc['nascimento']), new DateTimeZone('America/Sao_Paulo'));
+                if ($dNasc) {
+                    $hoje = new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo'));
+                    if ((int)$dNasc->diff($hoje)->y < 18) $ehCriancaPc = true;
+                }
+            }
             return [
                 'slug' => $pc['slug'],
                 'nome' => $pc['nome'],
                 'admin' => false,
                 'master_admin' => false,
+                'crianca' => $ehCriancaPc,
                 'origem' => 'pre_cadastro',
+            ];
+        }
+    }
+
+    if (substr_count((string)$sentToken, '.') === 2 && polaris_core_carregar_auth_service()) {
+        try {
+            $uJwt = (new \Polaris\Auth\AuthService())->resolveCurrentUser((string)$sentToken);
+        } catch (\Throwable $eJwt) {
+            $uJwt = null;
+        }
+        if (is_array($uJwt) && !empty($uJwt['is_jwt'])) {
+            return [
+                'slug' => (string)$uJwt['slug'],
+                'nome' => (string)($uJwt['nome'] ?? $uJwt['slug']),
+                'admin' => !empty($uJwt['admin']),
+                'master_admin' => !empty($uJwt['master_admin']),
+                'crianca' => !empty($uJwt['crianca']),
+                'origem' => 'polaris_users',
             ];
         }
     }
@@ -116,7 +160,13 @@ function polaris_core_resolver_usuario_por_slug($slugAlvo) {
     }
     foreach (polaris_core_ler_admins_extra() as $ae) {
         if (($ae['slug'] ?? null) === $slugAlvo && ($ae['status'] ?? 'ativo') === 'ativo') {
-            return ['slug' => $slugAlvo, 'nome' => $ae['nome'], 'admin' => true, 'master_admin' => false, 'origem' => 'admin_extra'];
+            return [
+                'slug' => $slugAlvo,
+                'nome' => $ae['nome'],
+                'admin' => true,
+                'master_admin' => !empty($ae['master_admin']),
+                'origem' => 'admin_extra',
+            ];
         }
     }
     foreach (polaris_core_ler_precadastros() as $pc) {

@@ -91,7 +91,7 @@ check "declara portabilidade"        "1" "$(grep -c '<strong>Portabilidade</stro
 check "declara revogação"            "1" "$(grep -c '<strong>Revogação do consentimento</strong>' "$TERMO")"
 check "declara revisão de decisão automatizada" "1" "$(grep -c 'Revisão de decisão automatizada' "$TERMO")"
 check "trata cookies"                "1" "$(grep -c 'Cookies e armazenamento local do navegador</h3>' "$TERMO")"
-check "mantém o aviso de revisão jurídica" "1" "$(grep -c 'não substitui orientação jurídica formal' "$TERMO")"
+check "não mantém aviso placeholder de revisão jurídica" "0" "$(grep -c 'não substitui orientação jurídica formal' "$TERMO")"
 
 echo ""
 echo "=== A lista de quem recebe dado bate com quem o código chama ==="

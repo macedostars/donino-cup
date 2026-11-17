@@ -213,11 +213,19 @@ bloqueado() {
 # --- o que precisa estar fora do alcance ---
 check "o .env não pode ser baixado"             "bloqueado" "$(bloqueado ".env")"
 check "o .env.example também não"               "bloqueado" "$(bloqueado ".env.example")"
+check "o .gitignore também não"                 "bloqueado" "$(bloqueado ".gitignore")"
 check "o LEIA que causou tudo isso continua barrado" "bloqueado" "$(bloqueado "LEIA-OPENWA.md")"
 check "anotação de implantação (.txt)"          "bloqueado" "$(bloqueado "DEPENDENCIAS.txt")"
 check "dump de banco esquecido (.sql)"          "bloqueado" "$(bloqueado "backup.sql")"
 check "fonte TypeScript dos serviços (.ts)"     "bloqueado" "$(bloqueado "calls.gateway.ts")"
 check "log que escape pro public_html"          "bloqueado" "$(bloqueado "error.log")"
+check "pacotes .zip não podem ser baixados"     "bloqueado" "$(bloqueado "php_server_completo.zip")"
+check "scripts .py/.sh/.bat não podem ser baixados" "sim" \
+  "$([ "$(bloqueado "voice_pipeline.py")$(bloqueado "varredura.sh")$(bloqueado "subir-ecossistema.bat")" = "bloqueadobloqueadobloqueado" ] && echo sim || echo nao)"
+check "scripts CLI (.php) ficam bloqueados"     "sim" \
+  "$([ "$(bloqueado "backup.php")$(bloqueado "migrate-criptografar-mensagens.php")$(bloqueado "migrar-saldo-para-usd.php")" = "bloqueadobloqueadobloqueado" ] && echo sim || echo nao)"
+check "pastas internas bloqueadas via rewrite"  "sim" \
+  "$(grep -qE 'php_server.*arquivo-bancada.*deploy-\[\^/\]\+.*ferramentas.*tests.*scripts' "$HT" && echo sim || echo nao)"
 
 # --- e o que NÃO pode ser bloqueado, ou o site cai ---
 check "o app continua sendo servido"            "servido"   "$(bloqueado "index.html")"

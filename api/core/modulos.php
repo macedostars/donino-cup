@@ -6,6 +6,7 @@
 define('POLARIS_CORE_MODULOS', [
     'ai'       => ['nome' => 'Polaris AI',       'risco_padrao' => 'normal', 'nivel_padrao_sem_registro' => 'execucao'],
     'store'    => ['nome' => 'Polaris Store',     'risco_padrao' => 'normal', 'nivel_padrao_sem_registro' => 'nenhum'],
+    'mart'     => ['nome' => 'Polaris Mart',      'risco_padrao' => 'normal', 'nivel_padrao_sem_registro' => 'execucao'],
     'bank'     => ['nome' => 'Polaris Bank',      'risco_padrao' => 'alto',   'nivel_padrao_sem_registro' => 'nenhum'],
     'pay'      => ['nome' => 'Polaris Pay',       'risco_padrao' => 'alto',   'nivel_padrao_sem_registro' => 'nenhum'],
     'security' => ['nome' => 'Polaris Security',  'risco_padrao' => 'alto',   'nivel_padrao_sem_registro' => 'nenhum'],

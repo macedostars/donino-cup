@@ -312,7 +312,10 @@ function polaris_mp_notificar_admin_revisao($slug, $valor, $paymentId) {
 //   define('WHATSAPP_VERIFY_TOKEN', '...'); // pra validar o webhook da Meta
 // ------------------------------------------------------------
 function polaris_conector_whatsapp_enviar($paraNumero, $mensagem) {
-    if (!polaris_conector_configurado('WHATSAPP_TOKEN') || !polaris_conector_configurado('WHATSAPP_PHONE_ID')) {
+    $phoneIdWpp = polaris_conector_configurado('WHATSAPP_PHONE_ID')
+        ? WHATSAPP_PHONE_ID
+        : (polaris_conector_configurado('WHATSAPP_PHONE_NUMBER_ID') ? WHATSAPP_PHONE_NUMBER_ID : '');
+    if (!polaris_conector_configurado('WHATSAPP_TOKEN') || $phoneIdWpp === '') {
         return ['ok' => false, 'erro' => 'WhatsApp Business ainda não configurado — adicione WHATSAPP_TOKEN e WHATSAPP_PHONE_ID no config.php'];
     }
     // WHATSAPP_API_BASE é opcional: só serve a um proxy ou a um servidor de teste. O padrão é a
@@ -321,15 +324,19 @@ function polaris_conector_whatsapp_enviar($paraNumero, $mensagem) {
     if (stripos($baseWpp, 'https://') !== 0 && !preg_match('#^http://(127\.0\.0\.1|localhost)(:\d+)?(/|$)#i', $baseWpp)) {
         return ['ok' => false, 'erro' => 'WHATSAPP_API_BASE precisa começar com https:// (o token viaja no cabeçalho).'];
     }
-    $ch = curl_init($baseWpp . '/' . WHATSAPP_PHONE_ID . '/messages');
+    $ch = curl_init($baseWpp . '/' . rawurlencode((string)$phoneIdWpp) . '/messages');
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
+        CURLOPT_CONNECTTIMEOUT => 10, CURLOPT_TIMEOUT => 20,
         CURLOPT_POSTFIELDS => json_encode(['messaging_product' => 'whatsapp', 'to' => $paraNumero, 'text' => ['body' => $mensagem]]),
         CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . WHATSAPP_TOKEN],
     ]);
     $resposta = curl_exec($ch);
     curl_close($ch);
-    $dadosResposta = json_decode($resposta, true);
+    if ($resposta === false) {
+        return ['ok' => false, 'erro' => 'Falha de rede ao enviar mensagem pelo WhatsApp Business'];
+    }
+    $dadosResposta = json_decode((string)$resposta, true);
     if (empty($dadosResposta['messages'][0]['id'])) {
         return ['ok' => false, 'erro' => 'WhatsApp Business recusou o envio', 'detalhe' => $dadosResposta];
     }
@@ -418,18 +425,42 @@ function polaris_conector_tiktok_postar_video($urlVideo, $legenda) {
 // direto, então este servidor baixa os bytes do vídeo antes de subir — cuidado
 // com o tempo/memória em vídeos grandes num hosting compartilhado.
 // Implementado, mas nunca chamado contra a API real (sem credencial pra testar).
+function polaris_conector_url_externa_segura($url) {
+    $u = trim((string)$url);
+    if ($u === '' || !filter_var($u, FILTER_VALIDATE_URL)) return false;
+    $p = parse_url($u);
+    if (!is_array($p) || strtolower((string)($p['scheme'] ?? '')) !== 'https' || empty($p['host'])) return false;
+    $host = strtolower((string)$p['host']);
+    if ($host === 'localhost' || substr($host, -6) === '.local' || substr($host, -9) === '.internal') return false;
+    if (filter_var($host, FILTER_VALIDATE_IP)) {
+        return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+    }
+    $ips = @gethostbynamel($host);
+    if (!is_array($ips) || empty($ips)) return false;
+    foreach ($ips as $ip) {
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+            return false;
+        }
+    }
+    return true;
+}
+
 function polaris_conector_youtube_upload($urlVideo, $titulo, $descricao) {
     if (!polaris_conector_configurado('YOUTUBE_OAUTH_TOKEN')) {
         return ['ok' => false, 'erro' => 'YouTube ainda não configurado — adicione YOUTUBE_API_KEY e YOUTUBE_OAUTH_TOKEN no config.php'];
     }
+    if (!polaris_conector_url_externa_segura($urlVideo)) {
+        return ['ok' => false, 'erro' => 'URL do vídeo inválida ou bloqueada por segurança (exige https:// público).'];
+    }
     $arquivoTemp = tempnam(sys_get_temp_dir(), 'polaris_yt_');
     $fp = fopen($arquivoTemp, 'wb');
     $chBaixa = curl_init($urlVideo);
-    curl_setopt_array($chBaixa, [CURLOPT_FILE => $fp, CURLOPT_FOLLOWLOCATION => true, CURLOPT_TIMEOUT => 120]);
+    curl_setopt_array($chBaixa, [CURLOPT_FILE => $fp, CURLOPT_FOLLOWLOCATION => false, CURLOPT_MAXREDIRS => 0, CURLOPT_CONNECTTIMEOUT => 10, CURLOPT_TIMEOUT => 120]);
     $baixouOk = curl_exec($chBaixa);
+    $httpBaixa = (int)curl_getinfo($chBaixa, CURLINFO_HTTP_CODE);
     curl_close($chBaixa);
     fclose($fp);
-    if (!$baixouOk || filesize($arquivoTemp) === 0) {
+    if (!$baixouOk || $httpBaixa < 200 || $httpBaixa >= 300 || filesize($arquivoTemp) === 0) {
         @unlink($arquivoTemp);
         return ['ok' => false, 'erro' => 'Falha ao baixar o vídeo de origem antes do upload pro YouTube'];
     }
@@ -438,7 +469,7 @@ function polaris_conector_youtube_upload($urlVideo, $titulo, $descricao) {
     // Passo 1: abre a sessão de upload resumível, recebe a URL de sessão no header Location
     $chSessao = curl_init('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status');
     curl_setopt_array($chSessao, [
-        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_HEADER => true, CURLOPT_TIMEOUT => 30,
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_HEADER => true, CURLOPT_CONNECTTIMEOUT => 10, CURLOPT_TIMEOUT => 30,
         CURLOPT_HTTPHEADER => [
             'Authorization: Bearer ' . YOUTUBE_OAUTH_TOKEN,
             'Content-Type: application/json; charset=UTF-8',
@@ -452,23 +483,27 @@ function polaris_conector_youtube_upload($urlVideo, $titulo, $descricao) {
     ]);
     $respostaSessao = curl_exec($chSessao);
     curl_close($chSessao);
-    if (!preg_match('/^Location:\s*(\S+)/mi', $respostaSessao, $m)) {
+    if (!is_string($respostaSessao) || !preg_match('/^Location:\s*(\S+)/mi', $respostaSessao, $m)) {
         @unlink($arquivoTemp);
         return ['ok' => false, 'erro' => 'Falha ao abrir sessão de upload resumível no YouTube', 'detalhe' => $respostaSessao];
     }
     $urlSessao = trim($m[1]);
 
     // Passo 2: envia os bytes do vídeo pra URL de sessão
+    $fpUpload = fopen($arquivoTemp, 'rb');
     $chUpload = curl_init($urlSessao);
     curl_setopt_array($chUpload, [
-        CURLOPT_RETURNTRANSFER => true, CURLOPT_PUT => true, CURLOPT_TIMEOUT => 300,
-        CURLOPT_INFILE => fopen($arquivoTemp, 'rb'), CURLOPT_INFILESIZE => $tamanhoBytes,
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_PUT => true, CURLOPT_CONNECTTIMEOUT => 10, CURLOPT_TIMEOUT => 300,
+        CURLOPT_INFILE => $fpUpload, CURLOPT_INFILESIZE => $tamanhoBytes,
         CURLOPT_HTTPHEADER => ['Content-Type: video/*'],
     ]);
     $respostaUpload = curl_exec($chUpload);
     curl_close($chUpload);
+    if (is_resource($fpUpload)) {
+        fclose($fpUpload);
+    }
     @unlink($arquivoTemp);
-    $dadosUpload = json_decode($respostaUpload, true);
+    $dadosUpload = json_decode((string)$respostaUpload, true);
     if (empty($dadosUpload['id'])) {
         return ['ok' => false, 'erro' => 'Falha ao enviar os bytes do vídeo pro YouTube', 'detalhe' => $dadosUpload];
     }
@@ -486,14 +521,18 @@ function polaris_conector_facebook_postar($mensagem) {
     if (!polaris_conector_configurado('FACEBOOK_PAGE_TOKEN') || !polaris_conector_configurado('FACEBOOK_PAGE_ID')) {
         return ['ok' => false, 'erro' => 'Facebook ainda não configurado — adicione FACEBOOK_PAGE_TOKEN e FACEBOOK_PAGE_ID no config.php'];
     }
-    $ch = curl_init("https://graph.facebook.com/v21.0/" . FACEBOOK_PAGE_ID . "/feed");
+    $ch = curl_init("https://graph.facebook.com/v21.0/" . rawurlencode((string)FACEBOOK_PAGE_ID) . "/feed");
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
+        CURLOPT_CONNECTTIMEOUT => 10, CURLOPT_TIMEOUT => 20,
         CURLOPT_POSTFIELDS => http_build_query(['message' => $mensagem, 'access_token' => FACEBOOK_PAGE_TOKEN]),
     ]);
     $resposta = curl_exec($ch);
     curl_close($ch);
-    $dadosResposta = json_decode($resposta, true);
+    if ($resposta === false) {
+        return ['ok' => false, 'erro' => 'Falha de rede ao publicar no Facebook'];
+    }
+    $dadosResposta = json_decode((string)$resposta, true);
     if (empty($dadosResposta['id'])) {
         return ['ok' => false, 'erro' => 'Facebook recusou a publicação', 'detalhe' => $dadosResposta];
     }
@@ -798,6 +837,19 @@ function polaris_mp_host_publico() {
     return $_SERVER['HTTP_HOST'] ?? 'starspolaris.com';
 }
 
+function polaris_mp_notification_url($hostAtual) {
+    $hostLimpo = rtrim((string) preg_replace('#^https?://#i', '', trim((string) $hostAtual)), '/');
+    $script = (string) ($_SERVER['SCRIPT_NAME'] ?? '');
+    $prefixo = '';
+    if (preg_match('#^(/[A-Za-z0-9._-]+)(?=/api/(?:polaris|conectores|checkout_self_service|core/router)\.php$)#', $script, $m)) {
+        $prefixo = $m[1];
+    }
+    $caminho = (basename(__DIR__) === 'api' || file_exists(__DIR__ . '/api/conectores.php'))
+        ? $prefixo . '/api/conectores.php'
+        : '/conectores.php';
+    return 'https://' . $hostLimpo . $caminho;
+}
+
 // --- Qual ambiente da MercadoPago a credencial deste config.php abre. ---
 // Token que começa com "TEST-" é credencial de TESTE. A MercadoPago
 // devolve DOIS links pra toda preferência: init_point (produção) e
@@ -830,7 +882,7 @@ function polaris_mp_criar_preferencia($externalReference, $valorReais, $descrica
     $corpoPreferencia = [
         'items' => $itens ?: [['title' => $descricao, 'quantity' => 1, 'unit_price' => (float) $valorReais, 'currency_id' => 'BRL']],
         'external_reference' => $externalReference,
-        'notification_url' => 'https://' . $hostAtual . '/api/conectores.php',
+        'notification_url' => polaris_mp_notification_url($hostAtual),
         'back_urls' => $backUrls ?: [
             'success' => 'https://' . $hostAtual . '/',
             'failure' => 'https://' . $hostAtual . '/',
@@ -944,14 +996,14 @@ function polaris_mp_criar_pagamento_pix($slug, $planoOuVazio, $valorReais, $desc
             // a chamada for reenviada por retry de rede) — diferente da
             // idempotência do webhook (polaris_mp_ja_processado_ou_marca),
             // que é do lado da CONFIRMAÇÃO. As duas se complementam.
-            'X-Idempotency-Key: pix-' . $slug . '-' . $planoOuVazio . '-' . round($valorReais * 100),
+            'X-Idempotency-Key: pix-' . $slug . '-' . $planoOuVazio . '-' . round($valorReais * 100) . '-' . bin2hex(random_bytes(8)),
         ],
         CURLOPT_POSTFIELDS => json_encode([
             'transaction_amount' => (float) $valorReais,
             'description' => $descricao,
             'payment_method_id' => 'pix',
             'external_reference' => $slug . ':' . $planoOuVazio,
-            'notification_url' => 'https://' . $hostAtual . '/api/conectores.php',
+            'notification_url' => polaris_mp_notification_url($hostAtual),
             'payer' => ['email' => $emailPagador],
         ]),
     ]);
@@ -998,7 +1050,7 @@ function polaris_mp_criar_pagamento_cartao($slug, $planoOuVazio, $valorReais, $d
             'installments' => max(1, (int) $parcelas),
             'payment_method_id' => $metodoPagamento,
             'external_reference' => $slug . ':' . $planoOuVazio,
-            'notification_url' => 'https://' . $hostAtual . '/api/conectores.php',
+            'notification_url' => polaris_mp_notification_url($hostAtual),
             'payer' => ['email' => $emailPagador],
         ]),
     ]);
@@ -1030,10 +1082,14 @@ function polaris_mp_verificar_assinatura($xSignature, $xRequestId, $dataId) {
     }
     $ts = $partes['ts'] ?? null;
     $v1Recebido = $partes['v1'] ?? null;
-    if (!$ts || !$v1Recebido) return false;
-    $manifesto = "id:{$dataId};request-id:{$xRequestId};ts:{$ts};";
+    if (!$ts || !$v1Recebido || !ctype_digit((string) $ts)) return false;
+    $tsSec = (int) $ts;
+    if ($tsSec > 99999999999) $tsSec = (int) floor($tsSec / 1000);
+    if (abs(time() - $tsSec) > 3600) return false;
+    $dataIdNorm = strtolower(trim((string) $dataId));
+    $manifesto = "id:{$dataIdNorm};request-id:{$xRequestId};ts:{$ts};";
     $v1Calculado = hash_hmac('sha256', $manifesto, MERCADOPAGO_WEBHOOK_SECRET);
-    return hash_equals($v1Calculado, $v1Recebido);
+    return hash_equals($v1Calculado, strtolower((string) $v1Recebido));
 }
 
 // Busca os detalhes reais do pagamento na API da MercadoPago — o webhook
@@ -1237,9 +1293,68 @@ if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) {
 
 // ------------------------------------------------------------
 // STATUS: devolve quais conectores já têm credencial configurada —
-// usado pelo painel do Polaris pra mostrar "conectado" ou "não conectado"
+// restrito a admin autenticado para não expor inventário de APIs.
 // ------------------------------------------------------------
+function polaris_conectores_autenticar_admin() {
+    $token = trim((string)($_SERVER['HTTP_X_POLARIS_TOKEN'] ?? ($_SERVER['HTTP_X_ADMIN_TOKEN'] ?? '')));
+    if ($token === '') {
+        $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? ''));
+        if (stripos($authHeader, 'Bearer ') === 0) {
+            $token = trim(substr($authHeader, 7));
+        }
+    }
+    if ($token === '') {
+        return [false, 401, 'Autenticação obrigatória.'];
+    }
+    if (defined('ADMIN_TOKEN') && ADMIN_TOKEN !== '' && hash_equals((string)ADMIN_TOKEN, $token)) {
+        return [true, 200, ''];
+    }
+    if (defined('POLARIS_USERS') && is_array(POLARIS_USERS)) {
+        foreach (POLARIS_USERS as $tokCfg => $infoCfg) {
+            if (is_string($tokCfg) && $tokCfg !== '' && hash_equals($tokCfg, $token)) {
+                $isAdm = !empty($infoCfg['admin']) || !empty($infoCfg['master_admin']) || in_array($infoCfg['role'] ?? '', ['admin', 'master_admin'], true);
+                return [$isAdm, $isAdm ? 200 : 403, $isAdm ? '' : 'Acesso restrito a administradores.'];
+            }
+        }
+    }
+    $arqAdmins = POLARIS_SECRETS_DIR . '/admins-extra.json';
+    if (is_file($arqAdmins)) {
+        $extras = polaris_json_ler($arqAdmins);
+        if (is_array($extras)) {
+            $agora = time();
+            foreach ($extras as $adm) {
+                if (!empty($adm['revogado_em'])) continue;
+                if (!empty($adm['expira_em']) && (int)$adm['expira_em'] <= $agora) continue;
+                if (!empty($adm['token']) && hash_equals((string)$adm['token'], $token)) {
+                    $isAdm = !empty($adm['admin']) || !empty($adm['master_admin']) || in_array($adm['role'] ?? '', ['admin', 'master_admin'], true);
+                    return [$isAdm, $isAdm ? 200 : 403, $isAdm ? '' : 'Acesso restrito a administradores.'];
+                }
+            }
+        }
+    }
+    foreach ([__DIR__ . '/bootstrap.php', __DIR__ . '/../bootstrap.php'] as $_connBoot) {
+        if (is_file($_connBoot)) {
+            require_once $_connBoot;
+            break;
+        }
+    }
+    if (class_exists('\\Polaris\\Auth\\AuthService')) {
+        $authUser = (new \Polaris\Auth\AuthService())->resolveCurrentUser($token);
+        if (is_array($authUser) && empty($authUser['crianca'])) {
+            $isAdm = !empty($authUser['admin']) || !empty($authUser['master_admin']) || in_array($authUser['role'] ?? '', ['admin', 'master_admin'], true);
+            return [$isAdm, $isAdm ? 200 : 403, $isAdm ? '' : 'Acesso restrito a administradores.'];
+        }
+    }
+    return [false, 401, 'Token inválido ou expirado.'];
+}
+
 if (($_GET['acao'] ?? $_POST['acao'] ?? '') === 'status') {
+    [$okAuthStatus, $codeStatus, $msgStatus] = polaris_conectores_autenticar_admin();
+    if (!$okAuthStatus) {
+        http_response_code($codeStatus);
+        echo json_encode(['ok' => false, 'erro' => $msgStatus]);
+        exit;
+    }
     echo json_encode([
         'whatsapp'  => polaris_conector_configurado('WHATSAPP_TOKEN'),
         'instagram' => polaris_conector_configurado('INSTAGRAM_TOKEN'),
@@ -1338,9 +1453,27 @@ if (is_array($wppJson) && ($wppJson['object'] ?? '') === 'whatsapp_business_acco
 // (nunca vem 'acao'), formato bem diferente do webhook da Meta acima.
 // Checa isso ANTES do catch-all genérico de baixo, senão cairia lá.
 // ------------------------------------------------------------
+$mpCorpoBruto = null;
+$mpJsonCorpo = null;
 $mpTopic = $_GET['type'] ?? $_GET['topic'] ?? '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === '') {
+    $mpCorpoBruto = file_get_contents('php://input');
+    $mpJsonCorpo = json_decode((string) $mpCorpoBruto, true);
+    if (is_array($mpJsonCorpo)) {
+        $mpTopic = (string) ($mpJsonCorpo['type'] ?? $mpJsonCorpo['topic'] ?? '');
+    }
+}
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
-    $mpDataId = $_GET['data_id'] ?? $_GET['id'] ?? '';
+    if ($mpJsonCorpo === null) {
+        $mpCorpoBruto = file_get_contents('php://input');
+        $mpJsonCorpo = json_decode((string) $mpCorpoBruto, true);
+    }
+    $mpDataId = (string) (
+        $_GET['data_id']
+        ?? ($_GET['data']['id'] ?? null)
+        ?? $_GET['id']
+        ?? (is_array($mpJsonCorpo) ? ($mpJsonCorpo['data']['id'] ?? $mpJsonCorpo['id'] ?? '') : '')
+    );
     $mpXSignature = $_SERVER['HTTP_X_SIGNATURE'] ?? '';
     $mpXRequestId = $_SERVER['HTTP_X_REQUEST_ID'] ?? '';
 
@@ -1385,26 +1518,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
             exit;
         }
 
-        // Limite de sanidade: valor muito fora do esperado trava e exige
-        // aprovação manual, em vez de creditar sozinho (proteção contra
-        // bug do lado de quem gerou o link de pagamento, ou fraude).
+        // Decisão única (teto + casamento de pacote) ANTES da marcação de
+        // idempotência: pagamento que vai para revisão manual não pode ser
+        // marcado como processado, nem duplicado na fila de revisão em reenvios.
         $limiteMaxAutomatico = (defined('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO') && MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO > 0)
             ? (float) MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO : 500.0;
-        if ($valorPago > $limiteMaxAutomatico) {
+        $decisao = polaris_mp_credito_usd($planoPagamento, $valorPago);
+        $ehRecarga = $decisao['tipo'] === 'recarga';
+        $idPacotePago = $decisao['pacote'];
+
+        if ($valorPago > $limiteMaxAutomatico || !$decisao['ok']) {
             $arqRevisao = POLARIS_SECRETS_DIR . '/pagamentos-pendentes-revisao.json';
-            $novoPendente = ['payment_id' => $paymentIdReal, 'slug' => $slugPagamento, 'plano' => $planoPagamento, 'valor' => $valorPago, 'ts' => time()];
-            polaris_json_transacao($arqRevisao, function ($pendentes) use ($novoPendente) {
+            $motivoRev = $valorPago > $limiteMaxAutomatico ? 'valor_acima_teto_automatico' : ($decisao['motivo'] ?? 'revisao_manual');
+            $novoPendente = ['payment_id' => $paymentIdReal, 'slug' => $slugPagamento, 'plano' => $planoPagamento, 'valor' => $valorPago, 'motivo' => $motivoRev, 'ts' => time()];
+            [, $adicionouRevisao] = polaris_json_transacao($arqRevisao, function ($pendentes) use ($novoPendente, $paymentIdReal) {
+                foreach ($pendentes as $pExistente) {
+                    if ((string) ($pExistente['payment_id'] ?? '') === $paymentIdReal) {
+                        return [null, false];
+                    }
+                }
                 $pendentes[] = $novoPendente;
-                return [$pendentes, null];
-            });
-            polaris_registrar_auditoria('webhook-mercadopago', 'mp_pagamento_valor_suspeito', "Pagamento {$paymentIdReal} de R\$ " . number_format($valorPago, 2, ',', '.') . " pra '{$slugPagamento}' passou do limite automático (R\$ " . number_format($limiteMaxAutomatico, 2, ',', '.') . ") — NÃO creditado, aguardando aprovação manual.", 'webhook');
-            polaris_mp_notificar_admin_revisao($slugPagamento, $valorPago, $paymentIdReal);
+                return [$pendentes, true];
+            }, false);
+            if ($adicionouRevisao) {
+                if ($valorPago > $limiteMaxAutomatico) {
+                    polaris_registrar_auditoria('webhook-mercadopago', 'mp_pagamento_valor_suspeito', "Pagamento {$paymentIdReal} de R\$ " . number_format($valorPago, 2, ',', '.') . " pra '{$slugPagamento}' passou do limite automático (R\$ " . number_format($limiteMaxAutomatico, 2, ',', '.') . ") — NÃO creditado, aguardando aprovação manual.", 'webhook');
+                } else {
+                    polaris_registrar_auditoria('webhook-mercadopago', 'mp_recarga_sem_pacote',
+                        "Pagamento {$paymentIdReal} marcado como recarga ('{$planoPagamento}') veio com R\$ " . number_format($valorPago, 2, ',', '.') . ", que nao bate com nenhum pacote da tabela — NAO creditado, aguardando conferencia manual.", 'webhook');
+                }
+                polaris_mp_notificar_admin_revisao($slugPagamento, $valorPago, $paymentIdReal);
+            }
             echo json_encode(['ok' => true]);
             exit;
         }
 
-        // Idempotência: só credita se essa é a primeira vez que este ID
-        // de pagamento (confirmado pela própria MercadoPago) é visto.
+        // Idempotência: só marca após validação de decisão positiva; trava com LOCK_EX.
         $statusIdempotencia = polaris_mp_ja_processado_ou_marca($paymentIdReal);
         if ($statusIdempotencia === 'duplicado') {
             polaris_webhook_log_append("MP payment {$paymentIdReal} | reenvio, já processado antes — ignorado");
@@ -1412,64 +1561,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
             exit;
         }
         if ($statusIdempotencia === 'erro') {
-            // Falha segura #4: não deu pra confirmar com segurança se já
-            // tinha sido processado — melhor não creditar do que arriscar
-            // duplicar, e registra pra ninguém perder o pagamento de vista.
             polaris_registrar_auditoria('webhook-mercadopago', 'mp_idempotencia_falhou', "Pagamento {$paymentIdReal} — não foi possível travar/ler o arquivo de controle de idempotência. NÃO creditado por segurança; confira manualmente.", 'webhook');
             echo json_encode(['ok' => true]);
             exit;
         }
 
-        // 'novo' — primeira vez confirmada, credita de verdade.
-        //
-        // A CONVERSÃO NÃO É DETALHE: era o vazamento.
-        // $valorPago vem da MercadoPago em REAIS. A carteira é gasta em
-        // DÓLAR (IMAGE_GEN_COST_USD, VIDEO_GEN_COST_FAST_USD, os tetos de
-        // $PLANOS_DEFINICAO). Creditar o número cru fazia R$ 1,00 virar
-        // US$ 1,00 — 5,1x a mais de uso liberado do que entrou de dinheiro.
-        // Medido em 15/09/2026: o Premium de R$ 139,90 liberava R$ 713 de
-        // custo real, e ainda por cima ALÉM do plano, porque a mesma
-        // aprovação credita saldo e atualiza o plano.
-        // RECARGA ou PAGAMENTO DE PLANO? A diferença muda quanto se credita.
-        //
-        // Recarga tem preço de tabela, com margem. O crédito dela é o que
-        // $PACOTES_SALDO_EXTRA DECLARA — nunca uma conversão do valor
-        // pago, que daria break-even (R$ 1,00 pago comprando R$ 1,00 de
-        // uso), e nunca um número mandado pelo cliente. O casamento é
-        // entre o preço da tabela e o transaction_amount que a própria
-        // MercadoPago confirmou ter recebido.
-        //
-        // Se o valor não bater com pacote nenhum, NÃO credita: cai na
-        // revisão manual, do mesmo jeito que um valor fora do limite de
-        // sanidade. Pagamento estranho parado é problema de uma pessoa;
-        // pagamento estranho creditado é problema do caixa.
-        // A regra de quanto creditar mora em estado.php, numa função só, e a
-        // conciliação (ferramentas/conciliar-mercadopago.php) chama a MESMA.
-        // Quando o preço de um pacote mudar, muda num lugar.
-        $decisao = polaris_mp_credito_usd($planoPagamento, $valorPago);
-        $ehRecarga = $decisao['tipo'] === 'recarga';
-        $idPacotePago = $decisao['pacote'];
-        if ($ehRecarga) {
-            if (!$decisao['ok']) {
-                polaris_registrar_auditoria('webhook-mercadopago', 'mp_recarga_sem_pacote',
-                    "Pagamento {$paymentIdReal} marcado como recarga ('{$planoPagamento}') veio com R\$ " . number_format($valorPago, 2, ',', '.') . ", que nao bate com nenhum pacote da tabela — NAO creditado, aguardando conferencia manual.", 'webhook');
-                polaris_mp_notificar_admin_revisao($slugPagamento, $valorPago, $paymentIdReal);
-                echo json_encode(['ok' => true]);
-                exit;
-            }
-        }
         $creditoUsd = (float) $decisao['usd'];
-        // O ID do pagamento vai junto como external_reference. É a chave que
-        // torna a conciliação possível E idempotente: antes de creditar um
-        // pagamento aprovado, ela pergunta ao extrato se aquele ID já entrou.
-        // Sem isso, um webhook reentregue pela MercadoPago e uma conciliação
-        // rodando no mesmo minuto creditariam duas vezes.
-        polaris_adicionar_saldo_extra(
+        $novoSaldoCreditado = polaris_adicionar_saldo_extra(
             $slugPagamento, $creditoUsd,
             $ehRecarga ? 'Recarga Pix via MP' : 'Pagamento MercadoPago',
             (string) $paymentIdReal,
             'webhook-mercadopago'
         );
+        if ($novoSaldoCreditado === null) {
+            if (function_exists('polaris_mp_desmarcar_processado')) {
+                polaris_mp_desmarcar_processado($paymentIdReal);
+            }
+            polaris_registrar_auditoria('webhook-mercadopago', 'mp_credito_falhou', "Pagamento {$paymentIdReal} falhou ao gravar saldo em saldos-extra.json — marcação revertida para permitir reprocessamento.", 'webhook');
+            http_response_code(500);
+            echo json_encode(['ok' => false, 'erro' => 'Falha ao persistir crédito.']);
+            exit;
+        }
         if ($planoPagamento) {
             polaris_atualizar_plano_usuario($slugPagamento, $planoPagamento);
         }
@@ -1494,7 +1606,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['acao'])) {
     // NUNCA grava o corpo em claro — ver polaris_webhook_log_append lá em
     // cima. Só o suficiente pra saber que algo chegou e correlacionar
     // depois: plataforma, quantas entradas, tamanho e um hash do corpo.
-    $corpoWebhook = file_get_contents('php://input');
+    $corpoWebhook = $mpCorpoBruto !== null ? $mpCorpoBruto : file_get_contents('php://input');
     $metaWebhook = json_decode($corpoWebhook, true);
     $plataformaWebhook = is_array($metaWebhook) ? (string) ($metaWebhook['object'] ?? 'desconhecido') : 'desconhecido';
     $qtdEntradasWebhook = (is_array($metaWebhook) && is_array($metaWebhook['entry'] ?? null)) ? count($metaWebhook['entry']) : 0;

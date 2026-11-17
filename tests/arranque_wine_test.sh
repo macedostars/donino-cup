@@ -134,7 +134,7 @@ na_tela()     { grep -c -F -- "$1" <<< "$TELA"; }
 nas_chamadas() { grep -c -E -- "$1" <<< "$CHAMADAS"; }
 
 echo ""
-echo "=== A: o dia da foto — motor do Docker desligado, nada de pé ==="
+echo "=== A: o dia da foto — motor do Docker desligado, nada de pé (TUNEL=0 padrão) ==="
 mundo; rodar
 check "abre o Docker Desktop" "1" "$(nas_chamadas '^docker desktop')"
 check "espera o motor e segue" "1" "$(na_tela 'o motor do Docker respondeu.')"
@@ -143,7 +143,8 @@ check "o compose roda na pasta do Docker" "1" \
 check "explica o aviso da linha version" "1" "$(na_tela 'ainda tem a linha "version:"')"
 check "os jogos sobem na pasta deles" "1" "$(nas_chamadas '^npm run dev \| pasta=.*polaris-2026-09-16-completo-v3$')"
 check "o OpenWA sobe na pasta dele" "1" "$(nas_chamadas '^npm start \| pasta=.*openWA$')"
-check "o Ngrok sobe na pasta dele" "1" "$(nas_chamadas '^ngrok http 2785 \| pasta=.*ngrok-v3-stable-windows-amd64$')"
+check "túnel fica fechado por padrão (TUNEL=0)" "0" "$(nas_chamadas '^ngrok')"
+check "a conferência diz que túnel está fechado" "1" "$(na_tela '[--]   Tunel Ngrok - fechado, TUNEL=0 no topo')"
 check "a última linha do .env não ganhou nada grudado" "1" "$(grep -c '^DB_NAME=polaris.$' "$DOCKER_DIR/.env")"
 check "POLARIS_PHP_URL entrou numa linha própria" "1" "$(grep -c '^POLARIS_PHP_URL=http://localhost/api/polaris.php' "$DOCKER_DIR/.env")"
 check "PORT não entrou no .env" "0" "$(grep -c '^PORT=' "$DOCKER_DIR/.env")"
@@ -216,11 +217,13 @@ check "diz o que falta" "1" "$(na_tela '[x] nao achei o comando docker')"
 check "e não sobe nada" "0" "$(nas_chamadas '^(npm|ngrok|docker compose)')"
 
 echo ""
-echo "=== I: TUNEL=0 ==="
-mundo; touch "$E/motor"; rodar "$(variante 'TUNEL=0')"
-check "não abre o Ngrok" "0" "$(nas_chamadas '^ngrok')"
-check "a conferência diz que está fechado de propósito" "1" "$(na_tela '[--]   Tunel Ngrok - fechado, TUNEL=0 no topo')"
-check "e não manda olhar uma janela que não existe" "0" "$(na_tela 'A URL publica do tunel esta na janela')"
+echo "=== I: TUNEL=1 sem NGROK_AUTH é bloqueado, e com NGROK_AUTH exige --basic-auth ==="
+mundo; touch "$E/motor"; rodar "$(variante 'TUNEL=1')"
+check "TUNEL=1 sem NGROK_AUTH não abre o Ngrok" "0" "$(nas_chamadas '^ngrok')"
+check "avisa que exige NGROK_AUTH" "1" "$(na_tela 'exige NGROK_AUTH=usuario:senha')"
+mundo; touch "$E/motor"; NGROK_AUTH="polaris:segredo" rodar "$(variante 'TUNEL=1')"
+check "com NGROK_AUTH, abre Ngrok com --basic-auth" "1" \
+  "$(nas_chamadas '^ngrok http 2785 --basic-auth polaris:segredo \| pasta=.*ngrok-v3-stable-windows-amd64$')"
 
 echo ""
 echo "=== J: só os jogos estavam fora — a conferência espera por eles ==="
@@ -228,7 +231,7 @@ echo "=== J: só os jogos estavam fora — a conferência espera por eles ==="
 # perguntava à 3000 logo depois de abrir a janela dos jogos: [FORA] num
 # Node que ainda estava subindo. A bancada do Windows pegou isso em 19/10.
 # Aqui o simulado só atende a 3000 a partir do 4º pedido.
-mundo; touch "$E/motor" "$E/openwa" "$E/tunel" "$E/jogos_lentos"; rodar
+mundo; touch "$E/motor" "$E/openwa" "$E/tunel" "$E/jogos_lentos"; NGROK_AUTH="polaris:segredo" rodar "$(variante 'TUNEL=1')"
 check "espera os jogos antes da conferência" "1" "$(na_tela 'ainda nao atendem na porta 3000')"
 check "e diz quando eles respondem" "1" "$(na_tela 'os jogos responderam.')"
 check "a conferência mede os jogos de pé" "1" "$(na_tela '[ok]   Jogos na 3000 - respondeu HTTP 200')"

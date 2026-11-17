@@ -22,6 +22,7 @@ interface SocketAutenticado extends Socket {
   data: {
     slug?: string;
     nome?: string;
+    bloqueados?: string[];
     chamada?: { origemSlug: string; origemNome: string; destinoSlug: string; sala: string; video: boolean };
   };
 }
@@ -82,6 +83,7 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       }
       client.data.slug = acesso.slug;
       client.data.nome = acesso.nome;
+      client.data.bloqueados = Array.isArray(acesso.bloqueados) ? acesso.bloqueados.map(String) : [];
     } else if (tokenChamada) {
       const validado = this.callsService.validarTokenChamada(String(tokenChamada));
       if (!validado.ok || (salaSolicitada && validado.sala !== salaSolicitada)) {
@@ -90,10 +92,9 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
         return;
       }
       // Quem entra por link de toque é sempre o DESTINO da chamada
-      // original (quem recebeu o WhatsApp) — usa o slug de destino
-      // como identidade provisória nesta sala.
+      // original (quem recebeu o WhatsApp) — usa identidade do destino.
       client.data.slug = validado.destino;
-      client.data.nome = validado.nomeOrigem || validado.destino;
+      client.data.nome = validado.destinoNome || validado.destino;
       client.data.chamada = {
         origemSlug: validado.origem as string,
         origemNome: validado.nomeOrigem || (validado.origem as string),
@@ -194,36 +195,42 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() body: { destinoSlug: string; sala: string; video: boolean },
   ) {
     if (!this.autenticado(client)) return;
+    if (!body || typeof body !== 'object' || typeof body.destinoSlug !== 'string' || typeof body.sala !== 'string') return;
     if (!body.destinoSlug || !body.sala || body.sala.length > 120) return;
+
+    const mySlug = client.data.slug as string;
+    if (body.destinoSlug === mySlug) return;
     const socketDestino = this.callsService.socketDe(body.destinoSlug);
     const destinoClient = socketDestino
       ? (this.server.sockets.get(socketDestino) as SocketAutenticado | undefined)
       : undefined;
-    // Ocupado: o destino já está DENTRO de uma conversa. Antes, o convite
-    // novo sobrescrevia o estado dele no meio da conversa: a tela trocava
-    // para "recebendo chamada" e o "desligar" seguinte não chegava mais em
-    // quem estava do outro lado. Medido com três clientes de verdade.
+
+    if (
+      (client.data.bloqueados && client.data.bloqueados.includes(body.destinoSlug)) ||
+      (destinoClient?.data.bloqueados && destinoClient.data.bloqueados.includes(mySlug))
+    ) {
+      client.emit('erro', { mensagem: 'Chamada bloqueada entre estes usuários.' });
+      return;
+    }
+
     const pendente = destinoClient?.data.chamada;
-    if (pendente && destinoClient.rooms.has(pendente.sala)) {
+    if (pendente && destinoClient && destinoClient.rooms.has(pendente.sala)) {
       client.emit('destino_ocupado', { destinoSlug: body.destinoSlug });
       return;
     }
-    // O convite é guardado ANTES de saber se o destino está online. Antes
-    // ele só era guardado com o destino conectado, e o link do WhatsApp (o
-    // ramo do tokenChamada no handleConnection) procurava um convite que
-    // nunca existia: o toque por WhatsApp jamais completava uma chamada.
-    client.data.chamada = {
-      origemSlug: client.data.slug as string,
+    const conviteOrigem = {
+      origemSlug: mySlug,
       origemNome: client.data.nome as string,
       destinoSlug: body.destinoSlug,
       sala: body.sala,
       video: !!body.video,
     };
+    client.data.chamada = conviteOrigem;
     if (!destinoClient) {
       client.emit('destino_ausente', { destinoSlug: body.destinoSlug });
       return;
     }
-    destinoClient.data.chamada = client.data.chamada;
+    destinoClient.data.chamada = { ...conviteOrigem };
     destinoClient.emit('chamada-recebida', {
       deSlug: client.data.slug,
       deNome: client.data.nome,
@@ -238,6 +245,7 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() body: { sala: string; paraSlug: string },
   ) {
     if (!this.autenticado(client)) return;
+    if (!body || typeof body !== 'object' || typeof body.sala !== 'string' || typeof body.paraSlug !== 'string') return;
     const chamada = client.data.chamada;
     if (!chamada || chamada.sala !== body.sala || chamada.origemSlug !== body.paraSlug || chamada.destinoSlug !== client.data.slug) {
       client.emit('erro', { mensagem: 'Convite de chamada inválido ou expirado.' });
@@ -255,6 +263,7 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage('recusar')
   aoRecusar(@ConnectedSocket() client: SocketAutenticado, @MessageBody() body: { paraSlug: string; sala: string }) {
     if (!this.autenticado(client)) return;
+    if (!body || typeof body !== 'object' || typeof body.sala !== 'string' || typeof body.paraSlug !== 'string') return;
     const chamada = client.data.chamada;
     if (!chamada || chamada.sala !== body.sala || chamada.origemSlug !== body.paraSlug || chamada.destinoSlug !== client.data.slug) return;
     const socketOrigem = this.callsService.socketDe(body.paraSlug);
@@ -262,30 +271,27 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     client.data.chamada = undefined;
   }
 
-  // Oferta, resposta, ICE e desligar só passam de quem está DENTRO da sala.
-  // Conferir só o próprio estado não bastava: ele nasce no 'chamar', com a
-  // sala que o cliente quiser. Medido: quem soubesse o nome da sala de uma
-  // dupla ligava para um terceiro usando esse nome e, daí, injetava oferta
-  // e derrubava a conversa dos dois. O nome é sorteado no PHP, mas viaja no
-  // link do WhatsApp, que pode ser encaminhado.
   private naSala(client: SocketAutenticado, sala: string): boolean {
     return this.autenticado(client) && client.data.chamada?.sala === sala && client.rooms.has(sala);
   }
 
   @SubscribeMessage('oferta')
   aoReceberOferta(@ConnectedSocket() client: SocketAutenticado, @MessageBody() body: { sala: string; sdp: any }) {
+    if (!body || typeof body !== 'object' || typeof body.sala !== 'string') return;
     if (!this.naSala(client, body.sala)) return;
     client.to(body.sala).emit('oferta', { sdp: body.sdp, deSlug: client.data.slug });
   }
 
   @SubscribeMessage('resposta')
   aoReceberResposta(@ConnectedSocket() client: SocketAutenticado, @MessageBody() body: { sala: string; sdp: any }) {
+    if (!body || typeof body !== 'object' || typeof body.sala !== 'string') return;
     if (!this.naSala(client, body.sala)) return;
     client.to(body.sala).emit('resposta', { sdp: body.sdp, deSlug: client.data.slug });
   }
 
   @SubscribeMessage('ice-candidate')
   aoReceberIce(@ConnectedSocket() client: SocketAutenticado, @MessageBody() body: { sala: string; candidate: any }) {
+    if (!body || typeof body !== 'object' || typeof body.sala !== 'string') return;
     if (!this.naSala(client, body.sala)) return;
     client.to(body.sala).emit('ice-candidate', { candidate: body.candidate, deSlug: client.data.slug });
   }
@@ -293,6 +299,7 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage('desligar')
   aoDesligar(@ConnectedSocket() client: SocketAutenticado, @MessageBody() body: { sala: string }) {
     if (!this.autenticado(client)) return;
+    if (!body || typeof body !== 'object' || typeof body.sala !== 'string' || !body.sala) return;
     if (this.naSala(client, body.sala)) {
       client.to(body.sala).emit('chamada-encerrada', { deSlug: client.data.slug });
       this.encerrarSala(body.sala);

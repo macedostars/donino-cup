@@ -116,7 +116,13 @@ function polaris_json_escrever($caminho, $dados, $flags = 0, $cripto = false) {
         polaris_estado_log('polaris_json_escrever: json_encode falhou em ' . $caminho);
         return false;
     }
-    if ($cripto) $conteudo = polaris_encrypt($conteudo);
+    if ($cripto) {
+        $conteudo = polaris_encrypt($conteudo);
+        if ($conteudo === false || $conteudo === null || $conteudo === '') {
+            polaris_estado_log('polaris_json_escrever: polaris_encrypt falhou em ' . $caminho);
+            return false;
+        }
+    }
     return @file_put_contents($caminho, $conteudo, LOCK_EX) !== false;
 }
 
@@ -172,8 +178,14 @@ function polaris_json_transacao($caminho, callable $mutador, $seFalhar = null, $
 
     $conteudo = stream_get_contents($fp);
     if ($cripto && $conteudo !== '') {
-        $conteudo = polaris_decrypt($conteudo);
-        if ($conteudo === null || $conteudo === false) $conteudo = '';
+        $decifrado = polaris_decrypt($conteudo);
+        if ($decifrado === null || $decifrado === false) {
+            polaris_estado_log('polaris_json_transacao: falha ao descriptografar — operação abortada em ' . $caminho);
+            flock($fp, LOCK_UN);
+            fclose($fp);
+            return [null, $seFalhar];
+        }
+        $conteudo = $decifrado;
     }
     $dados = $conteudo !== '' ? (json_decode($conteudo, true) ?: []) : [];
     if (!is_array($dados)) $dados = [];
@@ -188,7 +200,15 @@ function polaris_json_transacao($caminho, callable $mutador, $seFalhar = null, $
             fclose($fp);
             return [null, $seFalhar];
         }
-        if ($cripto) $saida = polaris_encrypt($saida);
+        if ($cripto) {
+            $saida = polaris_encrypt($saida);
+            if ($saida === false || $saida === null || $saida === '') {
+                polaris_estado_log('polaris_json_transacao: polaris_encrypt falhou em ' . $caminho);
+                flock($fp, LOCK_UN);
+                fclose($fp);
+                return [null, $seFalhar];
+            }
+        }
         ftruncate($fp, 0);
         rewind($fp);
         fwrite($fp, $saida);
@@ -656,6 +676,26 @@ function polaris_mp_ja_processado_ou_marca($paymentId) {
     fwrite($fp, json_encode($processados)); fflush($fp);
     flock($fp, LOCK_UN); fclose($fp);
     return 'novo';
+}
+}
+
+if (!function_exists('polaris_mp_desmarcar_processado')) {
+// Usado exclusivamente para rollback quando a marcação preventiva ocorreu,
+// mas a etapa subsequente (crédito de saldo/plano) falhou antes de persistir.
+function polaris_mp_desmarcar_processado($paymentId) {
+    $arq = POLARIS_SECRETS_DIR . '/mp-pagamentos-processados.json';
+    $fp = @fopen($arq, 'c+');
+    if (!$fp) return false;
+    if (!flock($fp, LOCK_EX)) { fclose($fp); return false; }
+    $conteudo = stream_get_contents($fp);
+    $processados = $conteudo ? (json_decode($conteudo, true) ?: []) : [];
+    if (is_array($processados) && isset($processados[$paymentId])) {
+        unset($processados[$paymentId]);
+        ftruncate($fp, 0); rewind($fp);
+        fwrite($fp, json_encode($processados)); fflush($fp);
+    }
+    flock($fp, LOCK_UN); fclose($fp);
+    return true;
 }
 }
 

@@ -38,12 +38,19 @@ done < <(find . -name "*.php" -not -path "./node_modules/*" -not -path "./.git/*
 echo ""
 echo "=== 2. Nenhum segredo versionado ==="
 # config.php guarda chaves reais e mora FORA da raiz web, em produção.
-# Se um dia ele aparecer no repositório, é vazamento — e repositório
-# privado não conserta chave exposta, só adia o estrago.
-if git ls-files --error-unmatch config.php >/dev/null 2>&1; then
-  falhou "config.php está versionado — ele guarda chaves reais"
+# Se um dia ele aparecer na raiz ou em qualquer subdiretório (versionado ou
+# solto no disco), é vazamento — e repositório privado não conserta chave exposta.
+CONFIGS_ENCONTRADOS="$(
+  {
+    git ls-files '*config.php' 2>/dev/null | grep -E '(^|/)config\.php$' || true
+    find . -name "config.php" -not -path "./.git/*" -not -path "./.venv/*" -not -path "*/node_modules/*" 2>/dev/null | sed 's|^\./||' || true
+  } | sort -u
+)"
+if [ -n "$CONFIGS_ENCONTRADOS" ]; then
+  falhou "config.php encontrado no repositório/disco — ele guarda chaves reais:"
+  echo "$CONFIGS_ENCONTRADOS" | sed 's/^/      /'
 else
-  ok "config.php não está no repositório"
+  ok "nenhum config.php na raiz ou subdiretórios"
 fi
 # Padrões de credencial real em arquivo versionado. Os arquivos de teste
 # usam chaves de brinquedo declaradas em tests/lib.sh, e ficam de fora.
@@ -52,7 +59,7 @@ fi
 # isso disse "VARREDURA OK" no exato minuto em que uma chave real da Google
 # Maps tinha acabado de ser copiada pra dentro do repositório e ainda não
 # commitada. A varredura precisa ver o disco, não a foto do índice.
-PADRAO='(APP_USR-[0-9]{6,}|sk_live_[A-Za-z0-9]{10,}|AIza[0-9A-Za-z_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
+PADRAO='(APP_USR-[0-9]{6,}|sk_live_[A-Za-z0-9]{10,}|AIza[0-9A-Za-z_-]{30,}|sk-ant-[A-Za-z0-9_-]{12,}|sk-proj-[A-Za-z0-9_-]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
 VAZOU=$( { git grep -InE "$PADRAO" -- . ':!tests/*' 2>/dev/null;
            git ls-files --others --exclude-standard -z 2>/dev/null \
              | xargs -0 -r grep -InHE "$PADRAO" 2>/dev/null; } | grep -v "^tests/" | head -5)

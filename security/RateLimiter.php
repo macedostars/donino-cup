@@ -23,17 +23,41 @@ class RateLimiter
             : __DIR__ . '/../../polaris-secrets/rate-limiter.json';
     }
 
-    /**
-     * Rede privada de verdade (RFC 1918: 10/8, 172.16/12, 192.168/16; e fc00::/7).
-     * Era str_starts_with('172.'), que isentava TODO 172.* — faixas públicas
-     * inclusive, como a 172.64/13 da Cloudflare e a 172.217 do Google: quem
-     * chegasse por elas tentava senha sem limite. A faixa certa é a mesma que
-     * polaris_ambiente_dev() já usa no bootstrap.
-     */
-    private static function redePrivada(string $ip): bool
+    private function isProductionEnv(): bool
     {
-        return filter_var($ip, FILTER_VALIDATE_IP) !== false
-            && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE) === false;
+        $envConst = defined('POLARIS_ENV') ? strtolower(trim((string) POLARIS_ENV)) : '';
+        $envVar   = strtolower(trim((string) (getenv('POLARIS_ENV') ?: ($_ENV['POLARIS_ENV'] ?? ''))));
+        if ($envConst === 'production' || $envVar === 'production') {
+            return true;
+        }
+        $env = $envConst !== '' ? $envConst : ($envVar !== '' ? $envVar : 'production');
+        return $env !== 'development';
+    }
+
+    /**
+     * Em produção (ou detrás de proxy reverso/Docker com IP privado), nunca isenta
+     * por REMOTE_ADDR nem por SERVER_NAME === 'localhost'. Bypass só vale com
+     * POLARIS_DISABLE_RATE_LIMIT ou em POLARIS_ENV=development vindo de loopback local.
+     */
+    private function isRateLimitBypassed(string $ip): bool
+    {
+        if (defined('POLARIS_DISABLE_RATE_LIMIT') && POLARIS_DISABLE_RATE_LIMIT) {
+            return true;
+        }
+        if ($this->isProductionEnv()) {
+            return false;
+        }
+        $remoteAddr = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+        $loopback = ['127.0.0.1', '::1', 'localhost'];
+        $ipLoopback = in_array($ip, $loopback, true);
+        $remoteLoopback = PHP_SAPI === 'cli' || in_array($remoteAddr, $loopback, true);
+        return $ipLoopback && $remoteLoopback;
+    }
+
+    private function normalizeIp(string $ip): string
+    {
+        $clean = trim($ip);
+        return $clean !== '' ? $clean : 'unknown';
     }
 
     /**
@@ -41,17 +65,7 @@ class RateLimiter
      */
     public function isIpBlocked(string $ip): bool
     {
-        // Desativa rate limiting em ambiente local / 127.0.0.1 / localhost / docker
-        $serverAddr = $_SERVER['SERVER_ADDR'] ?? '';
-        $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '';
-        $serverName = $_SERVER['SERVER_NAME'] ?? '';
-        if (
-            in_array($ip, ['127.0.0.1', '::1', 'localhost', ''])
-            || in_array($remoteAddr, ['127.0.0.1', '::1', 'localhost'])
-            || in_array($serverName, ['localhost', '127.0.0.1'])
-            || self::redePrivada($ip) || self::redePrivada($remoteAddr)
-            || (defined('POLARIS_DISABLE_RATE_LIMIT') && POLARIS_DISABLE_RATE_LIMIT)
-        ) {
+        if ($this->isRateLimitBypassed($ip)) {
             return false;
         }
 
@@ -59,6 +73,7 @@ class RateLimiter
             return true;
         }
 
+        $ip = $this->normalizeIp($ip);
         $data = $this->readState();
         if (isset($data['blocked'][$ip])) {
             if (time() < $data['blocked'][$ip]) {
@@ -74,13 +89,7 @@ class RateLimiter
      */
     public function recordFailedAttempt(string $ip): void
     {
-        // Não penaliza tentativas em ambiente local / 127.0.0.1
-        $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '';
-        if (
-            in_array($ip, ['127.0.0.1', '::1', 'localhost', ''])
-            || in_array($remoteAddr, ['127.0.0.1', '::1', 'localhost'])
-            || (defined('POLARIS_DISABLE_RATE_LIMIT') && POLARIS_DISABLE_RATE_LIMIT)
-        ) {
+        if ($this->isRateLimitBypassed($ip)) {
             return;
         }
 
@@ -88,6 +97,7 @@ class RateLimiter
             polaris_detectar_ataque_login();
         }
 
+        $ip = $this->normalizeIp($ip);
         $this->mutateState(function (array $data) use ($ip) {
             $now = time();
             $attempts = $data['attempts'][$ip] ?? [];
@@ -110,6 +120,7 @@ class RateLimiter
      */
     public function resetAttempts(string $ip): void
     {
+        $ip = $this->normalizeIp($ip);
         $this->mutateState(function (array $data) use ($ip) {
             unset($data['attempts'][$ip], $data['blocked'][$ip]);
             return $data;

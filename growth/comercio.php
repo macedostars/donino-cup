@@ -169,13 +169,21 @@ function cg_acao_pedido_confirmar_pagamento(CgPessoa $p, array $b): array
     if (!(defined('POLARIS_MART_DINHEIRO_REAL') && POLARIS_MART_DINHEIRO_REAL === true)) throw new CgErro('O Mart com dinheiro real está desligado nesta instalação.', 'mart_desligado', 503);
     $pe = cg_pedido_ver_interno((string)($b['pedido_id'] ?? '')); if (!$pe) throw new CgErro('Pedido não encontrado.', 'nao_encontrado', 404);
     $ref = cg_texto($b['pagamento_ref'] ?? null, 120, true, 'referência do pagamento');
-    $st = cg_db()->prepare("UPDATE cg_pedidos SET estado = 'pago', pagamento_ref = ? WHERE pedido_id = ? AND estado = 'aguardando_pagamento'");
-    $st->execute([$ref, $pe['pedido_id']]);
-    if ($st->rowCount() === 0) throw new CgErro('Este pedido não está aguardando pagamento.', 'estado_invalido', 409);
-    cg_auditar($p->slug, 'pedido_pago', 'pedido', $pe['pedido_id'], ['referencia' => $ref]);
-    cg_evento('commerce.order.paid', $p->slug, 'pedido', $pe['pedido_id'], ['valor_usd' => (float)$pe['valor_usd'], 'referencia' => $ref], "order.paid:{$pe['pedido_id']}", 1, 'commerce');
-    // venda própria do Mart: receita 100% da plataforma (sem lojista terceiro no catálogo)
-    cg_receita_apurar('mart_pedido', $pe['pedido_id'], 'plataforma', (float)$pe['valor_usd'], $p->slug, false);
+    $db = cg_db();
+    $db->beginTransaction();
+    try {
+        $st = $db->prepare("UPDATE cg_pedidos SET estado = 'pago', pagamento_ref = ? WHERE pedido_id = ? AND estado = 'aguardando_pagamento'");
+        $st->execute([$ref, $pe['pedido_id']]);
+        if ($st->rowCount() === 0) throw new CgErro('Este pedido não está aguardando pagamento.', 'estado_invalido', 409);
+        cg_auditar($p->slug, 'pedido_pago', 'pedido', $pe['pedido_id'], ['referencia' => $ref]);
+        cg_evento('commerce.order.paid', $p->slug, 'pedido', $pe['pedido_id'], ['valor_usd' => (float)$pe['valor_usd'], 'referencia' => $ref], "order.paid:{$pe['pedido_id']}", 1, 'commerce');
+        // venda própria do Mart: receita 100% da plataforma (sem lojista terceiro no catálogo)
+        cg_receita_apurar('mart_pedido', $pe['pedido_id'], 'plataforma', (float)$pe['valor_usd'], $p->slug, false);
+        $db->commit();
+    } catch (\Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
     return ['ok' => true, 'pedido' => cg_pedido_saida(cg_pedido_ver_interno($pe['pedido_id']), $p)];
 }
 
@@ -209,12 +217,20 @@ function cg_acao_pedido_reembolsar(CgPessoa $p, array $b): array
     if (!$p->admin) throw new CgErro('Só o admin reembolsa.', 'sem_permissao', 403);
     $pe = cg_pedido_ver_interno((string)($b['pedido_id'] ?? '')); if (!$pe) throw new CgErro('Pedido não encontrado.', 'nao_encontrado', 404);
     $motivo = cg_texto($b['motivo'] ?? null, 300, true, 'motivo do reembolso');
-    $st = cg_db()->prepare("UPDATE cg_pedidos SET estado = 'reembolsado', motivo = ? WHERE pedido_id = ? AND estado IN ('pago','enviado','concluido')");
-    $st->execute([$motivo, $pe['pedido_id']]);
-    if ($st->rowCount() === 0) throw new CgErro('Só dá para reembolsar pedido pago.', 'estado_invalido', 409);
-    cg_auditar($p->slug, 'pedido_reembolsado', 'pedido', $pe['pedido_id'], ['motivo' => $motivo]);
-    cg_evento('commerce.order.refunded', $p->slug, 'pedido', $pe['pedido_id'], ['valor_usd' => (float)$pe['valor_usd'], 'motivo' => $motivo], "order.refunded:{$pe['pedido_id']}", 1, 'commerce');
-    cg_receita_estornar('mart_pedido', $pe['pedido_id'], $p->slug);
+    $db = cg_db();
+    $db->beginTransaction();
+    try {
+        $st = $db->prepare("UPDATE cg_pedidos SET estado = 'reembolsado', motivo = ? WHERE pedido_id = ? AND estado IN ('pago','enviado','concluido')");
+        $st->execute([$motivo, $pe['pedido_id']]);
+        if ($st->rowCount() === 0) throw new CgErro('Só dá para reembolsar pedido pago.', 'estado_invalido', 409);
+        cg_auditar($p->slug, 'pedido_reembolsado', 'pedido', $pe['pedido_id'], ['motivo' => $motivo]);
+        cg_evento('commerce.order.refunded', $p->slug, 'pedido', $pe['pedido_id'], ['valor_usd' => (float)$pe['valor_usd'], 'motivo' => $motivo], "order.refunded:{$pe['pedido_id']}", 1, 'commerce');
+        cg_receita_estornar('mart_pedido', $pe['pedido_id'], $p->slug);
+        $db->commit();
+    } catch (\Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
     return ['ok' => true, 'pedido' => cg_pedido_saida(cg_pedido_ver_interno($pe['pedido_id']), $p)];
 }
 

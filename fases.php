@@ -30,7 +30,11 @@ declare(strict_types=1);
 // níveis, deploy em pasta separada (3.0/api/) sobe 3. Sem isso o arquivo
 // morre com erro fatal fora da raiz, antes de emitir qualquer JSON.
 $fasesConfigEncontrado = null;
-foreach ([__DIR__ . '/../../polaris-secrets/config.php', __DIR__ . '/../../../polaris-secrets/config.php'] as $fasesCandidato) {
+foreach ([
+    __DIR__ . '/../polaris-secrets/config.php',
+    __DIR__ . '/../../polaris-secrets/config.php',
+    __DIR__ . '/../../../polaris-secrets/config.php',
+] as $fasesCandidato) {
     if (is_file($fasesCandidato)) { $fasesConfigEncontrado = $fasesCandidato; break; }
 }
 if ($fasesConfigEncontrado === null) {
@@ -42,8 +46,25 @@ if ($fasesConfigEncontrado === null) {
 require_once($fasesConfigEncontrado);
 
 header('Content-Type: application/json; charset=utf-8');
+header('X-Content-Type-Options: nosniff');
+header('Cache-Control: no-store');
 
-const FASES_CONFIG_PATH = __DIR__ . '/../fases-config.json';
+$fasesHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+$fasesDev = defined('POLARIS_ENV') && strtolower((string)POLARIS_ENV) === 'development'
+    && in_array((string)($_SERVER['REMOTE_ADDR'] ?? ''), ['127.0.0.1', '::1'], true);
+if (!$fasesHttps && !$fasesDev && PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    echo json_encode(['erro' => 'HTTPS obrigatório.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+define(
+    'FASES_CONFIG_PATH',
+    is_file(__DIR__ . '/fases-config.json')
+        ? __DIR__ . '/fases-config.json'
+        : __DIR__ . '/../fases-config.json'
+);
 const CAMPOS_PERMITIDOS = ['status_staging', 'status_producao'];
 
 function fases_responder(int $codigoHttp, array $corpo): void
@@ -72,7 +93,8 @@ function fases_salvar(array $config): void
 {
     file_put_contents(
         FASES_CONFIG_PATH,
-        json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) . "\n"
+        json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) . "\n",
+        LOCK_EX
     );
 }
 
@@ -89,14 +111,15 @@ function fases_admin_autenticado(): bool
 
 $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
+if (!fases_admin_autenticado()) {
+    fases_responder(403, ['erro' => 'Acesso negado: token de admin inválido']);
+}
+
 if ($metodo === 'GET') {
     fases_responder(200, fases_carregar());
 }
 
 if ($metodo === 'POST') {
-    if (!fases_admin_autenticado()) {
-        fases_responder(403, ['erro' => 'Acesso negado: token de admin inválido']);
-    }
 
     $entrada = json_decode((string) file_get_contents('php://input'), true);
     $id = $entrada['id'] ?? null;

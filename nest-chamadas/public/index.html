@@ -154,10 +154,18 @@
 
   // --- Config / estado ---------------------------------------------
   var params = new URLSearchParams(window.location.search);
-  var tokenPolaris = params.get("token");        // veio do menu do app principal
-  var salaDireta = params.get("sala");           // veio de um link de toque (WhatsApp)
-  var usuarioDireto = params.get("usuario");
-  var tokenChamadaDireto = params.get("t");
+  var hashParams = new URLSearchParams((window.location.hash || "").replace(/^#/, ""));
+  var tokenPolaris = hashParams.get("token") || params.get("token");        // veio do menu do app principal
+  var salaDireta = hashParams.get("sala") || params.get("sala");           // veio de um link de toque (WhatsApp)
+  var usuarioDireto = hashParams.get("usuario") || params.get("usuario");
+  var tokenChamadaDireto = hashParams.get("t") || params.get("t");
+  if ((hashParams.has("token") || params.has("token") || hashParams.has("t") || params.has("t")) && window.history && window.history.replaceState) {
+    try {
+      params.delete("token"); params.delete("t");
+      var qLimpa = params.toString();
+      window.history.replaceState(null, "", window.location.pathname + (qLimpa ? "?" + qLimpa : ""));
+    } catch (eHist) {}
+  }
 
   var socket = null;
   var pc = null;                // RTCPeerConnection
@@ -168,22 +176,69 @@
   var camLigada = true;
   var usandoCameraFrontal = true;
 
-  // URL do polaris.php. Este serviço roda num domínio diferente do site
-  // (Node separado, porta 2705), então não dá pra usar caminho relativo.
-  // Vem por ?php= quando o app principal abre a página; o valor fixo é o
-  // padrão de produção, igual ao que os outros serviços Node já usam.
-  var POLARIS_PHP_URL = params.get("php") || "https://starspolaris.com/api/polaris.php";
+  // URL do polaris.php. Permite apenas HTTPS de starspolaris.com / subdomínios
+  // (ou localhost/127.0.0.1 apenas quando a própria página roda localmente).
+  var POLARIS_PHP_PADRAO = "https://starspolaris.com/api/polaris.php";
+  function resolverPolarisPhpUrl(candidata) {
+    if (!candidata) return POLARIS_PHP_PADRAO;
+    try {
+      var u = new URL(String(candidata), window.location.origin);
+      var hostLocal = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+      var alvoLocal = u.hostname === "localhost" || u.hostname === "127.0.0.1";
+      if (u.protocol === "https:" && (u.hostname === "starspolaris.com" || u.hostname.endsWith(".starspolaris.com"))) {
+        return u.origin + u.pathname;
+      }
+      if (hostLocal && alvoLocal && (u.protocol === "http:" || u.protocol === "https:")) {
+        return u.origin + u.pathname;
+      }
+    } catch (eUrl) {}
+    return POLARIS_PHP_PADRAO;
+  }
+  var POLARIS_PHP_URL = resolverPolarisPhpUrl(hashParams.get("php") || params.get("php"));
 
+  var ICE_SERVERS = [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" }
+  ];
+  try {
+    var turnParam = hashParams.get("turn") || params.get("turn");
+    if (Array.isArray(window.POLARIS_TURN_SERVERS)) {
+      window.POLARIS_TURN_SERVERS.forEach(function (s) {
+        if (s && s.urls) ICE_SERVERS.push(s);
+      });
+    } else if (turnParam && /^turns?:[a-z0-9.-]+(:\d+)?/i.test(turnParam)) {
+      ICE_SERVERS.push({ urls: turnParam });
+    }
+  } catch (eTurn) {}
   var RTC_CONFIG = {
-    iceServers: [
-      { urls: "stun:stun.l.google.com:19302" },
-      { urls: "stun:stun1.l.google.com:19302" }
-      // Sem custo (P2P) enquanto STUN público resolver a conexão. Se
-      // alguma rede corporativa/CGNAT bloquear o P2P direto, adicione
-      // aqui um servidor TURN (esse sim tem custo de banda) — sem TURN,
-      // essas redes específicas não conseguem completar a chamada.
-    ]
+    iceServers: ICE_SERVERS,
+    iceCandidatePoolSize: 2
   };
+
+  function escHtml(val) {
+    return String(val == null ? "" : val)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function avatarUrlSegura(url) {
+    if (!url || typeof url !== "string") return "";
+    var u = url.trim();
+    if (/^https:\/\//i.test(u)) return u;
+    return "";
+  }
+
+  function fetchComTimeout(url, opcoes, timeoutMs) {
+    var ms = timeoutMs || 12000;
+    if (typeof AbortController === "undefined") return fetch(url, opcoes);
+    var ac = new AbortController();
+    var t = setTimeout(function () { ac.abort(); }, ms);
+    var opts = Object.assign({}, opcoes || {}, { signal: ac.signal });
+    return fetch(url, opts).finally(function () { clearTimeout(t); });
+  }
 
   function mostrarTela(id) {
     ["tela-diretorio", "tela-chamando", "tela-recebendo", "tela-em-chamada", "tela-erro"].forEach(function (t) {
@@ -192,6 +247,11 @@
   }
 
   function erroFatal(msg) {
+    if (socket && salaAtual) {
+      try { socket.emit("desligar", { sala: salaAtual }); } catch (eEmit) {}
+      salaAtual = null;
+    }
+    encerrarChamadaLocal();
     document.getElementById("msg-erro").textContent = msg;
     mostrarTela("tela-erro");
   }
@@ -285,16 +345,20 @@
   // cobre o caso da foto ter sumido do servidor: em vez de quadrado
   // quebrado, volta pra inicial sozinho.
   function conteudoAvatar(p) {
-    var inicial = (p.nome || "?").charAt(0).toUpperCase();
-    if (!p.avatar_url) return inicial;
-    return '<img src="' + p.avatar_url + '" alt="" '
+    var inicial = escHtml((p && p.nome ? p.nome : "?").charAt(0).toUpperCase());
+    var urlSegura = avatarUrlSegura(p && p.avatar_url);
+    if (!urlSegura) return inicial;
+    return '<img src="' + escHtml(urlSegura) + '" alt="" '
          + 'onerror="this.parentNode.textContent=this.dataset.ini" data-ini="' + inicial + '" '
          + 'style="width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block">';
   }
 
   function carregarDiretorio() {
-    fetch("/api/chamadas/pessoas", { headers: { "X-Polaris-Token": tokenPolaris } })
-      .then(function (r) { return r.json(); })
+    fetchComTimeout("/api/chamadas/pessoas", { headers: { "X-Polaris-Token": tokenPolaris } }, 12000)
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
       .then(function (data) {
         var lista = document.getElementById("lista-pessoas");
         lista.innerHTML = "";
@@ -304,7 +368,7 @@
           card.innerHTML =
             '<div class="pessoa-avatar">' + conteudoAvatar(p) +
               '<span class="bolinha-online' + (p.online ? " on" : "") + '"></span></div>' +
-            '<div><div class="pessoa-nome">' + p.nome + '</div>' +
+            '<div><div class="pessoa-nome">' + escHtml(p.nome) + '</div>' +
             '<div class="pessoa-status">' + (p.online ? "Online agora" : "Offline") + '</div></div>' +
             (p.admin ? '<span class="pessoa-badge-admin">Suporte</span>' : '') +
             '<div class="botoes-chamar">' +
@@ -349,18 +413,22 @@
     // A tela de "chamando" é a que mais ganha com a foto: o anel girando
     // em volta do rosto de quem você está chamando, em vez de uma letra.
     var alvoAv = document.getElementById("avatar-chamando");
-    if (pessoa.avatar_url) { alvoAv.innerHTML = conteudoAvatar(pessoa); }
+    var urlAv = avatarUrlSegura(pessoa.avatar_url);
+    if (urlAv) { alvoAv.innerHTML = conteudoAvatar(pessoa); }
     else { alvoAv.textContent = (pessoa.nome || "?").charAt(0).toUpperCase(); }
     mostrarTela("tela-chamando");
     videoDesejadoNaChamada = comVideo;
     tocouWhatsApp = false;
 
-    fetch(POLARIS_PHP_URL, {
+    fetchComTimeout(POLARIS_PHP_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Polaris-Token": tokenPolaris },
       body: JSON.stringify({ acao: "chamada_tocar", destino_slug: pessoa.slug })
-    })
-      .then(function (r) { return r.json(); })
+    }, 12000)
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
       .then(function (d) {
         if (!d || !d.ok || !d.sala) {
           // Falha ao tocar não cancela a chamada: quem está com a página

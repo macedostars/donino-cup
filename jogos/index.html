@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<title>Área de Jogos — Stars Polaris</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* ═══════════════════════════════════════════════════════
+     STARS POLARIS — PORTAL DE JOGOS PREMIUM 2.0
+     Design: Dark Futurista, Glassmorphism, Microinterações
+     ═══════════════════════════════════════════════════════ */
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg-deep: #030a12;
+    --bg-card: rgba(8, 20, 38, 0.75);
+    --border-glow: rgba(0, 242, 254, 0.25);
+    --border-hover: rgba(0, 242, 254, 0.55);
+    --text-primary: #e8f0f8;
+    --text-secondary: #7da0b8;
+    --text-muted: #4a6880;
+    --accent-cyan: #00f2fe;
+    --accent-green: #00ff88;
+    --accent-blue: #38bdf8;
+    --accent-gold: #fbbf24;
+    --glow-cyan: 0 0 30px rgba(0, 242, 254, 0.15);
+    --glow-green: 0 0 30px rgba(0, 255, 136, 0.15);
+  }
+
+  html, body {
+    min-height: 100vh;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    color: var(--text-primary);
+    background: var(--bg-deep);
+    overflow-x: hidden;
+  }
+
+  /* ── Background Animado ── */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background:
+      radial-gradient(ellipse 600px 400px at 20% 30%, rgba(0, 242, 254, 0.04) 0%, transparent 70%),
+      radial-gradient(ellipse 500px 350px at 80% 60%, rgba(0, 255, 136, 0.03) 0%, transparent 70%),
+      radial-gradient(ellipse 800px 600px at 50% 50%, rgba(56, 189, 248, 0.02) 0%, transparent 70%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ── Partículas flutuantes (CSS puro) ── */
+  .particles {
+    position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden;
+  }
+  .particles span {
+    position: absolute;
+    width: 2px; height: 2px;
+    background: rgba(0, 242, 254, 0.4);
+    border-radius: 50%;
+    animation: float-particle linear infinite;
+  }
+  .particles span:nth-child(1) { left: 10%; animation-duration: 18s; animation-delay: 0s; }
+  .particles span:nth-child(2) { left: 25%; animation-duration: 22s; animation-delay: 3s; width: 3px; height: 3px; }
+  .particles span:nth-child(3) { left: 40%; animation-duration: 15s; animation-delay: 1s; }
+  .particles span:nth-child(4) { left: 55%; animation-duration: 25s; animation-delay: 5s; width: 1.5px; height: 1.5px; }
+  .particles span:nth-child(5) { left: 70%; animation-duration: 20s; animation-delay: 2s; }
+  .particles span:nth-child(6) { left: 85%; animation-duration: 16s; animation-delay: 4s; width: 2.5px; height: 2.5px; }
+  .particles span:nth-child(7) { left: 50%; animation-duration: 28s; animation-delay: 7s; }
+  .particles span:nth-child(8) { left: 35%; animation-duration: 19s; animation-delay: 6s; width: 1px; height: 1px; }
+
+  @keyframes float-particle {
+    0% { transform: translateY(100vh) scale(0); opacity: 0; }
+    10% { opacity: 1; }
+    90% { opacity: 1; }
+    100% { transform: translateY(-10vh) scale(1); opacity: 0; }
+  }
+
+  /* ── Gate de verificação ── */
+  #verificando {
+    position: fixed; inset: 0; z-index: 2000;
+    background: var(--bg-deep);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 16px;
+  }
+  .loader-ring {
+    width: 40px; height: 40px;
+    border: 2px solid rgba(0, 242, 254, 0.15);
+    border-top-color: var(--accent-cyan);
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loader-text {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 12px; letter-spacing: 0.15em;
+    text-transform: uppercase; color: var(--text-muted);
+  }
+
+  /* ── Conteúdo principal ── */
+  #conteudo { display: none; position: relative; z-index: 1; }
+
+  /* ── Header ── */
+  .header {
+    max-width: 960px; margin: 0 auto;
+    padding: 48px 24px 12px;
+    text-align: center;
+  }
+  .header-badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 16px; border-radius: 100px;
+    background: rgba(0, 242, 254, 0.08);
+    border: 1px solid rgba(0, 242, 254, 0.2);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px; letter-spacing: 0.15em;
+    text-transform: uppercase; color: var(--accent-cyan);
+    margin-bottom: 20px;
+  }
+  .header-badge .dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--accent-green);
+    box-shadow: 0 0 8px var(--accent-green);
+    animation: pulse-dot 2s ease-in-out infinite;
+  }
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 0.6; transform: scale(0.9); }
+    50% { opacity: 1; transform: scale(1.1); }
+  }
+
+  .header-mascote {
+    width: 180px; height: auto; max-width: 100%;
+    filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.4));
+    margin-bottom: 16px;
+    transition: transform 0.4s ease;
+  }
+  .header-mascote:hover { transform: scale(1.05) translateY(-4px); }
+
+  .header h1 {
+    font-size: 32px; font-weight: 700;
+    background: linear-gradient(135deg, #ffffff 0%, var(--accent-cyan) 50%, var(--accent-green) 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    background-clip: text;
+    margin-bottom: 8px;
+  }
+  .header p {
+    font-size: 14px; color: var(--text-secondary);
+    max-width: 500px; margin: 0 auto;
+    line-height: 1.6;
+  }
+  .header .saudacao {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px; color: var(--accent-gold);
+    letter-spacing: 0.08em; text-transform: uppercase;
+    margin-top: 12px;
+  }
+
+  /* ── Grid de Cards ── */
+  .cards-grid {
+    max-width: 960px; margin: 36px auto 60px;
+    padding: 0 24px;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 20px;
+  }
+  @media (max-width: 700px) { .cards-grid { grid-template-columns: 1fr; } }
+
+  /* ── Card Individual ── */
+  .game-card {
+    position: relative;
+    background: var(--bg-card);
+    backdrop-filter: blur(16px) saturate(140%);
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    border: 1px solid var(--border-glow);
+    border-radius: 16px;
+    padding: 28px 24px 24px;
+    display: flex; flex-direction: column; gap: 12px;
+    transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+    overflow: hidden;
+    cursor: default;
+  }
+  .game-card::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent-cyan), transparent);
+    opacity: 0;
+    transition: opacity 0.35s ease;
+  }
+  .game-card:hover {
+    border-color: var(--border-hover);
+    transform: translateY(-4px);
+    box-shadow: var(--glow-cyan), 0 12px 40px rgba(0, 0, 0, 0.3);
+  }
+  .game-card:hover::before { opacity: 1; }
+
+  .card-icon {
+    font-size: 32px;
+    filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.3));
+    transition: transform 0.3s ease;
+  }
+  .game-card:hover .card-icon { transform: scale(1.15); }
+
+  .card-title {
+    font-size: 18px; font-weight: 700;
+    color: var(--text-primary);
+  }
+  .card-desc {
+    font-size: 13px; line-height: 1.6;
+    color: var(--text-secondary);
+    flex: 1;
+  }
+
+  .card-btn {
+    align-self: flex-start;
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 10px 22px;
+    border-radius: 10px; border: 1px solid var(--border-glow);
+    background: linear-gradient(135deg, rgba(0, 242, 254, 0.12), rgba(0, 255, 136, 0.08));
+    color: var(--accent-cyan);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 12px; font-weight: 600;
+    letter-spacing: 0.08em; text-transform: uppercase;
+    text-decoration: none;
+    transition: all 0.25s ease;
+    cursor: pointer;
+  }
+  .card-btn:hover {
+    background: linear-gradient(135deg, rgba(0, 242, 254, 0.25), rgba(0, 255, 136, 0.15));
+    border-color: var(--accent-cyan);
+    box-shadow: 0 0 20px rgba(0, 242, 254, 0.2);
+    color: #ffffff;
+  }
+  .card-btn:active {
+    transform: scale(0.96);
+  }
+  .card-btn .arrow {
+    transition: transform 0.25s ease;
+  }
+  .card-btn:hover .arrow { transform: translateX(3px); }
+
+  /* ── Card do Radar (destaque especial) ── */
+  .game-card[data-id="polaris-radar"] {
+    grid-column: 1 / -1;
+    background: linear-gradient(135deg, rgba(8, 20, 38, 0.8), rgba(0, 30, 15, 0.4));
+    border-color: rgba(0, 255, 136, 0.2);
+  }
+  .game-card[data-id="polaris-radar"]:hover {
+    border-color: rgba(0, 255, 136, 0.5);
+    box-shadow: var(--glow-green), 0 12px 40px rgba(0, 0, 0, 0.3);
+  }
+  .game-card[data-id="polaris-radar"]::before {
+    background: linear-gradient(90deg, transparent, var(--accent-green), transparent);
+  }
+  .game-card[data-id="polaris-radar"] .card-btn {
+    border-color: rgba(0, 255, 136, 0.3);
+    color: var(--accent-green);
+    background: linear-gradient(135deg, rgba(0, 255, 136, 0.1), rgba(0, 242, 254, 0.06));
+  }
+  .game-card[data-id="polaris-radar"] .card-btn:hover {
+    border-color: var(--accent-green);
+    box-shadow: 0 0 20px rgba(0, 255, 136, 0.2);
+  }
+
+  /* ── Status badges nos cards ── */
+  .card-status {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px; letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 3px 10px; border-radius: 100px;
+    background: rgba(0, 255, 136, 0.1);
+    border: 1px solid rgba(0, 255, 136, 0.2);
+    color: var(--accent-green);
+    width: fit-content;
+  }
+  .card-status .status-dot {
+    width: 5px; height: 5px; border-radius: 50%;
+    background: var(--accent-green);
+  }
+
+  /* ── Rodapé ── */
+  .footer {
+    max-width: 960px; margin: 0 auto 48px;
+    padding: 0 24px; text-align: center;
+  }
+  .footer-text {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px; color: var(--text-muted);
+    letter-spacing: 0.1em;
+  }
+  .footer-voltar {
+    display: inline-flex; align-items: center; gap: 6px;
+    margin-top: 12px; padding: 8px 18px;
+    border-radius: 8px; border: 1px solid rgba(255,255,255,0.08);
+    background: rgba(255,255,255,0.03);
+    color: var(--text-secondary);
+    font-size: 12px; text-decoration: none;
+    transition: all 0.25s ease;
+    cursor: pointer;
+  }
+  .footer-voltar:hover {
+    background: rgba(255,255,255,0.06);
+    border-color: rgba(255,255,255,0.15);
+    color: var(--text-primary);
+  }
+
+  /* ── Reduced motion ── */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+
+  <!-- Partículas decorativas -->
+  <div class="particles">
+    <span></span><span></span><span></span><span></span>
+    <span></span><span></span><span></span><span></span>
+  </div>
+
+  <!-- Gate de verificação -->
+  <div id="verificando">
+    <div class="loader-ring"></div>
+    <div class="loader-text">Stars Polaris · Verificando acesso</div>
+  </div>
+
+  <!-- Conteúdo principal -->
+  <div id="conteudo">
+    <div class="header">
+      <div class="header-badge">
+        <span class="dot"></span>
+        Sistema Operacional
+      </div>
+      <div>
+        <img src="mascote/familia-ursos.png" onerror="this.onerror=null;this.src='/jogos/mascote/familia-ursos.png'" alt="Stars Polaris" class="header-mascote" />
+      </div>
+      <h1>Área de Jogos</h1>
+      <p>Simulações 3D, mundos abertos, GPS tático e radar de monitoramento — escolha sua experiência.</p>
+      <div class="saudacao" id="saudacao"></div>
+    </div>
+
+    <div class="cards-grid" id="cards">
+      <!-- preenchido dinamicamente via jogos-config.js -->
+    </div>
+
+    <div class="footer">
+      <div class="footer-text">STARSPOLARIS · GAMING & SIMULATION 2.0</div>
+      <a class="footer-voltar" id="link-voltar" href="https://starspolaris.com/">
+        ◀ Voltar ao Polaris
+      </a>
+    </div>
+  </div>
+
+<script src="jogos-config.js" onerror="this.onerror=null;this.src='/jogos/jogos-config.js'"></script>
+<script src="acesso-gate.js" onerror="this.onerror=null;this.src='/jogos/acesso-gate.js'"></script>
+<script>
+(function () {
+  'use strict';
+
+  // Voltar ao SPA pai
+  var voltarLink = document.getElementById('link-voltar');
+  if (voltarLink) {
+    voltarLink.addEventListener('click', function (ev) {
+      if (window.parent && window.parent !== window) {
+        ev.preventDefault();
+        window.parent.postMessage({ tipo: 'POLARIS_JOGOS_VOLTAR' }, '*');
+      }
+    });
+  }
+
+  function montarCards(dados) {
+    var container = document.getElementById('cards');
+    var configs = window.JOGOS_CONFIG || [];
+
+    configs.forEach(function (jogo) {
+      var card = document.createElement('div');
+      card.className = 'game-card';
+      card.setAttribute('data-id', jogo.id);
+
+      // Ícone
+      var icon = document.createElement('div');
+      icon.className = 'card-icon';
+      icon.textContent = jogo.icone || '🎮';
+      card.appendChild(icon);
+
+      // Status badge
+      var status = document.createElement('div');
+      status.className = 'card-status';
+      status.innerHTML = '<span class="status-dot"></span> Online';
+      card.appendChild(status);
+
+      // Título
+      var titulo = document.createElement('div');
+      titulo.className = 'card-title';
+      titulo.textContent = jogo.nome;
+      card.appendChild(titulo);
+
+      // Descrição
+      var desc = document.createElement('div');
+      desc.className = 'card-desc';
+      desc.textContent = jogo.descricao;
+      card.appendChild(desc);
+
+      // Botão
+      var link = document.createElement('a');
+      link.className = 'card-btn';
+
+      var rotaMap = {
+        'mundo-simulado': 'mundo-simulado/',
+        'mundo-real': 'mundo-real/',
+        'simulador-tatico': 'simulador-tatico.html',
+        'polaris-radar': '/radar/',
+      };
+      var rotaDestino = rotaMap[jogo.id] || (jogo.rota || '#');
+      var isAbsoluta = rotaDestino.startsWith('/') || rotaDestino.startsWith('http');
+      link.href = isAbsoluta ? rotaDestino : (rotaDestino + '#token=' + encodeURIComponent(dados.token));
+
+      var labelMap = {
+        'simulador-tatico': 'Iniciar Simulação',
+        'mundo-simulado': 'Explorar Cidade',
+        'mundo-real': 'Ativar GPS',
+        'polaris-radar': 'Abrir Radar',
+      };
+      link.innerHTML = (labelMap[jogo.id] || 'Entrar') + ' <span class="arrow">→</span>';
+
+      link.addEventListener('click', function (ev) {
+        if (window.parent && window.parent !== window) {
+          ev.preventDefault();
+          if (jogo.id === 'polaris-radar') {
+            window.parent.postMessage({ tipo: 'POLARIS_JOGOS_MODO', modo: 'radar' }, '*');
+          } else if (jogo.id === 'simulador-tatico') {
+            window.parent.postMessage({ tipo: 'POLARIS_JOGOS_MODO', modo: 'tatico' }, '*');
+          } else {
+            window.parent.postMessage({
+              tipo: 'POLARIS_JOGOS_MODO',
+              modo: jogo.id === 'mundo-simulado' ? 'simulado' : 'real'
+            }, '*');
+          }
+        }
+      });
+
+      card.appendChild(link);
+      container.appendChild(card);
+    });
+  }
+
+  window.PolarisAcesso.pronto.then(function (dados) {
+    if (dados.nome) {
+      document.getElementById('saudacao').textContent = '▸ Logado como ' + dados.nome;
+    }
+    montarCards(dados);
+    document.getElementById('verificando').style.display = 'none';
+    document.getElementById('conteudo').style.display = 'block';
+  }).catch(function () {
+    // acesso-gate.js já tratou autenticação
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+# Override apenas para homologação local no Docker Desktop (evita conflito com MySQL/PostgreSQL do host)
+services:
+  nginx:
+    ports: !override
+      - "127.0.0.1:8095:80"
+  mysql:
+    ports: !override
+      - "127.0.0.1:3307:3306"
+  postgres:
+    ports: !override
+      - "127.0.0.1:5433:5432"

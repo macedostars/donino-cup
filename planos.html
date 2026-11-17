@@ -133,6 +133,7 @@
       <input id="campoNome" placeholder="Seu nome completo" />
       <input id="campoEmail" type="email" placeholder="Seu e-mail" />
       <input id="campoSenha" type="password" placeholder="Crie uma senha de acesso (mín. 6 caracteres)" />
+      <input id="campoNascimento" type="date" aria-label="Data de nascimento" title="Data de nascimento" />
       <label class="termo-check">
         <input type="checkbox" id="campoTermo" />
         <span>
@@ -158,6 +159,9 @@ let planosCarregados = {};
 let modoAtual = 'novo';
 
 const NOME_RECURSO = { imagem: 'Geração de imagem', video: 'Geração de vídeo', conectores: 'Conectores (redes, vendas)' };
+function escHtml(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
 
 async function carregarPlanos() {
   const container = document.getElementById('listaPlanos');
@@ -175,10 +179,10 @@ async function carregarPlanos() {
       return `
         <div class="plano-card ${destaque ? 'destaque' : ''}">
           ${destaque ? '<div class="selo">Mais popular</div>' : ''}
-          <div class="nome">${p.nome}</div>
+          <div class="nome">${escHtml(p.nome)}</div>
           <div class="preco">R$ ${p.preco.toFixed(2).replace('.', ',')}<span> /mês</span></div>
           <ul>${recursos}</ul>
-          <button type="button" onclick="abrirCheckout('${id}')">Comprar ${p.nome}</button>
+          <button type="button" onclick="abrirCheckout('${escHtml(id)}')">Comprar ${escHtml(p.nome)}</button>
         </div>`;
     }).join('');
   } catch (e) {
@@ -187,8 +191,9 @@ async function carregarPlanos() {
 }
 
 function abrirCheckout(planoId) {
+  const p = planosCarregados && planosCarregados[planoId];
+  if (!p) { mostrarErroCheckout('Plano não encontrado.'); return; }
   planoEscolhido = planoId;
-  const p = planosCarregados[planoId];
   document.getElementById('folhaTitulo').textContent = 'Comprar ' + p.nome;
   document.getElementById('folhaResumo').textContent = 'R$ ' + p.preco.toFixed(2).replace('.', ',') + '/mês — cobrança única pelo MercadoPago, plano ativa assim que o pagamento confirma.';
   document.getElementById('erroCheckout').style.display = 'none';
@@ -220,12 +225,14 @@ async function iniciarCheckout() {
     const nome = document.getElementById('campoNome').value.trim();
     const email = document.getElementById('campoEmail').value.trim();
     const senha = document.getElementById('campoSenha').value;
+    const nascimento = document.getElementById('campoNascimento').value.trim();
     const termo = document.getElementById('campoTermo').checked;
     if (nome.length < 2) { mostrarErroCheckout('Digita seu nome completo.'); return; }
     if (!email.includes('@')) { mostrarErroCheckout('Digita um e-mail válido.'); return; }
     if (senha.length < 6) { mostrarErroCheckout('A senha precisa ter pelo menos 6 caracteres.'); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(nascimento)) { mostrarErroCheckout('Escolha sua data de nascimento no calendário.'); return; }
     if (!termo) { mostrarErroCheckout('Você precisa aceitar o Termo de Uso pra continuar.'); return; }
-    body.nome = nome; body.email = email; body.senha = senha; body.termo_aceito = termo;
+    body.nome = nome; body.email = email; body.senha = senha; body.nascimento = nascimento; body.termo_aceito = termo;
   } else {
     const token = document.getElementById('campoToken').value.trim();
     if (!token) { mostrarErroCheckout('Cola seu token de acesso.'); return; }
@@ -270,7 +277,7 @@ async function pollStatus(slug, plano, tentativa) {
         <div class="icone">✓</div>
         <h2>Pagamento confirmado!</h2>
         <p>Seu plano já está ativo. Entra agora com seu usuário e a senha que você escolheu na hora da compra.</p>
-        <span class="token-mostrado">usuário: ${slug}</span>
+        <span class="token-mostrado">usuário: ${escHtml(slug)}</span>
         <a class="entrar" href="/index.html">Entrar no Polaris</a>
       `);
       return;
@@ -293,6 +300,11 @@ async function pollStatus(slug, plano, tentativa) {
     }
     setTimeout(() => pollStatus(slug, plano, tentativa + 1), 3000);
   } catch (e) {
+    if (tentativa >= 40) {
+      document.getElementById('statusPagamento').innerHTML =
+        '<div class="status-msg pend">Não foi possível confirmar automaticamente agora. Recarregue a página ou tente entrar com seu e-mail e senha.</div>';
+      return;
+    }
     setTimeout(() => pollStatus(slug, plano, tentativa + 1), 3000);
   }
 }

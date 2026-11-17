@@ -27,6 +27,7 @@
 $polarisConfigCandidatos = [
     __DIR__ . '/../../polaris-secrets/config.php',
     __DIR__ . '/../../../polaris-secrets/config.php',
+    __DIR__ . '/../polaris-secrets/config.php',
 ];
 $polarisConfigEncontrado = null;
 foreach ($polarisConfigCandidatos as $polarisConfigCandidato) {
@@ -124,7 +125,7 @@ if (!$viaHttps) {
 // --- CORS: só aceita chamadas vindas do seu próprio domínio ---
 header('Access-Control-Allow-Origin: ' . ALLOWED_ORIGIN);
 header('Access-Control-Allow-Methods: POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, X-Polaris-Token');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Polaris-Token');
 header('Content-Type: application/json; charset=utf-8');
 
 // --- Headers de segurança adicionais — defesa em profundidade, mesmo
@@ -520,25 +521,38 @@ function polaris_salvar_planos_usuarios($dados) {
 function polaris_atualizar_plano_usuario($slug, $novoPlano) {
     global $PLANOS_DEFINICAO;
     if (!isset($PLANOS_DEFINICAO[$novoPlano])) return false;
-    $planos = polaris_ler_planos_usuarios();
-    $planos[$slug] = $novoPlano;
-    polaris_salvar_planos_usuarios($planos);
 
-    $precadastrosParaAprovar = polaris_ler_precadastros();
-    $mudouAlgumPrecadastro = false;
-    foreach ($precadastrosParaAprovar as &$pcParaAprovar) {
-        if (($pcParaAprovar['slug'] ?? null) === $slug && ($pcParaAprovar['status'] ?? '') === 'pendente_pagamento') {
-            $pcParaAprovar['status'] = 'aprovado';
-            $pcParaAprovar['aprovado_em'] = time();
-            $mudouAlgumPrecadastro = true;
+    [, $gravouPlanos] = polaris_json_transacao(PLANOS_USUARIOS_FILE, function ($planos) use ($slug, $novoPlano) {
+        $planos[$slug] = $novoPlano;
+        return [$planos, true];
+    }, false, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+    if (!$gravouPlanos) return false;
+
+    polaris_json_transacao(PRECADASTROS_FILE, function ($precadastrosParaAprovar) use ($slug) {
+        $mudouAlgumPrecadastro = false;
+        foreach ($precadastrosParaAprovar as &$pcParaAprovar) {
+            if (($pcParaAprovar['slug'] ?? null) === $slug && ($pcParaAprovar['status'] ?? '') === 'pendente_pagamento') {
+                $pcParaAprovar['status'] = 'aprovado';
+                $pcParaAprovar['aprovado_em'] = time();
+                $mudouAlgumPrecadastro = true;
+            }
         }
-    }
-    unset($pcParaAprovar);
-    if ($mudouAlgumPrecadastro) {
-        polaris_salvar_precadastros($precadastrosParaAprovar);
-    }
+        unset($pcParaAprovar);
+        return $mudouAlgumPrecadastro ? [$precadastrosParaAprovar, true] : [null, false];
+    }, false, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
 
     return true;
+}
+
+// Carrega regras de idade e proteção infantil antes da resolução de usuários.
+require_once __DIR__ . '/protecao-infantil.php';
+
+// Carrega autoloader modular (AuthService / JwtService) sem quebrar instalações isoladas.
+foreach ([__DIR__ . '/bootstrap.php', __DIR__ . '/../bootstrap.php'] as $_polarisBootstrapArq) {
+    if (file_exists($_polarisBootstrapArq)) {
+        require_once $_polarisBootstrapArq;
+        break;
+    }
 }
 
 // Junta os usuários fixos (config.php) com os aprovados via pré-cadastro —
@@ -573,6 +587,9 @@ function polaris_todos_usuarios() {
                 // ninguém via a pessoa (B1).
                 'areas' => $pc['areas'] ?? [],
             ];
+            foreach (['nascimento', 'idade', 'cg_idade_declarada', 'faixa_etaria', 'crianca'] as $_campoIdade) {
+                if (isset($pc[$_campoIdade])) { $novosAprovados[$pc['token']][$_campoIdade] = $pc[$_campoIdade]; }
+            }
             // Só fixa 'limite' se a pessoa tiver um valor MANUAL específico
             // no registro — sem isso, deixa em aberto pra
             // polaris_aplicar_plano() (chamada mais abaixo) preencher com o
@@ -624,57 +641,223 @@ function polaris_todos_usuarios() {
     }
 
     foreach ($lista as $tok => $info) {
-        $lista[$tok] = polaris_aplicar_plano($info, $PLANOS_DEFINICAO);
+        $lista[$tok] = polaris_pi_aplicar_idade(polaris_aplicar_plano($info, $PLANOS_DEFINICAO));
     }
     $cache = $lista;
     return $cache;
 }
 
-$sentToken = $_SERVER['HTTP_X_POLARIS_TOKEN'] ?? '';
+function polaris_verificar_segredo_registro(array $reg, string $tokFallback, string $senha): bool {
+    if (!empty($reg['senha_hash'])) {
+        return password_verify($senha, (string)$reg['senha_hash']);
+    }
+    if ($tokFallback !== '') {
+        return hash_equals($tokFallback, $senha);
+    }
+    return false;
+}
+
+function polaris_autenticar_por_email(string $emailLogin, string $senhaLogin): array {
+    $emailLogin = strtolower(trim($emailLogin));
+    $senhaLogin = trim($senhaLogin);
+    if ($emailLogin === '' || $senhaLogin === '') {
+        return ['ok' => false, 'http' => 401, 'erro' => 'E-mail e senha são obrigatórios.'];
+    }
+
+    // 1. Admins / sócios fixos (POLARIS_USERS)
+    foreach (POLARIS_USERS as $tokFix => $infoFix) {
+        $emailFix = strtolower(trim((string)($infoFix['email'] ?? '')));
+        if ($emailFix !== '' && $emailFix === $emailLogin
+            && polaris_verificar_segredo_registro($infoFix, (string)$tokFix, $senhaLogin)) {
+            return ['ok' => true, 'http' => 200, 'token' => (string)$tokFix];
+        }
+    }
+
+    // 2. Admins extras (admins-extra.json)
+    foreach (polaris_ler_admins_extra() as $ae) {
+        $aeEmail = strtolower(trim((string)($ae['email'] ?? '')));
+        if ($aeEmail === '' || $aeEmail !== $emailLogin || ($ae['status'] ?? 'ativo') !== 'ativo') {
+            continue;
+        }
+        if (!polaris_verificar_segredo_registro($ae, (string)($ae['token'] ?? ''), $senhaLogin)) {
+            continue;
+        }
+        if (!empty($ae['expira_em']) && strtotime((string)$ae['expira_em']) < time()) {
+            return ['ok' => false, 'http' => 401, 'erro' => 'Token expirado. Peça pra renovar seu acesso.'];
+        }
+        return ['ok' => true, 'http' => 200, 'token' => (string)$ae['token']];
+    }
+
+    // 3. Pré-cadastros (pre-cadastros.json — suporta senha_hash e token legado;
+    //    confere credencial antes do status para não vazar estado da conta)
+    foreach (polaris_ler_precadastros() as $pc) {
+        $pcEmail = strtolower(trim((string)($pc['email'] ?? '')));
+        if ($pcEmail === '' || $pcEmail !== $emailLogin) {
+            continue;
+        }
+        if (!polaris_verificar_segredo_registro($pc, (string)($pc['token'] ?? ''), $senhaLogin)) {
+            continue;
+        }
+        if (($pc['status'] ?? '') !== 'aprovado') {
+            return ['ok' => false, 'http' => 403, 'nao_aprovado' => true, 'erro' => 'Seu acesso ainda não foi aprovado. Aguarda até 1 dia útil.'];
+        }
+        return ['ok' => true, 'http' => 200, 'token' => (string)$pc['token']];
+    }
+
+    // 4. Banco MySQL (polaris_users via AuthService -> emite JWT assinado)
+    if (class_exists('\\Polaris\\Auth\\AuthService') && function_exists('polaris_get_db') && polaris_get_db() !== null) {
+        try {
+            $resDb = (new \Polaris\Auth\AuthService())->loginByEmail($emailLogin, $senhaLogin);
+        } catch (\Throwable $eDb) {
+            $resDb = null;
+        }
+        if (is_array($resDb) && !empty($resDb['ok']) && !empty($resDb['token'])) {
+            return ['ok' => true, 'http' => 200, 'token' => (string)$resDb['token']];
+        }
+        if (is_array($resDb) && !empty($resDb['erro']) && stripos((string)$resDb['erro'], 'inativo') !== false) {
+            return ['ok' => false, 'http' => 403, 'nao_aprovado' => true, 'erro' => (string)$resDb['erro']];
+        }
+    }
+
+    return ['ok' => false, 'http' => 401, 'erro' => 'E-mail ou senha incorretos.'];
+}
+
+$sentToken = trim((string)($_SERVER['HTTP_X_POLARIS_TOKEN'] ?? ''));
+if ($sentToken === '') {
+    $authHeaderPolaris = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+    if (preg_match('/^\s*Bearer\s+(.+)$/i', $authHeaderPolaris, $mAuthPolaris)) {
+        $sentToken = trim($mAuthPolaris[1]);
+    }
+}
 
 if (polaris_ip_esta_bloqueado()) {
     // Resposta genérica de propósito — não diz "você está bloqueado por
     // força bruta", só parece mais uma falha de token normal. Isso evita
     // confirmar pro atacante que ele foi detectado especificamente.
     http_response_code(401);
-    echo json_encode(['error' => 'Acesso não autorizado. Token inválido ou ausente.']);
+    echo json_encode(['ok' => false, 'allowed' => false, 'error' => 'Acesso não autorizado. Token inválido ou ausente.']);
     exit;
 }
 
-// --- Login por e-mail: alternativa ao token puro. A pessoa informa
-// e-mail + a senha que ela mesma escolheu no pré-cadastro, e recebe de
-// volta o token real (que é a própria senha) pra guardar localmente.
-// Só funciona pra pré-cadastro aprovado — sócios fixos continuam usando
-// só o token direto. Roda ANTES da checagem de token, porque quem está
-// chamando isso ainda não tem token nenhum. ---
+// --- Login por e-mail: aceita POLARIS_USERS, admins-extra, pre-cadastros
+// (senha_hash ou token legado) e polaris_users (MySQL), com proteção contra
+// força bruta compartilhada com o restante da API. ---
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $corpoBruto = polaris_ler_corpo_seguro();
     $bodyLoginEmail = json_decode($corpoBruto, true);
     if (($bodyLoginEmail['acao'] ?? '') === 'login_por_email') {
         header('Content-Type: application/json; charset=utf-8');
-        $emailLogin = trim($bodyLoginEmail['email'] ?? '');
-        $senhaLogin = trim($bodyLoginEmail['senha'] ?? '');
-        $achouLogin = null;
-        foreach (polaris_ler_precadastros() as $pc) {
-            if (strcasecmp($pc['email'], $emailLogin) === 0 && hash_equals($pc['token'], $senhaLogin)) {
-                $achouLogin = $pc;
-                break;
+        $emailLogin = is_string($bodyLoginEmail['email'] ?? null) ? $bodyLoginEmail['email'] : '';
+        $senhaLogin = is_string($bodyLoginEmail['senha'] ?? null) ? $bodyLoginEmail['senha'] : '';
+        $resLogin = polaris_autenticar_por_email($emailLogin, $senhaLogin);
+        if (empty($resLogin['ok'])) {
+            if (empty($resLogin['nao_aprovado'])) {
+                polaris_detectar_ataque_login();
             }
-        }
-        if (!$achouLogin) {
-            echo json_encode(['ok' => false, 'erro' => 'E-mail ou senha incorretos.']);
+            http_response_code((int)($resLogin['http'] ?? 401));
+            echo json_encode(['ok' => false, 'allowed' => false, 'erro' => $resLogin['erro']]);
             exit;
         }
-        if (($achouLogin['status'] ?? '') !== 'aprovado') {
-            echo json_encode(['ok' => false, 'erro' => 'Seu acesso ainda não foi aprovado. Aguarda até 1 dia útil.']);
-            exit;
-        }
-        echo json_encode(['ok' => true, 'token' => $achouLogin['token']]);
+        echo json_encode(['ok' => true, 'allowed' => true, 'token' => $resLogin['token']]);
         exit;
     }
     if (($bodyLoginEmail['acao'] ?? '') === 'versao') {
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(['versao' => POLARIS_VERSION, 'build' => POLARIS_BUILD_DATE]);
+        exit;
+    }
+    if (in_array(($bodyLoginEmail['acao'] ?? ''), ['blog_listar_publico', 'blog_post_publico', 'blog_comentar_publico'], true)) {
+        header('Content-Type: application/json; charset=utf-8');
+        $arqBlogPub = defined('BLOG_POSTS_FILE') ? BLOG_POSTS_FILE : (POLARIS_SECRETS_DIR . '/blog-posts.json');
+        $postsPub = polaris_json_ler($arqBlogPub);
+        if (!is_array($postsPub)) $postsPub = [];
+        $acaoBlogPub = (string)($bodyLoginEmail['acao'] ?? '');
+        if ($acaoBlogPub === 'blog_listar_publico') {
+            $pub = array_values(array_filter($postsPub, fn($p) => !empty($p['publicado']) || (($p['status'] ?? '') === 'publicado')));
+            $resumo = array_map(function ($p) {
+                return [
+                    'id' => $p['id'] ?? ($p['slug'] ?? ''),
+                    'slug' => $p['slug'] ?? '',
+                    'titulo' => $p['titulo'] ?? '',
+                    'subtitulo' => $p['subtitulo'] ?? '',
+                    'categoria' => $p['categoria'] ?? 'Tecnologia & IA',
+                    'resumo' => $p['resumo'] ?? '',
+                    'imagemCapa' => $p['imagemCapa'] ?? '/mascote/urso-real-principal-v1.png',
+                    'tempoLeituraMin' => (int)($p['tempoLeituraMin'] ?? 5),
+                    'destaque' => !empty($p['destaque']),
+                    'tags' => is_array($p['tags'] ?? null) ? $p['tags'] : [],
+                    'autor' => is_array($p['autor'] ?? null) ? $p['autor'] : ['nome' => 'Redação Stars Polaris', 'cargo' => 'Equipe Editorial'],
+                    'engajamento' => is_array($p['engajamento'] ?? null) ? $p['engajamento'] : ['views' => 0],
+                    'publicadoEm' => $p['publicadoEm'] ?? (!empty($p['ts']) ? gmdate('c', (int)$p['ts']) : gmdate('c')),
+                ];
+            }, array_reverse($pub));
+            echo json_encode(['ok' => true, 'posts' => $resumo]);
+            exit;
+        }
+        $slugAlvo = trim((string)($bodyLoginEmail['slug'] ?? ''));
+        if ($acaoBlogPub === 'blog_post_publico') {
+            $achado = null;
+            foreach ($postsPub as $p) {
+                $pubOk = !empty($p['publicado']) || (($p['status'] ?? '') === 'publicado');
+                if ($pubOk && ($p['slug'] ?? '') === $slugAlvo) { $achado = $p; break; }
+            }
+            if ($achado === null) {
+                http_response_code(404);
+                echo json_encode(['ok' => false, 'erro' => 'Artigo não encontrado.']);
+                exit;
+            }
+            $catAlvo = $achado['categoria'] ?? '';
+            $rel = array_values(array_filter($postsPub, fn($x) => (!empty($x['publicado']) || (($x['status'] ?? '') === 'publicado')) && ($x['slug'] ?? '') !== $slugAlvo && ($catAlvo === '' || ($x['categoria'] ?? '') === $catAlvo)));
+            $brutoHtml = $achado['conteudoHtml'] ?? nl2br(htmlspecialchars((string)($achado['conteudo'] ?? ''), ENT_QUOTES, 'UTF-8'));
+            $achado['conteudoHtml'] = function_exists('polaris_blog_sanitizar_html') ? polaris_blog_sanitizar_html((string)$brutoHtml) : $brutoHtml;
+            echo json_encode(['ok' => true, 'post' => $achado, 'relacionados' => array_slice($rel, 0, 3)]);
+            exit;
+        }
+        // blog_comentar_publico
+        $ipCom = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+        $nomeCom = trim((string)($bodyLoginEmail['nome'] ?? ''));
+        $emailCom = trim((string)($bodyLoginEmail['email'] ?? ''));
+        $textoCom = trim((string)($bodyLoginEmail['texto'] ?? ''));
+        if ($slugAlvo === '' || $nomeCom === '' || !filter_var($emailCom, FILTER_VALIDATE_EMAIL) || $textoCom === '') {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => 'Preencha nome, e-mail válido e comentário.']);
+            exit;
+        }
+        if (mb_strlen($textoCom) > 2000 || mb_strlen($nomeCom) > 120) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'erro' => 'Comentário excedeu o tamanho permitido.']);
+            exit;
+        }
+        if (!defined('RATE_LIMIT_FILE')) define('RATE_LIMIT_FILE', POLARIS_SECRETS_DIR . '/rate-limit.json');
+        $limiteComOk = function_exists('polaris_checar_rate_limit') ? polaris_checar_rate_limit('blog_com_' . sha1($ipCom), 10, 60) : true;
+        if (!$limiteComOk) {
+            http_response_code(429);
+            echo json_encode(['ok' => false, 'erro' => 'Muitos comentários em sequência. Aguarde um minuto.']);
+            exit;
+        }
+        [, $resCom] = polaris_json_transacao($arqBlogPub, function ($lista) use ($slugAlvo, $nomeCom, $textoCom) {
+            if (!is_array($lista)) return [$lista, false];
+            foreach ($lista as &$p) {
+                $pubOk = !empty($p['publicado']) || (($p['status'] ?? '') === 'publicado');
+                if ($pubOk && ($p['slug'] ?? '') === $slugAlvo) {
+                    if (!isset($p['comentarios']) || !is_array($p['comentarios'])) $p['comentarios'] = [];
+                    $p['comentarios'][] = [
+                        'id' => 'c_' . bin2hex(random_bytes(6)),
+                        'nome' => mb_substr($nomeCom, 0, 120),
+                        'texto' => mb_substr($textoCom, 0, 2000),
+                        'data' => gmdate('c'),
+                    ];
+                    return [$lista, true];
+                }
+            }
+            return [$lista, false];
+        }, false);
+        if (!$resCom) {
+            http_response_code(404);
+            echo json_encode(['ok' => false, 'erro' => 'Artigo não encontrado para comentar.']);
+            exit;
+        }
+        echo json_encode(['ok' => true]);
         exit;
     }
 }
@@ -730,6 +913,9 @@ if ($currentUser === null) {
                                                     // dando Pro de verdade pra quem devia ser Free.
                 'areas' => $pc['areas'] ?? [], // permissão de área pra guias passo a passo, se atribuída
             ];
+            foreach (['nascimento', 'idade', 'cg_idade_declarada', 'faixa_etaria', 'crianca'] as $_campoIdadeUser) {
+                if (isset($pc[$_campoIdadeUser])) { $currentUser[$_campoIdadeUser] = $pc[$_campoIdadeUser]; }
+            }
             // Idem: só fixa 'limite' se houver valor manual — senão deixa
             // polaris_aplicar_plano() (logo abaixo) preencher com o limite
             // real do plano.
@@ -755,6 +941,9 @@ if ($currentUser === null && substr_count($sentToken, '.') === 2 && class_exists
             'plano' => $uJwt['plano'] ?? 'free',
             'areas' => is_array($uJwt['areas'] ?? null) ? $uJwt['areas'] : [],
         ];
+        foreach (['nascimento', 'idade', 'cg_idade_declarada', 'faixa_etaria', 'crianca'] as $_ciJwt) {
+            if (isset($uJwt[$_ciJwt])) { $currentUser[$_ciJwt] = $uJwt[$_ciJwt]; }
+        }
         if (!empty($uJwt['master_admin'])) { $currentUser['master_admin'] = true; }
     }
 }
@@ -777,7 +966,7 @@ if (isset($planosAlteradosAtual[$currentUser['slug']]) && $planosAlteradosAtual[
     $currentUser['plano'] = $planosAlteradosAtual[$currentUser['slug']];
     unset($currentUser['limite'], $currentUser['imagem'], $currentUser['video'], $currentUser['conectores']);
 }
-$currentUser = polaris_aplicar_plano($currentUser, $PLANOS_DEFINICAO);
+$currentUser = polaris_pi_aplicar_idade(polaris_aplicar_plano($currentUser, $PLANOS_DEFINICAO));
 $currentUserSlug = $currentUser['slug'];
 // --- MASTER ADMIN: nível acima do admin comum. Todo master_admin É admin
 // automaticamente (herda tudo que admin já tem), mas só ele acessa as
@@ -800,8 +989,16 @@ $piAcao = (string)($piCorpo['acao'] ?? '');
 polaris_pi_barrar($currentUserIsCrianca, $piAcao);
 if ($piAcao === 'protecao_infantil_ver') {
     $piCfg = polaris_pi_config();
-    echo json_encode(['ok' => true, 'modo' => $piCfg['modo'], 'bloqueados' => $piCfg['bloqueados'], 'sou_crianca' => $currentUserIsCrianca,
-        'pode_alterar' => !empty($currentUser['master_admin']), 'atualizado_em' => $piCfg['atualizado_em']], JSON_UNESCAPED_UNICODE);
+    echo json_encode([
+        'ok' => true,
+        'modo' => $piCfg['modo'],
+        'bloqueados' => $piCfg['bloqueados'],
+        'sou_crianca' => $currentUserIsCrianca,
+        'idade' => $currentUser['idade'] ?? null,
+        'faixa_etaria' => $currentUser['faixa_etaria'] ?? null,
+        'pode_alterar' => !empty($currentUser['master_admin']),
+        'atualizado_em' => $piCfg['atualizado_em'],
+    ], JSON_UNESCAPED_UNICODE);
     exit;
 }
 if ($piAcao === 'protecao_infantil_salvar') {
@@ -1322,6 +1519,7 @@ $ACOES_NIVEL_MINIMO = [
     'reuniao_reprocessar' => 'admin',
     'reuniao_tarefa_marcar' => 'admin',
     'reuniao_apagar' => 'master',
+    'mart_salvar_produto' => 'admin',
 ];
 // Guarda o padrão do código separado, ANTES de aplicar as reclassificações
 // da tela — a tela mostra "padrão" e "atual" lado a lado, e a validação de
@@ -2280,6 +2478,32 @@ function polaris_contexto_ecossistema($slug) {
 if (!defined('PRODUTOS_FILE')) define('PRODUTOS_FILE', POLARIS_SECRETS_DIR . '/produtos.json');
 if (!defined('PEDIDOS_FILE'))  define('PEDIDOS_FILE',  POLARIS_SECRETS_DIR . '/pedidos.json');
 
+if (!function_exists('polaris_core_db')) {
+    foreach ([__DIR__ . '/core/db.php', __DIR__ . '/api/core/db.php', __DIR__ . '/../api/core/db.php'] as $_polarisCoreDbArq) {
+        if (file_exists($_polarisCoreDbArq)) {
+            require_once $_polarisCoreDbArq;
+            break;
+        }
+    }
+    if (!function_exists('polaris_core_db') && function_exists('polaris_db')) {
+        function polaris_core_db() {
+            try {
+                return polaris_db();
+            } catch (\Throwable $e) {
+                return null;
+            }
+        }
+    }
+}
+if (!function_exists('polaris_club_beneficios_de')) {
+    foreach ([__DIR__ . '/club/beneficios.php', __DIR__ . '/api/club/beneficios.php', __DIR__ . '/../api/club/beneficios.php'] as $_polarisClubArq) {
+        if (file_exists($_polarisClubArq)) {
+            require_once $_polarisClubArq;
+            break;
+        }
+    }
+}
+
 function polaris_mart_catalogo($incluirInativos = false) {
     // [, $dados] e não [$dados, ]: a primeira posição é o que foi GRAVADO, e
     // numa leitura pura o mutador devolve null ali de propósito (null =
@@ -2325,24 +2549,12 @@ function polaris_mart_devolver_estoque($produtoId, $qtd) {
     }, false);
 }
 
-function polaris_mart_comprar_com_saldo($slug, $produtoId, $qtd = 1) {
+function polaris_mart_comprar_com_saldo($slug, $produtoId, $qtd = 1, $idempotencyKey = '') {
     $qtd = max(1, (int) $qtd);
+    $chaveIdemp = substr(trim((string) $idempotencyKey), 0, 128);
+    $chaveSlot = $chaveIdemp !== '' ? ('idemp:' . $slug . ':' . hash('sha256', $chaveIdemp)) : '';
 
     // 0) O TIPO, ANTES DE TUDO.
-    //
-    // Produto de afiliado não se paga aqui: a venda acontece na loja do
-    // parceiro, com o link de afiliação. Recusar por tipo tem de vir antes
-    // do estoque e antes do dinheiro, por dois motivos concretos:
-    //
-    //   - sem isso, um afiliado SEM estoque é recusado com "Estoque
-    //     insuficiente" — mensagem que manda o dono do catálogo cadastrar
-    //     estoque de um produto que não é dele;
-    //   - e um afiliado COM estoque (porque alguém cadastrou para
-    //     "destravar") passa direto: a carteira é debitada por algo que o
-    //     parceiro vai cobrar de novo. O cliente paga duas vezes.
-    //
-    // Medido antes desta trava existir: saldo 500 -> 450 e estoque 99 -> 98
-    // numa compra que nunca deveria ter acontecido.
     $catalogo = polaris_mart_catalogo(true);
     $fichaProduto = $catalogo[$produtoId] ?? null;
     if ($fichaProduto !== null && ($fichaProduto['tipo'] ?? 'interno') === 'afiliado') {
@@ -2366,22 +2578,63 @@ function polaris_mart_comprar_com_saldo($slug, $produtoId, $qtd = 1) {
         ];
     }
 
+    $limparSlotEmAndamento = function () use ($chaveSlot) {
+        if ($chaveSlot === '') return;
+        polaris_json_transacao(PEDIDOS_FILE, function ($ped) use ($chaveSlot) {
+            if (isset($ped[$chaveSlot]) && ($ped[$chaveSlot]['status'] ?? '') === 'EM_ANDAMENTO') {
+                unset($ped[$chaveSlot]);
+                return [$ped, true];
+            }
+            return [null, false];
+        }, false);
+    };
+
+    if ($chaveSlot !== '') {
+        [$gravouSlot, $resSlot] = polaris_json_transacao(PEDIDOS_FILE, function ($ped) use ($chaveSlot, $chaveIdemp, $slug) {
+            if (isset($ped[$chaveSlot])) {
+                $statusAtual = $ped[$chaveSlot]['status'] ?? '';
+                if ($statusAtual === 'PAGO' && !empty($ped[$chaveSlot]['resposta']) && is_array($ped[$chaveSlot]['resposta'])) {
+                    return [null, ['estado' => 'ja_pago', 'resposta' => $ped[$chaveSlot]['resposta']]];
+                }
+                if ($statusAtual === 'EM_ANDAMENTO' && (time() - (int) ($ped[$chaveSlot]['ts'] ?? 0)) < 120) {
+                    return [null, ['estado' => 'em_andamento']];
+                }
+            }
+            $ped[$chaveSlot] = [
+                'status' => 'EM_ANDAMENTO',
+                'usuario' => $slug,
+                'idempotency_key' => $chaveIdemp,
+                'ts' => time(),
+            ];
+            return [$ped, ['estado' => 'novo']];
+        }, ['estado' => 'erro']);
+
+        if ($gravouSlot === null && ($resSlot['estado'] ?? '') === 'ja_pago') {
+            return array_merge($resSlot['resposta'], ['idempotente' => true]);
+        }
+        if (($resSlot['estado'] ?? '') === 'em_andamento') {
+            return ['ok' => false, 'erro' => 'Compra já está em processamento. Aguarde um instante.'];
+        }
+        if ($gravouSlot === null || ($resSlot['estado'] ?? '') !== 'novo') {
+            return ['ok' => false, 'erro' => 'Não foi possível validar a chave de idempotência do pedido.'];
+        }
+    }
+
     // 1) Estoque primeiro (ver o bloco de comentário acima).
     $reserva = polaris_mart_reservar_estoque($produtoId, $qtd);
     if (empty($reserva['ok'])) {
+        $limparSlotEmAndamento();
         return ['ok' => false, 'erro' => $reserva['erro'] ?? 'Não deu para reservar.'];
     }
     $produto = $reserva['produto'];
     $total = round(((float) $produto['preco_dolar']) * $qtd, 4);
 
     // O número do pedido nasce ANTES do débito e vai como external_reference
-    // da linha do extrato. É o que liga, depois, a linha de dinheiro ao
-    // pedido — sem ele o extrato diria "saiu US$ 12" sem dizer de quê.
+    // da linha do extrato.
     $pedidoId = 'mart-' . bin2hex(random_bytes(8));
 
     // 2) Dinheiro. polaris_usar_saldo_extra confere e debita dentro da mesma
-    // trava do saldo, e grava a linha SAIDA do extrato junto — não há um
-    // instante em que o dinheiro saiu e o extrato não sabe.
+    // trava do saldo, e grava a linha SAIDA do extrato junto.
     $pagou = polaris_usar_saldo_extra(
         $slug, $total,
         'Compra Polaris Mart: ' . $produto['nome'] . ($qtd > 1 ? " x{$qtd}" : ''),
@@ -2390,10 +2643,9 @@ function polaris_mart_comprar_com_saldo($slug, $produtoId, $qtd = 1) {
     );
 
     if (!$pagou) {
-        // 3) Não passou: a unidade volta para a prateleira agora. A linha
-        // RECUSADO do extrato já foi gravada lá dentro por
-        // polaris_usar_saldo_extra — a recusa não é silenciosa.
+        // 3) Não passou: a unidade volta para a prateleira agora.
         polaris_mart_devolver_estoque($produtoId, $qtd);
+        $limparSlotEmAndamento();
         return [
             'ok' => false,
             'erro' => 'Saldo insuficiente.',
@@ -2402,28 +2654,89 @@ function polaris_mart_comprar_com_saldo($slug, $produtoId, $qtd = 1) {
         ];
     }
 
-    // 4) O pedido. Depois do dinheiro, de propósito: um pedido gravado antes
-    // do débito seria um pedido que pode nunca ter sido pago.
-    polaris_json_transacao(PEDIDOS_FILE, function ($ped) use ($pedidoId, $slug, $produtoId, $produto, $qtd, $total) {
+    // Benefícios Polaris Club (frete grátis e cashback multiplicado, fail-open seguro).
+    $clubPlano = function_exists('polaris_plano_no_momento') ? polaris_plano_no_momento($slug) : 'free';
+    $clubBeneficios = function_exists('polaris_club_beneficios_de')
+        ? polaris_club_beneficios_de($clubPlano)
+        : ['plano' => $clubPlano, 'frete_gratis_acima_usd' => null, 'cashback_multiplicador' => 1.0, 'rotulo' => '', 'origem' => 'padrao'];
+    $freteGratis = function_exists('polaris_club_tem_frete_gratis')
+        ? polaris_club_tem_frete_gratis($clubPlano, $total)
+        : false;
+    $cashbackBaseUsd = round($total * 0.01, 4);
+    $cashbackUsd = function_exists('polaris_club_cashback_usd')
+        ? polaris_club_cashback_usd($clubPlano, $cashbackBaseUsd)
+        : 0.0;
+    $cashbackPontos = ($cashbackUsd > 0 && function_exists('polaris_pontos_creditar'))
+        ? (int) round($cashbackUsd * COTACAO_USD_BRL * (defined('REWARDS_PONTOS_POR_REAL') ? REWARDS_PONTOS_POR_REAL : 100))
+        : 0;
+
+    $respostaFinal = [
+        'ok' => true,
+        'pedido_id' => $pedidoId,
+        'produto' => $produto['nome'],
+        'quantidade' => $qtd,
+        'total_usd' => $total,
+        'total_brl' => round($total * COTACAO_USD_BRL, 2),
+        'saldo_usd' => round((float) polaris_saldo_extra_de($slug), 4),
+        'estoque_restante' => (int) $produto['estoque'],
+        'frete_gratis' => $freteGratis,
+        'cashback_usd' => $cashbackUsd,
+        'cashback_pontos' => $cashbackPontos,
+        'club' => $clubBeneficios,
+    ];
+
+    // 4) O pedido. Em caso de falha na gravação após o débito, estorna saldo e devolve estoque.
+    [$gravouPedido, $resPedido] = polaris_json_transacao(PEDIDOS_FILE, function ($ped) use (
+        $pedidoId, $slug, $produtoId, $produto, $qtd, $total, $chaveSlot, $chaveIdemp, $respostaFinal, $freteGratis, $cashbackUsd, $cashbackPontos, $clubPlano
+    ) {
         $ped[$pedidoId] = [
             'id' => $pedidoId, 'usuario' => $slug, 'produto_id' => $produtoId,
             'produto_nome' => $produto['nome'], 'quantidade' => $qtd,
             'preco_unitario_usd' => (float) $produto['preco_dolar'],
             'total_usd' => $total, 'pago_com' => 'saldo-polaris-bank',
+            'frete_gratis' => $freteGratis,
+            'cashback_usd' => $cashbackUsd,
+            'cashback_pontos' => $cashbackPontos,
+            'club_plano' => $clubPlano,
+            'idempotency_key' => $chaveIdemp,
             'status' => 'PAGO', 'criado_em' => gmdate('c'), 'ts' => time(),
         ];
+        if ($chaveSlot !== '') {
+            $ped[$chaveSlot] = [
+                'status' => 'PAGO',
+                'usuario' => $slug,
+                'pedido_id' => $pedidoId,
+                'idempotency_key' => $chaveIdemp,
+                'resposta' => $respostaFinal,
+                'ts' => time(),
+            ];
+        }
         // Mesma régua do cost.json: o arquivo não pode crescer sem fim.
         if (count($ped) > 5000) $ped = array_slice($ped, -5000, null, true);
         return [$ped, true];
-    }, null);
+    }, false);
 
-    return [
-        'ok' => true, 'pedido_id' => $pedidoId, 'produto' => $produto['nome'],
-        'quantidade' => $qtd, 'total_usd' => $total,
-        'total_brl' => round($total * COTACAO_USD_BRL, 2),
-        'saldo_usd' => round((float) polaris_saldo_extra_de($slug), 4),
-        'estoque_restante' => (int) $produto['estoque'],
-    ];
+    if ($gravouPedido === null || $resPedido !== true) {
+        polaris_adicionar_saldo_extra(
+            $slug,
+            $total,
+            'Estorno automático Polaris Mart (falha ao registrar pedido)',
+            $pedidoId,
+            'polaris-mart-estorno'
+        );
+        polaris_mart_devolver_estoque($produtoId, $qtd);
+        $limparSlotEmAndamento();
+        return [
+            'ok' => false,
+            'erro' => 'Não foi possível registrar o pedido agora. O valor debitado e o estoque foram estornados automaticamente.',
+        ];
+    }
+
+    if ($cashbackPontos > 0 && function_exists('polaris_pontos_creditar')) {
+        polaris_pontos_creditar($slug, $cashbackPontos);
+    }
+
+    return $respostaFinal;
 }
 
 // ============================================================
@@ -3142,6 +3455,23 @@ function polaris_salvar_conectores_pessoais($dados) {
     return polaris_json_escrever(CONECTORES_PESSOAIS_FILE, $dados, 0, true);
 }
 
+function polaris_conectores_pessoais_schema() {
+    return [
+        'whatsapp'      => ['token', 'phone_id'],
+        'instagram'     => ['token', 'business_id'],
+        'tiktok'        => ['client_key', 'client_secret', 'access_token'],
+        'youtube'       => ['api_key', 'oauth_token'],
+        'facebook'      => ['page_token', 'page_id'],
+        'linkedin'      => ['access_token', 'org_id'],
+        'x'             => ['api_key', 'api_secret', 'access_token', 'access_secret'],
+        'gmail'         => ['email', 'app_password'],
+        'google_sheets' => ['sheet_id'],
+        'discord'       => ['bot_token', 'canal_id'],
+        'telegram'      => ['bot_token', 'chat_id'],
+        'steam'         => ['api_key', 'steam_id'],
+    ];
+}
+
 if (($body['acao'] ?? '') === 'salvar_conector_pessoal') {
     if ($currentUserIsCrianca) {
         echo json_encode(['ok' => false, 'erro' => 'Conectores externos não estão disponíveis nessa conta.']);
@@ -3151,25 +3481,93 @@ if (($body['acao'] ?? '') === 'salvar_conector_pessoal') {
         echo json_encode(['ok' => false, 'erro' => 'Conectores externos são um recurso do plano Plus ou Premium. Fala com o admin pra fazer upgrade.']);
         exit;
     }
-    $plataforma = $body['plataforma'] ?? '';
+    $plataforma = trim((string)($body['plataforma'] ?? ''));
     $campos = $body['campos'] ?? [];
-    if (!$plataforma || !is_array($campos) || empty($campos)) {
-        echo json_encode(['ok' => false, 'erro' => 'Dados incompletos.']);
+    $schema = polaris_conectores_pessoais_schema();
+    if ($plataforma === '' || !isset($schema[$plataforma]) || !is_array($campos) || empty($campos)) {
+        echo json_encode(['ok' => false, 'erro' => 'Plataforma não permitida ou dados incompletos.']);
         exit;
     }
-    $todosConectores = polaris_ler_conectores_pessoais();
-    if (!isset($todosConectores[$currentUserSlug])) $todosConectores[$currentUserSlug] = [];
-    $todosConectores[$currentUserSlug][$plataforma] = $campos;
-    polaris_salvar_conectores_pessoais($todosConectores);
+    $camposLimpos = [];
+    foreach ($schema[$plataforma] as $chaveCampo) {
+        if (!isset($campos[$chaveCampo]) || !is_scalar($campos[$chaveCampo])) {
+            echo json_encode(['ok' => false, 'erro' => "Campo obrigatório ausente: {$chaveCampo}."]);
+            exit;
+        }
+        $val = str_replace(["\r", "\n", "\0"], '', trim((string)$campos[$chaveCampo]));
+        if ($val === '' || mb_strlen($val) > 2048) {
+            echo json_encode(['ok' => false, 'erro' => "Valor inválido para {$chaveCampo}."]);
+            exit;
+        }
+        $camposLimpos[$chaveCampo] = $val;
+    }
+    if ($plataforma === 'gmail' && !filter_var($camposLimpos['email'], FILTER_VALIDATE_EMAIL)) {
+        echo json_encode(['ok' => false, 'erro' => 'E-mail do Gmail inválido.']);
+        exit;
+    }
+    if ($plataforma === 'discord' && !preg_match('/^[a-zA-Z0-9_-]{1,64}$/', $camposLimpos['canal_id'])) {
+        echo json_encode(['ok' => false, 'erro' => 'canal_id do Discord inválido.']);
+        exit;
+    }
+    if ($plataforma === 'telegram' && !preg_match('/^-?[a-zA-Z0-9_@.-]{1,64}$/', $camposLimpos['chat_id'])) {
+        echo json_encode(['ok' => false, 'erro' => 'chat_id do Telegram inválido.']);
+        exit;
+    }
+    if ($plataforma === 'steam' && !preg_match('/^[0-9]{10,24}$/', $camposLimpos['steam_id'])) {
+        echo json_encode(['ok' => false, 'erro' => 'SteamID64 inválido.']);
+        exit;
+    }
+
+    [, $okSalvarConector] = polaris_json_transacao(
+        CONECTORES_PESSOAIS_FILE,
+        function ($todosConectores) use ($currentUserSlug, $plataforma, $camposLimpos) {
+            if (!is_array($todosConectores)) $todosConectores = [];
+            if (!isset($todosConectores[$currentUserSlug]) || !is_array($todosConectores[$currentUserSlug])) {
+                $todosConectores[$currentUserSlug] = [];
+            }
+            $todosConectores[$currentUserSlug][$plataforma] = $camposLimpos;
+            return [$todosConectores, true];
+        },
+        false,
+        0,
+        true
+    );
+    if (!$okSalvarConector) {
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'erro' => 'Não foi possível salvar o conector com segurança.']);
+        exit;
+    }
     echo json_encode(['ok' => true]);
     exit;
 }
 
 if (($body['acao'] ?? '') === 'remover_conector_pessoal') {
-    $plataforma = $body['plataforma'] ?? '';
-    $todosConectores = polaris_ler_conectores_pessoais();
-    unset($todosConectores[$currentUserSlug][$plataforma]);
-    polaris_salvar_conectores_pessoais($todosConectores);
+    if ($currentUserIsCrianca) {
+        echo json_encode(['ok' => false, 'erro' => 'Conectores externos não estão disponíveis nessa conta.']);
+        exit;
+    }
+    $plataforma = trim((string)($body['plataforma'] ?? ''));
+    $schema = polaris_conectores_pessoais_schema();
+    if ($plataforma === '' || !isset($schema[$plataforma])) {
+        echo json_encode(['ok' => false, 'erro' => 'Plataforma inválida.']);
+        exit;
+    }
+    [, $okRemConector] = polaris_json_transacao(
+        CONECTORES_PESSOAIS_FILE,
+        function ($todosConectores) use ($currentUserSlug, $plataforma) {
+            if (!is_array($todosConectores)) $todosConectores = [];
+            unset($todosConectores[$currentUserSlug][$plataforma]);
+            return [$todosConectores, true];
+        },
+        false,
+        0,
+        true
+    );
+    if (!$okRemConector) {
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'erro' => 'Não foi possível remover o conector agora.']);
+        exit;
+    }
     echo json_encode(['ok' => true]);
     exit;
 }
@@ -4452,14 +4850,24 @@ function polaris_slug_blog($titulo) {
     return trim($s, '-') ?: 'post';
 }
 
+function polaris_blog_sanitizar_html($html) {
+    $s = (string) $html;
+    $s = preg_replace('/<\s*(script|iframe|object|embed|svg|math|link|meta|base|form)\b[^>]*>.*?<\s*\/\s*\1\s*>/is', '', $s) ?? $s;
+    $s = preg_replace('/<\s*(script|iframe|object|embed|svg|math|link|meta|base|form)\b[^>]*\/?>/is', '', $s) ?? $s;
+    $s = preg_replace('/\bon[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/is', '', $s) ?? $s;
+    $s = preg_replace('/\b(href|src|action)\s*=\s*(["\'])\s*(?:javascript|vbscript|data):.*?\2/is', '$1="#"', $s) ?? $s;
+    return trim($s);
+}
+
 if (($body['acao'] ?? '') === 'publicar_post_blog') {
     if (!$currentUserIsAdmin) {
         echo json_encode(['ok' => false, 'erro' => 'Só o admin publica no blog.']);
         exit;
     }
-    $tituloPost = trim($body['titulo'] ?? '');
-    $resumoPost = trim($body['resumo'] ?? '');
-    $conteudoPost = trim($body['conteudo'] ?? '');
+    $tituloPost = trim((string)($body['titulo'] ?? ''));
+    $resumoPost = trim((string)($body['resumo'] ?? ''));
+    $conteudoRaw = (string)($body['conteudoHtml'] ?? $body['conteudo'] ?? '');
+    $conteudoPost = polaris_blog_sanitizar_html($conteudoRaw);
     if (!$tituloPost || !$conteudoPost) {
         echo json_encode(['ok' => false, 'erro' => 'Preenche pelo menos título e conteúdo.']);
         exit;
@@ -4472,13 +4880,28 @@ if (($body['acao'] ?? '') === 'publicar_post_blog') {
         $slugPost = $slugBasePost . '-' . $sufixoPost;
         $sufixoPost++;
     }
+    $statusPost = (($body['status'] ?? 'publicado') === 'rascunho') ? 'rascunho' : 'publicado';
+    $capaPost = trim((string)($body['imagemCapa'] ?? ''));
+    if ($capaPost !== '' && !preg_match('#^(https://|/)#i', $capaPost)) $capaPost = '';
     $todosPosts[] = [
+        'id' => 'post_' . bin2hex(random_bytes(6)),
         'slug' => $slugPost,
         'titulo' => $tituloPost,
+        'subtitulo' => trim((string)($body['subtitulo'] ?? '')),
+        'categoria' => trim((string)($body['categoria'] ?? 'Tecnologia & IA')),
+        'tempoLeituraMin' => max(1, (int)($body['tempoLeituraMin'] ?? 5)),
+        'imagemCapa' => $capaPost !== '' ? $capaPost : '/mascote/urso-real-principal-v1.png',
+        'tags' => array_values(array_filter(array_map('strval', is_array($body['tags'] ?? null) ? $body['tags'] : []))),
+        'destaque' => !empty($body['destaque']),
+        'status' => $statusPost,
         'resumo' => $resumoPost,
-        'conteudo' => $conteudoPost,
+        'conteudo' => strip_tags($conteudoPost),
+        'conteudoHtml' => $conteudoPost,
+        'autor' => ['nome' => $currentUser['nome'] ?? $currentUserSlug, 'cargo' => 'Equipe Editorial'],
         'ts' => time(),
-        'publicado' => true,
+        'publicadoEm' => gmdate('c'),
+        'publicado' => $statusPost === 'publicado',
+        'comentarios' => [],
     ];
     polaris_salvar_blog_posts($todosPosts);
     echo json_encode(['ok' => true, 'slug' => $slugPost]);
@@ -4488,12 +4911,34 @@ if (($body['acao'] ?? '') === 'publicar_post_blog') {
 if (($body['acao'] ?? '') === 'editar_post_blog') {
     if (!$currentUserIsAdmin) { echo json_encode(['ok' => false]); exit; }
     $todosPosts = polaris_ler_blog_posts();
+    $alvoSlug = trim((string)($body['slug'] ?? ''));
+    $alvoId = trim((string)($body['id'] ?? ''));
     foreach ($todosPosts as &$p) {
-        if ($p['slug'] === ($body['slug'] ?? '')) {
-            if (isset($body['titulo'])) $p['titulo'] = trim($body['titulo']);
-            if (isset($body['resumo'])) $p['resumo'] = trim($body['resumo']);
-            if (isset($body['conteudo'])) $p['conteudo'] = trim($body['conteudo']);
-            if (isset($body['publicado'])) $p['publicado'] = (bool)$body['publicado'];
+        if (($alvoSlug !== '' && ($p['slug'] ?? '') === $alvoSlug) || ($alvoId !== '' && ($p['id'] ?? '') === $alvoId)) {
+            if (isset($body['titulo'])) $p['titulo'] = trim((string)$body['titulo']);
+            if (isset($body['subtitulo'])) $p['subtitulo'] = trim((string)$body['subtitulo']);
+            if (isset($body['categoria'])) $p['categoria'] = trim((string)$body['categoria']);
+            if (isset($body['tempoLeituraMin'])) $p['tempoLeituraMin'] = max(1, (int)$body['tempoLeituraMin']);
+            if (isset($body['imagemCapa'])) {
+                $c = trim((string)$body['imagemCapa']);
+                if ($c === '' || preg_match('#^(https://|/)#i', $c)) $p['imagemCapa'] = $c ?: '/mascote/urso-real-principal-v1.png';
+            }
+            if (isset($body['tags']) && is_array($body['tags'])) $p['tags'] = array_values(array_filter(array_map('strval', $body['tags'])));
+            if (isset($body['destaque'])) $p['destaque'] = (bool)$body['destaque'];
+            if (isset($body['resumo'])) $p['resumo'] = trim((string)$body['resumo']);
+            if (isset($body['conteudoHtml']) || isset($body['conteudo'])) {
+                $htmlLimpo = polaris_blog_sanitizar_html((string)($body['conteudoHtml'] ?? $body['conteudo'] ?? ''));
+                $p['conteudoHtml'] = $htmlLimpo;
+                $p['conteudo'] = strip_tags($htmlLimpo);
+            }
+            if (isset($body['status'])) {
+                $st = ((string)$body['status'] === 'rascunho') ? 'rascunho' : 'publicado';
+                $p['status'] = $st;
+                $p['publicado'] = ($st === 'publicado');
+            } elseif (isset($body['publicado'])) {
+                $p['publicado'] = (bool)$body['publicado'];
+                $p['status'] = $p['publicado'] ? 'publicado' : 'rascunho';
+            }
             break;
         }
     }
@@ -4506,7 +4951,13 @@ if (($body['acao'] ?? '') === 'editar_post_blog') {
 if (($body['acao'] ?? '') === 'excluir_post_blog') {
     if (!$currentUserIsAdmin) { echo json_encode(['ok' => false]); exit; }
     $todosPosts = polaris_ler_blog_posts();
-    $todosPosts = array_values(array_filter($todosPosts, fn($p) => $p['slug'] !== ($body['slug'] ?? '')));
+    $alvoSlug = trim((string)($body['slug'] ?? ''));
+    $alvoId = trim((string)($body['id'] ?? ''));
+    $todosPosts = array_values(array_filter($todosPosts, function ($p) use ($alvoSlug, $alvoId) {
+        if ($alvoSlug !== '' && ($p['slug'] ?? '') === $alvoSlug) return false;
+        if ($alvoId !== '' && ($p['id'] ?? '') === $alvoId) return false;
+        return true;
+    }));
     polaris_salvar_blog_posts($todosPosts);
     echo json_encode(['ok' => true]);
     exit;
@@ -5239,6 +5690,8 @@ function polaris_sandbox_conector($tipo, $params, $credenciais) {
 // e público. Primeiro candidato é exatamente o caminho de sempre, então
 // a raiz nunca muda de comportamento.
 $geCliCandidatos = [
+    __DIR__ . '/governed-executor/php/cli/execute_action.php',
+    __DIR__ . '/../governed-executor/php/cli/execute_action.php',
     __DIR__ . '/../../governed-executor/php/cli/execute_action.php',
     __DIR__ . '/../../../governed-executor/php/cli/execute_action.php',
 ];
@@ -5248,7 +5701,47 @@ foreach ($geCliCandidatos as $geCliCandidato) {
 }
 // Sem nenhum candidato, mantém o caminho de sempre — polaris_ge_execute()
 // já trata a ausência com fail closed e mensagem clara.
-if (!defined('GE_CLI_PATH')) define('GE_CLI_PATH', $geCliEncontrado ?? $geCliCandidatos[0]);
+if (!defined('GE_CLI_PATH')) define('GE_CLI_PATH', $geCliEncontrado ?? $geCliCandidatos[2]);
+
+function polaris_ge_ambiente() {
+    $envProc = getenv();
+    return array_merge(is_array($envProc) ? $envProc : [], $_ENV, $_SERVER);
+}
+
+function polaris_ge_executar_processo($cliScript, $payloadJson, $timeoutSec = 20) {
+    $descritores = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+    $processo = @proc_open(['php', $cliScript], $descritores, $pipes, null, polaris_ge_ambiente());
+    if (!is_resource($processo)) {
+        return ['iniciou' => false, 'stdout' => '', 'stderr' => 'proc_open indisponível', 'timeout' => false];
+    }
+    fwrite($pipes[0], $payloadJson);
+    fclose($pipes[0]);
+    stream_set_blocking($pipes[1], false);
+    stream_set_blocking($pipes[2], false);
+    $stdout = '';
+    $stderr = '';
+    $inicio = microtime(true);
+    $timedOut = false;
+    while (true) {
+        $status = proc_get_status($processo);
+        $stdout .= (string)stream_get_contents($pipes[1]);
+        $stderr .= (string)stream_get_contents($pipes[2]);
+        if (!$status['running']) break;
+        if ((microtime(true) - $inicio) > $timeoutSec) {
+            $timedOut = true;
+            @proc_terminate($processo, 9);
+            usleep(100000);
+            break;
+        }
+        usleep(30000);
+    }
+    $stdout .= (string)stream_get_contents($pipes[1]);
+    $stderr .= (string)stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($processo);
+    return ['iniciou' => true, 'stdout' => $stdout, 'stderr' => $stderr, 'timeout' => $timedOut];
+}
 
 function polaris_ge_execute($currentUserSlug, $tokenGE, $connector, $acao, $params) {
     if (!file_exists(GE_CLI_PATH)) {
@@ -5257,18 +5750,6 @@ function polaris_ge_execute($currentUserSlug, $tokenGE, $connector, $acao, $para
     }
 
     $sessionId = bin2hex(random_bytes(16));
-    $descritores = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-    $ambiente = array_merge($_SERVER, []);
-
-    // Token, conector, ação e params NÃO vão no array de comando do proc_open —
-    // isso viraria $argv do processo filho, visível via `ps aux` pra qualquer
-    // outro usuário do mesmo servidor compartilhado enquanto o processo roda.
-    // Tudo sensível segue só pelo stdin (mesma técnica de polaris_sandbox_conector()).
-    // Confirmado contra o execute_action.php real do Governed Executor: ele já
-    // lê STDIN como modo padrão (o modo $argv lá é legado, só pra teste manual
-    // no terminal). A chave da ação vai como 'action' porque é esse o nome que
-    // o isset() de validação dele exige — mandar 'acao' fazia o executor
-    // recusar o payload inteiro e sair com erro antes de qualquer checagem.
     $payloadGe = json_encode([
         'token' => $tokenGE,
         'connector' => $connector,
@@ -5277,30 +5758,19 @@ function polaris_ge_execute($currentUserSlug, $tokenGE, $connector, $acao, $para
         'session_id' => $sessionId,
     ]);
 
-    $processo = @proc_open(
-        ['php', GE_CLI_PATH],
-        $descritores,
-        $pipes,
-        null,
-        $ambiente
-    );
-
-    if (!is_resource($processo)) {
+    $exec = polaris_ge_executar_processo(GE_CLI_PATH, $payloadGe, 20);
+    if (!$exec['iniciou']) {
         polaris_registrar_auditoria($currentUserSlug, 'ge_bridge_indisponivel', "{$connector}:{$acao}");
         return ['ok' => false, 'erro' => 'Não consegui acionar o Governed Executor (proc_open indisponível).'];
     }
+    if ($exec['timeout']) {
+        polaris_registrar_auditoria($currentUserSlug, 'ge_bridge_timeout', "{$connector}:{$acao}");
+        return ['ok' => false, 'erro' => 'Governed Executor excedeu o tempo limite de execução (20s).'];
+    }
 
-    fwrite($pipes[0], $payloadGe);
-    fclose($pipes[0]);
-    $saida = stream_get_contents($pipes[1]);
-    $erro = stream_get_contents($pipes[2]);
-    fclose($pipes[1]);
-    fclose($pipes[2]);
-    proc_close($processo);
-
-    $decodificado = json_decode($saida, true);
+    $decodificado = json_decode($exec['stdout'], true);
     if ($decodificado === null) {
-        polaris_registrar_auditoria($currentUserSlug, 'ge_bridge_erro', "{$connector}:{$acao} :: {$erro}");
+        polaris_registrar_auditoria($currentUserSlug, 'ge_bridge_erro', "{$connector}:{$acao} :: {$exec['stderr']}");
         return ['ok' => false, 'erro' => 'Resposta inválida do Governed Executor.'];
     }
 
@@ -5349,18 +5819,14 @@ function polaris_ge_admin($entrada) {
         polaris_log_error('Governed Executor (admin) não encontrado em ' . $cli);
         return ['ok' => false, 'erro' => 'Kernel de governança indisponível neste servidor.'];
     }
-    $processo = @proc_open(['php', $cli], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, array_merge($_SERVER, []));
-    if (!is_resource($processo)) {
+    $exec = polaris_ge_executar_processo($cli, json_encode($entrada), 20);
+    if (!$exec['iniciou']) {
         return ['ok' => false, 'erro' => 'Não consegui acionar o Governed Executor (proc_open indisponível).'];
     }
-    fwrite($pipes[0], json_encode($entrada));
-    fclose($pipes[0]);
-    $saida = stream_get_contents($pipes[1]);
-    stream_get_contents($pipes[2]);
-    fclose($pipes[1]);
-    fclose($pipes[2]);
-    proc_close($processo);
-    $dados = json_decode($saida, true);
+    if ($exec['timeout']) {
+        return ['ok' => false, 'erro' => 'Governed Executor excedeu o tempo limite (20s).'];
+    }
+    $dados = json_decode($exec['stdout'], true);
     if (!is_array($dados)) {
         return ['ok' => false, 'erro' => 'Resposta inválida do Governed Executor.'];
     }
@@ -5520,17 +5986,39 @@ if (($body['acao'] ?? '') === 'ver_steam_perfil') {
         echo json_encode(['ok' => false, 'erro' => 'Conecta a Steam primeiro em "+" → Conectores.']);
         exit;
     }
-    $urlPerfil = 'https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=' . urlencode($credSteam['api_key']) . '&steamids=' . urlencode($credSteam['steam_id']);
-    $urlJogos = 'https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key=' . urlencode($credSteam['api_key']) . '&steamid=' . urlencode($credSteam['steam_id']) . '&include_appinfo=true&include_played_free_games=true';
-    $perfilResp = json_decode(@file_get_contents($urlPerfil), true);
-    $jogosResp = json_decode(@file_get_contents($urlJogos), true);
-    $jogos = $jogosResp['response']['games'] ?? [];
+    $fetchSteamJson = static function ($url) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 8,
+            CURLOPT_FOLLOWLOCATION => false,
+        ]);
+        $raw = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+        if ($raw === false || $code < 200 || $code >= 300) {
+            return [false, $err !== '' ? $err : "HTTP {$code}"];
+        }
+        $dec = json_decode($raw, true);
+        return is_array($dec) ? [true, $dec] : [false, 'resposta inválida'];
+    };
+    $urlPerfil = 'https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=' . rawurlencode((string)$credSteam['api_key']) . '&steamids=' . rawurlencode((string)$credSteam['steam_id']);
+    $urlJogos = 'https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key=' . rawurlencode((string)$credSteam['api_key']) . '&steamid=' . rawurlencode((string)$credSteam['steam_id']) . '&include_appinfo=true&include_played_free_games=true';
+    [$okP, $perfilResp] = $fetchSteamJson($urlPerfil);
+    [$okJ, $jogosResp] = $fetchSteamJson($urlJogos);
+    if (!$okP && !$okJ) {
+        echo json_encode(['ok' => false, 'erro' => 'Falha ao consultar a Steam API agora.']);
+        exit;
+    }
+    $jogos = ($okJ && is_array($jogosResp['response']['games'] ?? null)) ? $jogosResp['response']['games'] : [];
     usort($jogos, fn($a, $b) => ($b['playtime_forever'] ?? 0) - ($a['playtime_forever'] ?? 0));
     echo json_encode([
         'ok' => true,
-        'perfil' => $perfilResp['response']['players'][0] ?? null,
+        'perfil' => ($okP && is_array($perfilResp['response']['players'] ?? null)) ? ($perfilResp['response']['players'][0] ?? null) : null,
         'total_jogos' => count($jogos),
-        'top_jogos' => array_slice(array_map(fn($j) => ['nome' => $j['name'], 'horas' => round(($j['playtime_forever'] ?? 0) / 60, 1)], $jogos), 0, 10),
+        'top_jogos' => array_slice(array_map(fn($j) => ['nome' => $j['name'] ?? '', 'horas' => round(($j['playtime_forever'] ?? 0) / 60, 1)], $jogos), 0, 10),
     ]);
     exit;
 }
@@ -6743,23 +7231,19 @@ if (($body['acao'] ?? '') === 'mart_catalogo') {
         ];
     }
     $saldoMart = (float) polaris_saldo_extra_de($currentUserSlug);
+    $planoClubMart = function_exists('polaris_plano_no_momento') ? polaris_plano_no_momento($currentUserSlug) : 'free';
+    $clubMart = function_exists('polaris_club_beneficios_de')
+        ? polaris_club_beneficios_de($planoClubMart)
+        : ['plano' => $planoClubMart, 'frete_gratis_acima_usd' => null, 'cashback_multiplicador' => 1.0, 'rotulo' => '', 'origem' => 'padrao'];
     echo json_encode([
         'ok' => true, 'itens' => $itens,
         'saldo_usd' => round($saldoMart, 4),
         'saldo_brl' => round($saldoMart * COTACAO_USD_BRL, 2),
+        'club' => $clubMart,
     ]);
     exit;
 }
 
-// --- POLARIS MART: pagar com saldo Polaris Bank.
-//
-// POR QUE ESTA AÇÃO MOVE DINHEIRO E MESMO ASSIM É SEGURA
-// Ela debita de verdade, então entra na categoria 'money' da classificação
-// de risco — nunca pode ser disparada sem confirmação explícita, e isso é do
-// lado da tela. Aqui o que garante o limite é outra coisa: o teto é o
-// próprio saldo. Uma ordem mal interpretada não consegue gastar mais do que
-// a pessoa tem, e não consegue tocar na conta de mais ninguém — o slug vem
-// do autenticador, não do pedido.
 if (($body['acao'] ?? '') === 'mart_comprar') {
     $produtoId = trim((string) ($body['produto_id'] ?? ''));
     if ($produtoId === '') {
@@ -6767,25 +7251,41 @@ if (($body['acao'] ?? '') === 'mart_comprar') {
         exit;
     }
     $qtd = max(1, min(50, (int) ($body['quantidade'] ?? 1)));
-    $r = polaris_mart_comprar_com_saldo($currentUserSlug, $produtoId, $qtd);
-    if (!empty($r['ok'])) {
+    $idempotencyKey = substr(trim((string) ($body['idempotency_key'] ?? '')), 0, 128);
+    $r = polaris_mart_comprar_com_saldo($currentUserSlug, $produtoId, $qtd, $idempotencyKey);
+    if (!empty($r['ok']) && empty($r['idempotente'])) {
         polaris_registrar_auditoria(
             $currentUserSlug, 'mart_compra',
             "Pedido {$r['pedido_id']}: {$r['produto']} x{$r['quantidade']} por US$ " .
             number_format($r['total_usd'], 2, ',', '.') . '. Pago com saldo Polaris Bank.',
             'sessao'
         );
+        if (!empty($r['cashback_pontos'])) {
+            polaris_registrar_auditoria(
+                $currentUserSlug, 'mart_cashback',
+                "Pedido {$r['pedido_id']}: +{$r['cashback_pontos']} pontos (Club " . ($r['club']['plano'] ?? 'free') . ').',
+                'sistema'
+            );
+        }
     }
     echo json_encode($r);
     exit;
 }
 
 // --- POLARIS MART: cadastrar ou mexer num produto. Só admin.
-if ($currentUserIsAdmin && ($body['acao'] ?? '') === 'mart_salvar_produto') {
+if (($body['acao'] ?? '') === 'mart_salvar_produto') {
+    if (!$currentUserIsAdmin) {
+        echo json_encode(['ok' => false, 'erro' => 'Só o admin cadastra ou edita produtos do Mart.']);
+        exit;
+    }
     $id = trim((string) ($body['produto_id'] ?? ''));
     $nome = trim((string) ($body['nome'] ?? ''));
     if ($id === '' || $nome === '') {
         echo json_encode(['ok' => false, 'erro' => 'Produto precisa de id e nome.']);
+        exit;
+    }
+    if (!preg_match('/^[a-zA-Z0-9_-]{1,64}$/', $id)) {
+        echo json_encode(['ok' => false, 'erro' => 'ID de produto inválido (use apenas letras, números, hífen ou sublinhado).']);
         exit;
     }
     $preco = round((float) ($body['preco_dolar'] ?? 0), 4);
@@ -7334,18 +7834,41 @@ if (($body['acao'] ?? '') === 'live_location_verificar_acesso') {
 // externas de JWT — é só HMAC-SHA256 puro, suficiente pro que isso
 // protege (impedir que alguém entre numa sala de chamada que não é a
 // dela). ---
-function polaris_gerar_token_chamada($slugOrigem, $nomeOrigem, $slugDestino, $sala) {
+function polaris_gerar_token_chamada($slugOrigem, $nomeOrigem, $slugDestino, $sala, $nomeDestino = null) {
     if (!defined('POLARIS_CHAMADAS_HMAC_SECRET')) return null;
     $payload = [
+        'jti' => bin2hex(random_bytes(12)),
         'origem' => $slugOrigem,
         'nome_origem' => $nomeOrigem,
         'destino' => $slugDestino,
+        'nome_destino' => $nomeDestino ?: $slugDestino,
         'sala' => $sala,
         'exp' => time() + 300,
     ];
     $payloadB64 = base64_encode(json_encode($payload));
     $assinatura = hash_hmac('sha256', $payloadB64, POLARIS_CHAMADAS_HMAC_SECRET);
     return $payloadB64 . '.' . $assinatura;
+}
+
+function polaris_chamada_bloqueios_de($slug) {
+    if ($slug === '' || !defined('DB_NAME') || DB_NAME === '' || DB_NAME === 'nunca_conectado_nos_testes') return [];
+    try {
+        $pdo = polaris_db();
+        if (!$pdo) return [];
+        $st = $pdo->prepare(
+            "SELECT CASE WHEN bloqueador_slug = :s THEN bloqueado_slug ELSE bloqueador_slug END AS outro
+             FROM bloqueios WHERE bloqueador_slug = :s OR bloqueado_slug = :s"
+        );
+        $st->execute(['s' => $slug]);
+        return array_values(array_unique(array_filter(array_map('strval', $st->fetchAll(PDO::FETCH_COLUMN) ?: []))));
+    } catch (\Throwable $e) {
+        return [];
+    }
+}
+
+function polaris_chamada_existe_bloqueio($slugA, $slugB) {
+    if ($slugA === '' || $slugB === '') return false;
+    return in_array($slugB, polaris_chamada_bloqueios_de($slugA), true);
 }
 
 // ============================================================
@@ -7369,7 +7892,7 @@ if (!defined('POLARIS_AREA_CHAMADAS')) define('POLARIS_AREA_CHAMADAS', 'chamadas
 // menu (e com qual URL) — mesmo padrão de jogos_disponiveis /
 // live_location_disponivel. ---
 if (($body['acao'] ?? '') === 'chamadas_disponivel') {
-    $liberado = polaris_usuario_tem_area($currentUser, POLARIS_AREA_CHAMADAS);
+    $liberado = !$currentUserIsCrianca && polaris_usuario_tem_area($currentUser, POLARIS_AREA_CHAMADAS);
     echo json_encode([
         'liberado' => $liberado,
         'url' => $liberado && defined('POLARIS_CHAMADAS_URL') ? POLARIS_CHAMADAS_URL : null,
@@ -7384,12 +7907,17 @@ if (($body['acao'] ?? '') === 'chamadas_disponivel') {
 // a pessoa, sem ela digitar de novo. Mesmo contrato de
 // jogo_verificar_acesso / live_location_verificar_acesso. ---
 if (($body['acao'] ?? '') === 'chamada_verificar_acesso') {
-    if (!polaris_usuario_tem_area($currentUser, POLARIS_AREA_CHAMADAS)) {
+    if ($currentUserIsCrianca || !polaris_usuario_tem_area($currentUser, POLARIS_AREA_CHAMADAS)) {
         polaris_registrar_auditoria($currentUserSlug, 'chamada_acesso_negado', '');
         echo json_encode(['ok' => false, 'erro' => 'Você não tem permissão para usar Chamadas.']);
         exit;
     }
-    echo json_encode(['ok' => true, 'nome' => $currentUser['nome'] ?? $currentUserSlug, 'slug' => $currentUserSlug]);
+    echo json_encode([
+        'ok' => true,
+        'nome' => $currentUser['nome'] ?? $currentUserSlug,
+        'slug' => $currentUserSlug,
+        'bloqueados' => polaris_chamada_bloqueios_de($currentUserSlug),
+    ]);
     exit;
 }
 
@@ -7408,7 +7936,7 @@ if (($body['acao'] ?? '') === 'chamada_verificar_acesso') {
 if (($body['acao'] ?? '') === 'chamada_token_agora') {
     // O MESMO portão de chamada_verificar_acesso. Duas portas pra mesma
     // área com regras diferentes é como uma delas fica aberta.
-    if (!polaris_usuario_tem_area($currentUser, POLARIS_AREA_CHAMADAS)) {
+    if ($currentUserIsCrianca || !polaris_usuario_tem_area($currentUser, POLARIS_AREA_CHAMADAS)) {
         polaris_registrar_auditoria($currentUserSlug, 'chamada_acesso_negado', 'token_agora');
         echo json_encode(['ok' => false, 'erro' => 'Você não tem permissão para usar Chamadas.']);
         exit;
@@ -7437,6 +7965,14 @@ if (($body['acao'] ?? '') === 'chamada_token_agora') {
     $infoOutro = null;
     foreach (polaris_todos_usuarios() as $umUsuario) {
         if (($umUsuario['slug'] ?? '') === $comQuem) { $infoOutro = $umUsuario; break; }
+    }
+    if ($infoOutro && !empty($infoOutro['crianca'])) {
+        echo json_encode(['ok' => false, 'erro' => 'Chamadas não disponíveis para este destinatário.']);
+        exit;
+    }
+    if (polaris_chamada_existe_bloqueio($currentUserSlug, $comQuem)) {
+        echo json_encode(['ok' => false, 'erro' => 'Chamada bloqueada entre estes usuários.']);
+        exit;
     }
     // Admin aparece pra todo mundo no diretório de chamadas, então ele
     // também pode ser chamado mesmo sem a área marcada — a regra aqui é
@@ -7519,15 +8055,13 @@ if (($body['acao'] ?? '') === 'chamada_token_agora') {
 // devolvida em formato enxuto — sem expor o timestamp bruto de
 // atividade de ninguém pra quem não é admin. ---
 if (($body['acao'] ?? '') === 'chamada_listar_pessoas') {
-    if (!polaris_usuario_tem_area($currentUser, POLARIS_AREA_CHAMADAS)) {
+    if ($currentUserIsCrianca || !polaris_usuario_tem_area($currentUser, POLARIS_AREA_CHAMADAS)) {
         echo json_encode(['pessoas' => []]);
         exit;
     }
+    $bloqueiosChamada = polaris_chamada_bloqueios_de($currentUserSlug);
     $todasAtividadesChamada = polaris_json_ler(ULTIMA_ATIVIDADE_FILE);
     $limiteOnlineChamada = time() - 300; // 5 minutos — mesmo limite de ver_quem_esta_online
-    // Lidos UMA vez, fora do laço: perfis (pra foto) e a função de host
-    // público (pra URL absoluta). Dentro do laço seriam N leituras de
-    // arquivo e N require por lista.
     $perfisChamada = polaris_ler_perfis_publicos();
     if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
     require_once __DIR__ . '/conectores.php';
@@ -7536,77 +8070,49 @@ if (($body['acao'] ?? '') === 'chamada_listar_pessoas') {
     foreach (polaris_todos_usuarios() as $infoPessoaChamada) {
         $slugAlvo = $infoPessoaChamada['slug'] ?? '';
         if ($slugAlvo === '' || $slugAlvo === $currentUserSlug) continue; // ninguém se liga pra si mesmo
+        if (!empty($infoPessoaChamada['crianca'])) continue;
+        if (in_array($slugAlvo, $bloqueiosChamada, true)) continue;
         $ehAdminAlvo = !empty($infoPessoaChamada['admin']);
-        // Sem admin no meio: só entra quem também tem a área 'chamadas'
-        // liberada (evita listar gente que não tem o recurso e receberia
-        // uma chamada que nunca vai conseguir atender).
         if (!$ehAdminAlvo && !polaris_usuario_tem_area($infoPessoaChamada, POLARIS_AREA_CHAMADAS)) continue;
         $ultimaVezChamada = $todasAtividadesChamada[$slugAlvo] ?? null;
-        // FOTO DE VERDADE, não a inicial num quadrado.
-        //
-        // O avatar já existia no produto desde antes (a pessoa envia em
-        // Meu Perfil, o arquivo vai pra /avatares/), e duas outras ações
-        // já devolviam 'avatar_url'. Só esta não devolvia — por isso a
-        // tela de Chamadas mostrava S, D, L, B em vez de rosto.
-        //
-        // URL ABSOLUTA, e do host público: quem consome isto é o serviço
-        // Node de Chamadas, que roda em OUTRO domínio (porta 2705). Um
-        // caminho relativo quebraria só lá, e polaris_mp_host_publico()
-        // é a mesma função que já resolve isso no MercadoPago — usar
-        // HTTP_HOST aqui repetiria o bug que ela existe pra impedir.
         $arquivoAvatarChamada = $perfisChamada[$slugAlvo]['avatar'] ?? '';
         $pessoasChamada[] = [
             'slug' => $slugAlvo,
             'nome' => $infoPessoaChamada['nome'] ?? $slugAlvo,
             'admin' => $ehAdminAlvo,
             'online' => $ultimaVezChamada !== null && $ultimaVezChamada > $limiteOnlineChamada,
-            // null (não string vazia) quando a pessoa nunca enviou foto:
-            // a tela testa presença e cai na inicial, sem quadrado vazio.
             'avatar_url' => $arquivoAvatarChamada !== ''
                 ? 'https://' . $hostAvatarChamada . '/avatares/' . $arquivoAvatarChamada
                 : null,
         ];
     }
-    // Admin(s) e quem está online primeiro — é quem tem chance real de
-    // atender agora.
     usort($pessoasChamada, fn($a, $b) => ($b['admin'] <=> $a['admin']) ?: ($b['online'] <=> $a['online']) ?: strcasecmp($a['nome'], $b['nome']));
     echo json_encode(['pessoas' => $pessoasChamada]);
     exit;
 }
 
-// --- Toque de chamada via WhatsApp (fallback pra quando o destino não
-// está com o app aberto pra receber o evento em tempo real do Node) —
-// usa o canal OpenWA do próprio Stars Polaris (porta 2785, mesma
-// integração de api/openwa.php). O endpoint /api/chamadas/iniciar do
-// Node (porta 2705) foi removido deste fluxo: ele só existia pra
-// acionar um "whatsappClient" que nunca chegou a ser conectado em
-// lugar nenhum do serviço (setWhatsappClient nunca era chamado), então
-// nunca enviou nada de verdade — o toque simplesmente falhava calado.
-// A chamada em tempo real (Node↔Node, WebSocket) continua igual,
-// intocada, porque não depende deste endpoint nem deste toque. ---
 if (($body['acao'] ?? '') === 'chamada_tocar') {
-    if (!polaris_usuario_tem_area($currentUser, POLARIS_AREA_CHAMADAS)) {
+    if ($currentUserIsCrianca || !polaris_usuario_tem_area($currentUser, POLARIS_AREA_CHAMADAS)) {
         echo json_encode(['ok' => false, 'erro' => 'Você não tem permissão para usar Chamadas.']);
         exit;
     }
     $slugDestinoToque = trim((string)($body['destino_slug'] ?? ''));
-    if ($slugDestinoToque === '') {
-        echo json_encode(['ok' => false, 'erro' => 'destino_slug ausente.']);
+    if ($slugDestinoToque === '' || $slugDestinoToque === $currentUserSlug) {
+        echo json_encode(['ok' => false, 'erro' => 'destino_slug inválido.']);
         exit;
     }
     $destinoEncontrado = null;
     foreach (polaris_todos_usuarios() as $u) {
         if (($u['slug'] ?? '') === $slugDestinoToque) { $destinoEncontrado = $u; break; }
     }
-    if (!$destinoEncontrado) {
-        echo json_encode(['ok' => false, 'erro' => 'Destino não encontrado.']);
+    if (!$destinoEncontrado || !empty($destinoEncontrado['crianca'])) {
+        echo json_encode(['ok' => false, 'erro' => 'Destino não encontrado ou indisponível para chamadas.']);
         exit;
     }
-    // Telefone do destino: reaproveita a MESMA agenda pessoal (Meus
-    // Contatos) de quem está ligando, se o destino estiver salva lá —
-    // não existe (ainda) telefone vinculado à conta em si. Sem contato
-    // salvo, o toque por WhatsApp simplesmente não dispara (retorna
-    // ok=true sem enviar) — a chamada em tempo real não depende disso.
+    if (polaris_chamada_existe_bloqueio($currentUserSlug, $slugDestinoToque)) {
+        echo json_encode(['ok' => false, 'erro' => 'Chamada bloqueada entre estes usuários.']);
+        exit;
+    }
     $telefoneDestinoToque = null;
     $todosContatosToque = polaris_ler_contatos_pessoais();
     foreach (($todosContatosToque[$currentUserSlug] ?? []) as $c) {
@@ -7615,19 +8121,29 @@ if (($body['acao'] ?? '') === 'chamada_tocar') {
             break;
         }
     }
-    // A sala é criada ANTES do token para que o HMAC fique vinculado à sala.
-    // Assim, um token válido não pode ser reaproveitado para entrar em outra sala.
     $chSala = 'polaris_' . $currentUserSlug . '_' . $slugDestinoToque . '_' . bin2hex(random_bytes(6));
-    $chamadaTokenAssinado = polaris_gerar_token_chamada($currentUserSlug, $currentUser['nome'] ?? $currentUserSlug, $slugDestinoToque, $chSala);
+    $chamadaTokenAssinado = polaris_gerar_token_chamada(
+        $currentUserSlug,
+        $currentUser['nome'] ?? $currentUserSlug,
+        $slugDestinoToque,
+        $chSala,
+        $destinoEncontrado['nome'] ?? $slugDestinoToque
+    );
 
     $toqueEnviado = false;
     if ($telefoneDestinoToque) {
         require_once __DIR__ . '/openwa.php';
         $nomeOrigemToque = $currentUser['nome'] ?? $currentUserSlug;
-        $mensagemToque = "📞 {$nomeOrigemToque} está te chamando agora no Stars Polaris! Abra o app pra atender.";
-        // 5 s, não os 10 do teste do admin: a tela de chamada espera esta
-        // resposta pra começar a tocar. Com o OpenWA travado, a chamada
-        // inteira ficava 10 s parada por causa de um aviso que é só extra.
+        if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUNCOES', true);
+        require_once __DIR__ . '/conectores.php';
+        $baseChamadas = (defined('POLARIS_CHAMADAS_URL') && trim((string)POLARIS_CHAMADAS_URL) !== '')
+            ? rtrim((string)POLARIS_CHAMADAS_URL, '/')
+            : ('https://' . polaris_mp_host_publico() . '/chamadas');
+        $sepToque = strpos($baseChamadas, '?') !== false ? '&' : '?';
+        $linkToque = $chamadaTokenAssinado
+            ? ($baseChamadas . $sepToque . 'sala=' . rawurlencode($chSala) . '&t=' . rawurlencode($chamadaTokenAssinado))
+            : $baseChamadas;
+        $mensagemToque = "📞 {$nomeOrigemToque} está te chamando agora no Stars Polaris!\nAtenda direto no link: {$linkToque}";
         $resultadoToque = polaris_openwa_enviar_mensagem($telefoneDestinoToque, $mensagemToque, 5);
         $toqueEnviado = $resultadoToque['ok'] ?? false;
     }
@@ -7667,14 +8183,30 @@ if (($body['acao'] ?? '') === 'gerar_voz') {
         $texto = mb_substr($texto, 0, 800) . '...';
     }
 
-    // Placeholder — trocar pelos voice_id reais da conta ElevenLabs
-    // (app.elevenlabs.io → Voices → cada voz → copiar o Voice ID).
+    // Os Voice IDs reais devem vir da configuração externa (config.php / env);
+    // na ausência, degradamos de forma limpa com HTTP 503 pro TTS nativo do navegador.
+    $obterVoiceIdConfig = static function (string $chave): string {
+        $bruto = defined($chave) ? constant($chave) : (getenv($chave) ?: ($_ENV[$chave] ?? ''));
+        $valor = trim((string)$bruto);
+        if ($valor === '' || strpos($valor, 'COLE_') === 0) {
+            return '';
+        }
+        return preg_match('/^[a-zA-Z0-9_-]{5,80}$/', $valor) === 1 ? $valor : '';
+    };
     $VOZES_ELEVENLABS_MAPA = [
-        'lairjose' => 'COLE_O_VOICE_ID_LAIRJOSE',
-        'yuri'     => 'COLE_O_VOICE_ID_YURI',
-        'adriano'  => 'COLE_O_VOICE_ID_ADRIANO',
+        'lairjose' => $obterVoiceIdConfig('ELEVENLABS_VOICE_ID_LAIRJOSE'),
+        'yuri'     => $obterVoiceIdConfig('ELEVENLABS_VOICE_ID_YURI'),
+        'adriano'  => $obterVoiceIdConfig('ELEVENLABS_VOICE_ID_ADRIANO'),
     ];
-    $voiceIdReal = $VOZES_ELEVENLABS_MAPA[$vozId] ?? $VOZES_ELEVENLABS_MAPA['lairjose'];
+    $voiceIdReal = $VOZES_ELEVENLABS_MAPA[$vozId] ?? '';
+    if ($voiceIdReal === '') {
+        foreach ($VOZES_ELEVENLABS_MAPA as $vozAlternativa) {
+            if ($vozAlternativa !== '') {
+                $voiceIdReal = $vozAlternativa;
+                break;
+            }
+        }
+    }
 
     // Modelo ElevenLabs — configurável por pessoa (campo 'voz_modelo' no
     // cadastro, mesmo padrão do 'limite' pra teto de gasto), padrão de
@@ -7746,7 +8278,8 @@ if (($body['acao'] ?? '') === 'gerar_voz') {
         // fluxo normal abaixo como se não tivesse cache, sem travar.
     }
 
-    if (!defined('ELEVENLABS_API_KEY') || trim(ELEVENLABS_API_KEY) === '' || ELEVENLABS_API_KEY === 'COLE_QUANDO_TIVER' || strpos($voiceIdReal, 'COLE_') === 0) {
+    $elevenKeyTrim = defined('ELEVENLABS_API_KEY') ? trim((string)ELEVENLABS_API_KEY) : '';
+    if ($elevenKeyTrim === '' || strpos($elevenKeyTrim, 'COLE_') === 0 || $voiceIdReal === '') {
         // Sem chave/voice_id configurado ainda — falha limpa, o frontend já
         // sabe cair pra voz nativa do navegador nesse caso (fallback
         // silencioso, sem popup de erro pra pessoa comum).
@@ -7785,14 +8318,14 @@ if (($body['acao'] ?? '') === 'gerar_voz') {
         }
     }
 
-    $ch = curl_init("https://api.elevenlabs.io/v1/text-to-speech/{$voiceIdReal}");
+    $ch = curl_init("https://api.elevenlabs.io/v1/text-to-speech/" . rawurlencode($voiceIdReal));
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_POST => true,
         CURLOPT_TIMEOUT => 20,
         CURLOPT_HTTPHEADER => [
             'Content-Type: application/json',
-            'xi-api-key: ' . trim(ELEVENLABS_API_KEY),
+            'xi-api-key: ' . $elevenKeyTrim,
             'Accept: audio/mpeg',
         ],
         CURLOPT_POSTFIELDS => json_encode([
@@ -8757,7 +9290,7 @@ if (($body['acao'] ?? '') === 'master_listar_certidoes') {
 if ($currentUserIsCrianca && in_array($acaoSolicitada, [
     'post_criar', 'story_criar', 'curtida_alternar', 'comentario_criar', 'feed_listar',
     'amigo_solicitar', 'amigo_aceitar', 'amigo_recusar', 'amigo_cancelar', 'amigo_desfazer', 'amigos_listar', 'amigos_pessoas_disponiveis',
-    'chat_privado_mandar_mensagem', 'chat_privado_historico', 'chats_listar',
+    'chat_privado_mandar_mensagem', 'chat_privado_historico', 'chat_privado_consumir_midia', 'chats_listar',
     'usuario_bloquear', 'usuario_desbloquear', 'usuario_bloqueados_listar', 'denunciar_conteudo',
     'post_apagar', 'comentario_apagar', 'mensagem_apagar',
     'notificacoes_sociais_listar', 'notificacoes_sociais_marcar_lida',
@@ -8843,6 +9376,50 @@ function polaris_rede_social_comprimir_imagem($bytes, $extensao) {
     return ($salvouJpeg && $bytesComprimidos !== false && $bytesComprimidos !== '') ? $bytesComprimidos : $bytes;
 }
 
+function polaris_rede_social_host_publico() {
+    $normalizar = static function ($candidato) {
+        $v = trim((string)$candidato);
+        if ($v === '') return '';
+        if (strpos($v, '://') !== false) {
+            $h = parse_url($v, PHP_URL_HOST);
+            if (!is_string($h) || $h === '') return '';
+            $p = parse_url($v, PHP_URL_PORT);
+            $v = $p ? ($h . ':' . (int)$p) : $h;
+        }
+        $v = trim($v, "/ \t\r\n");
+        return preg_match('/^[a-z0-9.-]+(?::\d{1,5})?$/i', $v) ? $v : '';
+    };
+    if (function_exists('polaris_mp_host_publico')) {
+        $h = $normalizar(polaris_mp_host_publico());
+        if ($h !== '') return $h;
+    }
+    if (defined('POLARIS_HOST_PUBLICO')) {
+        $h = $normalizar(POLARIS_HOST_PUBLICO);
+        if ($h !== '') return $h;
+    }
+    if (defined('ALLOWED_ORIGIN')) {
+        $h = $normalizar(ALLOWED_ORIGIN);
+        if ($h !== '') return $h;
+    }
+    $rawHost = $normalizar($_SERVER['HTTP_HOST'] ?? '');
+    return $rawHost !== '' ? $rawHost : 'starspolaris.com';
+}
+
+function polaris_rede_social_validar_midia_url($url) {
+    $u = trim((string)$url);
+    if ($u === '') return '';
+    if (preg_match('#^/midias-sociais/midia-[a-z0-9._-]+\.(jpg|png|gif|webp|mp4|webm|mov|ogv)$#i', $u)) {
+        return $u;
+    }
+    if (!filter_var($u, FILTER_VALIDATE_URL)) return null;
+    $partes = parse_url($u);
+    if (!is_array($partes) || strtolower((string)($partes['scheme'] ?? '')) !== 'https' || empty($partes['host'])) {
+        return null;
+    }
+    if (preg_match('/[<>"\'\s]/', $u)) return null;
+    return $u;
+}
+
 function polaris_rede_social_salvar_midia($dataUri, $slugAutor) {
     if (!preg_match('/^data:(image|video)\/([a-zA-Z0-9.+-]+);base64,/', (string) $dataUri, $m)) {
         return null;
@@ -8851,19 +9428,53 @@ function polaris_rede_social_salvar_midia($dataUri, $slugAutor) {
         'jpeg' => 'jpg', 'jpg' => 'jpg', 'png' => 'png', 'gif' => 'gif', 'webp' => 'webp',
         'mp4' => 'mp4', 'webm' => 'webm', 'quicktime' => 'mov', 'mov' => 'mov', 'ogg' => 'ogv',
     ];
+    $categoriaDeclarada = strtolower($m[1]);
     $extensao = $extensoesPermitidas[strtolower($m[2])] ?? null;
     if ($extensao === null) return null;
 
     $bytes = base64_decode(substr($dataUri, strpos($dataUri, ',') + 1), true);
     if ($bytes === false || $bytes === '') return null;
     if (strlen($bytes) > TAMANHO_MAX_MIDIA_SOCIAL) return null;
+
+    // Bloqueia assinaturas executáveis ou script/HTML mascarado em data URI
+    $inicioBytes = substr($bytes, 0, 512);
+    if (preg_match('/^\s*(<\?php|<\?=|<html|<script|<!doctype|<svg)/i', $inicioBytes)
+        || substr($bytes, 0, 2) === 'MZ' || substr($bytes, 0, 4) === "\x7fELF") {
+        return null;
+    }
+
+    if (class_exists('finfo')) {
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mimeReal = strtolower((string)$finfo->buffer($bytes));
+        $mimesImagem = [
+            'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp',
+        ];
+        $mimesVideo = [
+            'video/mp4' => 'mp4', 'video/webm' => 'webm', 'video/quicktime' => 'mov',
+            'video/ogg' => 'ogv', 'application/ogg' => 'ogv', 'application/mp4' => 'mp4',
+        ];
+        if ($categoriaDeclarada === 'image') {
+            if (!isset($mimesImagem[$mimeReal]) || @getimagesizefromstring($bytes) === false) {
+                return null;
+            }
+            $extensao = $mimesImagem[$mimeReal];
+        } else {
+            $magicVideoOk = isset($mimesVideo[$mimeReal])
+                || (substr($bytes, 4, 4) === 'ftyp')
+                || (substr($bytes, 0, 4) === "\x1a\x45\xdf\xa3")
+                || (substr($bytes, 0, 4) === 'OggS');
+            if (!$magicVideoOk || preg_match('/^(text\/|image\/|application\/(?:x-httpd-php|x-php|javascript))/', $mimeReal)) {
+                return null;
+            }
+        }
+    } elseif ($categoriaDeclarada === 'image' && @getimagesizefromstring($bytes) === false) {
+        return null;
+    }
+
     $bytes = polaris_rede_social_comprimir_imagem($bytes, $extensao);
 
     if (!is_dir(MIDIAS_SOCIAIS_DIR)) {
         @mkdir(MIDIAS_SOCIAIS_DIR, 0755, true);
-        // Cinto e suspensório: mesmo com a lista branca acima, uma pasta
-        // que recebe bytes de upload direto do cliente nunca deveria
-        // executar nada nela, em hospedagem compartilhada.
         @file_put_contents(
             MIDIAS_SOCIAIS_DIR . '/.htaccess',
             "<IfModule mod_php7.c>\nphp_flag engine off\n</IfModule>\n<FilesMatch \"\\.(php|phtml|php\\d|phar)$\">\n  <IfModule mod_authz_core.c>\n    Require all denied\n  </IfModule>\n  <IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n  </IfModule>\n</FilesMatch>\n"
@@ -8871,7 +9482,8 @@ function polaris_rede_social_salvar_midia($dataUri, $slugAutor) {
     }
     $nomeArquivo = 'midia-' . $slugAutor . '-' . uniqid('', true) . '.' . $extensao;
     if (!@file_put_contents(MIDIAS_SOCIAIS_DIR . '/' . $nomeArquivo, $bytes)) return null;
-    return 'https://' . $_SERVER['HTTP_HOST'] . '/midias-sociais/' . $nomeArquivo;
+    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') ? 'https' : 'https';
+    return $scheme . '://' . polaris_rede_social_host_publico() . '/midias-sociais/' . $nomeArquivo;
 }
 
 // Só pra exibição ("Foto visualizada" x "Vídeo visualizado") — guardado
@@ -8978,7 +9590,11 @@ function polaris_rede_social_nomes() {
 
 if ($acaoSolicitada === 'post_criar') {
     $textoPost = trim((string) ($body['texto'] ?? ''));
-    $midiaPost = trim((string) ($body['midia_url'] ?? ''));
+    $midiaPost = polaris_rede_social_validar_midia_url($body['midia_url'] ?? '');
+    if ($midiaPost === null) {
+        echo json_encode(['ok' => false, 'erro' => 'URL de mídia inválida — use https:// válido.']);
+        exit;
+    }
     if (!empty($body['midia_base64'])) {
         $midiaUploadPost = polaris_rede_social_salvar_midia($body['midia_base64'], $currentUserSlug);
         if ($midiaUploadPost === null) {
@@ -9005,7 +9621,11 @@ if ($acaoSolicitada === 'post_criar') {
 
 if ($acaoSolicitada === 'story_criar') {
     $textoStory = trim((string) ($body['texto'] ?? ''));
-    $midiaStory = trim((string) ($body['midia_url'] ?? ''));
+    $midiaStory = polaris_rede_social_validar_midia_url($body['midia_url'] ?? '');
+    if ($midiaStory === null) {
+        echo json_encode(['ok' => false, 'erro' => 'URL de mídia inválida — use https:// válido.']);
+        exit;
+    }
     if (!empty($body['midia_base64'])) {
         $midiaUploadStory = polaris_rede_social_salvar_midia($body['midia_base64'], $currentUserSlug);
         if ($midiaUploadStory === null) {
@@ -9529,10 +10149,11 @@ if ($acaoSolicitada === 'chat_privado_historico') {
             $saida['midia_visualizacao_unica'] = true;
             $jaConsumidaHist = $m['midia_consumida_em'] !== null;
             if ($ehDestinatario && !$jaConsumidaHist) {
-                // primeira (e única) vez que o destinatário vê — consome agora
+                // Primeira vez que o destinatário lê: entrega a URL para o navegador baixar
+                // e marca midia_consumida_em agora (leituras seguintes já não reemitem a URL).
+                // A exclusão física ocorre na confirmação pós-download (chat_privado_consumir_midia).
                 $saida['midia_url'] = $m['midia_url'];
-                polaris_rede_social_apagar_arquivo_midia($m['midia_url']);
-                $pdoHistChat->prepare('UPDATE mensagens_privadas SET midia_consumida_em = NOW(), midia_url = NULL WHERE id = :id')
+                $pdoHistChat->prepare('UPDATE mensagens_privadas SET midia_consumida_em = NOW() WHERE id = :id AND midia_consumida_em IS NULL')
                     ->execute(['id' => $m['id']]);
                 $saida['midia_visualizada'] = false; // era a primeira vez — o remetente ainda não sabia
             } else {
@@ -9544,7 +10165,48 @@ if ($acaoSolicitada === 'chat_privado_historico') {
         }
         $mensagensHist[] = $saida;
     }
+    // Faxina oportunista de mídias de visualização única consumidas há > 60s cujo cliente não confirmou
+    $stmtExpiradas = $pdoHistChat->prepare(
+        "SELECT id, midia_url FROM mensagens_privadas WHERE chat_id = :chat AND visualizacao_unica = 1 AND midia_url IS NOT NULL AND midia_consumida_em IS NOT NULL AND midia_consumida_em < DATE_SUB(NOW(), INTERVAL 60 SECOND)"
+    );
+    $stmtExpiradas->execute(['chat' => $chatIdHist]);
+    foreach ($stmtExpiradas->fetchAll() as $expMsg) {
+        polaris_rede_social_apagar_arquivo_midia($expMsg['midia_url']);
+        $pdoHistChat->prepare('UPDATE mensagens_privadas SET midia_url = NULL WHERE id = :id')->execute(['id' => $expMsg['id']]);
+    }
     echo json_encode(['ok' => true, 'chat_id' => $chatIdHist, 'mensagens' => $mensagensHist]);
+    exit;
+}
+
+if ($acaoSolicitada === 'chat_privado_consumir_midia') {
+    $idMsgConsumir = (int) ($body['mensagem_id'] ?? 0);
+    if ($idMsgConsumir <= 0) {
+        echo json_encode(['ok' => false, 'erro' => 'Informe a mensagem.']);
+        exit;
+    }
+    $pdoCons = polaris_db();
+    $stmtCons = $pdoCons->prepare(
+        'SELECT id, chat_id, autor_slug, midia_url, visualizacao_unica, apagada FROM mensagens_privadas WHERE id = :id'
+    );
+    $stmtCons->execute(['id' => $idMsgConsumir]);
+    $msgCons = $stmtCons->fetch();
+    if (!$msgCons || (int)$msgCons['visualizacao_unica'] !== 1 || !empty($msgCons['apagada'])) {
+        echo json_encode(['ok' => false, 'erro' => 'Mídia de visualização única não encontrada.']);
+        exit;
+    }
+    if ($msgCons['autor_slug'] === $currentUserSlug) {
+        echo json_encode(['ok' => false, 'erro' => 'Somente o destinatário confirma o consumo.']);
+        exit;
+    }
+    $chatEsperado = polaris_chat_privado_id($currentUserSlug, $msgCons['autor_slug']);
+    if ($msgCons['chat_id'] !== $chatEsperado || !polaris_rede_social_sao_amigos($pdoCons, $currentUserSlug, $msgCons['autor_slug'])) {
+        echo json_encode(['ok' => false, 'erro' => 'Acesso negado.']);
+        exit;
+    }
+    polaris_rede_social_apagar_arquivo_midia($msgCons['midia_url']);
+    $pdoCons->prepare('UPDATE mensagens_privadas SET midia_consumida_em = COALESCE(midia_consumida_em, NOW()), midia_url = NULL WHERE id = :id')
+        ->execute(['id' => $idMsgConsumir]);
+    echo json_encode(['ok' => true]);
     exit;
 }
 
@@ -11950,6 +12612,13 @@ if (strncmp((string) $acaoSolicitada, 'cgd_', 4) === 0 && is_file(__DIR__ . '/gr
     exit;
 }
 
+// ── COMMUNITY & GROWTH NETWORK · Roteador cg_* ────────────────────────────────
+if (strncmp((string) $acaoSolicitada, 'cg_', 3) === 0 && is_file(__DIR__ . '/growth/roteador.php')) {
+    require_once __DIR__ . '/growth/roteador.php';
+    cg_atender((string) $acaoSolicitada, $body ?? []);
+    exit;
+}
+
 if ($acaoSolicitada === 'triagem_listar') {
     $acessoT = polaris_agentes_acesso($currentUserSlug, $currentUserIsMasterAdmin);
     if (!in_array('comunicacao', $acessoT['deps'], true)) { echo json_encode(['ok' => false, 'erro' => AGENTES_SEM_PERMISSAO]); exit; }
@@ -12230,6 +12899,40 @@ if ($acaoSolicitada === 'notificacoes_sociais_marcar_lida') {
     exit;
 }
 
+if (in_array($acaoSolicitada, [
+    'play_verificar_acesso', 'play_catalogo', 'listar_videos', 'obter_stream',
+    'get_stream_url', 'status_transcode', 'play_seeder', 'seeder_executar',
+    'importar_iptv', 'play_importar_m3u', 'play_importar_lista',
+], true)) {
+    if ($currentUserIsCrianca) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'erro' => 'O Polaris Play não está disponível para contas infantis.']);
+        exit;
+    }
+    if (!class_exists('\\Polaris\\Play\\PlayController')) {
+        http_response_code(503);
+        echo json_encode(['ok' => false, 'erro' => 'Controlador Polaris Play indisponível neste servidor.']);
+        exit;
+    }
+    (new \Polaris\Play\PlayController())->handle($acaoSolicitada, is_array($body) ? $body : [], $sentToken, $currentUser);
+    exit;
+}
+
+if (in_array($acaoSolicitada, ['notificar_whatsapp_chamada', 'disparar_template_pos_chamada'], true)) {
+    if ($currentUserIsCrianca) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'erro' => 'Chamadas não disponíveis para contas infantis.']);
+        exit;
+    }
+    if (!class_exists('\\Polaris\\Calls\\CallsController')) {
+        http_response_code(503);
+        echo json_encode(['ok' => false, 'erro' => 'Controlador avançado de chamadas indisponível neste servidor.']);
+        exit;
+    }
+    (new \Polaris\Calls\CallsController())->handle($acaoSolicitada, is_array($body) ? $body : [], $sentToken, $currentUser);
+    exit;
+}
+
 if (!$body || !isset($body['messages']) || !is_array($body['messages'])) {
     http_response_code(400);
     echo json_encode(['error' => 'Corpo da requisição inválido']);
@@ -12241,13 +12944,25 @@ $messages = array_slice($body['messages'], -20);
 
 // Chave de MAC derivada da chave de criptografia, mas distinta dela —
 // nunca usar a mesma chave para cifrar e autenticar.
+if (!function_exists('polaris_mac_key')) {
 function polaris_mac_key() {
+    if (!defined('POLARIS_ENCRYPTION_KEY') || POLARIS_ENCRYPTION_KEY === '') {
+        return '';
+    }
     return hash_hmac('sha256', 'polaris-hmac-v1', POLARIS_ENCRYPTION_KEY, true);
 }
+}
 
+if (!function_exists('polaris_encrypt')) {
 function polaris_encrypt($plainText) {
+    if (!defined('POLARIS_ENCRYPTION_KEY') || POLARIS_ENCRYPTION_KEY === '') {
+        return false;
+    }
     $iv = openssl_random_pseudo_bytes(16);
     $cipherText = openssl_encrypt($plainText, 'aes-256-cbc', POLARIS_ENCRYPTION_KEY, 0, $iv);
+    if ($cipherText === false) {
+        return false;
+    }
     // Encrypt-then-MAC: autentica IV+cipherText, não só embaralha os bytes.
     // Sem isso, alguém com acesso de escrita ao arquivo .enc podia alterar
     // bytes do conteúdo cifrado e o decrypt aceitava o resultado corrompido
@@ -12255,35 +12970,30 @@ function polaris_encrypt($plainText) {
     $mac = hash_hmac('sha256', $iv . $cipherText, polaris_mac_key(), true);
     return base64_encode($mac . $iv . $cipherText);
 }
+}
 
+if (!function_exists('polaris_decrypt')) {
 function polaris_decrypt($encoded) {
-    $raw = base64_decode($encoded);
-    if ($raw === false) return null;
+    if (!defined('POLARIS_ENCRYPTION_KEY') || POLARIS_ENCRYPTION_KEY === '') {
+        return null;
+    }
+    if (!is_string($encoded) || trim($encoded) === '') return null;
+    $raw = base64_decode(trim($encoded), true);
+    if ($raw === false || strlen($raw) < 49) return null;
 
-    // Formato novo: mac(32) + iv(16) + cipherText — autenticado.
-    if (strlen($raw) >= 49) {
-        $mac = substr($raw, 0, 32);
-        $iv = substr($raw, 32, 16);
-        $cipherText = substr($raw, 48);
-        $macEsperado = hash_hmac('sha256', $iv . $cipherText, polaris_mac_key(), true);
-        if (hash_equals($macEsperado, $mac)) {
-            $plain = openssl_decrypt($cipherText, 'aes-256-cbc', POLARIS_ENCRYPTION_KEY, 0, $iv);
-            if ($plain !== false) return $plain;
-        }
+    // Formato Encrypt-then-MAC obrigatório: mac(32) + iv(16) + cipherText.
+    // Abortamos sem fallback para CBC legado se o MAC falhar.
+    $mac = substr($raw, 0, 32);
+    $iv = substr($raw, 32, 16);
+    $cipherText = substr($raw, 48);
+    $macEsperado = hash_hmac('sha256', $iv . $cipherText, polaris_mac_key(), true);
+    if (!hash_equals($macEsperado, $mac)) {
+        return null;
     }
 
-    // Compatibilidade com arquivos gravados ANTES do HMAC (iv(16) + cipherText,
-    // sem autenticação). Só existe pra não perder dados já gravados no servidor —
-    // toda gravação nova já sai no formato novo (polaris_encrypt sempre inclui MAC),
-    // então isso migra sozinho conforme os arquivos forem reescritos.
-    if (strlen($raw) >= 17) {
-        $ivLegado = substr($raw, 0, 16);
-        $cipherLegado = substr($raw, 16);
-        $plainLegado = openssl_decrypt($cipherLegado, 'aes-256-cbc', POLARIS_ENCRYPTION_KEY, 0, $ivLegado);
-        if ($plainLegado !== false) return $plainLegado;
-    }
-
-    return null;
+    $plain = openssl_decrypt($cipherText, 'aes-256-cbc', POLARIS_ENCRYPTION_KEY, 0, $iv);
+    return $plain === false ? null : $plain;
+}
 }
 
 function polaris_log_error($message) {
@@ -13745,22 +14455,20 @@ PROMPTCONN;
             $respostaAcaoConector = 'Não entendi o que mandar — me fala de novo qual é a mensagem.';
         } elseif ($plataformaDetectada === 'discord') {
             $rSandboxD = polaris_sandbox_conector('discord', ['mensagem' => $dadosExtr['mensagem']], $credC);
-            $rSandboxD = $rSandboxD ?? (function () use ($credC, $dadosExtr) {
-                $ch = curl_init('https://discord.com/api/v10/channels/' . $credC['canal_id'] . '/messages');
-                curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode(['content' => $dadosExtr['mensagem']]), CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bot ' . $credC['bot_token']], CURLOPT_TIMEOUT => 15]);
-                $r = curl_exec($ch); $codigo = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-                return ['ok' => $codigo >= 200 && $codigo < 300];
-            })();
-            $respostaAcaoConector = !empty($rSandboxD['ok']) ? 'Mandei no Discord.' : 'Não consegui mandar no Discord agora — confere se o bot ainda tem permissão no canal.';
+            if ($rSandboxD === null) {
+                polaris_registrar_auditoria($currentUserSlug, 'conector_bloqueado_sem_sandbox', 'discord');
+                $respostaAcaoConector = 'Este servidor não consegue executar o conector Discord com isolamento de segurança agora (sandbox indisponível — ação bloqueada).';
+            } else {
+                $respostaAcaoConector = !empty($rSandboxD['ok']) ? 'Mandei no Discord.' : 'Não consegui mandar no Discord agora — confere se o bot ainda tem permissão no canal.';
+            }
         } elseif ($plataformaDetectada === 'telegram') {
             $rSandboxT = polaris_sandbox_conector('telegram', ['mensagem' => $dadosExtr['mensagem']], $credC);
-            $rSandboxT = $rSandboxT ?? (function () use ($credC, $dadosExtr) {
-                $ch = curl_init('https://api.telegram.org/bot' . $credC['bot_token'] . '/sendMessage');
-                curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode(['chat_id' => $credC['chat_id'], 'text' => $dadosExtr['mensagem']]), CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_TIMEOUT => 15]);
-                $r = curl_exec($ch); $ok = !empty(json_decode($r, true)['ok']); curl_close($ch);
-                return ['ok' => $ok];
-            })();
-            $respostaAcaoConector = !empty($rSandboxT['ok']) ? 'Mandei no Telegram.' : 'Não consegui mandar no Telegram agora — confere o Bot Token e o Chat ID.';
+            if ($rSandboxT === null) {
+                polaris_registrar_auditoria($currentUserSlug, 'conector_bloqueado_sem_sandbox', 'telegram');
+                $respostaAcaoConector = 'Este servidor não consegue executar o conector Telegram com isolamento de segurança agora (sandbox indisponível — ação bloqueada).';
+            } else {
+                $respostaAcaoConector = !empty($rSandboxT['ok']) ? 'Mandei no Telegram.' : 'Não consegui mandar no Telegram agora — confere o Bot Token e o Chat ID.';
+            }
         }
     }
 

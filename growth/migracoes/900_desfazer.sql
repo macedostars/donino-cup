@@ -1,6 +1,12 @@
 -- Desfaz a Community & Growth Network: apaga SOMENTE as tabelas cg_ (as originais não são tocadas).
 -- Use apenas em homologação, depois de exportar o que precisar.
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS cg_receita;
+DROP TABLE IF EXISTS cg_gorjetas;
+DROP TABLE IF EXISTS cg_assinaturas_criador;
+DROP TABLE IF EXISTS cg_criadores;
+DROP TABLE IF EXISTS cg_pedidos;
+DROP TABLE IF EXISTS cg_estoque_trava;
 DROP TABLE IF EXISTS cg_distribuicoes;
 DROP TABLE IF EXISTS cg_leads;
 DROP TABLE IF EXISTS cg_diretor_etapas;

@@ -102,6 +102,7 @@ PHPCONF
 
 derrubar_polaris() {
   [ -n "${SERVIDOR_PID:-}" ] && kill "$SERVIDOR_PID" 2>/dev/null
+  [ -n "${SERVIDOR_BACKEND_PID:-}" ] && kill "$SERVIDOR_BACKEND_PID" 2>/dev/null
   [ -n "${FIXTURE:-}" ] && rm -rf "$FIXTURE"
 }
 
@@ -163,7 +164,9 @@ resumo() {
 # dizem procurar em várias profundidades, mas ninguém tinha verificado.
 subir_app_completo() {
   local porta="$1" sub="${2:-}"
+  local porta_backend=$((porta + 100))
   porta_ocupada "$porta" && return 1
+  porta_ocupada "$porta_backend" && return 1
   ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   FIXTURE="$(mktemp -d)"
 
@@ -194,10 +197,8 @@ define('DB_PASS', 'nunca_conectado_nos_testes');
 define('POLARIS_MART_DINHEIRO_REAL', true);
 // Resgate de pontos (rewards_resgatar) também fica LIGADO só nas fixtures.
 define('POLARIS_BANK_DINHEIRO_REAL', true);
-// Em produção o router calcula esta URL sozinho e usa https. Aqui o
-// servidor de teste é http puro, então o valor é fixado — o cálculo em si
-// é provado à parte, em rota_teste(), sem depender de rede.
-define('POLARIS_CORE_BACKEND_AI_URL', 'http://127.0.0.1:${porta}${prefixo}/api/polaris.php');
+// Backend em porta própria evita deadlock loopback em php -S single-thread.
+define('POLARIS_CORE_BACKEND_AI_URL', 'http://127.0.0.1:${porta_backend}${prefixo}/api/polaris.php');
 define('POLARIS_USERS', [
     'TOKEN_MASTER' => ['slug' => 'chefe',  'nome' => 'Chefe',  'admin' => true, 'master_admin' => true],
     'TOKEN_ADMIN'  => ['slug' => 'gestor', 'nome' => 'Gestor', 'admin' => true],
@@ -205,13 +206,18 @@ define('POLARIS_USERS', [
 ]);
 PHPCONF
 
+  php -S "127.0.0.1:${porta_backend}" -d opcache.enable=0 -t "$FIXTURE/public_html" > "$FIXTURE/backend.log" 2>&1 &
+  SERVIDOR_BACKEND_PID=$!
   php -S "127.0.0.1:${porta}" -d opcache.enable=0 -t "$FIXTURE/public_html" > "$FIXTURE/servidor.log" 2>&1 &
   SERVIDOR_PID=$!
   BASE="http://127.0.0.1:${porta}${prefixo}"
   SEGREDOS="$FIXTURE/polaris-secrets"
 
   for _ in $(seq 1 40); do
-    if curl -s -o /dev/null --max-time 1 "$BASE/api/polaris.php" 2>/dev/null; then return 0; fi
+    if curl -s -o /dev/null --max-time 1 "$BASE/api/polaris.php" 2>/dev/null \
+       && curl -s -o /dev/null --max-time 1 "http://127.0.0.1:${porta_backend}${prefixo}/api/polaris.php" 2>/dev/null; then
+      return 0
+    fi
     sleep 0.25
   done
   echo "FALHA: servidor PHP não subiu na porta ${porta}" >&2

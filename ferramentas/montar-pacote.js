@@ -40,7 +40,7 @@ if (!versao || !saida) { console.error('uso: node ferramentas/montar-pacote.js <
 // embaixo: const nao e icada, entao usar o nome antes da linha que o cria e
 // ReferenceError na hora de carregar o modulo. Foi o que aconteceu — mesmo
 // erro do $nomeUsuarioAtual no PHP, linguagem diferente, causa idêntica.
-const EXEMPLO_CONFIG = 'deploy-live-location/public_html/api/config.php.example';
+const EXEMPLO_CONFIG = 'config-referencia-completo.php';
 
 // --- O que vai no pacote: origem no repositório -> destino no servidor ---
 const CONTEUDO = [
@@ -60,10 +60,26 @@ const CONTEUDO = [
   ['icone-512-maskable.png',           'icone-512-maskable.png',           '3.0/'],
   ['videos/starspolaris-abertura.mp4', 'videos/starspolaris-abertura.mp4', '3.0/videos/'],
   ['polaris.php',                      'api/polaris.php',                  'raiz E 3.0'],
+  ['bootstrap.php',                    'bootstrap.php',                    'raiz E 3.0'],
+  ['bootstrap.php',                    'api/bootstrap.php',                'raiz E 3.0'],
   // Bancada consolidada (12/11): proteção infantil e o módulo Growth são
   // exigidos pelo polaris.php (gancho cg_* e checagem de criança). O Growth
   // entra inteiro: o roteador despacha para qualquer arquivo dele.
+  ['protecao-infantil.php',            'protecao-infantil.php',            'raiz E 3.0'],
   ['protecao-infantil.php',            'api/protecao-infantil.php',        'raiz E 3.0'],
+  ['radar_comum.php',                  'radar_comum.php',                  'raiz E 3.0'],
+  ['radar_contas.php',                 'radar_contas.php',                 'raiz E 3.0'],
+  ['radar_telemetria.php',             'radar_telemetria.php',             'raiz E 3.0'],
+  ['radar_comum.php',                  'api/radar_comum.php',              'raiz E 3.0'],
+  ['radar_contas.php',                 'api/radar_contas.php',             'raiz E 3.0'],
+  ['radar_telemetria.php',             'api/radar_telemetria.php',         'raiz E 3.0'],
+  ['polaris-portal.js',                'polaris-portal.js',                'raiz E 3.0'],
+  ['polaris-portal.css',               'polaris-portal.css',               'raiz E 3.0'],
+  ['polaris-telas.js',                 'polaris-telas.js',                 'raiz E 3.0'],
+  ['polaris-telas.css',                'polaris-telas.css',                'raiz E 3.0'],
+  ['polaris-carrossel.js',             'polaris-carrossel.js',             'raiz E 3.0'],
+  ['polaris-carrossel.css',            'polaris-carrossel.css',            'raiz E 3.0'],
+  ['fundo/galaxia-fundo.mp4',          'fundo/galaxia-fundo.mp4',          'raiz E 3.0'],
   ['growth/comando.php', 'api/growth/comando.php', 'raiz E 3.0'],
   ['growth/comercio.php', 'api/growth/comercio.php', 'raiz E 3.0'],
   ['growth/core.php', 'api/growth/core.php', 'raiz E 3.0'],
@@ -77,6 +93,8 @@ const CONTEUDO = [
   ['growth/receita.php', 'api/growth/receita.php', 'raiz E 3.0'],
   ['growth/roteador.php', 'api/growth/roteador.php', 'raiz E 3.0'],
   ['estado.php',                       'api/estado.php',                   'raiz E 3.0'],
+  ['api/core/db.php',                  'api/core/db.php',                  'raiz E 3.0'],
+  ['api/club/beneficios.php',          'api/club/beneficios.php',          'raiz E 3.0'],
   ['conectores.php',                   'api/conectores.php',               'raiz E 3.0'],
   // migrar-saldo-para-usd.php NAO entra no pacote (decisao do dono, 12/11).
   // E uma migracao de saldo de uma vez so, que divide todos os valores por
@@ -226,6 +244,72 @@ for (const arq of ASSETS_GUIAS) {
   CONTEUDO.push([`guias/assets/${arq}`, `guias/assets/${arq}`, 'raiz do site, pasta guias/assets/']);
 }
 
+// -------------------------------------------- camada modular v3 e assets visuais
+// Varre recursivamente cada diretório modular da arquitetura v3, adicionando
+// apenas artefatos de runtime entregáveis (sem .md, .txt, .log, .sh, .bat, .ts).
+const EXT_ENTREGAVEIS = new Set([
+  '.php', '.html', '.htm', '.js', '.css', '.json', '.webmanifest',
+  '.png', '.jpg', '.jpeg', '.webp', '.svg', '.gif', '.ico', '.mp4', '.webm', '.woff', '.woff2',
+]);
+const jaListados = new Set(CONTEUDO.map(([o, d]) => `${o}=>${d}`));
+function adicionarPastaModular(pastaRel, dentroBase, destinoLabel) {
+  const absBase = path.join(RAIZ, pastaRel);
+  if (!fs.existsSync(absBase) || !fs.statSync(absBase).isDirectory()) return;
+  const pilha = [absBase];
+  const encontrados = [];
+  while (pilha.length) {
+    const atual = pilha.pop();
+    for (const ent of fs.readdirSync(atual, { withFileTypes: true })) {
+      if (ent.name.startsWith('.')) continue;
+      const absItem = path.join(atual, ent.name);
+      if (ent.isDirectory()) {
+        if (ent.name === 'node_modules' || ent.name === 'tests' || ent.name === 'migracoes') continue;
+        pilha.push(absItem);
+      } else if (ent.isFile()) {
+        const ext = path.extname(ent.name).toLowerCase();
+        if (!EXT_ENTREGAVEIS.has(ext)) continue;
+        const relOrigem = path.relative(RAIZ, absItem).split(path.sep).join('/');
+        const relSub = path.relative(absBase, absItem).split(path.sep).join('/');
+        const relDentro = dentroBase ? `${dentroBase}/${relSub}` : relSub;
+        encontrados.push([relOrigem, relDentro, destinoLabel]);
+      }
+    }
+  }
+  encontrados.sort((a, b) => a[0].localeCompare(b[0]));
+  for (const item of encontrados) {
+    const chave = `${item[0]}=>${item[1]}`;
+    if (!jaListados.has(chave)) {
+      jaListados.add(chave);
+      CONTEUDO.push(item);
+    }
+  }
+}
+
+for (const [pasta, dentro, rotulo] of [
+  ['api/core',              'api/core',              'raiz E 3.0'],
+  ['api/club',              'api/club',              'raiz E 3.0'],
+  ['auth',                  'auth',                  'raiz E 3.0'],
+  ['security',              'security',              'raiz E 3.0'],
+  ['bank',                  'bank',                  'raiz E 3.0'],
+  ['mart',                  'mart',                  'raiz E 3.0'],
+  ['connectors',            'connectors',            'raiz E 3.0'],
+  ['governed-executor/php', 'governed-executor/php', 'raiz E 3.0'],
+  ['calls',                 'calls',                 'raiz E 3.0'],
+  ['play',                  'play',                  'raiz E 3.0'],
+  ['radar',                 'radar',                 'raiz E 3.0'],
+  ['mapas',                 'mapas',                 'raiz E 3.0'],
+  ['jogos',                 'jogos',                 'raiz E 3.0'],
+  ['community',             'community',             'raiz E 3.0'],
+  ['blog',                  'blog',                  'raiz E 3.0'],
+  ['studio',                'studio',                'raiz E 3.0'],
+  ['revenue',               'revenue',               'raiz E 3.0'],
+  ['temas',                 'temas',                 'raiz E 3.0'],
+  ['vendor',                'vendor',                'raiz E 3.0'],
+  ['polaris-portal',        'polaris-portal',        'raiz E 3.0'],
+]) {
+  adicionarPastaModular(pasta, dentro, rotulo);
+}
+
 // ------------------------------------------------------------------ deps
 // Só require/include com caminho literal em __DIR__ — que é como o
 // projeto inteiro escreve. Comentários de linha saem antes, senão um
@@ -355,7 +439,7 @@ for (const [origem, dentro, destino] of CONTEUDO) {
     for (const dep of deps) {
       // o nome como o require o escreve: relativo à pasta de quem exige
       const nome = path.posix.relative(path.posix.dirname(origem), dep);
-      const precisa = pasta + nome;
+      const precisa = path.posix.normalize(pasta + nome);
       if (!ENDERECOS.has(precisa)) {
         erros.push(`${enderecoDele} exige __DIR__/${nome} e o pacote nao entrega '${precisa}' — o arquivo existe no pacote, mas nao na pasta de quem o chama`);
       }

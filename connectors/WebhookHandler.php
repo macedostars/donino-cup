@@ -40,8 +40,21 @@ class WebhookHandler
 
         $result = $connector->handleWebhook($payload, $headers);
 
+        if (empty($result['ok']) || empty($result['verified'])) {
+            $this->logger->log(
+                'webhook-handler',
+                'webhook_assinatura_rejeitada',
+                "Origem: {$source}, Motivo: " . (string)($result['erro'] ?? 'nao_verificado'),
+                'warning'
+            );
+            $result['ok'] = false;
+            $result['is_approved'] = false;
+            $result['verified'] = false;
+            return $result;
+        }
+
         // Se a venda for confirmada/aprovada, dispara o RewardEngine do Polaris Bank
-        if (!empty($result['is_approved']) && !empty($result['amount_brl'])) {
+        if (!empty($result['is_approved']) && !empty($result['amount_brl']) && !empty($result['transaction_id'])) {
             $this->logger->log(
                 $result['custom_user_ref'] ?: 'anonimo',
                 'venda_aprovada_webhook',

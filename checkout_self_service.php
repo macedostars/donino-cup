@@ -56,6 +56,10 @@ if ($polarisCheckoutConfig === null) {
     exit;
 }
 require_once($polarisCheckoutConfig);
+if (!defined('POLARIS_SECRETS_DIR')) define('POLARIS_SECRETS_DIR', dirname($polarisCheckoutConfig));
+foreach ([__DIR__ . '/protecao-infantil.php', __DIR__ . '/../protecao-infantil.php'] as $_piCheckoutArq) {
+    if (file_exists($_piCheckoutArq)) { require_once $_piCheckoutArq; break; }
+}
 // Um require de irmão que não existe mata o PHP antes de qualquer saída:
 // o navegador recebe 500 com ZERO byte, sem uma palavra do que faltou.
 // Foi assim que o cadastro caiu depois de um upload em que o estado.php
@@ -73,7 +77,9 @@ if (!file_exists(__DIR__ . '/estado.php')) {
 }
 require_once __DIR__ . '/estado.php';
 
-header('Access-Control-Allow-Origin: ' . ALLOWED_ORIGIN);
+if (defined('ALLOWED_ORIGIN') && trim((string) ALLOWED_ORIGIN) !== '') {
+    header('Access-Control-Allow-Origin: ' . ALLOWED_ORIGIN);
+}
 header('Access-Control-Allow-Methods: POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type');
 
@@ -82,15 +88,23 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') { http_response_code(405); exit; }
 
 header('Content-Type: application/json; charset=utf-8');
 
-define('PRECADASTROS_FILE_CHECKOUT', __DIR__ . '/../../polaris-secrets/pre-cadastros.json');
-define('PLANOS_USUARIOS_FILE_CHECKOUT', __DIR__ . '/../../polaris-secrets/planos-usuarios.json');
-define('REVISAO_MANUAL_FILE_CHECKOUT', __DIR__ . '/../../polaris-secrets/pagamentos-pendentes-revisao.json');
-define('AUDITORIA_FILE_CHECKOUT', __DIR__ . '/../../polaris-secrets/auditoria.json');
-define('TENTATIVAS_CHECKOUT_FILE', __DIR__ . '/../../polaris-secrets/tentativas-checkout.json');
-define('NOTIFICACOES_FILE_CHECKOUT', __DIR__ . '/../../polaris-secrets/notificacoes.json');
+$viaHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+if (!$viaHttps) {
+    http_response_code(403);
+    echo json_encode(['ok' => false, 'erro' => 'HTTPS obrigatório.']);
+    exit;
+}
+
+define('PRECADASTROS_FILE_CHECKOUT', POLARIS_SECRETS_DIR . '/pre-cadastros.json');
+define('PLANOS_USUARIOS_FILE_CHECKOUT', POLARIS_SECRETS_DIR . '/planos-usuarios.json');
+define('REVISAO_MANUAL_FILE_CHECKOUT', POLARIS_SECRETS_DIR . '/pagamentos-pendentes-revisao.json');
+define('AUDITORIA_FILE_CHECKOUT', POLARIS_SECRETS_DIR . '/auditoria.json');
+define('TENTATIVAS_CHECKOUT_FILE', POLARIS_SECRETS_DIR . '/tentativas-checkout.json');
+define('NOTIFICACOES_FILE_CHECKOUT', POLARIS_SECRETS_DIR . '/notificacoes.json');
 // Mesma versão de referência de cadastro.php/polaris.php — se o Termo
 // mudar de versão, atualiza nos 3 lugares.
-if (!defined('TERMO_VERSAO')) { define('TERMO_VERSAO', '2026-08-04'); }
+if (!defined('TERMO_VERSAO')) { define('TERMO_VERSAO', '2026-09-10'); }
 
 // Fonte da verdade de preço/permissão é $PLANOS_DEFINICAO/$PLANOS_PRECOS_BRL
 // em polaris.php — duplicado aqui só porque este arquivo nunca inclui
@@ -150,42 +164,27 @@ function polaris_checkout_detectar_abuso() {
     return $tentativasDoIp > $limite;
 }
 
-// Resolve um token pra slug — MESMA cadeia de prioridade que polaris.php
-// usa pra "quem está pedindo isso": sócio fixo (POLARIS_USERS) -> admin
-// extra -> pré-cadastro aprovado. Copiada (não incluída) de propósito —
-// incluir polaris.php aqui rodaria a exigência de POST+token dele por
-// cima deste fluxo público, que não faz sentido pros dois casos daqui.
-// O token de acesso é a PRÓPRIA senha que a pessoa escolhe (mínimo de 6
-// caracteres) e é ele que autentica cada chamada da API, no cabeçalho
-// X-Polaris-Token. Nada conferia se essa senha já era o token de outra
-// pessoa — e a resolução de token no polaris.php aceita a PRIMEIRA que
-// casar. Duas contas com "123456" e a segunda pessoa entrava na conta da
-// primeira: histórico, memória, tudo. Senha comum colide o tempo todo.
-//
-// Confere as três origens de token que a resolução do polaris.php também
-// percorre: os sócios do config.php, os admins criados pelo Master, e os
-// pré-cadastros — estes em QUALQUER status, porque um
-// 'pendente_pagamento' vira 'aprovado' assim que o pagamento confirma.
-// $emailDono deixa a própria pessoa reescolher a mesma senha ao retomar
-// um cadastro abandonado, sem colidir consigo mesma.
-function polaris_checkout_token_ja_em_uso($token, $emailDono = null) {
-    if ($token === '' || $token === null) return false;
+function polaris_checkout_gerar_token_sessao(array $precadastrosAtuais = []): string {
+    $tokensUsados = [];
     if (defined('POLARIS_USERS')) {
         foreach (POLARIS_USERS as $tok => $_info) {
-            if (hash_equals((string) $tok, (string) $token)) return true;
+            $tokensUsados[(string) $tok] = true;
         }
     }
-    $arqAdmins = __DIR__ . '/../../polaris-secrets' . '/admins-extra.json';
+    $arqAdmins = POLARIS_SECRETS_DIR . '/admins-extra.json';
     if (file_exists($arqAdmins)) {
         foreach (polaris_json_ler($arqAdmins) as $ae) {
-            if (hash_equals((string) ($ae['token'] ?? ''), (string) $token)) return true;
+            if (!empty($ae['token'])) $tokensUsados[(string) $ae['token']] = true;
         }
     }
-    foreach (polaris_checkout_ler_precadastros() as $pc) {
-        if ($emailDono !== null && strcasecmp($pc['email'] ?? '', $emailDono) === 0) continue;
-        if (hash_equals((string) ($pc['token'] ?? ''), (string) $token)) return true;
+    foreach ($precadastrosAtuais as $pc) {
+        if (!empty($pc['token'])) $tokensUsados[(string) $pc['token']] = true;
     }
-    return false;
+    for ($i = 0; $i < 8; $i++) {
+        $candidato = 'spc_' . bin2hex(random_bytes(24));
+        if (!isset($tokensUsados[$candidato])) return $candidato;
+    }
+    throw new RuntimeException('Falha ao gerar token único de sessão.');
 }
 
 function polaris_checkout_resolver_slug_por_token($token) {
@@ -195,7 +194,7 @@ function polaris_checkout_resolver_slug_por_token($token) {
             if (hash_equals((string) $tok, $token)) return $info['slug'] ?? null;
         }
     }
-    $arqAdminsExtra = __DIR__ . '/../../polaris-secrets/admins-extra.json';
+    $arqAdminsExtra = POLARIS_SECRETS_DIR . '/admins-extra.json';
     if (file_exists($arqAdminsExtra)) {
         $adminsExtra = polaris_json_ler($arqAdminsExtra);
         foreach ($adminsExtra as $ae) {
@@ -206,7 +205,7 @@ function polaris_checkout_resolver_slug_por_token($token) {
         }
     }
     foreach (polaris_checkout_ler_precadastros() as $pc) {
-        if (($pc['status'] ?? '') === 'aprovado' && hash_equals((string) $pc['token'], $token)) {
+        if (($pc['status'] ?? '') === 'aprovado' && hash_equals((string) ($pc['token'] ?? ''), $token)) {
             return $pc['slug'] ?? null;
         }
     }
@@ -222,11 +221,6 @@ function polaris_checkout_plano_efetivo($slug) {
         if (($pc['slug'] ?? null) === $slug) return $pc['plano'] ?? 'free';
     }
     return 'free';
-}
-
-if (polaris_checkout_detectar_abuso()) {
-    echo json_encode(['ok' => false, 'erro' => 'Muitas tentativas recentes desse local. Tenta de novo mais tarde.']);
-    exit;
 }
 
 $corpoCheckout = file_get_contents('php://input');
@@ -270,6 +264,11 @@ if ($acaoCheckout !== 'iniciar') {
     exit;
 }
 
+if (polaris_checkout_detectar_abuso()) {
+    echo json_encode(['ok' => false, 'erro' => 'Muitas tentativas recentes desse local. Tenta de novo mais tarde.']);
+    exit;
+}
+
 $modoCheckout = $body['modo'] ?? '';
 $planoEscolhido = trim($body['plano'] ?? '');
 if (!isset($PLANOS_DEFINICAO_CHECKOUT[$planoEscolhido])) {
@@ -295,67 +294,102 @@ if ($modoCheckout === 'existente') {
     $nomeNovo = trim($body['nome'] ?? '');
     $emailNovo = trim($body['email'] ?? '');
     $senhaNovo = trim($body['senha'] ?? '');
+    $nascimentoNovo = trim($body['nascimento'] ?? '');
     $termoAceitoNovo = !empty($body['termo_aceito']);
 
     if (mb_strlen($nomeNovo) < 2) { echo json_encode(['ok' => false, 'erro' => 'Nome muito curto.']); exit; }
     if (!filter_var($emailNovo, FILTER_VALIDATE_EMAIL)) { echo json_encode(['ok' => false, 'erro' => 'E-mail inválido.']); exit; }
     if (mb_strlen($senhaNovo) < 6) { echo json_encode(['ok' => false, 'erro' => 'A senha precisa ter pelo menos 6 caracteres.']); exit; }
-    if (!$termoAceitoNovo) { echo json_encode(['ok' => false, 'erro' => 'Você precisa aceitar o Termo de Uso, Coleta de Dados e Aceite de Permissões pra continuar.']); exit; }
-
-    // Mesma trava do cadastro grátis: senha repetida é conta compartilhada
-    // sem ninguém pedir. Aqui dói ainda mais — esta é a porta de quem paga.
-    if (polaris_checkout_token_ja_em_uso($senhaNovo, $emailNovo)) {
-        echo json_encode(['ok' => false, 'erro' => 'Essa senha já está em uso por outra conta. Escolhe outra, por favor.', 'campo' => 'senha', 'motivo' => 'token_ja_existe']);
+    $dataNascCheckout = DateTimeImmutable::createFromFormat('!Y-m-d', $nascimentoNovo);
+    if ($nascimentoNovo === '' || !$dataNascCheckout || $dataNascCheckout->format('Y-m-d') !== $nascimentoNovo) {
+        echo json_encode(['ok' => false, 'erro' => 'Escolha sua data de nascimento no calendário.']);
         exit;
     }
-
-    $todosPrecadastros = polaris_checkout_ler_precadastros();
-    $entradaExistenteIdx = null;
-    foreach ($todosPrecadastros as $i => $existente) {
-        if (strcasecmp($existente['email'], $emailNovo) === 0) { $entradaExistenteIdx = $i; break; }
+    if ($dataNascCheckout > new DateTimeImmutable('tomorrow', new DateTimeZone('UTC')) || (int)$dataNascCheckout->format('Y') < 1900) {
+        echo json_encode(['ok' => false, 'erro' => 'Data de nascimento inválida.']);
+        exit;
     }
+    if (!$termoAceitoNovo) { echo json_encode(['ok' => false, 'erro' => 'Você precisa aceitar o Termo de Uso, Coleta de Dados e Aceite de Permissões pra continuar.']); exit; }
 
-    if ($entradaExistenteIdx !== null) {
-        $entradaExistente = $todosPrecadastros[$entradaExistenteIdx];
-        if (($entradaExistente['status'] ?? '') === 'pendente_pagamento') {
-            // Tentativa anterior abandonada (não pagou) — reaproveita o
-            // mesmo cadastro em vez de bloquear, atualiza o plano se
-            // ela escolheu outro dessa vez, e a senha se ela digitou de
-            // novo (pode ter esquecido a que tinha escolhido antes).
-            $todosPrecadastros[$entradaExistenteIdx]['plano'] = $planoEscolhido;
-            $todosPrecadastros[$entradaExistenteIdx]['token'] = $senhaNovo;
-            polaris_checkout_salvar_precadastros($todosPrecadastros);
-            $slugParaCobrar = $entradaExistente['slug'];
-        } else {
-            echo json_encode(['ok' => false, 'erro' => 'Você já tem cadastro com esse e-mail. Escolhe "Já tenho conta" e entra com seu token pra fazer upgrade.']);
-            exit;
+    $perfilIdadeCheckout = function_exists('polaris_pi_aplicar_idade')
+        ? polaris_pi_aplicar_idade(['nascimento' => $nascimentoNovo])
+        : ['nascimento' => $nascimentoNovo, 'crianca' => false];
+    $senhaHashNovo = password_hash($senhaNovo, PASSWORD_DEFAULT);
+    $agoraCheckout = time();
+
+    [$gravadoCheckout, $resTxCheckout] = polaris_json_transacao(PRECADASTROS_FILE_CHECKOUT, function ($todos) use (
+        $nomeNovo, $emailNovo, $senhaNovo, $senhaHashNovo, $nascimentoNovo, $perfilIdadeCheckout, $planoEscolhido, $agoraCheckout
+    ) {
+        foreach ($todos as $i => $existente) {
+            if (strcasecmp((string)($existente['email'] ?? ''), $emailNovo) === 0) {
+                if (($existente['status'] ?? '') !== 'pendente_pagamento') {
+                    return [null, ['ok' => false, 'erro' => 'Você já tem cadastro com esse e-mail. Escolhe "Já tenho conta" e entra com seu token pra fazer upgrade.']];
+                }
+                $senhaConfere = !empty($existente['senha_hash'])
+                    ? password_verify($senhaNovo, (string)$existente['senha_hash'])
+                    : (!empty($existente['token']) && hash_equals((string)$existente['token'], $senhaNovo));
+                if (!$senhaConfere) {
+                    return [null, ['ok' => false, 'erro' => 'Já existe uma assinatura pendente para este e-mail. Informe a mesma senha usada antes para retomar, ou entre com seu token em "Já tenho conta".']];
+                }
+                if (empty($existente['senha_hash'])) {
+                    $todos[$i]['senha_hash'] = $senhaHashNovo;
+                    $todos[$i]['token'] = polaris_checkout_gerar_token_sessao($todos);
+                }
+                $todos[$i]['plano'] = $planoEscolhido;
+                $todos[$i]['nascimento'] = $nascimentoNovo;
+                $todos[$i]['crianca'] = !empty($perfilIdadeCheckout['crianca']);
+                if (isset($perfilIdadeCheckout['idade'])) {
+                    $todos[$i]['idade'] = $perfilIdadeCheckout['idade'];
+                    $todos[$i]['cg_idade_declarada'] = $perfilIdadeCheckout['cg_idade_declarada'];
+                    $todos[$i]['faixa_etaria'] = $perfilIdadeCheckout['faixa_etaria'];
+                }
+                $todos[$i]['termo_aceito_em'] = $agoraCheckout;
+                $todos[$i]['termo_versao'] = TERMO_VERSAO;
+                return [$todos, ['ok' => true, 'slug' => $todos[$i]['slug']]];
+            }
         }
-    } else {
+
         $slugBase = polaris_checkout_slug($nomeNovo);
         $slugNovo = $slugBase;
         $sufixo = 2;
-        $slugsExistentes = array_column($todosPrecadastros, 'slug');
-        while (in_array($slugNovo, $slugsExistentes)) {
+        $slugsExistentes = array_column($todos, 'slug');
+        while (in_array($slugNovo, $slugsExistentes, true)) {
             $slugNovo = $slugBase . '-' . $sufixo;
             $sufixo++;
         }
-        $todosPrecadastros[] = [
+        $registro = [
             'nome' => $nomeNovo,
             'email' => $emailNovo,
             'slug' => $slugNovo,
-            'token' => $senhaNovo,
-            // Diferença chave pro cadastro grátis (cadastro.php): aqui
-            // NUNCA nasce 'aprovado'. Só o webhook do MercadoPago libera,
-            // depois de confirmar o pagamento de verdade.
+            'token' => polaris_checkout_gerar_token_sessao($todos),
+            'senha_hash' => $senhaHashNovo,
             'status' => 'pendente_pagamento',
             'plano' => $planoEscolhido,
-            'ts' => time(),
-            'termo_aceito_em' => time(),
+            'ts' => $agoraCheckout,
+            'termo_aceito_em' => $agoraCheckout,
             'termo_versao' => TERMO_VERSAO,
+            'nascimento' => $nascimentoNovo,
+            'crianca' => !empty($perfilIdadeCheckout['crianca']),
         ];
-        polaris_checkout_salvar_precadastros($todosPrecadastros);
-        $slugParaCobrar = $slugNovo;
+        if (isset($perfilIdadeCheckout['idade'])) {
+            $registro['idade'] = $perfilIdadeCheckout['idade'];
+            $registro['cg_idade_declarada'] = $perfilIdadeCheckout['cg_idade_declarada'];
+            $registro['faixa_etaria'] = $perfilIdadeCheckout['faixa_etaria'];
+        }
+        $todos[] = $registro;
+        return [$todos, ['ok' => true, 'slug' => $slugNovo]];
+    }, ['ok' => false, 'erro' => 'Não foi possível iniciar o cadastro. Tente novamente.'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+
+    if (empty($resTxCheckout['ok']) || empty($resTxCheckout['slug'])) {
+        echo json_encode(['ok' => false, 'erro' => $resTxCheckout['erro'] ?? 'Erro ao preparar pré-cadastro.']);
+        exit;
     }
+    if ($gravadoCheckout === null) {
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'erro' => 'Falha ao salvar pré-cadastro.']);
+        exit;
+    }
+    $slugParaCobrar = $resTxCheckout['slug'];
 } else {
     echo json_encode(['ok' => false, 'erro' => 'Informe "modo": "novo" ou "existente".']);
     exit;
@@ -365,7 +399,7 @@ if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) define('POLARIS_CONECTORES_SO_FUN
 require_once __DIR__ . '/conectores.php';
 
 $precoEscolhido = $PLANOS_DEFINICAO_CHECKOUT[$planoEscolhido]['preco'];
-$hostCheckout = $_SERVER['HTTP_HOST'] ?? 'starspolaris.com';
+$hostCheckout = polaris_mp_host_publico();
 $resultadoPreferencia = polaris_mp_criar_preferencia(
     $slugParaCobrar . ':' . $planoEscolhido,
     $precoEscolhido,

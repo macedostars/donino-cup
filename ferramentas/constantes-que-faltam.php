@@ -31,7 +31,19 @@ $raiz = rtrim($argv[1], '/');
 $alvoCaminho = $argv[2];
 if (!is_file($alvoCaminho)) { fwrite(STDERR, "não achei: $alvoCaminho\n"); exit(1); }
 
-$fontes = array_merge(glob("$raiz/*.php"), glob("$raiz/api/core/*.php"));
+$fontes = array_merge(
+    glob("$raiz/*.php") ?: [],
+    glob("$raiz/api/core/*.php") ?: [],
+    glob("$raiz/api/club/*.php") ?: [],
+    glob("$raiz/auth/*.php") ?: [],
+    glob("$raiz/security/*.php") ?: [],
+    glob("$raiz/bank/*.php") ?: [],
+    glob("$raiz/mart/*.php") ?: [],
+    glob("$raiz/calls/*.php") ?: [],
+    glob("$raiz/play/*.php") ?: [],
+    glob("$raiz/play/services/*.php") ?: [],
+    glob("$raiz/connectors/*.php") ?: []
+);
 $todo = '';
 $usadas = [];
 foreach ($fontes as $f) {

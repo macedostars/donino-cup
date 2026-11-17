@@ -29,6 +29,15 @@ final class MarketplaceConnector implements ConnectorInterface
         };
     }
 
+    private function sanitizeId(mixed $valor, string $campo): string
+    {
+        $s = trim((string)$valor);
+        if (!preg_match('/^[a-zA-Z0-9._-]{1,64}$/', $s)) {
+            throw new \InvalidArgumentException("{$campo} inválido");
+        }
+        return rawurlencode($s);
+    }
+
     private function listOrders(array $params, string $mode): array
     {
         if ($mode === 'test') {
@@ -36,7 +45,7 @@ final class MarketplaceConnector implements ConnectorInterface
         }
         $token = $this->requireToken();
         $sellerId = $params['seller_id'] ?? throw new \InvalidArgumentException('seller_id obrigatório');
-        return $this->httpGet(self::BASE_URL . "/orders/search?seller={$sellerId}", $token);
+        return $this->httpGet(self::BASE_URL . '/orders/search?seller=' . $this->sanitizeId($sellerId, 'seller_id'), $token);
     }
 
     private function getOrder(array $params, string $mode): array
@@ -46,7 +55,7 @@ final class MarketplaceConnector implements ConnectorInterface
             return ['simulated' => true, 'order_id' => $orderId, 'note' => 'modo teste'];
         }
         $token = $this->requireToken();
-        return $this->httpGet(self::BASE_URL . "/orders/{$orderId}", $token);
+        return $this->httpGet(self::BASE_URL . '/orders/' . $this->sanitizeId($orderId, 'order_id'), $token);
     }
 
     private function updatePrice(array $params, string $mode): array
@@ -58,7 +67,7 @@ final class MarketplaceConnector implements ConnectorInterface
             return ['simulated' => true, 'item_id' => $itemId, 'would_set_price' => $newPrice];
         }
         $token = $this->requireToken();
-        return $this->httpPut(self::BASE_URL . "/items/{$itemId}", $token, ['price' => $newPrice]);
+        return $this->httpPut(self::BASE_URL . '/items/' . $this->sanitizeId($itemId, 'item_id'), $token, ['price' => $newPrice]);
     }
 
     private function answerQuestion(array $params, string $mode): array

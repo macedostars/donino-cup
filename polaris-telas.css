@@ -190,6 +190,37 @@
   font:600 .86rem/1.2 var(--pp-corpo,system-ui,sans-serif);box-shadow:0 14px 36px rgba(0,0,0,.55);
 }
 
+/* OriginKit 5.0 Layer — Glassora, Shine-Card, Modo Espelho, Sonar-Bloom, Luminous-Text */
+.pt-hero,.pt-bloco{
+  position:relative;overflow:hidden;
+  background:linear-gradient(155deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.035) 48%, rgba(255,255,255,.065) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.22),
+    inset 0 -1px 0 color-mix(in srgb, var(--pt-cor) 24%, transparent),
+    0 22px 48px -28px rgba(0,0,0,.82);
+}
+.pt-hero::before,.pt-bloco::before{
+  content:"";position:absolute;top:-55%;left:-60%;width:75%;height:210%;pointer-events:none;
+  background:linear-gradient(115deg, transparent 30%, rgba(255,255,255,.13) 48%, rgba(255,255,255,.03) 56%, transparent 70%);
+  transform:rotate(14deg) translateX(-18%);transition:transform .45s ease,opacity .25s ease;opacity:.55;
+}
+.pt-hero:hover::before,.pt-bloco:hover::before{transform:rotate(14deg) translateX(65%);opacity:.9}
+.pt-hero::after,.pt-bloco::after{
+  content:"";position:absolute;inset:-40% -20%;pointer-events:none;opacity:0;transition:opacity .22s ease;
+  background:radial-gradient(circle at var(--mx,50%) var(--my,20%), color-mix(in srgb, var(--pt-cor) 22%, rgba(255,255,255,.16)), transparent 46%);
+}
+.pt-hero:hover::after,.pt-bloco:hover::after{opacity:1}
+.pt-luminous{
+  background:linear-gradient(120deg,#ffffff 20%,color-mix(in srgb, var(--pt-cor) 75%, #ffffff) 85%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.pt-dot.pt-sonar{animation:ptSonar 2s infinite}
+@keyframes ptSonar{
+  0%{box-shadow:0 0 0 0 color-mix(in srgb, var(--pt-cor) 70%, transparent)}
+  70%{box-shadow:0 0 0 10px transparent}
+  100%{box-shadow:0 0 0 0 transparent}
+}
+
 @media (max-width:520px){
   .pt-dl{grid-template-columns:1fr}
   .pt-bloco{padding:14px}
@@ -198,6 +229,7 @@
   .pt-busca{max-width:none;order:3;flex-basis:100%}
 }
 @media (prefers-reduced-motion:reduce){
-  .pt-tela,.pt-skel{animation:none}
-  .pt-btn,.pt-voltar,.pt-app-btn,.pt-bloco{transition:none}
+  .pt-tela,.pt-skel,.pt-dot.pt-sonar{animation:none}
+  .pt-btn,.pt-voltar,.pt-app-btn,.pt-bloco,.pt-hero::after,.pt-bloco::after{transition:none}
+  .pt-hero:hover::after,.pt-bloco:hover::after{opacity:0}
 }

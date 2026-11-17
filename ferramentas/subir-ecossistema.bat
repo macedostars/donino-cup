@@ -52,9 +52,9 @@ REM  que nenhum codigo do projeto usa, e o OpenWA do Docker, que fica parado
 REM  ou reiniciando porque quem atende na 2785 e o OpenWA desta maquina.
 set "SERVICOS="
 
-REM  TUNEL=1 abre o Ngrok. Com 0, o OpenWA e as chamadas ficam so nesta
-REM  maquina, que e o mais seguro quando ninguem de fora vai ligar.
-set "TUNEL=1"
+REM  TUNEL=1 abre o Ngrok (exige NGROK_AUTH=usuario:senha no ambiente). Com 0
+REM  (padrao seguro), o OpenWA e as chamadas ficam so nesta maquina.
+set "TUNEL=0"
 
 REM  Endereco do polaris.php para o servidor de jogos. O NOME IMPORTA: use
 REM  POLARIS_PHP_URL, nao POLARIS_API_URL. No PHP esse segundo nome significa
@@ -235,16 +235,20 @@ REM  OpenWA, em data\.api-key. A pagina de chamadas e aberta de proposito, e
 REM  quem barra e o login dela, o token do Polaris. Feche a janela do tunel
 REM  quando ninguem de fora for usar.
 REM
-REM  Se quiser uma tranca a mais na frente de tudo, troque o comando por:
+REM  Para abrir com seguranca, defina NGROK_AUTH=usuario:senha antes de
+REM  ativar TUNEL=1; o comando exige autenticacao basica:
 REM    ngrok.exe http 2785 --basic-auth "usuario:senha-que-voce-escolher"
-REM  Mas ai quem recebe o link de chamada tambem vai precisar da senha.
 if not "%TUNEL%"=="1" (
     echo      TUNEL=0 no topo do arquivo - o tunel fica fechado.
     goto :conferencia
 )
+if not defined NGROK_AUTH (
+    echo      [aviso] TUNEL=1 exige NGROK_AUTH=usuario:senha no ambiente - tunel bloqueado por seguranca.
+    goto :conferencia
+)
 if not defined OPENWA_OK (
     echo      [aviso] sem o OpenWA de pe, o tunel apontaria para o vazio - nao abri.
-    echo              Quando ele subir, rode na pasta do Ngrok: ngrok.exe http 2785
+    echo              Quando ele subir, rode na pasta do Ngrok: ngrok.exe http 2785 --basic-auth usuario:senha
     goto :conferencia
 )
 set "TUNEL_OK="
@@ -253,7 +257,7 @@ if defined TUNEL_OK (
     echo      o tunel ja estava aberto - nao abri outro.
     goto :conferencia
 )
-start "NGROK TUNNEL" /D "%DIR_NGROK%" cmd /k ngrok.exe http 2785
+start "NGROK TUNNEL" /D "%DIR_NGROK%" cmd /k ngrok.exe http 2785 --basic-auth "%NGROK_AUTH%"
 
 echo      esperando o Ngrok abrir o tunel...
 for /l %%t in (1,1,10) do (

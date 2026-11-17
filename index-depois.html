@@ -967,6 +967,46 @@ async function polarisJson(resposta) {
     throw new Error("O servidor respondeu HTTP " + resposta.status + pista + ".");
   }
 }
+function polarisPrefKey(base, tok) {
+  if (!tok) return base;
+  let h = 2166136261;
+  for (let i = 0; i < tok.length; i++) {
+    h ^= tok.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return base + "_" + (h >>> 0).toString(16);
+}
+function polarisEscHtml(v) {
+  return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    "\"": "&quot;",
+    "'": "&#39;"
+  }[c]));
+}
+async function polarisFetchComTimeout(url, opcoes = {}, timeoutMs = 20000) {
+  if (opcoes && opcoes.signal) return fetch(url, opcoes);
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    return await fetch(url, ctrl ? { ...opcoes, signal: ctrl.signal } : opcoes);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+function polarisAbrirComSessao(url, tok) {
+  const s = String(url || "");
+  if (!tok) {
+    window.open(s, "_blank", "noopener");
+    return;
+  }
+  try {
+    sessionStorage.setItem("polaris_access_token", tok);
+  } catch (e) {}
+  const baseSemToken = s.replace(/([?&])token=[^&]*&?/g, "$1").replace(/[?&]$/, "");
+  window.open(baseSemToken + "#token=" + encodeURIComponent(tok), "_blank", "noopener");
+}
 const WAKE_WORD = "polaris";
 // BUG CORRIGIDO (Modo Contínuo travava em "Ouvindo…" pra sempre, sem
 // processar nem sair): com continuous=true + interimResults=true, alguns
@@ -1504,7 +1544,7 @@ function LoginGate({
     setError("");
     setVerificandoToken(true);
     try {
-      const resp = await fetch(POLARIS_API_URL, {
+      const resp = await polarisFetchComTimeout(POLARIS_API_URL, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -1513,15 +1553,21 @@ function LoginGate({
         body: JSON.stringify({
           acao: "usuarios"
         })
-      });
+      }, 15000);
       if (resp.status === 401) {
         setError("Token inválido. Confere e tenta de novo.");
         setVerificandoToken(false);
         return;
       }
+      const data = await polarisJson(resp).catch(() => null);
+      if (!resp.ok || !data || data.error || data.ok === false || !Array.isArray(data.usuarios)) {
+        setError(data && (data.erro || data.error) || `Não foi possível autenticar (HTTP ${resp.status}).`);
+        setVerificandoToken(false);
+        return;
+      }
       entrarComToken(tok);
     } catch (e) {
-      setError("Falha ao verificar o token. Tenta de novo.");
+      setError(e && e.name === "AbortError" ? "Tempo limite excedido ao verificar o token. Tenta de novo." : "Falha ao verificar o token. Tenta de novo.");
       setVerificandoToken(false);
     }
   };
@@ -1531,7 +1577,7 @@ function LoginGate({
     setEntrandoPorEmail(true);
     setError("");
     try {
-      const resp = await fetch(POLARIS_API_URL, {
+      const resp = await polarisFetchComTimeout(POLARIS_API_URL, {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -1541,16 +1587,16 @@ function LoginGate({
           email: emailLogin.trim(),
           senha: senhaLogin.trim()
         })
-      });
+      }, 15000);
       const data = await polarisJson(resp);
-      if (!data.ok) {
+      if (!resp.ok || !data.ok || !data.token) {
         setError(data.erro || "Não foi possível entrar.");
         setEntrandoPorEmail(false);
         return;
       }
       entrarComToken(data.token);
     } catch (e) {
-      setError("Falha ao entrar. Tenta de novo.");
+      setError(e && e.name === "AbortError" ? "Tempo limite excedido ao entrar. Tenta de novo." : "Falha ao entrar. Tenta de novo.");
       setEntrandoPorEmail(false);
     }
   };
@@ -3470,7 +3516,7 @@ function MapaLocalizacoes({
 
   useEffect(() => {
     let vivo = true;
-    fetch(POLARIS_API_URL, {
+    polarisFetchComTimeout(POLARIS_API_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -3479,7 +3525,7 @@ function MapaLocalizacoes({
       body: JSON.stringify({
         acao: "maps_chave_publica"
       })
-    }).then(r => polarisJson(r)).then(d => {
+    }, 12000).then(r => polarisJson(r)).then(d => {
       if (vivo) setChave(d && d.configurada ? d.chave : null);
     }).catch(() => {
       if (vivo) setChave(null);
@@ -3489,9 +3535,9 @@ function MapaLocalizacoes({
     };
   }, [token]);
   useEffect(() => {
-    if (!chave) return;
+    if (!chave || !Array.isArray(localizacoes) || localizacoes.length === 0) return;
     carregarGoogleMapsScript(chave, () => {
-      if (!mapRef.current || mapaCriado.current) return;
+      if (!mapRef.current || mapaCriado.current || localizacoes.length === 0) return;
       mapaCriado.current = true;
       const map = new window.google.maps.Map(mapRef.current, {
         zoom: 12,
@@ -3513,14 +3559,14 @@ function MapaLocalizacoes({
         const marker = new window.google.maps.Marker({
           position: posicao,
           map,
-          title: loc.nome,
+          title: String(loc.nome || ""),
           icon: {
             url: "icone-192.png",
             scaledSize: new window.google.maps.Size(40, 40)
           }
         });
         const info = new window.google.maps.InfoWindow({
-          content: `<div style="font-family:sans-serif;font-size:13px;color:#12151A"><strong>${loc.nome}</strong><br/>${new Date(loc.ts * 1000).toLocaleString("pt-BR")}</div>`
+          content: `<div style="font-family:sans-serif;font-size:13px;color:#12151A"><strong>${polarisEscHtml(loc.nome)}</strong><br/>${loc.ts ? new Date(loc.ts * 1000).toLocaleString("pt-BR") : ""}</div>`
         });
         marker.addListener("click", () => info.open(map, marker));
         bounds.extend(posicao);
@@ -9448,7 +9494,8 @@ const IconAnexar = ({
 function MidiaPublicacao({
   url,
   T,
-  altura
+  altura,
+  onCarregada
 }) {
   if (!url) return null;
   const ehVideo = polarisEhVideoUrl(url);
@@ -9467,6 +9514,7 @@ function MidiaPublicacao({
     src: url,
     controls: true,
     style: estilo,
+    onLoadedData: onCarregada,
     onError: e => {
       e.target.style.display = "none";
     }
@@ -9475,6 +9523,7 @@ function MidiaPublicacao({
     alt: "",
     onClick: abrirLightbox,
     style: estilo,
+    onLoad: onCarregada,
     onError: e => {
       e.target.style.display = "none";
     }
@@ -11292,8 +11341,24 @@ function ChatPrivadoThread({
   const [midiaArquivo, setMidiaArquivo] = useState(null); // {previewUrl, ehVideo, nome} ou null
   const [visualizacaoUnica, setVisualizacaoUnica] = useState(false);
   const midiaInputRef = useRef(null);
+  const midiasConsumidasRef = useRef(new Set());
+  const confirmarMidiaUnica = mensagemId => {
+    if (!mensagemId || midiasConsumidasRef.current.has(mensagemId)) return;
+    midiasConsumidasRef.current.add(mensagemId);
+    polarisFetchComTimeout(POLARIS_API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Polaris-Token": token
+      },
+      body: JSON.stringify({
+        acao: "chat_privado_consumir_midia",
+        mensagem_id: mensagemId
+      })
+    }, 15000).catch(() => {});
+  };
   const carregar = () => {
-    fetch(POLARIS_API_URL, {
+    polarisFetchComTimeout(POLARIS_API_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -11303,7 +11368,7 @@ function ChatPrivadoThread({
         acao: "chat_privado_historico",
         com_slug: comQuem
       })
-    }).then(r => polarisJson(r)).then(data => {
+    }, 15000).then(r => polarisJson(r)).then(data => {
       if (!data.ok) {
         setErro(data.erro || "Não consegui abrir essa conversa.");
         return;
@@ -11493,7 +11558,8 @@ function ChatPrivadoThread({
     }, /*#__PURE__*/React.createElement(MidiaPublicacao, {
       url: m.midia_url,
       T: T,
-      altura: 220
+      altura: 220,
+      onCarregada: m.midia_visualizacao_unica && m.autor_slug === comQuem ? () => confirmarMidiaUnica(m.id) : undefined
     }), m.midia_visualizacao_unica && /*#__PURE__*/React.createElement("div", {
       style: {
         fontSize: T.tam.xs,
@@ -14311,17 +14377,21 @@ function PolarisPlayView({
   // Categorias estilo VidBox
   const filtros = ["Lar", "TV Brasil (IPTV)", "Canais Ao Vivo", "Filmes", "Programas de TV", "Animação"];
 
-  // Helper de requisição autenticada
+  // Helper de requisição autenticada com timeout explícito
   const chamarApi = async corpo => {
-    const resp = await fetch(POLARIS_API_URL, {
+    const resp = await polarisFetchComTimeout(POLARIS_API_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "X-Polaris-Token": token
       },
       body: JSON.stringify(corpo)
-    });
-    return await polarisJson(resp);
+    }, 15000);
+    const json = await polarisJson(resp);
+    if (!resp.ok) {
+      throw new Error((json && (json.erro || json.error)) || ("Falha HTTP " + resp.status));
+    }
+    return json;
   };
 
   // Carrega catálogo
@@ -14339,7 +14409,7 @@ function PolarisPlayView({
       if (res && res.ok && Array.isArray(res.catalogo)) {
         setCatalogo(res.catalogo);
       } else {
-        setErro("Não foi possível carregar a lista de títulos.");
+        setErro((res && (res.erro || res.error)) || "Não foi possível carregar a lista de títulos.");
       }
     } catch (e) {
       setErro(e.message || "Erro de conexão com o catálogo.");
@@ -14369,33 +14439,60 @@ function PolarisPlayView({
     return () => clearInterval(refBannerTimer.current);
   }, [catalogo]);
 
-  // Seleciona e reproduz um vídeo
-  const reproduzirVideo = (item, espelhoManual = null) => {
+  // Seleciona e obtém URL assinada via servidor ('obter_stream', sem nunca enviar user_email do cliente)
+  const reproduzirVideo = async (item, espelhoManual = null) => {
+    if (!item || !item.slug) return;
     setVideoAtual(item);
     setDetalhesItem(null);
+    setErro(null);
     setStatusPlayer("carregando");
+
     const espelhos = item.espelhos && item.espelhos.length > 0
       ? item.espelhos
-      : [{ nome: "Espelho Alpha", url: item.manifesto_url }];
+      : [{ nome: "Stream Principal" }];
+    const nomeEspelho = espelhoManual?.nome || espelhos[0]?.nome || "Stream Principal";
+    setEspelhoAtual({ nome: nomeEspelho, url: "" });
 
-    const espelho = espelhoManual || espelhos[0];
-    setEspelhoAtual(espelho);
-
-    // Rola suavemente até o player
     if (refPlayerContainer.current) {
       refPlayerContainer.current.scrollIntoView({ behavior: "smooth" });
     }
+
+    try {
+      const res = await chamarApi({
+        acao: "obter_stream",
+        video_id: item.slug,
+        espelho: nomeEspelho
+      });
+      if (!res || !res.ok || !res.stream_url) {
+        setStatusPlayer("erro");
+        setErro((res && (res.erro || res.error)) || "Stream indisponível no momento.");
+        return;
+      }
+      setEspelhoAtual({ nome: nomeEspelho, url: String(res.stream_url) });
+    } catch (e) {
+      setStatusPlayer("erro");
+      setErro(e.message || "Falha ao autorizar transmissão de streaming.");
+    }
   };
 
-  // Efeito robusto para carregar Hls.js, MP4 nativo ou fallback via Proxy Polaris
+  // Carrega Hls.js ou vídeo nativo com validação estrita de URL segura (sem proxy inexistente)
   useEffect(() => {
-    if (!espelhoAtual || !refVideoTag.current) return;
+    if (!espelhoAtual || !espelhoAtual.url || !refVideoTag.current) return;
     const video = refVideoTag.current;
-    let rawUrl = (espelhoAtual.url || "").trim();
+    const rawUrl = String(espelhoAtual.url || "").trim();
+    const ehLocalhost = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+    const urlPermitida = rawUrl.startsWith("https://") || rawUrl.startsWith("/") || (ehLocalhost && rawUrl.startsWith("http://"));
+
+    if (!urlPermitida) {
+      setStatusPlayer("erro");
+      setErro("URL de streaming inválida ou insegura (HTTPS obrigatório).");
+      return;
+    }
+
     setStatusPlayer("carregando");
 
     if (video.hlsInstance) {
-      try { video.hlsInstance.destroy(); } catch(e) {}
+      try { video.hlsInstance.destroy(); } catch (e) {}
       video.hlsInstance = null;
     }
 
@@ -14403,11 +14500,12 @@ function PolarisPlayView({
     if (isMp4) {
       video.src = rawUrl;
       video.load();
-      video.play().then(() => setStatusPlayer("reproduzindo")).catch(() => setStatusPlayer("reproduzindo"));
+      video.play().then(() => setStatusPlayer("reproduzindo")).catch(() => setStatusPlayer("erro"));
       return;
     }
 
-    const startHls = (urlToLoad, fallbackToProxy = false) => {
+    let tentativasRecuperacao = 0;
+    const startHls = urlToLoad => {
       if (window.Hls && window.Hls.isSupported()) {
         const hls = new window.Hls({
           enableWorker: true,
@@ -14426,41 +14524,33 @@ function PolarisPlayView({
         hls.on(window.Hls.Events.ERROR, (event, data) => {
           if (data && data.fatal) {
             console.warn("Polaris HLS Error:", data.type, data.details);
-            if (fallbackToProxy && !urlToLoad.includes("proxy.php")) {
-              console.log("Ativando fallback seguro via Polaris Proxy...");
-              try { hls.destroy(); } catch(e) {}
-              const proxied = "/api/play/proxy.php?url=" + encodeURIComponent(rawUrl);
-              startHls(proxied, false);
-            } else if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+            if (tentativasRecuperacao < 2 && data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+              tentativasRecuperacao += 1;
               hls.startLoad();
-            } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+            } else if (tentativasRecuperacao < 2 && data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+              tentativasRecuperacao += 1;
               hls.recoverMediaError();
             } else {
               setStatusPlayer("erro");
-              try { hls.destroy(); } catch(e) {}
+              try { hls.destroy(); } catch (e) {}
             }
           }
         });
         video.hlsInstance = hls;
       } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
         video.src = urlToLoad;
-        video.play().then(() => setStatusPlayer("reproduzindo")).catch(() => {});
+        video.play().then(() => setStatusPlayer("reproduzindo")).catch(() => setStatusPlayer("erro"));
       } else {
-        video.src = urlToLoad;
-        video.play().then(() => setStatusPlayer("reproduzindo")).catch(() => {});
+        setStatusPlayer("erro");
+        setErro("Navegador sem suporte a reprodução HLS.");
       }
     };
 
-    if (rawUrl.startsWith("http://")) {
-      const proxied = "/api/play/proxy.php?url=" + encodeURIComponent(rawUrl);
-      startHls(proxied, false);
-    } else {
-      startHls(rawUrl, true);
-    }
+    startHls(rawUrl);
 
     return () => {
       if (video && video.hlsInstance) {
-        try { video.hlsInstance.destroy(); } catch(e) {}
+        try { video.hlsInstance.destroy(); } catch (e) {}
         video.hlsInstance = null;
       }
     };
@@ -15001,7 +15091,7 @@ function PolarisPlayView({
             /*#__PURE__*/React.createElement("span", {
               style: { fontSize: "0.7rem", color: "#4b5563", fontWeight: 700, letterSpacing: 0.5 }
             }, "ESPELHO:"),
-            (videoAtual.espelhos || [{ nome: "Espelho Alpha", url: videoAtual.manifesto_url }]).map(esp => /*#__PURE__*/React.createElement("button", {
+            (videoAtual.espelhos || [{ nome: "Stream Principal" }]).map(esp => /*#__PURE__*/React.createElement("button", {
               key: esp.nome,
               onClick: () => reproduzirVideo(videoAtual, esp),
               style: {
@@ -15120,7 +15210,7 @@ function PolarisPlayView({
                 },
                   /*#__PURE__*/React.createElement("img", {
                     className: "pp-card-img",
-                    src: item.thumbnail || "https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=400&q=80",
+                    src: item.thumbnail || "icone-512.png",
                     alt: item.titulo,
                     loading: "lazy",
                     style: { width: "100%", height: "100%", objectFit: "cover", display: "block" }
@@ -15213,7 +15303,7 @@ function PolarisPlayView({
                 },
                   /*#__PURE__*/React.createElement("img", {
                     className: "pp-card-img",
-                    src: item.thumbnail || "https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=400&q=80",
+                    src: item.thumbnail || "icone-512.png",
                     alt: item.titulo,
                     loading: "lazy",
                     style: { width: "100%", height: "100%", objectFit: "cover", display: "block" }
@@ -15747,29 +15837,17 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
   const [novaContribTitulo, setNovaContribTitulo] = useState("");
   const [novaContribDesc, setNovaContribDesc] = useState("");
 
-  var demoSalvos = [
-    { id: "p1", nome: "QG Central Marco Zero Se", lat: -23.55052, lng: -46.633308, categoria: "Base Operacional", data: "01/10/2026" },
-    { id: "p2", nome: "Base Tatica Paulista", lat: -23.561414, lng: -46.655881, categoria: "Posto Avancado", data: "02/10/2026" }
-  ];
-  var demoRecentes = [
-    { id: "b1", termo: "Avenida Paulista, Sao Paulo", lat: -23.5614, lng: -46.6558, data: "Hoje" },
-    { id: "b2", termo: "Praca da Se, Centro", lat: -23.5505, lng: -46.6333, data: "Ontem" }
-  ];
-  var demoContribs = [
-    { id: "c1", titulo: "Bloqueio Viario Parcial", desc: "Obras na pista expressa da Marginal Tiete.", lat: -23.518, lng: -46.660, data: "Hoje 08:30", autor: "Operador Alpha" }
-  ];
-
   const [lugaresSalvos, setLugaresSalvos] = useState(function() {
-    try { var s = localStorage.getItem("polaris_lugares_salvos"); if (s) return JSON.parse(s); } catch(e) {}
-    return demoSalvos;
+    try { var s = localStorage.getItem(polarisPrefKey("polaris_lugares_salvos", token)); if (s) return JSON.parse(s); } catch(e) {}
+    return [];
   });
   const [buscasRecentes, setBuscasRecentes] = useState(function() {
-    try { var s = localStorage.getItem("polaris_buscas_recentes"); if (s) return JSON.parse(s); } catch(e) {}
-    return demoRecentes;
+    try { var s = localStorage.getItem(polarisPrefKey("polaris_buscas_recentes", token)); if (s) return JSON.parse(s); } catch(e) {}
+    return [];
   });
   const [contribuicoes, setContribuicoes] = useState(function() {
-    try { var s = localStorage.getItem("polaris_contribuicoes"); if (s) return JSON.parse(s); } catch(e) {}
-    return demoContribs;
+    try { var s = localStorage.getItem(polarisPrefKey("polaris_contribuicoes", token)); if (s) return JSON.parse(s); } catch(e) {}
+    return [];
   });
 
   const mapContainerRef = useRef(null);
@@ -15791,10 +15869,10 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
   const [cameraModal, setCameraModal] = useState(null);
   const [gpsUnits, setGpsUnits] = useState([]);
 
-  // Persistencia localStorage
-  useEffect(function() { try { localStorage.setItem("polaris_lugares_salvos", JSON.stringify(lugaresSalvos)); } catch(e) {} }, [lugaresSalvos]);
-  useEffect(function() { try { localStorage.setItem("polaris_buscas_recentes", JSON.stringify(buscasRecentes)); } catch(e) {} }, [buscasRecentes]);
-  useEffect(function() { try { localStorage.setItem("polaris_contribuicoes", JSON.stringify(contribuicoes)); } catch(e) {} }, [contribuicoes]);
+  // Persistencia localStorage isolada por conta
+  useEffect(function() { try { localStorage.setItem(polarisPrefKey("polaris_lugares_salvos", token), JSON.stringify(lugaresSalvos)); } catch(e) {} }, [lugaresSalvos, token]);
+  useEffect(function() { try { localStorage.setItem(polarisPrefKey("polaris_buscas_recentes", token), JSON.stringify(buscasRecentes)); } catch(e) {} }, [buscasRecentes, token]);
+  useEffect(function() { try { localStorage.setItem(polarisPrefKey("polaris_contribuicoes", token), JSON.stringify(contribuicoes)); } catch(e) {} }, [contribuicoes, token]);
 
   // Haversine
   var calcDist = function(lat1, lon1, lat2, lon2) {
@@ -15932,7 +16010,7 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
     lugaresSalvos.forEach(function(l) {
       var ic = window.L.divIcon({
         className: "saved-pl",
-        html: '<div style="display:flex;align-items:center;"><span style="border-radius:50%;height:20px;width:20px;background:#10b981;border:2px solid #fff;box-shadow:0 0 14px #10b981;display:flex;align-items:center;justify-content:center;font-size:10px;">&#11088;</span><span style="margin-left:6px;background:rgba(6,15,25,0.92);color:#6ee7b7;border:1px solid rgba(16,185,129,0.7);padding:2px 7px;border-radius:6px;font-size:10px;font-weight:700;white-space:nowrap;">' + l.nome + '</span></div>',
+        html: '<div style="display:flex;align-items:center;"><span style="border-radius:50%;height:20px;width:20px;background:#10b981;border:2px solid #fff;box-shadow:0 0 14px #10b981;display:flex;align-items:center;justify-content:center;font-size:10px;">&#11088;</span><span style="margin-left:6px;background:rgba(6,15,25,0.92);color:#6ee7b7;border:1px solid rgba(16,185,129,0.7);padding:2px 7px;border-radius:6px;font-size:10px;font-weight:700;white-space:nowrap;">' + polarisEscHtml(l.nome) + '</span></div>',
         iconSize: [120, 24], iconAnchor: [10, 12]
       });
       window.L.marker([l.lat, l.lng], { icon: ic }).addTo(savedPlacesLayerRef.current);
@@ -15943,13 +16021,11 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
   useEffect(function() {
     if (!patrolTrailLayerRef.current || !window.L) return;
     patrolTrailLayerRef.current.clearLayers();
-    if (trilhaPatrulhaAtiva) {
-      var t1 = [[-23.55052, -46.633308], [-23.5540, -46.6370], [-23.5581, -46.6414], [-23.5614, -46.6558]];
-      var t2 = [[-23.5074, -46.6340], [-23.518, -46.650], [-23.535, -46.642], [-23.5505, -46.6333]];
-      window.L.polyline(t1, { color: "#06b6d4", weight: 3, opacity: 0.85, dashArray: "6, 8" }).addTo(patrolTrailLayerRef.current);
-      window.L.polyline(t2, { color: "#a855f7", weight: 3, opacity: 0.85, dashArray: "6, 8" }).addTo(patrolTrailLayerRef.current);
+    if (trilhaPatrulhaAtiva && Array.isArray(lugaresSalvos) && lugaresSalvos.length >= 2) {
+      var trilhaPts = lugaresSalvos.map(function(p) { return [p.lat, p.lng]; });
+      window.L.polyline(trilhaPts, { color: "#06b6d4", weight: 3, opacity: 0.85, dashArray: "6, 8" }).addTo(patrolTrailLayerRef.current);
     }
-  }, [trilhaPatrulhaAtiva]);
+  }, [trilhaPatrulhaAtiva, lugaresSalvos]);
 
   // GEOCODING
   var executarBuscaEndereco = function(textoOpc) {
@@ -15958,7 +16034,7 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
     setBuscando(true);
     setAlertaMsg("Geocodificando alvo no satelite...");
     var url = "https://nominatim.openstreetmap.org/search?format=json&q=" + encodeURIComponent(q) + "&limit=1";
-    fetch(url, { headers: { "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8" } })
+    polarisFetchComTimeout(url, { headers: { "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8" } }, 12000)
       .then(function(r) { return r.json(); })
       .then(function(data) {
         if (data && data.length > 0) {
@@ -15972,13 +16048,14 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
             return [{ id: "b_" + Date.now(), termo: q, lat: lat, lng: lon, data: "Agora" }].concat(f).slice(0, 15);
           });
           if (searchMarkerRef.current) map.removeLayer(searchMarkerRef.current);
+          var rotuloAlvo = String((item.display_name || "").split(",")[0] || "");
           var tIcon = window.L.divIcon({
             className: "search-tgt",
-            html: '<div style="display:flex;flex-direction:column;align-items:center;"><span style="display:flex;height:24px;width:24px;position:relative;"><span style="position:absolute;height:100%;width:100%;border-radius:50%;background:#38bdf8;opacity:0.85;animation:ping 1.2s cubic-bezier(0,0,0.2,1) infinite;"></span><span style="position:relative;border-radius:50%;height:24px;width:24px;background:#0284c7;border:2px solid #fff;box-shadow:0 0 16px #38bdf8;display:flex;align-items:center;justify-content:center;font-size:12px;">&#127919;</span></span><span style="margin-top:4px;background:rgba(10,15,26,0.92);color:#38bdf8;border:1px solid rgba(56,189,248,0.7);padding:3px 8px;border-radius:6px;font-size:10px;font-weight:700;white-space:nowrap;">' + item.display_name.split(",")[0] + '</span></div>',
+            html: '<div style="display:flex;flex-direction:column;align-items:center;"><span style="display:flex;height:24px;width:24px;position:relative;"><span style="position:absolute;height:100%;width:100%;border-radius:50%;background:#38bdf8;opacity:0.85;animation:ping 1.2s cubic-bezier(0,0,0.2,1) infinite;"></span><span style="position:relative;border-radius:50%;height:24px;width:24px;background:#0284c7;border:2px solid #fff;box-shadow:0 0 16px #38bdf8;display:flex;align-items:center;justify-content:center;font-size:12px;">&#127919;</span></span><span style="margin-top:4px;background:rgba(10,15,26,0.92);color:#38bdf8;border:1px solid rgba(56,189,248,0.7);padding:3px 8px;border-radius:6px;font-size:10px;font-weight:700;white-space:nowrap;">' + polarisEscHtml(rotuloAlvo) + '</span></div>',
             iconSize: [120, 48], iconAnchor: [60, 12]
           });
           searchMarkerRef.current = window.L.marker([lat, lon], { icon: tIcon }).addTo(map);
-          setAlertaMsg("Alvo: " + item.display_name.split(",")[0]);
+          setAlertaMsg("Alvo: " + rotuloAlvo);
         } else {
           setAlertaMsg("Endereco nao localizado pelo satelite");
         }
@@ -15989,37 +16066,31 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
 
   // RADAR
   var carregarRadar = function() {
-    fetch(POLARIS_API_URL, {
+    polarisFetchComTimeout(POLARIS_API_URL, {
       method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "radar_stars_polaris" })
-    }).then(function(r) { return polarisJson(r); }).then(function(d) {
+    }, 12000).then(function(r) { return polarisJson(r); }).then(function(d) {
       if (d && d.ok && d.radar) { setRadarGeoData(d.radar); setAlertaMsg("Radar Geoclimático Ativado"); }
     }).catch(function(e) { console.error("Erro no Radar Geoclimático:", e); });
   };
 
   // SECURITY CAMERAS
   var carregarSecurity = function() {
-    fetch("monitoramento-mapa.json?t=" + Date.now()).then(function(r) {
+    polarisFetchComTimeout("monitoramento-mapa.json?t=" + Date.now(), {}, 10000).then(function(r) {
       if (r.ok) return r.json(); return null;
     }).then(function(d) {
-      if (d && Array.isArray(d.cameras)) { setCameras(d.cameras); setAlertaMsg("Security: " + d.cameras.length + " Cameras Reais Conectadas"); }
+      if (d && Array.isArray(d.cameras)) { setCameras(d.cameras); setAlertaMsg("Security: " + d.cameras.length + " Cameras Conectadas"); }
     }).catch(function(e) { console.error("Erro Security:", e); });
   };
 
   // GPS LIVE
   var carregarGps = function() {
-    fetch(POLARIS_API_URL, {
+    polarisFetchComTimeout(POLARIS_API_URL, {
       method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "ver_localizacoes" })
-    }).then(function(r) { return polarisJson(r); }).then(function(d) {
+    }, 12000).then(function(r) { return polarisJson(r); }).then(function(d) {
       if (d && Array.isArray(d.localizacoes) && d.localizacoes.length > 0) { setGpsUnits(d.localizacoes); }
-      else {
-        setGpsUnits([
-          { slug: "master-terminal", nome: "Terminal Master Alpha-01", lat: -23.55052, lng: -46.633308, velocidade: "64 km/h", bateria: "94%" },
-          { slug: "drone-02", nome: "Drone Sentinel Stars Polaris 02", lat: -23.55810, lng: -46.64140, velocidade: "42 km/h", bateria: "88%" },
-          { slug: "unidade-movel", nome: "Unidade Movel Paulista", lat: -23.561414, lng: -46.655881, velocidade: "0 km/h", bateria: "100%" }
-        ]);
-      }
+      else { setGpsUnits([]); }
     }).catch(function() {});
   };
 
@@ -16056,7 +16127,7 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
     camerasLayerRef.current.clearLayers();
     if (camadaSecurity && cameras.length > 0) {
       cameras.forEach(function(c) {
-        var ph = '<div style="display:flex;align-items:center;cursor:pointer;" title="' + c.nome + '"><span style="display:flex;height:22px;width:22px;position:relative;"><span style="position:absolute;height:100%;width:100%;border-radius:50%;background:#ef4444;opacity:0.85;animation:ping 1.4s cubic-bezier(0,0,0.2,1) infinite;"></span><span style="position:relative;border-radius:50%;height:22px;width:22px;background:#dc2626;border:2px solid #fff;box-shadow:0 0 16px #ef4444;display:flex;align-items:center;justify-content:center;font-size:11px;">&#128249;</span></span><span style="margin-left:7px;background:rgba(10,15,26,0.92);color:#fca5a5;border:1px solid rgba(239,68,68,0.7);padding:3px 7px;border-radius:6px;font-size:10px;font-weight:700;white-space:nowrap;">' + c.id + '</span></div>';
+        var ph = '<div style="display:flex;align-items:center;cursor:pointer;" title="' + polarisEscHtml(c.nome) + '"><span style="display:flex;height:22px;width:22px;position:relative;"><span style="position:absolute;height:100%;width:100%;border-radius:50%;background:#ef4444;opacity:0.85;animation:ping 1.4s cubic-bezier(0,0,0.2,1) infinite;"></span><span style="position:relative;border-radius:50%;height:22px;width:22px;background:#dc2626;border:2px solid #fff;box-shadow:0 0 16px #ef4444;display:flex;align-items:center;justify-content:center;font-size:11px;">&#128249;</span></span><span style="margin-left:7px;background:rgba(10,15,26,0.92);color:#fca5a5;border:1px solid rgba(239,68,68,0.7);padding:3px 7px;border-radius:6px;font-size:10px;font-weight:700;white-space:nowrap;">' + polarisEscHtml(c.id) + '</span></div>';
         var ci = window.L.divIcon({ className: "cftv-mk", html: ph, iconSize: [92, 26], iconAnchor: [11, 13] });
         var mk = window.L.marker([c.lat, c.lng], { icon: ci });
         mk.on("click", function() { setCameraModal(c); });
@@ -16071,7 +16142,7 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
     gpsLayerRef.current.clearLayers();
     if (camadaGps && gpsUnits.length > 0) {
       gpsUnits.forEach(function(u) {
-        var gh = '<div style="display:flex;align-items:center;"><span style="display:flex;height:18px;width:18px;position:relative;"><span style="position:absolute;height:100%;width:100%;border-radius:50%;background:#06b6d4;opacity:0.8;animation:ping 2s cubic-bezier(0,0,0.2,1) infinite;"></span><span style="position:relative;border-radius:50%;height:18px;width:18px;background:#0891b2;border:2px solid #fff;box-shadow:0 0 14px #06b6d4;display:flex;align-items:center;justify-content:center;font-size:10px;">&#128205;</span></span><span style="margin-left:6px;background:rgba(10,15,26,0.90);color:#67e8f9;border:1px solid rgba(6,182,212,0.7);padding:2px 7px;border-radius:6px;font-size:10px;font-weight:700;white-space:nowrap;">' + (u.nome || u.slug) + (u.velocidade ? " (" + u.velocidade + ")" : "") + '</span></div>';
+        var gh = '<div style="display:flex;align-items:center;"><span style="display:flex;height:18px;width:18px;position:relative;"><span style="position:absolute;height:100%;width:100%;border-radius:50%;background:#06b6d4;opacity:0.8;animation:ping 2s cubic-bezier(0,0,0.2,1) infinite;"></span><span style="position:relative;border-radius:50%;height:18px;width:18px;background:#0891b2;border:2px solid #fff;box-shadow:0 0 14px #06b6d4;display:flex;align-items:center;justify-content:center;font-size:10px;">&#128205;</span></span><span style="margin-left:6px;background:rgba(10,15,26,0.90);color:#67e8f9;border:1px solid rgba(6,182,212,0.7);padding:2px 7px;border-radius:6px;font-size:10px;font-weight:700;white-space:nowrap;">' + polarisEscHtml(u.nome || u.slug) + (u.velocidade ? " (" + polarisEscHtml(u.velocidade) + ")" : "") + '</span></div>';
         var gi = window.L.divIcon({ className: "gps-mk", html: gh, iconSize: [120, 20], iconAnchor: [9, 10] });
         window.L.marker([u.lat, u.lng], { icon: gi }).addTo(gpsLayerRef.current);
       });
@@ -16475,7 +16546,7 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
         /*#__PURE__*/React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 10 } },
           /*#__PURE__*/React.createElement("a", { href: "https://myaccount.google.com/yourdata/maps?authuser=0&hl=pt-BR", target: "_blank", rel: "noopener noreferrer", style: { width: "100%", background: "rgba(59,130,246,0.2)", border: "1px solid #3b82f6", color: "#93c5fd", padding: "10px", borderRadius: 8, fontWeight: 700, fontSize: 12, textAlign: "center", textDecoration: "none", display: "block", boxSizing: "border-box" } }, "Gerenciar Dados no Google Maps"),
           /*#__PURE__*/React.createElement("button", { onClick: function() {
-            localStorage.removeItem("polaris_lugares_salvos"); localStorage.removeItem("polaris_buscas_recentes"); localStorage.removeItem("polaris_contribuicoes");
+            localStorage.removeItem(polarisPrefKey("polaris_lugares_salvos", token)); localStorage.removeItem(polarisPrefKey("polaris_buscas_recentes", token)); localStorage.removeItem(polarisPrefKey("polaris_contribuicoes", token));
             setLugaresSalvos([]); setBuscasRecentes([]); setContribuicoes([]);
             setAlertaMsg("Dados locais e caches redefinidos."); setModalAtivo(null);
           }, style: { width: "100%", background: "rgba(239,68,68,0.15)", border: "1px solid #ef4444", color: "#fca5a5", padding: "10px", borderRadius: 8, fontWeight: 700, fontSize: 12, cursor: "pointer" } }, "Limpar Caches Locais de Telemetria")
@@ -16648,20 +16719,21 @@ function JogosView({ T, token }) {
 
   // Determina a URL exata do iframe com base no modo selecionado
   const getIframeUrl = () => {
-    const ssoParam = "?token=" + encodeURIComponent(activeToken);
+    try { if (activeToken) sessionStorage.setItem("polaris_access_token", activeToken); } catch (e) {}
+    if (modoAtivo === "radar") {
+      return "radar/index.html";
+    }
+    const frag = activeToken ? "#token=" + encodeURIComponent(activeToken) : "";
     if (modoAtivo === "tatico") {
-      return "jogos/simulador-tatico.html" + ssoParam;
+      return "jogos/simulador-tatico.html" + frag;
     }
     if (modoAtivo === "simulado") {
-      return "jogos/mundo-simulado/index.html" + ssoParam;
+      return "jogos/mundo-simulado/index.html" + frag;
     }
     if (modoAtivo === "real") {
-      return "jogos/mundo-real/index.html" + ssoParam;
+      return "jogos/mundo-real/index.html" + frag;
     }
-    if (modoAtivo === "radar") {
-      return "radar/index.html" + ssoParam;
-    }
-    return "jogos/index.html" + ssoParam;
+    return "jogos/index.html" + frag;
   };
 
   const recarregarIframe = () => {
@@ -16885,7 +16957,7 @@ function ChamadasView({ T, token, urlChamadas }) {
       window.alert("Serviço de chamadas não configurado. Defina POLARIS_CHAMADAS_URL no config.php.");
       return;
     }
-    window.open(getCallEndpoint() + "?token=" + encodeURIComponent(token) + "&php=" + encodeURIComponent(POLARIS_API_URL), "_blank", "noopener");
+    polarisAbrirComSessao(getCallEndpoint() + "?php=" + encodeURIComponent(POLARIS_API_URL), token);
   };
 
   return /*#__PURE__*/React.createElement("div", {
@@ -17077,11 +17149,11 @@ function PolarisBankWalletView({ T, token, souAdmin, abaInicial = "saldo" }) {
     if (!silencioso) setCarregando(true);
     setErro("");
     try {
-      const resp = await fetch(POLARIS_API_URL, {
+      const resp = await polarisFetchComTimeout(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "carteira" })
-      });
+      }, 15000);
       const res = await polarisJson(resp);
       if (res && res.ok) {
         setCarteira(prev => {
@@ -17154,7 +17226,7 @@ function PolarisBankWalletView({ T, token, souAdmin, abaInicial = "saldo" }) {
     const idempKey = saqueKeyRef.current;
 
     try {
-      const respBank = await fetch(POLARIS_API_URL, {
+      const respBank = await polarisFetchComTimeout(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({
@@ -17164,7 +17236,7 @@ function PolarisBankWalletView({ T, token, souAdmin, abaInicial = "saldo" }) {
           tipo_chave: tipo,
           idempotency_key: idempKey
         })
-      });
+      }, 20000);
       const resBank = await polarisJson(respBank);
 
       if (resBank && (resBank.ok || resBank.success)) {
@@ -18208,148 +18280,91 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
   const [saldoBrl, setSaldoBrl] = useState(0);
   const [pedidos, setPedidos] = useState([]);
 
-  // Modal de Checkout / Compra
   const [produtoCheckout, setProdutoCheckout] = useState(null);
   const [quantidade, setQuantidade] = useState(1);
-  const [metodoPagamento, setMetodoPagamento] = useState("bank"); // "bank" | "pix"
   const [processandoCheckout, setProcessandoCheckout] = useState(false);
+  const [clubInfo, setClubInfo] = useState(null);
+  const checkoutKeyRef = useRef(null);
 
-  // Catálogo Oficial de Alta Tecnologia Stars Polaris (Fallthrough com API real)
-  const CATALOGO_PADRAO = useMemo(() => [
-    {
-      id: "prod-satelite",
-      categoria: "hardware",
-      icone: "🛰️",
-      nome: "Terminal Satelital Stars Polaris",
-      desc: "Estação de telemetria e posicionamento global em tempo real com radar de alta precisão, uplink dedicado e suporte a rotas 3D.",
-      preco: 180.00,
-      estoque: 14,
-      tipo_entrega: "Envio Físico Rastreado",
-      especificacoes: ["Antena WGS84 Integrada", "Uplink Banda Ka", "Gabinete Anti-intempérie IP67"]
-    },
-    {
-      id: "prod-cftv",
-      categoria: "ia",
-      icone: "👁️",
-      nome: "CFTV Cloud AI Edge (8 Câmeras)",
-      desc: "Central inteligente de reconhecimento facial e leitura de placas veiculares (LPR) com gravação redundante 1080p 60fps na nuvem Stars Polaris.",
-      preco: 250.00,
-      estoque: 28,
-      tipo_entrega: "Instalação Híbrida / Cloud",
-      especificacoes: ["Detecção em 0.12s", "Armazenamento 60 dias", "App Mobile Integrado"]
-    },
-    {
-      id: "prod-docker",
-      categoria: "nuvem",
-      icone: "⚡",
-      nome: "Cluster Docker VIP Dedicado",
-      desc: "Instância de computação extrema em nuvem com portas 2705 e 80 liberadas, IP dedicado, proxy reverso Nginx e balanceamento de tráfego.",
-      preco: 450.00,
-      estoque: 8,
-      tipo_entrega: "Provisionamento Imediato",
-      especificacoes: ["32 GB RAM DDR5", "8 vCPUs 4.8GHz", "1 Gbps Uplink Ilimitado"]
-    },
-    {
-      id: "prod-play4k",
-      categoria: "licencas",
-      icone: "🎬",
-      nome: "Licença Master Polaris Play 4K Ultra",
-      desc: "Chave de acesso vitalício ao ecossistema cinematográfico de alta taxa de bits com proxy anti-buffering e aceleração HLS nativa.",
-      preco: 120.00,
-      estoque: 99,
-      tipo_entrega: "Ativação Digital Instantânea",
-      especificacoes: ["4K HDR10", "144 Canais IPTV Ao Vivo", "Multi-dispositivo 4 Telas"]
-    },
-    {
-      id: "prod-vpn",
-      categoria: "seguranca",
-      icone: "🛡️",
-      nome: "Polaris Secure Mesh VPN WireGuard",
-      desc: "Túnel criptográfico de ponta-a-ponta com nós distribuídos em Frankfurt, São Paulo e Virgínia com blindagem contra ataques DDoS.",
-      preco: 65.00,
-      estoque: 150,
-      tipo_entrega: "Configuração Automática",
-      especificacoes: ["Zero Logs Auditado", "Kill-Switch Criptográfico", "Velocidade 10Gbps"]
-    },
-    {
-      id: "prod-bot",
-      categoria: "ia",
-      icone: "🤖",
-      nome: "Agente IA Autônomo com Voz Neural",
-      desc: "Instância de inteligência artificial com síntese de voz neural personalizável, memória de longo prazo e integração total com APIs empresariais.",
-      preco: 320.00,
-      estoque: 20,
-      tipo_entrega: "Deploy em Nuvem em 5 min",
-      especificacoes: ["Latência de Áudio < 180ms", "Contexto 1M Tokens", "Suporte a Webhooks"]
-    }
-  ], []);
+  const precoUsdDe = p => Number(p && (p.preco_usd ?? p.preco_dolar ?? 0)) || 0;
+  const precoBrlDe = p => {
+    if (!p) return 0;
+    const brl = Number(p.preco_brl);
+    if (Number.isFinite(brl) && brl > 0) return brl;
+    const usd = precoUsdDe(p);
+    if (Number.isFinite(usd) && usd > 0) return Math.round(usd * COTACAO_USD_BRL * 100) / 100;
+    const raw = Number(p.preco);
+    return Number.isFinite(raw) ? raw : 0;
+  };
+  const urlParceiroDe = p => {
+    const url = String(p && p.url_afiliado || "").trim();
+    return /^https:\/\/\S+$/i.test(url) ? url : "";
+  };
 
-  // 1. Carrega Catálogo Comercial e Saldo da Carteira (Integração Controlada)
+  // 1. Carrega Catálogo Comercial e Saldo da Carteira (Integração Real)
   const carregarDadosMart = useCallback(async () => {
     setCarregando(true);
     setErro("");
     try {
-      // 1.1 Consulta catálogo na API do backend
-      let itensBackend = [];
-      try {
-        const respCat = await fetch(POLARIS_API_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-          body: JSON.stringify({ acao: "mart_catalogo" })
-        });
-        const resCat = await polarisJson(respCat);
-        if (resCat && resCat.ok && Array.isArray(resCat.itens) && resCat.itens.length > 0) {
-          itensBackend = resCat.itens;
-        }
-      } catch(e) {}
-
-      // Combina catálogo do backend com os produtos oficiais de alta tecnologia
-      if (itensBackend.length > 0) {
-        setProdutos(itensBackend);
+      const respCat = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify({ acao: "mart_catalogo" })
+      });
+      const resCat = await polarisJson(respCat);
+      if (resCat && resCat.ok && Array.isArray(resCat.itens)) {
+        setProdutos(resCat.itens);
+        const sBrl = Number(resCat.saldo_brl);
+        const sUsd = Number(resCat.saldo_usd);
+        setSaldoBrl(Number.isFinite(sBrl) ? sBrl : Number.isFinite(sUsd) ? Math.round(sUsd * COTACAO_USD_BRL * 100) / 100 : 0);
+        if (resCat.club) setClubInfo(resCat.club);
       } else {
-        setProdutos(CATALOGO_PADRAO);
+        setProdutos([]);
+        setErro(resCat?.erro || resCat?.error || "Não foi possível carregar o catálogo do Polaris Mart.");
       }
 
-      // 1.2 Integração Controlada: Consulta saldo apenas para verificar se pode pagar via Bank
       try {
-        const respBank = await fetch(POLARIS_API_URL, {
+        const respExt = await fetch(POLARIS_API_URL, {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
-          body: JSON.stringify({ acao: "carteira" })
+          body: JSON.stringify({ acao: "meu_extrato", apenas: "SAIDA", limite: 30 })
         });
-        const resBank = await polarisJson(respBank);
-        if (resBank && resBank.ok) {
-          setSaldoBrl(resBank.balance_brl ?? 0);
-          // Histórico de compras Mart no Ledger
-          const hist = resBank.history || [];
-          const comprasMart = hist.filter(h => (h.tipo === "mart_compra" || (h.descricao && h.descricao.toLowerCase().includes("mart"))));
+        const resExt = await polarisJson(respExt);
+        if (resExt && resExt.ok && Array.isArray(resExt.linhas)) {
+          const comprasMart = resExt.linhas.filter(l => l.origem === "polaris-mart" || (l.descricao && l.descricao.toLowerCase().includes("mart")));
           setPedidos(comprasMart);
         }
-      } catch(e) {}
-
+      } catch (e) {}
     } catch (e) {
+      setProdutos([]);
       setErro("Não foi possível carregar a vitrine comercial.");
     } finally {
       setCarregando(false);
     }
-  }, [token, CATALOGO_PADRAO]);
+  }, [token]);
 
   useEffect(() => {
     carregarDadosMart();
   }, [carregarDadosMart]);
 
-  // 2. Execução de Checkout com Débito Seguro
+  // 2. Execução de Checkout com Débito Seguro e Idempotência
   const confirmarCompra = async () => {
     if (!produtoCheckout || processandoCheckout) return;
-    const total = produtoCheckout.preco * quantidade;
+    if (produtoCheckout.tipo === "afiliado") {
+      setErro("Item vendido pelo parceiro. Use o link da loja parceira.");
+      return;
+    }
+    const total = precoBrlDe(produtoCheckout) * quantidade;
 
-    if (metodoPagamento === "bank" && total > saldoBrl) {
+    if (total > saldoBrl) {
       setErro(`Saldo insuficiente no Polaris Bank. Total: ${formatoBrl(total)} | Saldo Disponível: ${formatoBrl(saldoBrl)}`);
       return;
     }
 
     setProcessandoCheckout(true);
     setErro("");
+    const chaveIdemp = checkoutKeyRef.current || ("mart-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10));
+    checkoutKeyRef.current = chaveIdemp;
 
     try {
       const resp = await fetch(POLARIS_API_URL, {
@@ -18359,15 +18374,15 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
           acao: "mart_comprar",
           produto_id: produtoCheckout.id,
           quantidade: quantidade,
-          valor: total,
-          nome: produtoCheckout.nome,
-          metodo: metodoPagamento
+          idempotency_key: chaveIdemp
         })
       });
       const res = await polarisJson(resp);
 
       if (res && res.ok) {
-        setMsgSucesso(`🎉 Pedido confirmado com sucesso! "${produtoCheckout.nome}" contratado por ${formatoBrl(total)}. O pedido foi registrado no Ledger.`);
+        checkoutKeyRef.current = null;
+        const totalRealServidor = Number(res.total_brl) || total;
+        setMsgSucesso(`Pedido ${res.pedido_id || ""} confirmado! "${produtoCheckout.nome}" (${quantidade}x) por ${formatoBrl(totalRealServidor)}.`);
         setProdutoCheckout(null);
         setQuantidade(1);
         await carregarDadosMart();
@@ -18382,14 +18397,16 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
     }
   };
 
-  const formatoBrl = v => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0);
+  const formatoBrl = v => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number.isFinite(Number(v)) ? Number(v) : 0);
 
   // Filtragem de Produtos
   const produtosFiltrados = useMemo(() => {
     return produtos.filter(p => {
-      const bateCat = categoriaAtiva === "todos" || p.categoria === categoriaAtiva;
+      const catItem = p.categoria || "geral";
+      const bateCat = categoriaAtiva === "todos" || catItem === categoriaAtiva;
       const q = busca.toLowerCase().trim();
-      const bateBusca = !q || (p.nome && p.nome.toLowerCase().includes(q)) || (p.desc && p.desc.toLowerCase().includes(q));
+      const desc = p.desc || p.descricao || "";
+      const bateBusca = !q || (p.nome && p.nome.toLowerCase().includes(q)) || desc.toLowerCase().includes(q);
       return bateCat && bateBusca;
     });
   }, [produtos, categoriaAtiva, busca]);
@@ -18480,6 +18497,19 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
           /*#__PURE__*/React.createElement("span", null, "💳 Saldo Bank:"),
           /*#__PURE__*/React.createElement("span", { style: { fontWeight: 800, color: "#fff" } }, formatoBrl(saldoBrl))
         ),
+
+        // Club perks banner when available
+        clubInfo && /*#__PURE__*/React.createElement("div", {
+          className: "polaris-mono",
+          style: {
+            fontSize: "0.72rem",
+            color: "#34d399",
+            background: "rgba(16, 185, 129, 0.10)",
+            border: "1px solid rgba(16, 185, 129, 0.25)",
+            padding: "8px 12px",
+            borderRadius: 10
+          }
+        }, `Club (${clubInfo.plano || "free"}): ${clubInfo.frete_gratis_acima_usd === 0 ? "Frete grátis sempre" : clubInfo.frete_gratis_acima_usd !== null && clubInfo.frete_gratis_acima_usd !== undefined ? "Frete grátis > US$ " + clubInfo.frete_gratis_acima_usd : "Frete padrão"} · Cashback ${clubInfo.cashback_multiplicador || 1}x`),
 
         // Botão de Atualização
         /*#__PURE__*/React.createElement("button", {
@@ -18630,8 +18660,10 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
           }
         },
           produtosFiltrados.map(p => {
-            const estoqueDisp = p.estoque ?? 10;
-            const precoFormatado = formatoBrl(p.preco || p.preco_brl || (p.preco_usd * 5.0));
+            const parceiro = p.tipo === "afiliado";
+            const linkParceiro = parceiro ? urlParceiroDe(p) : "";
+            const estoqueDisp = parceiro ? 0 : (Number(p.estoque) || 0);
+            const precoFormatado = formatoBrl(precoBrlDe(p));
             return /*#__PURE__*/React.createElement("div", {
               key: p.id,
               className: "pb-glass-card",
@@ -18656,7 +18688,7 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
                       display: "flex", alignItems: "center", justifyContent: "center",
                       fontSize: "2rem"
                     }
-                  }, p.icone || "🛍️"),
+                  }, p.icone || (parceiro ? "🔗" : "🛍️")),
                   /*#__PURE__*/React.createElement("div", { style: { textAlign: "right" } },
                     /*#__PURE__*/React.createElement("div", {
                       className: "polaris-mono",
@@ -18666,14 +18698,14 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
                       className: "polaris-mono",
                       style: {
                         fontSize: "0.68rem",
-                        color: estoqueDisp > 0 ? "#10b981" : "#f87171",
-                        background: estoqueDisp > 0 ? "rgba(16, 185, 129, 0.1)" : "rgba(239, 68, 68, 0.1)",
+                        color: parceiro ? "#38bdf8" : estoqueDisp > 0 ? "#10b981" : "#f87171",
+                        background: parceiro ? "rgba(56, 189, 248, 0.12)" : estoqueDisp > 0 ? "rgba(16, 185, 129, 0.1)" : "rgba(239, 68, 68, 0.1)",
                         padding: "2px 6px",
                         borderRadius: 4,
                         display: "inline-block",
                         marginTop: 4
                       }
-                    }, estoqueDisp > 0 ? `Estoque: ${estoqueDisp} un` : "Esgotado")
+                    }, parceiro ? "Vendido pelo parceiro" : estoqueDisp > 0 ? `Estoque: ${estoqueDisp} un` : "Esgotado")
                   )
                 ),
 
@@ -18686,7 +18718,7 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
                 }, p.desc || p.descricao || "Item comercial oficial do ecossistema Stars Polaris."),
 
                 // Especificações / Tags
-                p.especificacoes && /*#__PURE__*/React.createElement("div", {
+                Array.isArray(p.especificacoes) && p.especificacoes.length > 0 && /*#__PURE__*/React.createElement("div", {
                   style: { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 20 }
                 },
                   p.especificacoes.map((spec, i) => /*#__PURE__*/React.createElement("span", {
@@ -18704,24 +18736,48 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
                 )
               ),
 
-              // Botão de Contratação / Compra
-              /*#__PURE__*/React.createElement("button", {
-                onClick: () => {
-                  setProdutoCheckout(p);
-                  setQuantidade(1);
-                  setErro("");
-                },
-                disabled: estoqueDisp <= 0,
-                className: "pb-btn-primary",
-                style: {
-                  width: "100%",
-                  background: estoqueDisp > 0 ? "linear-gradient(135deg, #10b981 0%, #06b6d4 100%)" : "rgba(255,255,255,0.06)",
-                  boxShadow: estoqueDisp > 0 ? "0 8px 24px rgba(16, 185, 129, 0.35)" : "none"
-                }
-              },
-                /*#__PURE__*/React.createElement("span", null, "🛒"),
-                estoqueDisp > 0 ? "Adquirir Produto" : "Produto Indisponível"
-              )
+              // Botão de Contratação / Link de Parceiro
+              parceiro
+                ? (linkParceiro
+                  ? /*#__PURE__*/React.createElement("a", {
+                      href: linkParceiro,
+                      target: "_blank",
+                      rel: "noopener noreferrer",
+                      className: "pb-btn-primary",
+                      style: {
+                        width: "100%",
+                        textAlign: "center",
+                        textDecoration: "none",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 8,
+                        background: "linear-gradient(135deg, #38bdf8 0%, #6366f1 100%)",
+                        boxSizing: "border-box"
+                      }
+                    }, /*#__PURE__*/React.createElement("span", null, "🔗"), "Ver na loja do parceiro")
+                  : /*#__PURE__*/React.createElement("span", {
+                      className: "polaris-mono",
+                      style: { fontSize: "0.78rem", color: "#94a3b8", textAlign: "center" }
+                    }, "Link do parceiro indisponível"))
+                : /*#__PURE__*/React.createElement("button", {
+                    onClick: () => {
+                      checkoutKeyRef.current = "mart-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+                      setProdutoCheckout(p);
+                      setQuantidade(1);
+                      setErro("");
+                    },
+                    disabled: estoqueDisp <= 0,
+                    className: "pb-btn-primary",
+                    style: {
+                      width: "100%",
+                      background: estoqueDisp > 0 ? "linear-gradient(135deg, #10b981 0%, #06b6d4 100%)" : "rgba(255,255,255,0.06)",
+                      boxShadow: estoqueDisp > 0 ? "0 8px 24px rgba(16, 185, 129, 0.35)" : "none"
+                    }
+                  },
+                    /*#__PURE__*/React.createElement("span", null, "🛒"),
+                    estoqueDisp > 0 ? "Adquirir Produto" : "Produto Indisponível"
+                  )
             );
           })
         )
@@ -18775,14 +18831,14 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
                 /*#__PURE__*/React.createElement("div", {
                   className: "polaris-mono",
                   style: { fontSize: "0.72rem", color: "#64748b", marginTop: 3 }
-                }, `${ped.tx_hash || 'ORD-' + idx} · ${ped.created_at || 'Hoje'}`)
+                }, `${ped.referencia || ped.tx_hash || 'ORD-' + idx} · ${ped.criado_em || ped.created_at || 'Hoje'}`)
               )
             ),
             /*#__PURE__*/React.createElement("div", { style: { textAlign: "right" } },
               /*#__PURE__*/React.createElement("div", {
                 className: "polaris-mono",
                 style: { fontSize: "1.05rem", fontWeight: 800, color: "#10b981" }
-              }, formatoBrl(Math.abs(parseFloat(ped.valor) || 0))),
+              }, formatoBrl(ped.valor_brl ?? Math.abs(parseFloat(ped.valor) || 0))),
               /*#__PURE__*/React.createElement("span", {
                 className: "polaris-mono",
                 style: {
@@ -18857,7 +18913,7 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
               }, quantidade),
               /*#__PURE__*/React.createElement("button", {
                 type: "button",
-                onClick: () => setQuantidade(quantidade + 1),
+                onClick: () => setQuantidade(Math.min(50, Math.max(1, Number(produtoCheckout.estoque) || 1), quantidade + 1)),
                 style: {
                   width: 28, height: 28, borderRadius: 6,
                   background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.15)",
@@ -18878,58 +18934,30 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
             /*#__PURE__*/React.createElement("span", {
               className: "polaris-mono",
               style: { fontSize: "1.25rem", fontWeight: 900, color: "#10b981" }
-            }, formatoBrl(produtoCheckout.preco * quantidade))
+            }, formatoBrl(precoBrlDe(produtoCheckout) * quantidade))
           )
         ),
 
-        // Forma de Pagamento (Integração Controlada)
+        // Forma de Pagamento (Saldo Polaris Bank)
         /*#__PURE__*/React.createElement("div", { style: { marginBottom: 24 } },
-          /*#__PURE__*/React.createElement("label", {
-            className: "polaris-mono",
-            style: { fontSize: "0.72rem", color: "#38bdf8", fontWeight: 700, textTransform: "uppercase" }
-          }, "Forma de Liquidação Financeira:"),
-          /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 10, marginTop: 8 } },
-            /*#__PURE__*/React.createElement("button", {
-              type: "button",
-              onClick: () => setMetodoPagamento("bank"),
-              style: {
-                flex: 1,
-                padding: "12px",
-                borderRadius: 12,
-                background: metodoPagamento === "bank" ? "rgba(56, 189, 248, 0.18)" : "rgba(255,255,255,0.04)",
-                border: metodoPagamento === "bank" ? "1px solid #38bdf8" : "1px solid rgba(255,255,255,0.08)",
-                color: metodoPagamento === "bank" ? "#fff" : "#94a3b8",
-                cursor: "pointer",
-                textAlign: "left"
-              }
-            },
-              /*#__PURE__*/React.createElement("div", { style: { fontWeight: 800, fontSize: "0.85rem" } }, "💳 Polaris Bank"),
-              /*#__PURE__*/React.createElement("div", { style: { fontSize: "0.72rem", color: "#38bdf8", marginTop: 2 } }, `Saldo: ${formatoBrl(saldoBrl)}`)
-            ),
-            /*#__PURE__*/React.createElement("button", {
-              type: "button",
-              onClick: () => setMetodoPagamento("pix"),
-              style: {
-                flex: 1,
-                padding: "12px",
-                borderRadius: 12,
-                background: metodoPagamento === "pix" ? "rgba(16, 185, 129, 0.18)" : "rgba(255,255,255,0.04)",
-                border: metodoPagamento === "pix" ? "1px solid #10b981" : "1px solid rgba(255,255,255,0.08)",
-                color: metodoPagamento === "pix" ? "#fff" : "#94a3b8",
-                cursor: "pointer",
-                textAlign: "left"
-              }
-            },
-              /*#__PURE__*/React.createElement("div", { style: { fontWeight: 800, fontSize: "0.85rem" } }, "⚡ PIX Instantâneo"),
-              /*#__PURE__*/React.createElement("div", { style: { fontSize: "0.72rem", color: "#10b981", marginTop: 2 } }, "QR Code Dinâmico")
-            )
+          /*#__PURE__*/React.createElement("div", {
+            style: {
+              padding: "12px",
+              borderRadius: 12,
+              background: "rgba(56, 189, 248, 0.12)",
+              border: "1px solid #38bdf8",
+              color: "#fff"
+            }
+          },
+            /*#__PURE__*/React.createElement("div", { style: { fontWeight: 800, fontSize: "0.85rem" } }, "💳 Débito em Saldo Polaris Bank"),
+            /*#__PURE__*/React.createElement("div", { style: { fontSize: "0.72rem", color: "#38bdf8", marginTop: 2 } }, `Saldo disponível: ${formatoBrl(saldoBrl)}`)
           )
         ),
 
         // Botões de Ação
         /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 12 } },
           /*#__PURE__*/React.createElement("button", {
-            onClick: () => setProdutoCheckout(null),
+            onClick: () => { checkoutKeyRef.current = null; setProdutoCheckout(null); },
             disabled: processandoCheckout,
             style: {
               flex: 1,
@@ -19415,7 +19443,7 @@ function PainelStatus({
     carregarMidias(null);
   };
   const [vozes, setVozes] = useState([]);
-  const [vozSelecionada, setVozSelecionada] = useState(() => localStorage.getItem("polaris_voz_nome") || "");
+  const [vozSelecionada, setVozSelecionada] = useState(() => localStorage.getItem(polarisPrefKey("polaris_voz_nome", token)) || "");
   const [sobreMimTexto, setSobreMimTexto] = useState("");
   const [salvandoSobreMim, setSalvandoSobreMim] = useState(false);
   const [versiculoHoje, setVersiculoHoje] = useState(null);
@@ -19753,7 +19781,7 @@ function PainelStatus({
     if (vistaInicial === "meusarquivos") carregarMeusArquivos();
   }, []);
   const escolherVoz = nomeVoz => {
-    localStorage.setItem("polaris_voz_nome", nomeVoz);
+    localStorage.setItem(polarisPrefKey("polaris_voz_nome", token), nomeVoz);
     setVozSelecionada(nomeVoz);
     if (window.speechSynthesis) {
       window.speechSynthesis.cancel();
@@ -20244,7 +20272,7 @@ function PainelStatus({
     Icon: IconLocalizacao,
     nome: "Radar & GPS ao Vivo",
     detalhe: "Rastreamento em tempo real do ecossistema e GPS",
-    acao: () => window.open("https://starspolaris.com/jogos/mapa.html?token=" + encodeURIComponent(token), "_blank", "noopener"),
+    acao: () => polarisAbrirComSessao("https://starspolaris.com/jogos/mapa.html", token),
     acaoLabel: "Abrir Radar"
   },
   // === CHAMADAS (GRUPO PRÓPRIO) ===
@@ -20253,7 +20281,7 @@ function PainelStatus({
     Icon: IconGrupoChamadas,
     nome: "Chamadas Stars Polaris",
     detalhe: "Salas de voz e vídeo em tempo real entre membros e suporte",
-    acao: () => window.open("https://starspolaris.com/calls/?token=" + encodeURIComponent(token) + "&php=" + encodeURIComponent(POLARIS_API_URL), "_blank", "noopener"),
+    acao: () => polarisAbrirComSessao("https://starspolaris.com/calls/?php=" + encodeURIComponent(POLARIS_API_URL), token),
     acaoLabel: "Entrar na Sala"
   },
   // === ÁREA DE JOGOS (GRUPO PRÓPRIO) ===
@@ -20262,14 +20290,14 @@ function PainelStatus({
     Icon: IconVisao,
     nome: "Área de Jogos (Mundo Simulado)",
     detalhe: "Mundo Simulado 3D e Mundo Real (GPS), multiplayer ao vivo",
-    acao: () => window.open("https://starspolaris.com/jogos/?token=" + encodeURIComponent(token), "_blank", "noopener"),
+    acao: () => polarisAbrirComSessao("https://starspolaris.com/jogos/", token),
     acaoLabel: "Jogar"
   }, {
     grupo: "jogos",
     Icon: IconLocalizacao,
     nome: "Mundo Real (GPS)",
     detalhe: "Modo GPS no mundo real sincronizado com a posição geográfica",
-    acao: () => window.open("https://starspolaris.com/jogos/mapa.html?token=" + encodeURIComponent(token), "_blank", "noopener"),
+    acao: () => polarisAbrirComSessao("https://starspolaris.com/jogos/mapa.html", token),
     acaoLabel: "Abrir GPS"
   },
   // --- O acervo entra pela MESMA porta dos guias em vídeo: quem tem a
@@ -20292,35 +20320,22 @@ function PainelStatus({
     acao: () => window.open(g.url, "_blank", "noopener"),
     acaoLabel: "Abrir guia"
   })),
-  // --- Área de Jogos: mundo simulado + mundo real (GPS), num serviço
-  // separado (não roda dentro do painel). O token vai junto na URL —
-  // mesmo padrão já usado no mapa ao vivo — pra abrir direto logado,
-  // sem pedir login de novo lá. Só existe esse item se o backend
-  // devolveu uma URL (ou seja, só quem tem a área 'jogos'). ---
   ...(jogosLiberado && jogosLiberado.url ? [{
     grupo: "jogos",
     Icon: IconVisao,
     nome: "Área de Jogos",
     detalhe: "Mundo Simulado e Mundo Real (GPS), multiplayer ao vivo",
-    acao: () => window.open(jogosLiberado.url + "?token=" + encodeURIComponent(token), "_blank", "noopener"),
+    acao: () => polarisAbrirComSessao(jogosLiberado.url, token),
     acaoLabel: "Abrir Área de Jogos"
   }] : []),
-  // --- Live Location: mapa ao vivo, microserviço separado (não roda
-  // dentro do painel). Mesmo padrão de token na URL da Área de Jogos.
-  // Só existe esse item se o backend devolveu uma URL (ou seja, só
-  // quem tem a área 'live-location'). ---
   ...(liveLocationLiberado && liveLocationLiberado.url ? [{
     grupo: "live-location",
     Icon: IconLocalizacao,
     nome: "Live Location",
     detalhe: "Mapa de localização ao vivo do ecossistema",
-    acao: () => window.open(liveLocationLiberado.url + "?token=" + encodeURIComponent(token), "_blank", "noopener"),
+    acao: () => polarisAbrirComSessao(liveLocationLiberado.url, token),
     acaoLabel: "Abrir Live Location"
   }] : []),
-  // --- Chamadas: vídeo/voz em tempo real, microserviço separado (não
-  // roda dentro do painel, mesma razão de Jogos/Live Location). Mesmo
-  // padrão de token na URL. Só existe esse item se o backend devolveu
-  // uma URL (ou seja, só quem tem a área 'chamadas'). ---
   ...(chamadasLiberado && chamadasLiberado.url ? [{
     // IconTelefone, não IconVoz: o microfone já é o ícone de "Conversar",
     // e dois microfones iguais no mesmo menu não dizem qual é qual.
@@ -20328,7 +20343,7 @@ function PainelStatus({
     Icon: IconTelefone,
     nome: "Chamadas",
     detalhe: "Vídeo e voz em tempo real com pessoas do ecossistema",
-    acao: () => window.open(chamadasLiberado.url + "?token=" + encodeURIComponent(token) + "&php=" + encodeURIComponent(POLARIS_API_URL), "_blank", "noopener"),
+    acao: () => polarisAbrirComSessao(chamadasLiberado.url + "?php=" + encodeURIComponent(POLARIS_API_URL), token),
     acaoLabel: "Abrir Chamadas"
   }] : [])];
   // "apenasMaster" é um segundo filtro, mais restrito que "apenasAdmin" —
@@ -20341,7 +20356,7 @@ function PainelStatus({
   const ITENS_NOVOS = ["Meu Perfil", "Meus contatos", "Blog", "Painel", "Leads capturados", "Mensagem pra todos", "Caixa de feedback", "Notificações", "Uso & créditos", "Agente sênior", "Modelo de IA", "Falar com o admin", "Polaris Shield", "Conversas", "Minha tarefa", "Painel de tarefas", "Dashboard Executivo", "Publicar nas redes sociais", "Vendas por plataforma", "Conectores de risco (Governed Executor)", "Aparência", "Diagnóstico", "Feed", "Amigos", "Chat privado"];
   const [itensVistos, setItensVistos] = useState(() => {
     try {
-      return new Set(JSON.parse(localStorage.getItem("polaris_itens_vistos") || "[]"));
+      return new Set(JSON.parse(localStorage.getItem(polarisPrefKey("polaris_itens_vistos", token)) || "[]"));
     } catch (e) {
       return new Set();
     }
@@ -20351,7 +20366,7 @@ function PainelStatus({
     const novoSet = new Set(itensVistos);
     novoSet.add(nome);
     setItensVistos(novoSet);
-    localStorage.setItem("polaris_itens_vistos", JSON.stringify([...novoSet]));
+    localStorage.setItem(polarisPrefKey("polaris_itens_vistos", token), JSON.stringify([...novoSet]));
   };
   const grupoTemNovo = chaveGrupo => {
     if (chaveGrupo === "painel") return !itensVistos.has("Painel");
@@ -20375,7 +20390,7 @@ function PainelStatus({
   const [tourGrupoUnico, setTourGrupoUnico] = useState(null);
   const jaExplicados = () => {
     try {
-      return JSON.parse(localStorage.getItem("polaris_grupos_explicados") || "[]");
+      return JSON.parse(localStorage.getItem(polarisPrefKey("polaris_grupos_explicados", token)) || "[]");
     } catch (e) {
       return [];
     }
@@ -20383,7 +20398,7 @@ function PainelStatus({
   const marcarGrupoExplicado = chave => {
     try {
       const l = jaExplicados();
-      if (!l.includes(chave)) localStorage.setItem("polaris_grupos_explicados", JSON.stringify([...l, chave]));
+      if (!l.includes(chave)) localStorage.setItem(polarisPrefKey("polaris_grupos_explicados", token), JSON.stringify([...l, chave]));
     } catch (e) {}
   };
   // Voz do tour: ligada ou desligada, e a escolha fica. O mesmo botão de
@@ -20392,7 +20407,7 @@ function PainelStatus({
   // opção num menu de configurações que ninguém abre no meio de um tour.
   const [vozTourLigada, setVozTourLigada] = useState(() => {
     try {
-      return localStorage.getItem("polaris_tour_voz") !== "off";
+      return localStorage.getItem(polarisPrefKey("polaris_tour_voz", token)) !== "off";
     } catch (e) {
       return true;
     }
@@ -20401,7 +20416,7 @@ function PainelStatus({
     setVozTourLigada(ligada => {
       const novo = !ligada;
       try {
-        localStorage.setItem("polaris_tour_voz", novo ? "on" : "off");
+        localStorage.setItem(polarisPrefKey("polaris_tour_voz", token), novo ? "on" : "off");
       } catch (e) {}
       // Desligar cala AGORA. Esperar o passo terminar seria ignorar o
       // pedido pelo tempo exato em que ele mais incomoda.
@@ -20571,7 +20586,7 @@ function PainelStatus({
   }, [tourAutomatico]);
   const marcarTourVisto = () => {
     try {
-      localStorage.setItem("polaris_tour_visto", "true");
+      localStorage.setItem(polarisPrefKey("polaris_tour_visto", token), "true");
     } catch (e) {}
   };
   const fecharTour = () => {
@@ -21483,7 +21498,7 @@ function PainelStatus({
   })), vista === "voz" && (() => {
     const vozRecomendada = escolherVozRecomendada(vozes);
     const vozesOrdenadas = vozRecomendada ? [vozRecomendada, ...vozes.filter(v => v.name !== vozRecomendada.name)] : vozes;
-    const vozElevenAtual = localStorage.getItem("polaris_voz_elevenlabs") || "lairjose";
+    const vozElevenAtual = localStorage.getItem(polarisPrefKey("polaris_voz_elevenlabs", token)) || "lairjose";
     return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
       className: "polaris-mono",
       style: {
@@ -21556,7 +21571,7 @@ function PainelStatus({
       }
     }, "Voz premium (padr\xE3o)"), Object.entries(VOZES_ELEVENLABS_UI).map(([id, v]) => /*#__PURE__*/React.createElement("button", {
       key: id,
-      onClick: () => localStorage.setItem("polaris_voz_elevenlabs", id),
+      onClick: () => localStorage.setItem(polarisPrefKey("polaris_voz_elevenlabs", token), id),
       style: {
         width: "100%",
         display: "flex",
@@ -21696,7 +21711,7 @@ function PainelStatus({
     token: token,
     souAdmin: souAdmin,
     abaInicial: "saldo"
-  }), (vista === "mart" || vista === "mart_wallet" || vista === "mart_hub") && /*#__PURE__*/React.createElement(PolarisMartHubView, {
+  }), (vista === "mart_wallet" || vista === "mart_hub") && /*#__PURE__*/React.createElement(PolarisMartHubView, {
     T: T,
     token: token,
     souAdmin: souAdmin,
@@ -21715,7 +21730,8 @@ function PainelStatus({
     onClick: () => setVista("painelhome"),
     style: { background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.20)", color: "#fff", borderRadius: "6px", padding: "5px 12px", cursor: "pointer", fontSize: "12px", fontWeight: 700 }
   }, "✕ Fechar")), /*#__PURE__*/React.createElement("iframe", {
-    src: "radar/index.html?token=" + encodeURIComponent(token),
+    src: "radar/index.html",
+    onLoad: () => { try { if (token) sessionStorage.setItem("polaris_access_token", token); } catch (e) {} },
     style: { width: "100%", height: "100%", border: "none", flex: 1 },
     allow: "geolocation; camera; microphone"
   })), (vista === "jogos" || vista === "jogos_app") && /*#__PURE__*/React.createElement(JogosView, {
@@ -23647,21 +23663,21 @@ function Polaris({
   // nunca ouvia nada de volta, e parecia que "não respondia". Um produto
   // de voz precisa responder em voz por padrão; quem preferir só texto
   // desliga no botão "🔊 Áudio".
-  const [respostaAudio, setRespostaAudio] = useState(() => localStorage.getItem("polaris_resposta_audio") !== "off");
+  const [respostaAudio, setRespostaAudio] = useState(() => localStorage.getItem(polarisPrefKey("polaris_resposta_audio", token)) !== "off");
   const toggleRespostaAudio = () => {
     const novo = !respostaAudio;
     setRespostaAudio(novo);
-    localStorage.setItem("polaris_resposta_audio", novo ? "on" : "off");
+    localStorage.setItem(polarisPrefKey("polaris_resposta_audio", token), novo ? "on" : "off");
     if (!novo && window.speechSynthesis) window.speechSynthesis.cancel();
   };
   // Preferência de gênero do núcleo em vídeo da Chamada — mesmo padrão de
   // campo do respostaAudio acima (useState + localStorage, sem sistema de
   // preferência paralelo): persiste só neste aparelho, default 'masculino'
   // (mesmo comportamento de hoje pra quem nunca escolheu nada).
-  const [nucleoGenero, setNucleoGenero] = useState(() => localStorage.getItem("polaris_nucleo_genero") || "masculino");
+  const [nucleoGenero, setNucleoGenero] = useState(() => localStorage.getItem(polarisPrefKey("polaris_nucleo_genero", token)) || "masculino");
   const escolherNucleoGenero = genero => {
     setNucleoGenero(genero);
-    localStorage.setItem("polaris_nucleo_genero", genero);
+    localStorage.setItem(polarisPrefKey("polaris_nucleo_genero", token), genero);
   };
   const [pendingImage, setPendingImage] = useState(null);
   const [showMaisMenu, setShowMaisMenu] = useState(false);
@@ -23689,7 +23705,7 @@ function Polaris({
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(textInput);
     utter.lang = VOICES_LANG;
-    const nomeVozSalva = localStorage.getItem("polaris_voz_nome");
+    const nomeVozSalva = localStorage.getItem(polarisPrefKey("polaris_voz_nome", token));
     const vozes = window.speechSynthesis.getVoices();
     const voz = nomeVozSalva && vozes.find(v => v.name === nomeVozSalva) || escolherVozRecomendada(vozes.filter(v => v.lang && v.lang.startsWith("pt")));
     if (voz) utter.voice = voz;
@@ -23752,7 +23768,7 @@ function Polaris({
   const salvarConectorPessoal = async () => {
     setSalvandoConector(true);
     try {
-      await fetch(POLARIS_API_URL, {
+      const resp = await polarisFetchComTimeout(POLARIS_API_URL, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -23763,15 +23779,22 @@ function Polaris({
           plataforma: conectorEditando.chave,
           campos: camposConector
         })
-      });
-      setConectorEditando(null);
-      buscarStatusConectores();
-    } catch (e) {}
+      }, 15000);
+      const data = await polarisJson(resp);
+      if (!resp.ok || data.ok === false || data.error || data.erro) {
+        alert(data.erro || data.error || `Erro ao salvar conector (${resp.status}).`);
+      } else {
+        setConectorEditando(null);
+        buscarStatusConectores();
+      }
+    } catch (e) {
+      alert("Falha de rede ao salvar conector.");
+    }
     setSalvandoConector(false);
   };
   const removerConectorPessoal = async () => {
     try {
-      await fetch(POLARIS_API_URL, {
+      const resp = await polarisFetchComTimeout(POLARIS_API_URL, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -23781,10 +23804,17 @@ function Polaris({
           acao: "remover_conector_pessoal",
           plataforma: conectorEditando.chave
         })
-      });
-      setConectorEditando(null);
-      buscarStatusConectores();
-    } catch (e) {}
+      }, 15000);
+      const data = await polarisJson(resp);
+      if (!resp.ok || data.ok === false || data.error || data.erro) {
+        alert(data.erro || data.error || `Erro ao remover conector (${resp.status}).`);
+      } else {
+        setConectorEditando(null);
+        buscarStatusConectores();
+      }
+    } catch (e) {
+      alert("Falha de rede ao remover conector.");
+    }
   };
   const [costToday, setCostToday] = useState(null);
   // O aviso de teto que o backend manda quando a pessoa passa de 70% do
@@ -23960,7 +23990,7 @@ function Polaris({
   useEffect(() => {
     let jaViu = false;
     try {
-      jaViu = localStorage.getItem("polaris_tour_visto") === "true";
+      jaViu = localStorage.getItem(polarisPrefKey("polaris_tour_visto", token)) === "true";
     } catch (e) {}
     if (!jaViu) {
       setTourEntrada(true); // gente nova: os três cartões
@@ -24606,7 +24636,7 @@ function Polaris({
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = VOICES_LANG;
     const voices = window.speechSynthesis.getVoices();
-    const nomeVozSalva = localStorage.getItem("polaris_voz_nome");
+    const nomeVozSalva = localStorage.getItem(polarisPrefKey("polaris_voz_nome", token));
     const vozEscolhida = nomeVozSalva && voices.find(v => v.name === nomeVozSalva) || escolherVozRecomendada(voices.filter(v => v.lang && v.lang.startsWith("pt")));
     if (vozEscolhida) utter.voice = vozEscolhida;
     const envelope = polaris_gerar_envelope_fala(text, 2000);
@@ -24681,10 +24711,10 @@ function Polaris({
     const meuPedido = ++pedidoVozRef.current;
     const aindaVale = () => meuPedido === pedidoVozRef.current;
     desbloquearAudio();
-    const vozId = localStorage.getItem("polaris_voz_elevenlabs") || "lairjose";
+    const vozId = localStorage.getItem(polarisPrefKey("polaris_voz_elevenlabs", token)) || "lairjose";
     setStatus("speaking");
     try {
-      const resp = await fetch(POLARIS_API_URL, {
+      const resp = await polarisFetchComTimeout(POLARIS_API_URL, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -24695,7 +24725,7 @@ function Polaris({
           texto: text,
           voz: vozId
         })
-      });
+      }, 25000);
       if (!resp.ok) throw new Error("voz_api_falhou");
       if (!aindaVale()) {
         setStatus("idle");
@@ -27920,10 +27950,12 @@ function MartView({
     if (pagando || !compra || compra.passo !== "confirmar") return;
     setPagando(true);
     try {
+      const chaveIdemp = compra.idempotencyKey || ("mart-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10));
       const data = await chamar({
         acao: "mart_comprar",
         produto_id: compra.produto.id,
-        quantidade: compra.qtd
+        quantidade: compra.qtd,
+        idempotency_key: chaveIdemp
       });
       if (data.ok) setCompra({
         ...compra,
@@ -28206,7 +28238,8 @@ function MartView({
     onClick: () => setCompra({
       ...compra,
       qtd: calc.qtd,
-      passo: "confirmar"
+      passo: "confirmar",
+      idempotencyKey: "mart-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10)
     }),
     disabled: !calc.podePagar,
     style: {

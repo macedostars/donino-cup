@@ -110,21 +110,13 @@ ambiente pra apps Node.js/Python, não pra PHP puro. Primeiro confira:
    - `deletar-depois-ge-verify-kill-switch.php`
    - `deletar-depois-ge-integration-test.php`
 
-## Passo 6 — Abrir cada URL no navegador, nesta ordem, e colar a saída real
+## Passo 6 — Executar validação exclusivamente via CLI (acesso HTTP desabilitado)
 
-Troque `SEUDOMINIO` pelo domínio real onde o Polaris está publicado.
+Os scripts sob `validacao-web/` passaram a exigir `PHP_SAPI === 'cli'` e não possuem mais tokens fixos nem URLs web públicas. Execute os validadores diretamente pela linha de comando do servidor:
 
-**1) Secret scan (não depende de banco, pode rodar logo após o Passo 1):**
-
-https://SEUDOMINIO/deletar-depois-ge-secret-scan.php?token=1d3460884236fb9df7f22a30eedfa9b72cbac0ae100fbc34
-
-**2) Verify kill switch (só depois dos Passos 3 e 4 prontos):**
-
-https://SEUDOMINIO/deletar-depois-ge-verify-kill-switch.php?token=aea4afaf62593e5c97e51c63e32c38eb300f82bc3ecef7d5
-
-**3) Integration test (só depois dos Passos 3 e 4 prontos):**
-
-https://SEUDOMINIO/deletar-depois-ge-integration-test.php?token=4ee01851ad4236d9a499f8fb52206ea5520eeb66738a503e
+1. `php governed-executor/php/tools/secret_scan.php`
+2. `php governed-executor/php/tools/verify_kill_switch.php`
+3. `php governed-executor/tests/GatewayIntegrationTest.php`
 
 Cole aqui a tela inteira de cada um dos 3 (texto puro, sem HTML) —
 é a partir dessa saída real que fecho os itens 8/8, 13/13 e 3/3 como

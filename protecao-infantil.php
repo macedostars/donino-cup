@@ -11,11 +11,64 @@ declare(strict_types=1);
  * Nos dois modos o SERVIDOR recusa as ações dos módulos bloqueados para conta de criança (a tela é só a vitrine
  * da regra; a regra mora aqui).
  *
- * O que NÃO é bloqueado de propósito: o envio da posição da própria criança (o responsável continua vendo onde
- * ela está — regra antiga), o chat com o Polaris, jogos, radar/simulador, comunidade (já moderada para criança).
+ * O que NÃO é bloqueado de propósito: o chat com o Polaris, jogos, radar/simulador e
+ * comunidade (já moderada para criança). Localização ao vivo, Bank, Mart, Play e Chamadas
+ * permanecem protegidos no servidor para contas de criança.
  */
 
 if (!function_exists('polaris_pi_modulos')) {
+
+    /** Calcula a idade em anos completos a partir de YYYY-MM-DD (America/Sao_Paulo). */
+    function polaris_pi_calcular_idade(?string $nascimento): ?int
+    {
+        if (!is_string($nascimento)) return null;
+        $nascimento = trim($nascimento);
+        if ($nascimento === '') return null;
+        $tz = new DateTimeZone('America/Sao_Paulo');
+        $data = DateTimeImmutable::createFromFormat('!Y-m-d', $nascimento, $tz);
+        if (!$data || $data->format('Y-m-d') !== $nascimento) return null;
+        if ((int)$data->format('Y') < 1900) return null;
+        $hoje = new DateTimeImmutable('today', $tz);
+        if ($data > $hoje->modify('+1 day')) return null;
+        if ($data > $hoje) return 0;
+        return (int)$data->diff($hoje)->y;
+    }
+
+    /** Faixa oficial da Classificação Indicativa Brasileira (Ministério da Justiça / ECA). */
+    function polaris_pi_faixa_etaria(?int $idade): string
+    {
+        if ($idade === null) return 'Livre';
+        if ($idade < 10) return 'Livre';
+        if ($idade < 12) return '10 anos';
+        if ($idade < 14) return '12 anos';
+        if ($idade < 16) return '14 anos';
+        if ($idade < 18) return '16 anos';
+        return '18 anos';
+    }
+
+    /** Deriva idade, faixa etária e trava legal ('crianca' < 18 anos) a partir do cadastro. */
+    function polaris_pi_aplicar_idade(array $usuario): array
+    {
+        $idade = isset($usuario['nascimento']) && is_string($usuario['nascimento'])
+            ? polaris_pi_calcular_idade($usuario['nascimento'])
+            : null;
+        if ($idade === null && isset($usuario['idade']) && is_numeric($usuario['idade'])) {
+            $idade = max(0, (int)$usuario['idade']);
+        }
+        if ($idade === null && isset($usuario['cg_idade_declarada']) && is_numeric($usuario['cg_idade_declarada'])) {
+            $idade = max(0, (int)$usuario['cg_idade_declarada']);
+        }
+        $ehCrianca = !empty($usuario['crianca']) || ($idade !== null && $idade < 18);
+        if ($idade !== null) {
+            $usuario['idade'] = $idade;
+            $usuario['cg_idade_declarada'] = $idade;
+            $usuario['faixa_etaria'] = polaris_pi_faixa_etaria($idade);
+        } elseif ($ehCrianca) {
+            $usuario['faixa_etaria'] = $usuario['faixa_etaria'] ?? 'Livre';
+        }
+        $usuario['crianca'] = $ehCrianca;
+        return $usuario;
+    }
 
     /** módulo => ações do servidor que pertencem a ele (só o que um adulto usa e uma criança não deve usar) */
     function polaris_pi_modulos(): array
@@ -31,12 +84,17 @@ if (!function_exists('polaris_pi_modulos')) {
             ],
             'play' => [
                 'play_verificar_acesso', 'obter_stream', 'get_stream_url', 'status_transcode', 'play_catalogo',
-                'listar_videos', 'play_listar', 'play_marcar',
+                'listar_videos', 'play_listar', 'play_marcar', 'play_seeder', 'seeder_executar',
+                'importar_iptv', 'play_importar_m3u', 'play_importar_lista', 'acervo_listar', 'acervo_marcar',
             ],
-            'live-location' => ['ver_localizacoes', 'live_location_disponivel', 'maps_chave_publica'],
+            'live-location' => [
+                'ver_localizacoes', 'live_location_disponivel', 'maps_chave_publica',
+                'live_location_verificar_acesso', 'atualizar_localizacao',
+            ],
             'chamadas' => [
                 'chamada_verificar_acesso', 'verificar_acesso', 'chamada_listar_pessoas', 'listar_pessoas',
-                'chamadas_disponivel',
+                'chamadas_disponivel', 'chamada_tocar', 'chamada_token_agora',
+                'notificar_whatsapp_chamada', 'disparar_template_pos_chamada',
             ],
         ];
     }

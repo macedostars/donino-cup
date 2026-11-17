@@ -22,6 +22,14 @@
   function el(tag, cls, attrs, txt) { var e = doc.createElement(tag); if (cls) e.className = cls; if (attrs) for (var k in attrs) e.setAttribute(k, attrs[k]); if (txt != null) e.textContent = txt; return e; }
   function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } }
   function token() { return ls('polaris_access_token') || ''; }
+  function tokHash() {
+    var t = token();
+    if (!t) return '';
+    var h = 2166136261;
+    for (var i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0).toString(16);
+  }
+  function lsUser(k, v) { var th = tokHash(); return ls(th ? (k + '_' + th) : k, v); }
   var rm = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
   function reduzido() { return !!rm.matches; }
   function fmtBRL(v) { try { return Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); } catch (e) { return 'R$ ' + v; } }
@@ -45,13 +53,13 @@
     { nome: 'Polaris Music', frase: 'Sua trilha sonora integrada', estado: 'Em breve', cor: '#c084fc' },
     { nome: 'Demanda Produzida', frase: 'Demanda em negócios', estado: 'Em breve', cor: '#5BE36B' },
     { nome: 'Máquinas Programadas', frase: 'Automação inteligente', estado: 'Em breve', cor: '#6AA8FF' },
-    { nome: 'Blog', frase: 'Inove sem limites', estado: 'Em homologação', cor: '#B46BFF', local: 'http://127.0.0.1:8705/blog' }
+    { nome: 'Blog', frase: 'Inove sem limites', estado: 'No ar', cor: '#B46BFF', url: 'blog/', local: 'http://127.0.0.1:8705/blog' }
   ];
   function rgb(hex) { var n = parseInt(String(hex).replace('#', ''), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].join(','); }
 
   /* ---------- 1) dados reais: reaproveita o que o app já pediu + pedidos próprios com cache curto ---------- */
   var dados = {}; // acao -> resposta (JSON)
-  var CAPTURAR = { usuarios: 1, ver_notificacoes: 1, master_kill_switch_status: 1, jogos_disponiveis: 1, live_location_disponivel: 1, chamadas_disponivel: 1, guias_disponiveis: 1, meu_plano: 1, meu_resumo_atividade: 1, carteira: 1 };
+  var CAPTURAR = { usuarios: 1, ver_notificacoes: 1, master_kill_switch_status: 1, jogos_disponiveis: 1, live_location_disponivel: 1, chamadas_disponivel: 1, guias_disponiveis: 1, meu_plano: 1, meu_resumo_atividade: 1, meu_saldo_extra: 1 };
   var fetchOriginal = window.fetch ? window.fetch.bind(window) : null;
   if (fetchOriginal) {
     window.fetch = function (url, op) {
@@ -68,14 +76,16 @@
   var emVoo = {};
   function pedir(acao, corpo) {
     if (dados[acao] && !corpo) return Promise.resolve(dados[acao]);
-    var chave = 'pp:' + acao;
-    if (!corpo) { try { var c = JSON.parse(sessionStorage.getItem(chave) || 'null'); if (c && Date.now() - c.t < 60000 && c.tok === token().slice(-8)) { dados[acao] = c.d; return Promise.resolve(c.d); } } catch (e) { } }
+    var chave = 'pp:' + tokHash() + ':' + acao;
+    if (!corpo) { try { var c = JSON.parse(sessionStorage.getItem(chave) || 'null'); if (c && Date.now() - c.t < 60000) { dados[acao] = c.d; return Promise.resolve(c.d); } } catch (e) { } }
     if (emVoo[acao] && !corpo) return emVoo[acao];
     var t0 = performance.now();
-    var pr = (fetchOriginal || fetch)(API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Polaris-Token': token() }, body: JSON.stringify(Object.assign({ acao: acao }, corpo || {})) })
-      .then(function (r) { var ms = Math.round(performance.now() - t0); return r.json().catch(function () { return {}; }).then(function (d) { d = d || {}; d.__http = r.status; d.__ms = ms; return d; }); })
-      .then(function (d) { if (!corpo) { dados[acao] = d; try { sessionStorage.setItem(chave, JSON.stringify({ t: Date.now(), d: d, tok: token().slice(-8) })); } catch (e) { } } delete emVoo[acao]; return d; })
-      .catch(function () { delete emVoo[acao]; return { __erro: true }; });
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 15000) : null;
+    var pr = (fetchOriginal || fetch)(API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Polaris-Token': token() }, body: JSON.stringify(Object.assign({ acao: acao }, corpo || {})), signal: ctrl ? ctrl.signal : undefined })
+      .then(function (r) { if (timer) clearTimeout(timer); var ms = Math.round(performance.now() - t0); return r.json().catch(function () { return {}; }).then(function (d) { d = d || {}; d.__http = r.status; d.__ms = ms; return d; }); })
+      .then(function (d) { if (!corpo) { dados[acao] = d; try { sessionStorage.setItem(chave, JSON.stringify({ t: Date.now(), d: d })); } catch (e) { } } delete emVoo[acao]; return d; })
+      .catch(function () { if (timer) clearTimeout(timer); delete emVoo[acao]; return { __erro: true }; });
     if (!corpo) emVoo[acao] = pr;
     return pr;
   }
@@ -107,7 +117,7 @@
     if (p && p.sou_crianca && p.modo !== 'visivel') lista = lista.filter(function (m) { return !m.travado; }); // 'restrito': a criança só vê o que é dela
     if (lista.some(function (m) { return m.slug === 'negocio'; })) // admin: Security abre a Central de Monitoramento que já existe (Negócio)
       lista.push({ nome: 'Polaris Security', desc: 'Central de Monitoramento — câmeras, NVR, rede e sistema de alarme', slug: 'polaris-security', cor: COR['polaris-security'], arte: false, tipo: 'item', grupo: 'Negócio', item: 'Central de Monitoramento', icone: 'escudo' });
-    if (souMaster()) lista.push({ nome: 'Central Master', desc: '18 áreas de comando: diagnóstico, saldos de API, kill switch, agentes, auditoria', slug: 'central-master', cor: COR['central-master'], arte: false, tipo: 'url', url: 'index.html?master=1', icone: 'coroa' });
+    if (souMaster()) lista.push({ nome: 'Central Master', desc: '18 áreas de comando: diagnóstico, saldos de API, kill switch, agentes, auditoria', slug: 'central-master', cor: COR['central-master'], arte: false, tipo: 'url', url: (window.location.pathname || 'index.html') + '?master=1', icone: 'coroa' });
     return lista;
   }
   function esperar(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -256,14 +266,14 @@
     // trilho lateral retrátil (PC) / barra inferior (celular)
     trilho = el('nav', 'pp-trilho', { 'aria-label': 'Módulos' });
     var tTopo = el('button', 'pp-trilho-alterna', { type: 'button', 'aria-label': 'Mostrar nomes dos módulos', 'aria-expanded': 'false' }); tTopo.innerHTML = SVG.trilho + '<span>Módulos</span>';
-    tTopo.addEventListener('click', function () { var ab = !trilho.classList.contains('pp-aberto'); trilho.classList.toggle('pp-aberto', ab); tTopo.setAttribute('aria-expanded', String(ab)); ls(CHAVE_TRILHO, ab ? '1' : '0'); });
-    if (ls(CHAVE_TRILHO) === '1') { trilho.classList.add('pp-aberto'); tTopo.setAttribute('aria-expanded', 'true'); }
+    tTopo.addEventListener('click', function () { var ab = !trilho.classList.contains('pp-aberto'); trilho.classList.toggle('pp-aberto', ab); tTopo.setAttribute('aria-expanded', String(ab)); lsUser(CHAVE_TRILHO, ab ? '1' : '0'); });
+    if (lsUser(CHAVE_TRILHO) === '1') { trilho.classList.add('pp-aberto'); tTopo.setAttribute('aria-expanded', 'true'); }
     listaTrilho = el('ul', 'pp-trilho-lista');
     var tBase = el('div', 'pp-trilho-base');
     var bChat = el('button', 'pp-tb', { type: 'button' }); bChat.innerHTML = SVG.chat + '<span>Falar com o Polaris</span>'; bChat.addEventListener('click', function () { fechar(); });
     var bMenu = el('button', 'pp-tb', { type: 'button' }); bMenu.innerHTML = SVG.menu + '<span>Menu completo</span>'; bMenu.addEventListener('click', function () { fechar(true); abrirMenuApp(); });
-    var lDir = el('label', 'pp-direto'); var cDir = el('input', null, { type: 'checkbox', id: 'pp-direto-chat' }); cDir.checked = ls(CHAVE_DIRETO) === '1';
-    cDir.addEventListener('change', function () { ls(CHAVE_DIRETO, cDir.checked ? '1' : null); aviso(cDir.checked ? 'Pronto: da próxima vez o app abre direto no chat. O portal continua na aba “Portal”.' : 'Pronto: o portal volta a ser a primeira tela.'); });
+    var lDir = el('label', 'pp-direto'); var cDir = el('input', null, { type: 'checkbox', id: 'pp-direto-chat' }); cDir.checked = lsUser(CHAVE_DIRETO) === '1';
+    cDir.addEventListener('change', function () { lsUser(CHAVE_DIRETO, cDir.checked ? '1' : null); aviso(cDir.checked ? 'Pronto: da próxima vez o app abre direto no chat. O portal continua na aba “Portal”.' : 'Pronto: o portal volta a ser a primeira tela.'); });
     lDir.appendChild(cDir); lDir.appendChild(el('span', null, null, 'Abrir direto no chat'));
     tBase.appendChild(bChat); tBase.appendChild(bMenu); tBase.appendChild(lDir);
     trilho.appendChild(tTopo); trilho.appendChild(listaTrilho); trilho.appendChild(tBase); rz.appendChild(trilho);
@@ -490,13 +500,13 @@
     montarModulos();
   }
   function atualizarIndicadoresCartoes() {
-    var on = dados.ver_quem_esta_online, pl = dados.meu_plano, at = dados.meu_resumo_atividade, nt = dados.ver_notificacoes, gd = dados.guias_disponiveis, ks = dados.master_kill_switch_status, cw = dados.carteira;
+    var on = dados.ver_quem_esta_online, pl = dados.meu_plano, at = dados.meu_resumo_atividade, nt = dados.ver_notificacoes, gd = dados.guias_disponiveis, ks = dados.master_kill_switch_status, cw = dados.meu_saldo_extra;
     cartoes.forEach(function (c) {
       var s = c.m.slug, t = '';
       if (c.m.travado) t = 'Bloqueado para criança';
       else if (s === 'painel') t = on && Array.isArray(on.pessoas) ? plural(on.pessoas.filter(function (p) { return p.online; }).length, 'pessoa online', 'pessoas online') : pl && pl.limite_diario_usd != null ? Math.round((pl.percentual_usado || 0) * 100) + '% do limite hoje' : '';
       else if (s === 'nucleo') t = at && typeof at.total_conversas === 'number' ? plural(at.total_conversas, 'conversa', 'conversas') : '';
-      else if (s === 'polaris-bank') t = cw && cw.ok ? (saldoVisivel ? 'Saldo ' + fmtBRL(cw.balance_brl || 0) : 'Saldo protegido · toque no olho') : '';
+      else if (s === 'polaris-bank') t = cw && cw.ok ? (saldoVisivel ? 'Saldo ' + fmtBRL(cw.saldo_brl || cw.balance_brl || 0) : 'Saldo protegido · toque no olho') : '';
       else if (s === 'area-de-jogos') t = dados.jogos_disponiveis ? (dados.jogos_disponiveis.liberado ? 'Liberado para você' : 'Não liberado') : '';
       else if (s === 'chamadas') t = dados.chamadas_disponivel ? (dados.chamadas_disponivel.liberado ? 'Liberado para você' : 'Não liberado') : '';
       else if (s === 'live-location') t = dados.live_location_disponivel ? (dados.live_location_disponivel.liberado ? 'Liberado para você' : 'Não liberado') : '';
@@ -514,10 +524,11 @@
     emBreveEl.textContent = ''; if (!cfg.emBreve) { emBreveEl.hidden = true; return; }
     emBreveEl.appendChild(el('h3', null, null, 'Chegando ao ecossistema'));
     var l = el('ul'); EM_BREVE.forEach(function (x) {
-      var abre = !!x.local && portalLocal();
-      var li = el('li', 'pp-eb', { tabindex: '0', 'aria-label': x.nome + ': ' + x.estado.toLowerCase() + (abre ? '. Abre a tela na sua máquina.' : '. Ainda não está no ar.') }); li.style.setProperty('--cor', rgb(x.cor));
-      li.appendChild(el('b', null, null, x.nome)); li.appendChild(el('span', null, null, x.frase)); li.appendChild(el('em', null, null, abre ? x.estado + ' · abrir local' : x.estado));
-      li.addEventListener('click', function () { if (abre) { window.open(x.local, '_blank', 'noopener'); return; } aviso(x.nome + ' ainda não está no ar (' + x.estado.toLowerCase() + ').'); });
+      var destino = (portalLocal() && x.local) ? x.local : x.url;
+      var abre = !!destino;
+      var li = el('li', 'pp-eb', { tabindex: '0', 'aria-label': x.nome + ': ' + x.estado.toLowerCase() + (abre ? '. Abrir agora.' : '. Ainda não está no ar.') }); li.style.setProperty('--cor', rgb(x.cor));
+      li.appendChild(el('b', null, null, x.nome)); li.appendChild(el('span', null, null, x.frase)); li.appendChild(el('em', null, null, abre ? x.estado + ' · abrir' : x.estado));
+      li.addEventListener('click', function () { if (abre) { window.open(destino, '_blank', 'noopener'); return; } aviso(x.nome + ' ainda não está no ar (' + x.estado.toLowerCase() + ').'); });
       if (abre) li.addEventListener('keydown', function (e) { if (e.key === 'Enter') li.click(); });
       l.appendChild(li);
     });
@@ -556,7 +567,7 @@
     if (souAdmin()) lista.push('ver_quem_esta_online');
     if (souMaster()) lista.push('master_modo_status', 'ver_alertas_seguranca');
     lista.forEach(function (a) { pedir(a).then(function () { agendarAtualizacao(); if (a === 'protecao_infantil_ver') aplicarPIMenu(); }); });
-    if (!souCrianca() && !dados.carteira) pedir('carteira').then(agendarAtualizacao);
+    if (!souCrianca() && !dados.meu_saldo_extra) pedir('meu_saldo_extra').then(agendarAtualizacao);
   }
 
   function montarAba() {
@@ -573,8 +584,9 @@
     var t = setInterval(function () {
       tentativas++;
       if (appPronto()) {
+        clearInterval(t);
         if (!mostrou) { mostrou = true; if (!dados.usuarios) pedir('usuarios'); pedir('protecao_infantil_ver').then(aplicarPIMenu);
-          if (cfg.ligado && ls(CHAVE_DIRETO) !== '1') esperar(dados.usuarios ? 0 : 700).then(function () { abrir(); }); }
+          if (cfg.ligado && lsUser(CHAVE_DIRETO) !== '1') esperar(dados.usuarios ? 0 : 700).then(function () { abrir(); }); }
         if (aba && !aberto) aba.hidden = !cfg.ligado;
         aplicarPIMenu();
       } else if (aba) aba.hidden = true;

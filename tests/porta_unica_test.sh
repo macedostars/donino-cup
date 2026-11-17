@@ -83,7 +83,7 @@ DOMINIOS=(
   # --- os que estavam fora e entraram ---
   polaris_atualizar_plano_usuario   polaris_adicionar_saldo_extra
   polaris_conector_ultimo_sucesso   polaris_mp_notificar_admin_revisao
-  polaris_ler_precadastros_pub      polaris_salvar_precadastros_pub
+  polaris_ler_precadastros_pub      polaris_autenticar_por_email
   polaris_checkout_ler_precadastros polaris_checkout_salvar_precadastros
   polaris_checkout_ler_planos_usuarios polaris_checkout_registrar_auditoria
   polaris_checkout_detectar_abuso   polaris_core_registrar_falha_login

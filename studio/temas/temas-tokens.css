@@ -1,0 +1,405 @@
+/* STARS POLARIS — TOKENS DE COR DO ECOSSISTEMA (Studio, Revenue, Community, Comando).
+   Gerado por gerar-tokens.py a partir de temas.json (paletas do app). Não editar à mão.
+   Uso: html[data-tema="<tema>"][data-modo="<lua|sol>"] — quem define isso é temas-satelites.js.
+   Padrão sem escolha: Gelo Polar em lua (escuro), igual ao app. */
+
+
+:root {
+  --tema-bg: #0A0F18;
+  --tema-bg-2: #0D1420;
+  --tema-panel: #101826;
+  --tema-card: #101826;
+  --tema-input: #101826;
+  --tema-texto: #EAF4FA;
+  --tema-texto-2: #6F8FA8;
+  --tema-texto-3: #5C7D94;
+  --tema-borda: #1C2C3D;
+  --tema-borda-2: #1A2836;
+  --tema-borda-suave: #14202D;
+  --tema-acento: #4FC3F7;
+  --tema-acento-2: #7FD8FF;
+  --tema-acento-texto: #4FC3F7;
+  --tema-sobre-acento: #071018;
+  --tema-critico: #FF7B72;
+  --tema-atencao: #F2B15C;
+  --tema-ok: #6FD28A;
+  --tema-rosa: #F472B6;
+  --tema-sobre-rosa: #2A0718;
+  --tema-acento-gradiente: linear-gradient(90deg, var(--tema-acento), var(--tema-acento-2));
+  --tema-acento-botao: var(--tema-acento);
+  --tema-vidro: color-mix(in srgb, var(--tema-panel) 74%, transparent);
+}
+
+html[data-tema="claro"][data-modo="lua"] {
+  --tema-bg: #12151A;
+  --tema-bg-2: #1B1F26;
+  --tema-panel: #161B24;
+  --tema-card: #161B24;
+  --tema-input: #1B1F26;
+  --tema-texto: #EDEAE3;
+  --tema-texto-2: #818999;
+  --tema-texto-3: #6B7280;
+  --tema-borda: #2A3342;
+  --tema-borda-2: #2A2F38;
+  --tema-borda-suave: #1D2430;
+  --tema-acento: #B8935A;
+  --tema-acento-2: #D9BC8C;
+  --tema-acento-texto: #B8935A;
+  --tema-sobre-acento: #12151A;
+  --tema-critico: #FF7B72;
+  --tema-atencao: #F2B15C;
+  --tema-ok: #6FD28A;
+  --tema-rosa: #F472B6;
+  --tema-sobre-rosa: #2A0718;
+  --tema-acento-gradiente: linear-gradient(90deg, var(--tema-acento), var(--tema-acento-2));
+  --tema-acento-botao: var(--tema-acento);
+  --tema-vidro: color-mix(in srgb, var(--tema-panel) 74%, transparent);
+}
+
+html[data-tema="claro"][data-modo="sol"] {
+  --tema-bg: #F3EFE6;
+  --tema-bg-2: #FBF8F2;
+  --tema-panel: #FFFFFF;
+  --tema-card: #FFFFFF;
+  --tema-input: #FFFFFF;
+  --tema-texto: #242017;
+  --tema-texto-2: #726B5A;
+  --tema-texto-3: #8A8272;
+  --tema-borda: #DAD3C3;
+  --tema-borda-2: #DDD6C6;
+  --tema-borda-suave: #E8E2D3;
+  --tema-acento: #B8935A;
+  --tema-acento-2: #D9BC8C;
+  --tema-acento-texto: #80673F;
+  --tema-sobre-acento: #12151A;
+  --tema-critico: #B42318;
+  --tema-atencao: #8A5A00;
+  --tema-ok: #1B6E3A;
+  --tema-rosa: #B8336F;
+  --tema-sobre-rosa: #FFFFFF;
+  --tema-acento-gradiente: linear-gradient(90deg, var(--tema-acento), var(--tema-acento-2));
+  --tema-acento-botao: var(--tema-acento);
+  --tema-vidro: color-mix(in srgb, var(--tema-panel) 74%, transparent);
+}
+
+html[data-tema="gelo_polar"][data-modo="lua"] {
+  --tema-bg: #0A0F18;
+  --tema-bg-2: #0D1420;
+  --tema-panel: #101826;
+  --tema-card: #101826;
+  --tema-input: #101826;
+  --tema-texto: #EAF4FA;
+  --tema-texto-2: #6F8FA8;
+  --tema-texto-3: #5C7D94;
+  --tema-borda: #1C2C3D;
+  --tema-borda-2: #1A2836;
+  --tema-borda-suave: #14202D;
+  --tema-acento: #4FC3F7;
+  --tema-acento-2: #7FD8FF;
+  --tema-acento-texto: #4FC3F7;
+  --tema-sobre-acento: #071018;
+  --tema-critico: #FF7B72;
+  --tema-atencao: #F2B15C;
+  --tema-ok: #6FD28A;
+  --tema-rosa: #F472B6;
+  --tema-sobre-rosa: #2A0718;
+  --tema-acento-gradiente: linear-gradient(90deg, var(--tema-acento), var(--tema-acento-2));
+  --tema-acento-botao: var(--tema-acento);
+  --tema-vidro: color-mix(in srgb, var(--tema-panel) 74%, transparent);
+}
+
+html[data-tema="gelo_polar"][data-modo="sol"] {
+  --tema-bg: #EEF6FB;
+  --tema-bg-2: #F5FAFD;
+  --tema-panel: #FFFFFF;
+  --tema-card: #FFFFFF;
+  --tema-input: #FFFFFF;
+  --tema-texto: #0A2233;
+  --tema-texto-2: #527289;
+  --tema-texto-3: #6C8FA6;
+  --tema-borda: #CFE6F0;
+  --tema-borda-2: #D3E8F0;
+  --tema-borda-suave: #E2F0F6;
+  --tema-acento: #0F8FC4;
+  --tema-acento-2: #1FB8E8;
+  --tema-acento-texto: #0F77A3;
+  --tema-sobre-acento: #0A2131;
+  --tema-critico: #B42318;
+  --tema-atencao: #8A5A00;
+  --tema-ok: #1B6E3A;
+  --tema-rosa: #B8336F;
+  --tema-sobre-rosa: #FFFFFF;
+  --tema-acento-gradiente: linear-gradient(90deg, var(--tema-acento), var(--tema-acento-2));
+  --tema-acento-botao: var(--tema-acento);
+  --tema-vidro: color-mix(in srgb, var(--tema-panel) 74%, transparent);
+}
+
+html[data-tema="estelar_dourada"][data-modo="lua"] {
+  --tema-bg: #1A1130;
+  --tema-bg-2: #1F1636;
+  --tema-panel: #241A3D;
+  --tema-card: #241A3D;
+  --tema-input: #241A3D;
+  --tema-texto: #FDF3E0;
+  --tema-texto-2: #B9A4D9;
+  --tema-texto-3: #A390C4;
+  --tema-borda: #392A56;
+  --tema-borda-2: #33254E;
+  --tema-borda-suave: #2A1F47;
+  --tema-acento: #FFC94D;
+  --tema-acento-2: #FFE08A;
+  --tema-acento-texto: #FFC94D;
+  --tema-sobre-acento: #241505;
+  --tema-critico: #FF7B72;
+  --tema-atencao: #F2B15C;
+  --tema-ok: #6FD28A;
+  --tema-rosa: #F472B6;
+  --tema-sobre-rosa: #2A0718;
+  --tema-acento-gradiente: linear-gradient(90deg, var(--tema-acento), var(--tema-acento-2));
+  --tema-acento-botao: var(--tema-acento);
+  --tema-vidro: color-mix(in srgb, var(--tema-panel) 74%, transparent);
+}
+
+html[data-tema="estelar_dourada"][data-modo="sol"] {
+  --tema-bg: #FBF5E6;
+  --tema-bg-2: #FDF8EC;
+  --tema-panel: #FFFFFF;
+  --tema-card: #FFFFFF;
+  --tema-input: #FFFFFF;
+  --tema-texto: #2B1A4A;
+  --tema-texto-2: #766790;
+  --tema-texto-3: #6D5C88;
+  --tema-borda: #ECDCB8;
+  --tema-borda-2: #E8D6AB;
+  --tema-borda-suave: #F5EAD0;
+  --tema-acento: #B8860B;
+  --tema-acento-2: #D4A017;
+  --tema-acento-texto: #90690B;
+  --tema-sobre-acento: #2B1A4A;
+  --tema-critico: #B42318;
+  --tema-atencao: #8A5A00;
+  --tema-ok: #1B6E3A;
+  --tema-rosa: #B8336F;
+  --tema-sobre-rosa: #FFFFFF;
+  --tema-acento-gradiente: linear-gradient(90deg, var(--tema-acento), var(--tema-acento-2));
+  --tema-acento-botao: var(--tema-acento);
+  --tema-vidro: color-mix(in srgb, var(--tema-panel) 74%, transparent);
+}
+
+html[data-tema="aurora"][data-modo="lua"] {
+  --tema-bg: #0A1A1C;
+  --tema-bg-2: #0C2023;
+  --tema-panel: #0F2528;
+  --tema-card: #0F2528;
+  --tema-input: #0F2528;
+  --tema-texto: #E3FBF7;
+  --tema-texto-2: #7FB8AE;
+  --tema-texto-3: #6BA59B;
+  --tema-borda: #1C3A3D;
+  --tema-borda-2: #193437;
+  --tema-borda-suave: #153033;
+  --tema-acento: #2DD4BF;
+  --tema-acento-2: #7FF5E6;
+  --tema-acento-texto: #2DD4BF;
+  --tema-sobre-acento: #04211D;
+  --tema-critico: #FF7B72;
+  --tema-atencao: #F2B15C;
+  --tema-ok: #6FD28A;
+  --tema-rosa: #F472B6;
+  --tema-sobre-rosa: #2A0718;
+  --tema-acento-gradiente: linear-gradient(90deg, var(--tema-acento), var(--tema-acento-2));
+  --tema-acento-botao: var(--tema-acento);
+  --tema-vidro: color-mix(in srgb, var(--tema-panel) 74%, transparent);
+}
+
+html[data-tema="aurora"][data-modo="sol"] {
+  --tema-bg: #EAFAF7;
+  --tema-bg-2: #F2FBF9;
+  --tema-panel: #FFFFFF;
+  --tema-card: #FFFFFF;
+  --tema-input: #FFFFFF;
+  --tema-texto: #0A3330;
+  --tema-texto-2: #467A71;
+  --tema-texto-3: #457B72;
+  --tema-borda: #CDECE5;
+  --tema-borda-2: #D3ECE5;
+  --tema-borda-suave: #E0F5F0;
+  --tema-acento: #0D9488;
+  --tema-acento-2: #14B8A6;
+  --tema-acento-texto: #0D7C71;
+  --tema-sobre-acento: #0A201E;
+  --tema-critico: #B42318;
+  --tema-atencao: #8A5A00;
+  --tema-ok: #1B6E3A;
+  --tema-rosa: #B8336F;
+  --tema-sobre-rosa: #FFFFFF;
+  --tema-acento-gradiente: linear-gradient(90deg, var(--tema-acento), var(--tema-acento-2));
+  --tema-acento-botao: var(--tema-acento);
+  --tema-vidro: color-mix(in srgb, var(--tema-panel) 74%, transparent);
+}
+
+html[data-tema="neon_synth"][data-modo="lua"] {
+  --tema-bg: #05060A;
+  --tema-bg-2: #0A0B14;
+  --tema-panel: #0D0E1A;
+  --tema-card: #0D0E1A;
+  --tema-input: #0D0E1A;
+  --tema-texto: #F5F0FF;
+  --tema-texto-2: #8B8BB3;
+  --tema-texto-3: #7676A0;
+  --tema-borda: #23233A;
+  --tema-borda-2: #1C1C30;
+  --tema-borda-suave: #17172A;
+  --tema-acento: #FF2FD1;
+  --tema-acento-2: #00FFF2;
+  --tema-acento-texto: #FF2FD1;
+  --tema-sobre-acento: #05060A;
+  --tema-critico: #FF7B72;
+  --tema-atencao: #F2B15C;
+  --tema-ok: #6FD28A;
+  --tema-rosa: #F472B6;
+  --tema-sobre-rosa: #2A0718;
+  --tema-acento-gradiente: linear-gradient(90deg, var(--tema-acento), var(--tema-acento-2));
+  --tema-acento-botao: var(--tema-acento);
+  --tema-vidro: color-mix(in srgb, var(--tema-panel) 74%, transparent);
+}
+
+html[data-tema="neon_synth"][data-modo="sol"] {
+  --tema-bg: #F7F5FB;
+  --tema-bg-2: #F9F7FC;
+  --tema-panel: #FFFFFF;
+  --tema-card: #FFFFFF;
+  --tema-input: #FFFFFF;
+  --tema-texto: #1A0F2E;
+  --tema-texto-2: #726990;
+  --tema-texto-3: #6C6189;
+  --tema-borda: #E6DFF0;
+  --tema-borda-2: #E3DCF0;
+  --tema-borda-suave: #F0ECF7;
+  --tema-acento: #C400A0;
+  --tema-acento-2: #00B8AD;
+  --tema-acento-texto: #C400A0;
+  --tema-sobre-acento: #FFFFFF;
+  --tema-critico: #B42318;
+  --tema-atencao: #8A5A00;
+  --tema-ok: #1B6E3A;
+  --tema-rosa: #B8336F;
+  --tema-sobre-rosa: #FFFFFF;
+  --tema-acento-gradiente: linear-gradient(90deg, var(--tema-acento), var(--tema-acento-2));
+  --tema-acento-botao: var(--tema-acento);
+  --tema-vidro: color-mix(in srgb, var(--tema-panel) 74%, transparent);
+}
+
+html[data-tema="holograma"][data-modo="lua"] {
+  --tema-bg: #0A1128;
+  --tema-bg-2: rgba(125,249,255,0.04);
+  --tema-panel: rgba(125,249,255,0.06);
+  --tema-card: rgba(125,249,255,0.06);
+  --tema-input: rgba(125,249,255,0.08);
+  --tema-texto: #EAF2FF;
+  --tema-texto-2: #8FA3C9;
+  --tema-texto-3: #7F96C0;
+  --tema-borda: rgba(125,249,255,0.15);
+  --tema-borda-2: rgba(125,249,255,0.12);
+  --tema-borda-suave: rgba(125,249,255,0.10);
+  --tema-acento: #7DF9FF;
+  --tema-acento-2: #B388FF;
+  --tema-acento-texto: #7DF9FF;
+  --tema-sobre-acento: #071023;
+  --tema-critico: #FF7B72;
+  --tema-atencao: #F2B15C;
+  --tema-ok: #6FD28A;
+  --tema-rosa: #F472B6;
+  --tema-sobre-rosa: #2A0718;
+  --tema-acento-gradiente: linear-gradient(90deg, var(--tema-acento), var(--tema-acento-2));
+  --tema-acento-botao: var(--tema-acento);
+  --tema-vidro: color-mix(in srgb, var(--tema-panel) 74%, transparent);
+}
+
+html[data-tema="holograma"][data-modo="sol"] {
+  --tema-bg: #EEF4FC;
+  --tema-bg-2: rgba(15,143,196,0.05);
+  --tema-panel: #FFFFFF;
+  --tema-card: rgba(15,143,196,0.05);
+  --tema-input: #FFFFFF;
+  --tema-texto: #0A2140;
+  --tema-texto-2: #566D8E;
+  --tema-texto-3: #52678C;
+  --tema-borda: rgba(15,143,196,0.18);
+  --tema-borda-2: rgba(15,143,196,0.14);
+  --tema-borda-suave: rgba(15,143,196,0.10);
+  --tema-acento: #0D8FC0;
+  --tema-acento-2: #7C5CFF;
+  --tema-acento-texto: #0D739B;
+  --tema-sobre-acento: #0A1E3A;
+  --tema-critico: #B42318;
+  --tema-atencao: #8A5A00;
+  --tema-ok: #1B6E3A;
+  --tema-rosa: #B8336F;
+  --tema-sobre-rosa: #FFFFFF;
+  --tema-acento-gradiente: linear-gradient(90deg, var(--tema-acento), var(--tema-acento-2));
+  --tema-acento-botao: var(--tema-acento);
+  --tema-vidro: color-mix(in srgb, var(--tema-panel) 74%, transparent);
+}
+
+html[data-tema="vermelho_igneo"][data-modo="lua"] {
+  --tema-bg: #140505;
+  --tema-bg-2: #190807;
+  --tema-panel: #1F0A09;
+  --tema-card: #1F0A09;
+  --tema-input: #1F0A09;
+  --tema-texto: #FFF0EE;
+  --tema-texto-2: #C98F8A;
+  --tema-texto-3: #B57E79;
+  --tema-borda: #3A1512;
+  --tema-borda-2: #331210;
+  --tema-borda-suave: #2A0F0D;
+  --tema-acento: #FF3B30;
+  --tema-acento-2: #FF9478;
+  --tema-acento-texto: #FF3B30;
+  --tema-sobre-acento: #140505;
+  --tema-critico: #FF7B72;
+  --tema-atencao: #F2B15C;
+  --tema-ok: #6FD28A;
+  --tema-rosa: #F472B6;
+  --tema-sobre-rosa: #2A0718;
+  --tema-acento-gradiente: linear-gradient(90deg, var(--tema-acento), var(--tema-acento-2));
+  --tema-acento-botao: var(--tema-acento);
+  --tema-vidro: color-mix(in srgb, var(--tema-panel) 74%, transparent);
+}
+
+html[data-tema="vermelho_igneo"][data-modo="sol"] {
+  --tema-bg: #FDF1EE;
+  --tema-bg-2: #FDF5F3;
+  --tema-panel: #FFFFFF;
+  --tema-card: #FFFFFF;
+  --tema-input: #FFFFFF;
+  --tema-texto: #3A0D08;
+  --tema-texto-2: #96594F;
+  --tema-texto-3: #874E45;
+  --tema-borda: #F3D6CF;
+  --tema-borda-2: #F0CEC5;
+  --tema-borda-suave: #F8E6E1;
+  --tema-acento: #D92E1F;
+  --tema-acento-2: #E8623F;
+  --tema-acento-texto: #D22D1E;
+  --tema-sobre-acento: #FFFFFF;
+  --tema-critico: #B42318;
+  --tema-atencao: #8A5A00;
+  --tema-ok: #1B6E3A;
+  --tema-rosa: #B8336F;
+  --tema-sobre-rosa: #FFFFFF;
+  --tema-acento-gradiente: linear-gradient(90deg, var(--tema-acento), var(--tema-acento-2));
+  --tema-acento-botao: var(--tema-acento);
+  --tema-vidro: color-mix(in srgb, var(--tema-panel) 74%, transparent);
+}
+
+/* seletor de tema (montado por temas-satelites.js) */
+.tema-seletor { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  font: 13px/1.2 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--tema-texto-2); }
+.tema-seletor select, .tema-seletor button { font: inherit; color: var(--tema-texto); background: var(--tema-card);
+  border: 1px solid var(--tema-borda); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+.tema-seletor button[aria-pressed="true"] { background: var(--tema-acento-botao); color: var(--tema-sobre-acento);
+  border-color: transparent; }
+.tema-seletor :focus-visible { outline: 2px solid var(--tema-acento); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .tema-seletor * { transition: none !important; } }

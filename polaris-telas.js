@@ -230,9 +230,9 @@
     {
       nome: 'Polaris Bank',
       desc: 'Carteira digital, transferências PLC, Pix, checkout Mercado Pago e extrato',
-      hero: ['carteira', 'meu_saldo_extra'],
+      hero: ['meu_saldo_extra', 'meu_plano'],
       blocos: [
-        { id: 'Polaris Bank — Carteira', titulo: 'Carteira & Saldo Extra', detalhe: 'Saldo em PLC e reais, cotação e recarga rápida.', acoes: ['carteira', 'meu_saldo_extra'], form: 'comprar_saldo_extra', item: 'Polaris Bank — Carteira' },
+        { id: 'Polaris Bank — Carteira', titulo: 'Carteira & Saldo Extra', detalhe: 'Saldo extra em dólares/reais e recarga rápida.', acoes: ['meu_saldo_extra', 'meu_plano'], form: 'comprar_saldo_extra', item: 'Polaris Bank — Carteira' },
         { id: 'Transferir / Sacar', titulo: 'Transferir PLC', detalhe: 'Envie Polaris Coin para outro usuário com revisão.', form: 'transferir', item: 'Transferir / Sacar' },
         { id: 'Depositar via Pix', titulo: 'Depositar & Pagamentos (Mercado Pago)', detalhe: 'Gere Pix na hora, checkout único, cartão ou link de pagamento.', acoes: ['mp_chave_publica', 'mp_criar_checkout_unico', 'mp_criar_pagamento_cartao', 'mp_diagnosticar_link', 'checkout_self_service'], form: 'mp_criar_pagamento_pix', extraForms: ['mp_criar_link_pagamento'] },
         { id: 'Extrato Bancário', titulo: 'Extrato Bancário', detalhe: 'Entradas, saídas e saldo após cada lançamento.', acoes: ['meu_extrato'], item: 'Extrato Bancário' },
@@ -242,9 +242,9 @@
     {
       nome: 'Polaris Mart',
       desc: 'Marketplace oficial de produtos e serviços Stars Polaris',
-      hero: ['mart_catalogo', 'carteira'],
+      hero: ['mart_catalogo', 'meu_saldo_extra'],
       blocos: [
-        { id: 'Mart-catalogo', titulo: 'Catálogo Oficial', detalhe: 'Navegue pelos itens disponíveis e confira seu saldo.', acoes: ['mart_catalogo', 'carteira'], form: 'mart_comprar' },
+        { id: 'Mart-catalogo', titulo: 'Catálogo Oficial', detalhe: 'Navegue pelos itens disponíveis e confira seu saldo.', acoes: ['mart_catalogo', 'meu_saldo_extra'], form: 'mart_comprar' },
         { id: 'Mart-admin', titulo: 'Gestão do Catálogo (Admin)', detalhe: 'Salvar ou atualizar produtos do marketplace.', acoes: ['mart_salvar_produto'], admin: true }
       ]
     },
@@ -263,7 +263,7 @@
       desc: 'Simulador tático 3D ultra-realista com telemetria e radar WGS84',
       hero: ['ver_localizacoes'],
       blocos: [
-        { id: 'Radar & GPS ao Vivo', titulo: 'Radar Tático 3D & GPS', detalhe: 'Abre o radar WGS84 ao vivo com telemetria em tempo real.', acoes: ['radar_stars_polaris', 'maps_chave_publica'], abrir: 'radar/index.html?token={token}', abrirApp: true, item: 'Radar & GPS ao Vivo' }
+        { id: 'Radar & GPS ao Vivo', titulo: 'Radar Tático 3D & GPS', detalhe: 'Abre o radar WGS84 ao vivo com telemetria em tempo real.', acoes: ['radar_stars_polaris', 'maps_chave_publica'], abrir: 'radar/index.html', abrirApp: true, item: 'Radar & GPS ao Vivo' }
       ]
     },
     {
@@ -271,9 +271,9 @@
       desc: 'Mundo Simulado 3D e Mundo Real (GPS), multiplayer ao vivo e Steam',
       hero: ['jogos_disponiveis'],
       blocos: [
-        { id: 'Área de Jogos', titulo: 'Lobby de Jogos & Acesso', detalhe: 'Verifica acesso da conta, jogos liberados e perfil Steam.', acoes: ['jogos_disponiveis', 'jogo_verificar_acesso', 'ver_steam_perfil'], item: 'Área de Jogos' },
-        { id: 'Área de Jogos (Mundo Simulado)', titulo: 'Mundo Simulado 3D', detalhe: 'Entrar no universo 3D multiplayer ao vivo.', abrir: 'https://starspolaris.com/jogos/?token={token}', item: 'Área de Jogos (Mundo Simulado)' },
-        { id: 'Mundo Real (GPS)', titulo: 'Mundo Real (GPS)', detalhe: 'Modo GPS sincronizado com sua posição geográfica.', abrir: 'https://starspolaris.com/jogos/mapa.html?token={token}', item: 'Mundo Real (GPS)' }
+        { id: 'Área de Jogos', titulo: 'Lobby de Jogos & Acesso', detalhe: 'Verifica acesso da conta, jogos liberados e perfil Steam.', acoes: ['jogos_disponiveis', 'jogo_verificar_acesso', 'ver_steam_perfil'], abrir: 'https://starspolaris.com/jogos/#token={token}', item: 'Área de Jogos' },
+        { id: 'Área de Jogos (Mundo Simulado)', titulo: 'Mundo Simulado 3D', detalhe: 'Entrar no universo 3D multiplayer ao vivo.', abrir: 'https://starspolaris.com/jogos/mundo-simulado/#token={token}', item: 'Área de Jogos (Mundo Simulado)' },
+        { id: 'Mundo Real (GPS)', titulo: 'Mundo Real (GPS)', detalhe: 'Modo GPS sincronizado com sua posição geográfica.', abrir: 'https://starspolaris.com/jogos/mundo-real/#token={token}', item: 'Mundo Real (GPS)' }
       ]
     },
     {
@@ -289,7 +289,7 @@
       desc: 'Salas de voz e vídeo em tempo real entre membros e suporte',
       hero: ['chamadas_disponivel', 'chamada_listar_pessoas'],
       blocos: [
-        { id: 'Chamadas Stars Polaris', titulo: 'Contatos Online & Sala WebRTC', detalhe: 'Veja quem está disponível, gere token de chamada ou entre na sala ao vivo.', acoes: ['chamadas_disponivel', 'chamada_verificar_acesso', 'chamada_listar_pessoas', 'chamada_token_agora'], form: 'chamada_tocar', abrir: 'https://starspolaris.com/calls/?token={token}&php={api}', abrirApp: true, item: 'Chamadas Stars Polaris' }
+        { id: 'Chamadas Stars Polaris', titulo: 'Contatos Online & Sala WebRTC', detalhe: 'Veja quem está disponível, gere token de chamada ou entre na sala ao vivo.', acoes: ['chamadas_disponivel', 'chamada_verificar_acesso', 'chamada_listar_pessoas', 'chamada_token_agora'], form: 'chamada_tocar', abrir: 'https://starspolaris.com/calls/?php={api}#token={token}', abrirApp: true, item: 'Chamadas Stars Polaris' }
       ]
     },
     {
@@ -441,18 +441,26 @@
   }
   function chamar(acao, extra) {
     var corpo = Object.assign({ acao: acao }, extra || {});
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 15000) : null;
     return fetch(API, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Polaris-Token': token() },
-      body: JSON.stringify(corpo)
+      body: JSON.stringify(corpo),
+      signal: ctrl ? ctrl.signal : undefined
     }).then(function (r) {
+      if (timer) clearTimeout(timer);
       return r.text().then(function (txt) {
         var j;
         try { j = JSON.parse(txt); } catch (e) { j = { ok: false, error: 'Resposta inesperada (HTTP ' + r.status + ').' }; }
         if (!j || typeof j !== 'object' || Array.isArray(j)) j = { ok: false, error: 'Formato inválido.' };
         return j;
       });
-    }).catch(function () { return { ok: false, error: 'Sem conexão com o servidor agora.' }; });
+    }).catch(function (err) {
+      if (timer) clearTimeout(timer);
+      if (err && err.name === 'AbortError') return { ok: false, error: 'Tempo limite esgotado na requisição.' };
+      return { ok: false, error: 'Sem conexão com o servidor agora.' };
+    });
   }
   function rotulo(chave) {
     if (ROTULO[chave]) return ROTULO[chave];
@@ -584,7 +592,14 @@
 
   function urlAbrir(modelo) {
     var api = new URL('api/polaris.php', window.location.href).href;
-    var url = modelo.replace('{token}', encodeURIComponent(token())).replace('{api}', encodeURIComponent(api));
+    var tok = token();
+    try { if (tok) sessionStorage.setItem('polaris_access_token', tok); } catch (e) {}
+    var url = modelo
+      .replace('?token={token}&', '?')
+      .replace('&token={token}', '')
+      .replace('?token={token}', '#token={token}')
+      .replace('{token}', encodeURIComponent(tok))
+      .replace('{api}', encodeURIComponent(api));
     return new URL(url, window.location.href).href;
   }
   function clicarItemDoMenu(item) {
@@ -844,6 +859,20 @@
     busca.addEventListener('input', aplicarFiltro);
     aplicarFiltro();
 
+    /* OriginKit 5.0: sonar nos módulos ao vivo + shine-card responsivo */
+    var dotEl = t.querySelector('.pt-dot');
+    if (dotEl && /^(Painel|Polaris Security|Radar Stars Polaris|Live Location|Chamadas|Central Master)$/.test(mod.nome)) {
+      dotEl.classList.add('pt-sonar');
+    }
+    t.querySelectorAll('.pt-hero,.pt-bloco').forEach(function (cardEl) {
+      cardEl.addEventListener('pointermove', function (ev) {
+        var r = cardEl.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        cardEl.style.setProperty('--mx', ((ev.clientX - r.left) / r.width * 100).toFixed(1) + '%');
+        cardEl.style.setProperty('--my', ((ev.clientY - r.top) / r.height * 100).toFixed(1) + '%');
+      });
+    });
+
     t.hidden = false;
     t.scrollTop = 0;
     voltar.focus();
@@ -857,6 +886,6 @@
     abrir: abrir,
     fechar: fechar,
     cartoes: function () { return MODULOS.map(function (c) { return c.nome; }); },
-    versao: '2.0-full'
+    versao: '5.0-originkit'
   };
 })();

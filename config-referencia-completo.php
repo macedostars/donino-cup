@@ -531,6 +531,65 @@ define('GOOGLE_MAPS_API_KEY', 'COLE_QUANDO_TIVER');
 // usa 500.00 como padrão — só precisa adicionar se quiser outro valor.
 define('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO', 500.00);
 
+// --- Ordem dos cérebros reserva e Polaris API (Agora.io) — [OPCIONAIS] ---
+// define('POLARIS_IA_RESERVA', 'gpt,gemini');
+// define('POLARIS_API_URL', 'https://SEU-SERVICO.up.railway.app');
+// define('POLARIS_API_KEY', 'COLE_O_MESMO_VALOR_DO_RAILWAY');
+
+// --- Módulos Modulares v3 (Auth JWT, Play, Calls, Mart, Bank, Webhooks & GE) ---
+// POLARIS_JWT_SECRET: segredo HMAC-SHA256 (>= 32 caracteres) para assinar tokens JWT no AuthService.
+define('POLARIS_JWT_SECRET', 'COLE_SEGREDO_JWT_LONGO_E_ALEATORIO_AQUI');
+
+// Aliases de banco de dados lidos por bootstrap.php / AuthService / Bank / Mart / Play
+// (podem repetir os mesmos valores de DB_NAME, DB_USER e DB_PASS acima):
+// define('DB_DATABASE', 'serg6465_Polaris');
+// define('DB_USERNAME', 'COLE_SEU_USUARIO_MYSQL_AQUI');
+// define('DB_PASSWORD', 'COLE_SUA_SENHA_MYSQL_AQUI');
+
+// Chamadas em tempo real (NestJS / Socket.IO): origens CORS e URL de callback para polaris.php
+// define('POLARIS_CORS_ORIGINS', 'https://starspolaris.com,https://www.starspolaris.com');
+// define('POLARIS_PHP_URL', 'https://starspolaris.com/api/polaris.php');
+
+// Polaris Play (transcodificação HLS assíncrona via FFmpeg)
+// define('FFMPEG_BINARY_PATH', 'ffmpeg');
+
+// Vozes ElevenLabs (IDs reais configurados por constante ou variável de ambiente)
+// define('ELEVENLABS_VOICE_ID_LAIRJOSE', 'COLE_VOICE_ID_LAIRJOSE');
+// define('ELEVENLABS_VOICE_ID_YURI', 'COLE_VOICE_ID_YURI');
+// define('ELEVENLABS_VOICE_ID_ADRIANO', 'COLE_VOICE_ID_ADRIANO');
+
+// WhatsApp Cloud API (alias aceito pelos conectores OO e Governed Executor)
+// define('WHATSAPP_PHONE_NUMBER_ID', 'COLE_QUANDO_TIVER');
+
+// Códigos de afiliado mestre do Polaris Mart (AffiliateMasterService)
+// define('HOTMART_MASTER_AFFILIATE_ID', 'COLE_QUANDO_TIVER');
+// define('EDUZZ_MASTER_AFFILIATE_ID', 'COLE_QUANDO_TIVER');
+// define('KIWIFY_MASTER_AFFILIATE_ID', 'COLE_QUANDO_TIVER');
+// define('MONETIZZE_MASTER_AFFILIATE_ID', 'COLE_QUANDO_TIVER');
+// define('WOO_MASTER_AFFILIATE_CODE', 'COLE_QUANDO_TIVER');
+
+// Segredos de verificação HMAC/token dos Webhooks OO (connectors/WebhookHandler.php)
+// define('HOTMART_WEBHOOK_TOKEN', 'COLE_QUANDO_TIVER');
+// define('EDUZZ_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
+// define('KIWIFY_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
+// define('MONETIZZE_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
+// define('WOOCOMMERCE_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
+
+// Saldos iniciais opcionais de conta no Polaris Bank (padrão 0.00 em produção)
+// define('POLARIS_BANK_SALDO_INICIAL_BRL', 0.00);
+// define('POLARIS_BANK_SALDO_INICIAL_PLC', 0.00);
+
+// Governed Executor (banco isolado do kernel de políticas e auditoria)
+// define('GE_DB_HOST', '127.0.0.1');
+// define('GE_DB_PORT', 3306);
+// define('GE_DB_NAME', 'governed_executor');
+// define('GE_DB_USER', 'ge_app');
+// define('GE_DB_PASSWORD', 'COLE_SENHA_FORTE_GE_DB');
+
+// Flags exclusivas de bancada de testes locais (NUNCA ativar em produção)
+// define('POLARIS_PERMITIR_SIMULACAO', false);
+// define('POLARIS_DISABLE_RATE_LIMIT', false);
+
 // ============================================================
 // NÃO SÃO CONSTANTES DE config.php — documentado aqui só pra você
 // achar fácil, mas NÃO precisa (e não deve) adicionar nada disso no

@@ -55,6 +55,9 @@ require_once __DIR__ . '/estado.php';
 // profundidade fixa de sempre (o mesmo problema de deploy em pasta
 // separada se aplicaria a cada uma dessas linhas individualmente).
 define('POLARIS_SECRETS_DIR_CADASTRO', dirname($polarisCadastroConfigEncontrado));
+foreach ([__DIR__ . '/api/protecao-infantil.php', __DIR__ . '/protecao-infantil.php'] as $_piCadastroArq) {
+    if (file_exists($_piCadastroArq)) { require_once $_piCadastroArq; break; }
+}
 
 header('Access-Control-Allow-Origin: ' . ALLOWED_ORIGIN);
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
@@ -75,23 +78,7 @@ if (!defined('TERMO_VERSAO')) define('TERMO_VERSAO', '2026-09-10');
 function polaris_ler_precadastros_pub() {
     return polaris_json_ler(PRECADASTROS_FILE);
 }
-function polaris_salvar_precadastros_pub($dados) {
-    return polaris_json_escrever(PRECADASTROS_FILE, $dados);
-}
-// O token de acesso é a PRÓPRIA senha que a pessoa escolhe (mínimo de 6
-// caracteres) e é ele que autentica cada chamada da API, no cabeçalho
-// X-Polaris-Token. Nada conferia se essa senha já era o token de outra
-// pessoa — e a resolução de token no polaris.php aceita a PRIMEIRA que
-// casar. Duas contas com "123456" e a segunda pessoa entrava na conta da
-// primeira: histórico, memória, tudo. Senha comum colide o tempo todo.
-//
-// Confere as três origens de token que a resolução do polaris.php também
-// percorre: os sócios do config.php, os admins criados pelo Master, e os
-// pré-cadastros — estes em QUALQUER status, porque um
-// 'pendente_pagamento' vira 'aprovado' assim que o pagamento confirma.
-// $emailDono deixa a própria pessoa reescolher a mesma senha ao retomar
-// um cadastro abandonado, sem colidir consigo mesma.
-function polaris_token_ja_em_uso_pub($token, $emailDono = null) {
+function polaris_token_ja_em_uso_pub($token, array $precadastrosAtuais = null) {
     if ($token === '' || $token === null) return false;
     if (defined('POLARIS_USERS')) {
         foreach (POLARIS_USERS as $tok => $_info) {
@@ -104,11 +91,21 @@ function polaris_token_ja_em_uso_pub($token, $emailDono = null) {
             if (hash_equals((string) ($ae['token'] ?? ''), (string) $token)) return true;
         }
     }
-    foreach (polaris_ler_precadastros_pub() as $pc) {
-        if ($emailDono !== null && strcasecmp($pc['email'] ?? '', $emailDono) === 0) continue;
+    $listaPc = $precadastrosAtuais ?? polaris_ler_precadastros_pub();
+    foreach ($listaPc as $pc) {
         if (hash_equals((string) ($pc['token'] ?? ''), (string) $token)) return true;
     }
     return false;
+}
+
+function polaris_gerar_token_sessao_pub(array $precadastrosAtuais = []): string {
+    for ($i = 0; $i < 8; $i++) {
+        $candidato = 'spc_' . bin2hex(random_bytes(24));
+        if (!polaris_token_ja_em_uso_pub($candidato, $precadastrosAtuais)) {
+            return $candidato;
+        }
+    }
+    throw new RuntimeException('Falha ao gerar token único de sessão.');
 }
 
 function polaris_slug_pub($nome) {
@@ -164,16 +161,29 @@ function polaris_detectar_ataque_cadastro() {
 // envia nada (silencioso) — o token continua salvo no arquivo, só não
 // sai automático até o Gmail estar conectado. ---
 function polaris_decrypt_local($encoded) {
-    $raw = base64_decode($encoded);
-    if ($raw === false || strlen($raw) < 17) return null;
-    $iv = substr($raw, 0, 16);
-    $cipherText = substr($raw, 16);
-    $plain = openssl_decrypt($cipherText, 'aes-256-cbc', POLARIS_ENCRYPTION_KEY, 0, $iv);
-    return $plain === false ? null : $plain;
+    $raw = base64_decode((string)$encoded, true);
+    if ($raw === false) return null;
+    if (strlen($raw) >= 49) {
+        $mac = substr($raw, 0, 32);
+        $iv = substr($raw, 32, 16);
+        $cipherText = substr($raw, 48);
+        $macKey = hash_hmac('sha256', 'polaris-hmac-v1', POLARIS_ENCRYPTION_KEY, true);
+        $macEsperado = hash_hmac('sha256', $iv . $cipherText, $macKey, true);
+        if (!hash_equals($macEsperado, $mac)) return null;
+        $plain = openssl_decrypt($cipherText, 'aes-256-cbc', POLARIS_ENCRYPTION_KEY, 0, $iv);
+        return $plain === false ? null : $plain;
+    }
+    if (strlen($raw) >= 17) {
+        $iv = substr($raw, 0, 16);
+        $cipherText = substr($raw, 16);
+        $plain = openssl_decrypt($cipherText, 'aes-256-cbc', POLARIS_ENCRYPTION_KEY, 0, $iv);
+        return $plain === false ? null : $plain;
+    }
+    return null;
 }
 
 // Função genérica: manda um e-mail usando o Gmail que o ADMIN conectou.
-// Reaproveitada tanto pra avisar a pessoa (token) quanto pra avisar o
+// Reaproveitada tanto pra avisar a pessoa (confirmação) quanto pra avisar o
 // admin (novo pedido chegando).
 function polaris_smtp_enviar_generico($assunto, $corpoTexto, $emailDestino) {
     $pastaSecrets = POLARIS_SECRETS_DIR_CADASTRO;
@@ -193,11 +203,17 @@ function polaris_smtp_enviar_generico($assunto, $corpoTexto, $emailDestino) {
     $credGmail = $todosConectores[$slugAdmin]['gmail'] ?? null;
     if (!$credGmail || empty($credGmail['email']) || empty($credGmail['app_password'])) return false;
 
-    $emailRemetente = $credGmail['email'];
-    $senhaApp = str_replace(' ', '', $credGmail['app_password']);
+    $emailRemetente = str_replace(["\r", "\n"], '', trim((string)$credGmail['email']));
+    $emailDestinoLimpo = str_replace(["\r", "\n"], '', trim((string)$emailDestino));
+    $assuntoLimpo = str_replace(["\r", "\n"], ' ', (string)$assunto);
+    if (!filter_var($emailRemetente, FILTER_VALIDATE_EMAIL) || !filter_var($emailDestinoLimpo, FILTER_VALIDATE_EMAIL)) {
+        return false;
+    }
+    $senhaApp = str_replace(' ', '', (string)$credGmail['app_password']);
 
     $conexao = @stream_socket_client('ssl://smtp.gmail.com:465', $codErro, $msgErro, 15);
     if (!$conexao) return false;
+    stream_set_timeout($conexao, 10);
     $ler = function () use ($conexao) { return fgets($conexao, 515); };
     $enviar = function ($cmd) use ($conexao) { fwrite($conexao, $cmd . "\r\n"); };
     $ler();
@@ -205,15 +221,17 @@ function polaris_smtp_enviar_generico($assunto, $corpoTexto, $emailDestino) {
     $enviar('AUTH LOGIN'); $ler();
     $enviar(base64_encode($emailRemetente)); $ler();
     $enviar(base64_encode($senhaApp)); $respAuth = $ler();
-    if (strpos($respAuth, '235') !== 0) { fclose($conexao); return false; }
+    if (strpos((string)$respAuth, '235') !== 0) { fclose($conexao); return false; }
 
     $enviar("MAIL FROM:<{$emailRemetente}>"); $ler();
-    $enviar("RCPT TO:<{$emailDestino}>"); $ler();
+    $enviar("RCPT TO:<{$emailDestinoLimpo}>"); $ler();
     $enviar('DATA'); $ler();
-    $corpo = "Subject: =?UTF-8?B?" . base64_encode($assunto) . "?=\r\n";
-    $corpo .= "From: {$emailRemetente}\r\nTo: {$emailDestino}\r\n";
+    $corpoNormalizado = preg_replace('/^\./m', '..', str_replace(["\r\n", "\r"], "\n", (string)$corpoTexto));
+    $corpoNormalizado = str_replace("\n", "\r\n", (string)$corpoNormalizado);
+    $corpo = "Subject: =?UTF-8?B?" . base64_encode($assuntoLimpo) . "?=\r\n";
+    $corpo .= "From: {$emailRemetente}\r\nTo: {$emailDestinoLimpo}\r\n";
     $corpo .= "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n";
-    $corpo .= $corpoTexto . "\r\n.";
+    $corpo .= $corpoNormalizado . "\r\n.";
     $enviar($corpo);
     $ler();
     $enviar('QUIT');
@@ -221,8 +239,8 @@ function polaris_smtp_enviar_generico($assunto, $corpoTexto, $emailDestino) {
     return true;
 }
 
-function polaris_enviar_token_email($nomePessoa, $emailDestino, $token) {
-    $corpo = "Oi, {$nomePessoa}!\n\nSeu acesso ao Polaris já está liberado. Guarda essa senha com carinho — é ela que você usa pra entrar:\n\n{$token}\n\nQualquer dúvida, é só chamar.";
+function polaris_enviar_token_email($nomePessoa, $emailDestino, $naoUsado = '') {
+    $corpo = "Oi, {$nomePessoa}!\n\nSeu acesso ao Polaris já está liberado.\n\nPara entrar, acesse o portal com seu e-mail e a senha escolhida no cadastro.\n\nQualquer dúvida, é só chamar.";
     return polaris_smtp_enviar_generico('Seu acesso ao Polaris', $corpo, $emailDestino);
 }
 
@@ -250,6 +268,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $email = trim($body['email'] ?? '');
     $senhaEscolhida = trim($body['senha'] ?? '');
     $termoAceito = !empty($body['termo_aceito']);
+    $nascimento = trim($body['nascimento'] ?? '');
 
     if (mb_strlen($nome) < 2) {
         echo json_encode(['ok' => false, 'erro' => 'Nome muito curto.']);
@@ -263,6 +282,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         echo json_encode(['ok' => false, 'erro' => 'A senha precisa ter pelo menos 6 caracteres.']);
         exit;
     }
+    // Data de nascimento: obrigatória. É autodeclarada (não há conferência de documento),
+    // então serve de base para o controle por idade, não como prova.
+    $dataNasc = DateTimeImmutable::createFromFormat('!Y-m-d', $nascimento);
+    if ($nascimento === '' || !$dataNasc || $dataNasc->format('Y-m-d') !== $nascimento) {
+        echo json_encode(['ok' => false, 'erro' => 'Escolha sua data de nascimento no calendário.']);
+        exit;
+    }
+    // tolerância de 1 dia por causa do fuso entre o navegador e o servidor
+    if ($dataNasc > new DateTimeImmutable('tomorrow', new DateTimeZone('UTC')) || (int)$dataNasc->format('Y') < 1900) {
+        echo json_encode(['ok' => false, 'erro' => 'Data de nascimento inválida.']);
+        exit;
+    }
     // Cadastro não conclui sem o checkbox do Termo marcado — validado aqui
     // no backend, não só no formulário (o formulário é só conveniência,
     // quem garante de verdade é essa checagem). ---
@@ -271,56 +302,65 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    $todos = polaris_ler_precadastros_pub();
+    // Calcula idade, faixa etária indicativa e trava legal (< 18 anos => 'crianca' => true)
+    $perfilIdade = function_exists('polaris_pi_aplicar_idade')
+        ? polaris_pi_aplicar_idade(['nascimento' => $nascimento])
+        : ['nascimento' => $nascimento, 'crianca' => false];
 
-    // Já existe cadastro com esse e-mail? Não duplica.
-    foreach ($todos as $existente) {
-        if (strcasecmp($existente['email'], $email) === 0) {
-            echo json_encode(['ok' => true, 'status' => $existente['status'], 'mensagem' => 'Você já tinha feito esse cadastro. Usa o seu e-mail e a senha que você mesmo escolheu pra entrar.']);
-            exit;
+    $senhaHash = password_hash($senhaEscolhida, PASSWORD_DEFAULT);
+    $agoraCadastro = time();
+
+    [$gravado, $resCadastro] = polaris_json_transacao(PRECADASTROS_FILE, function ($todos) use ($nome, $email, $senhaHash, $nascimento, $perfilIdade, $agoraCadastro) {
+        foreach ($todos as $existente) {
+            if (strcasecmp((string)($existente['email'] ?? ''), $email) === 0) {
+                return [null, ['duplicado' => true, 'status' => $existente['status'] ?? 'aprovado']];
+            }
         }
-    }
 
-    // Token único. O slug já era conferido; o TOKEN, que é o que abre a
-    // conta, não era.
-    if (polaris_token_ja_em_uso_pub($senhaEscolhida, $email)) {
-        echo json_encode(['ok' => false, 'erro' => 'Essa senha já está em uso por outra conta. Escolhe outra, por favor.', 'campo' => 'senha', 'motivo' => 'token_ja_existe']);
+        $slugBase = polaris_slug_pub($nome);
+        $slug = $slugBase;
+        $sufixo = 2;
+        $slugsExistentes = array_column($todos, 'slug');
+        while (in_array($slug, $slugsExistentes, true)) {
+            $slug = $slugBase . '-' . $sufixo;
+            $sufixo++;
+        }
+
+        $token = polaris_gerar_token_sessao_pub($todos);
+
+        $novoRegistro = [
+            'nome' => $nome,
+            'email' => $email,
+            'slug' => $slug,
+            'token' => $token,
+            'senha_hash' => $senhaHash,
+            'status' => 'aprovado',
+            'plano' => 'free',
+            'ts' => $agoraCadastro,
+            'termo_aceito_em' => $agoraCadastro,
+            'termo_versao' => TERMO_VERSAO,
+            'nascimento' => $nascimento,
+            'crianca' => !empty($perfilIdade['crianca']),
+        ];
+        if (isset($perfilIdade['idade'])) {
+            $novoRegistro['idade'] = $perfilIdade['idade'];
+            $novoRegistro['cg_idade_declarada'] = $perfilIdade['cg_idade_declarada'];
+            $novoRegistro['faixa_etaria'] = $perfilIdade['faixa_etaria'];
+        }
+        $todos[] = $novoRegistro;
+        return [$todos, ['duplicado' => false, 'slug' => $slug]];
+    });
+
+    if (!empty($resCadastro['duplicado'])) {
+        echo json_encode(['ok' => true, 'status' => $resCadastro['status'], 'mensagem' => 'Você já tinha feito esse cadastro. Usa o seu e-mail e a senha que você mesmo escolheu pra entrar.']);
         exit;
     }
-
-    // Slug único (evita colidir com nome repetido)
-    $slugBase = polaris_slug_pub($nome);
-    $slug = $slugBase;
-    $sufixo = 2;
-    $slugsExistentes = array_column($todos, 'slug');
-    while (in_array($slug, $slugsExistentes)) {
-        $slug = $slugBase . '-' . $sufixo;
-        $sufixo++;
+    if ($gravado === null || empty($resCadastro['slug'])) {
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'erro' => 'Não foi possível concluir o cadastro agora. Tente novamente.']);
+        exit;
     }
-
-    // A própria senha escolhida pela pessoa é o "token" — mais fácil de
-    // lembrar que uma string aleatória, e não depende de e-mail chegar.
-    $token = $senhaEscolhida;
-
-    $todos[] = [
-        'nome' => $nome,
-        'email' => $email,
-        'slug' => $slug,
-        'token' => $token,
-        // Acesso liberado direto, sem passar por aprovação manual —
-        // quem entra por aqui sempre cai no plano Free (ver
-        // polaris_todos_usuarios() e a resolução de $currentUser em
-        // polaris.php, ambos usam 'plano' => $pc['plano'] ?? 'free'),
-        // nunca como admin, e segue com o limite diário/proteções
-        // normais de qualquer usuário comum.
-        'status' => 'aprovado',
-        'plano' => 'free',
-        'ts' => time(),
-        // Mesma versão usada na Parte 3 (checkbox de aceite de termo).
-        'termo_aceito_em' => time(),
-        'termo_versao' => TERMO_VERSAO,
-    ];
-    polaris_salvar_precadastros_pub($todos);
+    $slug = $resCadastro['slug'];
 
     // --- Indicação (Fase 2, 3.0-rewards — Member Get Member): código
     // opcional no cadastro. Silencioso de propósito se o código não
@@ -353,13 +393,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    $emailFoiEnviado = polaris_enviar_token_email($nome, $email, $token);
+    $emailFoiEnviado = polaris_enviar_token_email($nome, $email);
     polaris_notificar_admin_novo_pedido($nome, $email);
+
+    $ehMenor = !empty($perfilIdade['crianca']);
+    $faixaMsg = $ehMenor && !empty($perfilIdade['faixa_etaria'])
+        ? ' Conta configurada com proteção infantil e classificação indicativa (' . $perfilIdade['faixa_etaria'] . ').'
+        : '';
 
     echo json_encode([
         'ok' => true,
         'status' => 'aprovado',
-        'mensagem' => 'Cadastro concluído! Seu acesso já está liberado — use o seu e-mail e a senha que você escolheu pra entrar agora.' . ($emailFoiEnviado ? ' Também mandamos uma confirmação por e-mail.' : ''),
+        'idade' => $perfilIdade['idade'] ?? null,
+        'faixa_etaria' => $perfilIdade['faixa_etaria'] ?? null,
+        'protecao_infantil_ativa' => $ehMenor,
+        'mensagem' => 'Cadastro concluído! Seu acesso já está liberado — use o seu e-mail e a senha que você escolheu pra entrar agora.' . $faixaMsg . ($emailFoiEnviado ? ' Também mandamos uma confirmação por e-mail.' : ''),
     ]);
     exit;
 }
@@ -370,61 +418,210 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Cadastro — Polaris</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Cadastro — Stars Polaris</title>
 <link rel="stylesheet" href="/cookies.css" />
 <script src="/cookies.js" defer></script>
 <style>
-  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
-    background:#0B0E14; color:#EDEAE3; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; padding:24px; }
-  .card { width:100%; max-width:380px; }
-  h1 { font-size:26px; letter-spacing:0.06em; margin:0 0 4px; }
-  .sub { font-size:11px; letter-spacing:0.2em; color:#7A8394; text-transform:uppercase; margin-bottom:24px; }
-  input { width:100%; box-sizing:border-box; background:#161B24; border:1px solid #2A3342; border-radius:8px;
-    padding:12px 14px; color:#EDEAE3; font-size:14px; margin-bottom:10px; outline:none; }
-  button { width:100%; background:#B8935A; border:none; border-radius:8px; padding:13px; color:#12151A;
-    font-weight:600; font-size:14px; cursor:pointer; }
-  .prazo { font-size:12px; color:#B8935A; background:rgba(184,147,90,0.1); border:1px solid rgba(184,147,90,0.3);
-    border-radius:8px; padding:10px 12px; margin-bottom:16px; line-height:1.5; }
-  #resultado { margin-top:16px; font-size:13px; line-height:1.6; padding:14px; border-radius:8px; display:none; }
-  #resultado.ok { background:rgba(184,147,90,0.12); border:1px solid #B8935A; display:block; }
-  #resultado.erro { background:rgba(193,68,60,0.12); border:1px solid #C1443C; color:#E38B84; display:block; }
-  .token { font-family:monospace; word-break:break-all; background:#12151A; padding:8px; border-radius:6px; margin-top:8px; display:block; }
-  .termo-check { display:flex; align-items:flex-start; gap:8px; font-size:11.5px; color:#8A8F98; line-height:1.5; margin-bottom:16px; }
-  .termo-check input { width:auto; margin:2px 0 0; flex-shrink:0; }
-  .termo-check a { color:#B8935A; }
+  :root {
+    --sp-bg: #060a14;
+    --sp-cyan: #67d4ec;
+    --sp-gold: #f5c55b;
+    --sp-text: #eef4ff;
+    --sp-muted: #98a9ca;
+    --sp-border: rgba(255,255,255,.14);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--sp-bg); color: var(--sp-text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  .sp-bg {
+    position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
+    background:
+      radial-gradient(960px 600px at 88% -8%, rgba(103,212,236,.22), transparent 62%),
+      radial-gradient(820px 540px at -6% 108%, rgba(245,197,91,.16), transparent 60%),
+      radial-gradient(600px 420px at 48% 45%, rgba(42,120,255,.10), transparent 70%),
+      var(--sp-bg);
+  }
+  .sp-bg video { width: 100%; height: 100%; object-fit: cover; opacity: .22; filter: saturate(1.15) contrast(1.05); }
+  .sp-shell {
+    position: relative; z-index: 1; min-height: 100vh; max-width: 1080px; margin: 0 auto;
+    padding: max(24px, env(safe-area-inset-top, 24px)) 20px max(28px, env(safe-area-inset-bottom, 28px));
+    display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 36px; align-items: center;
+  }
+  .sp-brand { display: flex; flex-direction: column; gap: 18px; }
+  .sp-kicker {
+    display: inline-flex; align-items: center; gap: 8px; width: fit-content;
+    padding: 6px 13px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    letter-spacing: .16em; text-transform: uppercase; color: var(--sp-cyan);
+    background: rgba(103,212,236,.10); border: 1px solid rgba(103,212,236,.32);
+  }
+  .sp-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sp-cyan); box-shadow: 0 0 12px var(--sp-cyan); animation: spSonar 2s infinite; }
+  @keyframes spSonar { 0%{box-shadow:0 0 0 0 rgba(103,212,236,.7)} 70%{box-shadow:0 0 0 10px transparent} 100%{box-shadow:0 0 0 0 transparent} }
+  .sp-brand h2 {
+    margin: 0; font-size: clamp(1.9rem, 3.6vw, 2.75rem); line-height: 1.08; letter-spacing: -.03em;
+    background: linear-gradient(125deg, #ffffff 18%, #b9ecff 65%, #f5c55b 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .sp-brand p { margin: 0; color: var(--sp-muted); font-size: 15px; line-height: 1.6; max-width: 44ch; }
+  .sp-preview-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 6px; }
+  .sp-mini {
+    position: relative; overflow: hidden; border-radius: 14px; border: 1px solid rgba(255,255,255,.12);
+    background: rgba(255,255,255,.04); padding: 8px; backdrop-filter: blur(10px);
+  }
+  .sp-mini img { width: 100%; aspect-ratio: 16/10; object-fit: cover; border-radius: 9px; display: block; }
+  .sp-mini span { display: block; margin-top: 6px; font-size: 11px; font-weight: 600; color: #dbeafe; text-align: center; }
+
+  /* Card Glassora + Modo Espelho */
+  .card {
+    position: relative; overflow: hidden; width: 100%; max-width: 440px; justify-self: center;
+    padding: 28px 24px 24px; border-radius: 24px;
+    background: linear-gradient(155deg, rgba(255,255,255,.11) 0%, rgba(16,24,42,.72) 48%, rgba(255,255,255,.06) 100%);
+    border: 1px solid rgba(103,212,236,.28);
+    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.24), inset 0 -1px 0 rgba(103,212,236,.22), 0 28px 60px -24px rgba(0,0,0,.88);
+  }
+  .card::before {
+    content: ""; position: absolute; top: -55%; left: -60%; width: 75%; height: 210%; pointer-events: none;
+    background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,.13) 48%, rgba(255,255,255,.03) 56%, transparent 70%);
+    transform: rotate(14deg) translateX(-18%); transition: transform .5s ease, opacity .25s ease; opacity: .55;
+  }
+  .card:hover::before { transform: rotate(14deg) translateX(65%); opacity: .9; }
+  .card::after {
+    content: ""; position: absolute; inset: -40% -20%; pointer-events: none; opacity: 0; transition: opacity .22s ease;
+    background: radial-gradient(circle at var(--mx,50%) var(--my,20%), rgba(103,212,236,.18), transparent 46%);
+  }
+  .card:hover::after { opacity: 1; }
+  .card > * { position: relative; z-index: 1; }
+
+  .sub { font-size: 11px; letter-spacing: .2em; color: var(--sp-cyan); text-transform: uppercase; font-weight: 700; margin-bottom: 4px; }
+  h1 {
+    font-size: 26px; letter-spacing: .04em; margin: 0 0 6px; font-weight: 800;
+    background: linear-gradient(120deg, #ffffff 25%, var(--sp-cyan) 90%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .lead { color: var(--sp-muted); font-size: 13.5px; margin: 0 0 18px; line-height: 1.5; }
+  input:not([type="checkbox"]) {
+    width: 100%; background: rgba(6,10,20,.62); border: 1px solid var(--sp-border); border-radius: 12px;
+    padding: 12px 14px; min-height: 46px; color: var(--sp-text); font-size: 14px; margin-bottom: 11px; outline: none;
+    transition: border-color .16s, box-shadow .16s, background .16s;
+  }
+  input:not([type="checkbox"]):focus {
+    border-color: var(--sp-cyan); background: rgba(6,10,20,.85);
+    box-shadow: 0 0 0 3px rgba(103,212,236,.20);
+  }
+  button[type="button"] {
+    width: 100%; min-height: 48px; border: 1px solid rgba(103,212,236,.45); border-radius: 999px;
+    background: linear-gradient(135deg, #67d4ec 0%, #3b82f6 55%, #f5c55b 120%);
+    color: #050914; font-weight: 800; font-size: 14.5px; letter-spacing: .02em; cursor: pointer;
+    box-shadow: 0 14px 30px -12px rgba(103,212,236,.6); transition: transform .12s, filter .16s;
+  }
+  button[type="button"]:hover { filter: brightness(1.07); }
+  button[type="button"]:active { transform: scale(.985); }
+  button[type="button"][disabled] { opacity: .6; cursor: wait; }
+
+  .campo-data { display: block; margin-bottom: 6px; }
+  .campo-data > span { display: block; font-size: 12px; font-weight: 600; color: #cfe7ff; margin-bottom: 6px; letter-spacing: .04em; }
+  .campo-data input[type="date"] { color-scheme: dark; margin-bottom: 5px; }
+  .campo-data small { display: block; font-size: 11.5px; color: var(--sp-muted); line-height: 1.45; margin-bottom: 12px; }
+
+  .termo-check { display: flex; align-items: flex-start; gap: 10px; font-size: 11.5px; color: var(--sp-muted); line-height: 1.5; margin-bottom: 16px; cursor: pointer; }
+  .termo-check input { width: 18px; height: 18px; margin: 2px 0 0; flex-shrink: 0; accent-color: var(--sp-cyan); }
+  .termo-check a { color: var(--sp-gold); text-decoration: underline; }
+
+  #veioPorIndicacao {
+    display: none; margin-bottom: 14px; padding: 11px 13px; border: 1px solid rgba(245,197,91,.45);
+    border-radius: 12px; background: rgba(245,197,91,.10); color: var(--sp-text); font-size: 13px; line-height: 1.45;
+  }
+  #resultado { margin-top: 14px; font-size: 13px; line-height: 1.55; padding: 13px; border-radius: 12px; display: none; }
+  #resultado.ok { background: rgba(52,211,153,.12); border: 1px solid rgba(52,211,153,.55); color: #d1fae5; display: block; }
+  #resultado.erro { background: rgba(248,113,113,.12); border: 1px solid rgba(248,113,113,.55); color: #fecaca; display: block; }
+  .token { font-family: ui-monospace, Menlo, monospace; word-break: break-all; background: rgba(6,10,20,.72); padding: 8px; border-radius: 8px; margin-top: 8px; display: block; }
+  .sp-foot { margin-top: 14px; text-align: center; font-size: 12.5px; color: var(--sp-muted); }
+  .sp-foot a { color: var(--sp-cyan); text-decoration: none; font-weight: 600; }
+
+  @media (max-width: 860px) {
+    .sp-shell { grid-template-columns: 1fr; gap: 20px; padding-top: 20px; }
+    .sp-brand { text-align: center; align-items: center; }
+    .sp-brand p { font-size: 14px; }
+    .sp-preview-grid { width: 100%; max-width: 440px; }
+  }
+  @media (max-width: 480px) {
+    .sp-shell { padding: 14px 14px 24px; }
+    .card { padding: 22px 16px 20px; border-radius: 20px; }
+    .sp-preview-grid { gap: 7px; }
+    .sp-mini { padding: 6px; border-radius: 11px; }
+    .sp-mini span { font-size: 10px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sp-bg video { display: none; }
+    .sp-dot, .card::before, .card::after, button[type="button"] { animation: none !important; transition: none !important; }
+  }
 </style>
 </head>
 <body>
-<div class="card">
-  <div class="sub">Cadastro</div>
-  <h1>POLARIS</h1>
-  <p style="color:#8A8F98; font-size:13px; margin-bottom:16px;">
-    Preenche seus dados abaixo. Seu acesso é liberado na hora, no plano Free.
-  </p>
-  <!-- Quem chega por indicação vê que chegou por indicação. Sem isso o
-       convite some no caminho e a pessoa que indicou nunca é creditada. -->
-  <div id="veioPorIndicacao" style="display:none; margin-bottom:14px; padding:10px 12px;
-       border:1px solid #B8935A; border-radius:8px; background:rgba(184,147,90,0.10);
-       color:#EDEAE3; font-size:13px;">
-    Você chegou pelo convite de <strong id="quemIndicou">alguém do StarsPolaris</strong>.
-    Seu cadastro conta a indicação — não precisa fazer mais nada.
-  </div>
-  <input id="nome" placeholder="Seu nome completo" />
-  <input id="email" type="email" placeholder="Seu e-mail" />
-  <input id="senha" type="password" placeholder="Crie uma senha de acesso (mín. 6 caracteres)" />
-  <label class="termo-check">
-    <input type="checkbox" id="termoAceito" />
-    <span>
-      Li e aceito o Termo de Uso, Coleta de Dados e Aceite de Permissões do StarsPolaris.
-      Entendo que meus dados serão processados conforme meu nível de acesso, com segurança
-      criptografada e trilha de auditoria completa.
-      <a href="/termos" target="_blank" rel="noopener noreferrer">Ler o Termo de Uso, Coleta de Dados e Aceite de Permissões</a>.
-    </span>
-  </label>
-  <button type="button" onclick="enviar()">Fazer cadastro</button>
-  <div id="resultado"></div>
+<div class="sp-bg" aria-hidden="true">
+  <video autoplay muted loop playsinline preload="metadata">
+    <source src="/fundo/galaxia-fundo.mp4" type="video/mp4" />
+  </video>
 </div>
+
+<main class="sp-shell">
+  <section class="sp-brand">
+    <div class="sp-kicker"><span class="sp-dot"></span> Ecossistema Stars Polaris</div>
+    <h2>Seu portal unificado de inteligência, finanças e comunidade.</h2>
+    <p>Crie sua conta gratuita para acessar o Portal Espacial, Polaris Bank, Polaris Community, Polaris Play e muito mais — com liberação imediata no plano Free.</p>
+    <div class="sp-preview-grid">
+      <div class="sp-mini"><img src="/polaris-portal/nucleo.webp" alt="Núcleo Stars Polaris" /><span>Núcleo IA</span></div>
+      <div class="sp-mini"><img src="/polaris-portal/polaris-bank.webp" alt="Polaris Bank" /><span>Polaris Bank</span></div>
+      <div class="sp-mini"><img src="/polaris-portal/polaris-community.webp" alt="Polaris Community" /><span>Community</span></div>
+    </div>
+  </section>
+
+  <div class="card" id="spCard">
+    <div class="sub">Cadastro</div>
+    <h1>STARS POLARIS</h1>
+    <p class="lead">Preencha seus dados abaixo. Seu acesso é liberado na hora, no plano Free.</p>
+    <!-- Quem chega por indicação vê que chegou por indicação. Sem isso o
+         convite some no caminho e a pessoa que indicou nunca é creditada. -->
+    <div id="veioPorIndicacao">
+      Você chegou pelo convite de <strong id="quemIndicou">alguém do StarsPolaris</strong>.
+      Seu cadastro conta a indicação — não precisa fazer mais nada.
+    </div>
+    <input id="nome" placeholder="Seu nome completo" autocomplete="name" />
+    <input id="email" type="email" placeholder="Seu e-mail" autocomplete="email" />
+    <input id="senha" type="password" placeholder="Crie uma senha de acesso (mín. 6 caracteres)" autocomplete="new-password" />
+    <label class="campo-data">
+      <span>Data de nascimento</span>
+      <input id="nascimento" type="date" min="1900-01-01" autocomplete="bday" />
+      <small>Usamos a data só para liberar recursos por idade. Escolha no calendário.</small>
+    </label>
+    <script>
+      document.getElementById('nascimento').max = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      (function(){
+        var c = document.getElementById('spCard');
+        if (!c) return;
+        c.addEventListener('pointermove', function(e){
+          var r = c.getBoundingClientRect();
+          if (!r.width || !r.height) return;
+          c.style.setProperty('--mx', ((e.clientX - r.left) / r.width * 100).toFixed(1) + '%');
+          c.style.setProperty('--my', ((e.clientY - r.top) / r.height * 100).toFixed(1) + '%');
+        });
+      })();
+    </script>
+    <label class="termo-check">
+      <input type="checkbox" id="termoAceito" />
+      <span>
+        Li e aceito o Termo de Uso, Coleta de Dados e Aceite de Permissões do StarsPolaris.
+        Entendo que meus dados serão processados conforme meu nível de acesso, com segurança
+        criptografada e trilha de auditoria completa.
+        <a href="/termos" target="_blank" rel="noopener noreferrer">Ler o Termo de Uso, Coleta de Dados e Aceite de Permissões</a>.
+      </span>
+    </label>
+    <button type="button" onclick="enviar()">Fazer cadastro</button>
+    <div id="resultado"></div>
+    <div class="sp-foot">Já tem acesso? <a href="/">Entrar no Stars Polaris</a></div>
+  </div>
+</main>
 <script>
 // A PONTA QUE FALTAVA NO MEMBER-GET-MEMBER.
 //
@@ -469,6 +666,7 @@ async function enviar() {
   const email = document.getElementById('email').value.trim();
   const senha = document.getElementById('senha').value;
   const termoAceito = document.getElementById('termoAceito').checked;
+  const nascimento = document.getElementById('nascimento').value;
   const div = document.getElementById('resultado');
   div.className = ''; div.style.display = '';
 
@@ -491,6 +689,13 @@ async function enviar() {
     botao.disabled = false;
     return;
   }
+  if (!nascimento) {
+    div.className = 'erro';
+    div.textContent = 'Escolha sua data de nascimento no calendário.';
+    botao.textContent = 'Fazer cadastro';
+    botao.disabled = false;
+    return;
+  }
   // Cadastro não conclui sem o checkbox marcado — checagem de conveniência
   // aqui; quem garante de verdade é a validação no POST do servidor.
   if (!termoAceito) {
@@ -504,7 +709,7 @@ async function enviar() {
     const resp = await fetch('cadastro.php', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nome: nome, email: email, senha: senha, termo_aceito: termoAceito,
+      body: JSON.stringify({ nome: nome, email: email, senha: senha, termo_aceito: termoAceito, nascimento: nascimento,
                              codigo_indicacao: codigoIndicacaoDaUrl() }),
     });
     const data = await resp.json();

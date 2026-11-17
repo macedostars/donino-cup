@@ -511,6 +511,35 @@ async function polarisJson(resposta) {
     throw new Error("O servidor respondeu HTTP " + resposta.status + pista + ".");
   }
 }
+function polarisPrefKey(base, tok) {
+  if (!tok) return base;
+  let h = 2166136261;
+  for (let i = 0; i < tok.length; i++) {
+    h ^= tok.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return base + "_" + (h >>> 0).toString(16);
+}
+function polarisEscHtml(v) {
+  return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+}
+async function polarisFetchComTimeout(url, opcoes = {}, timeoutMs = 20000) {
+  if (opcoes && opcoes.signal) return fetch(url, opcoes);
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    return await fetch(url, ctrl ? { ...opcoes, signal: ctrl.signal } : opcoes);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+function polarisAbrirComSessao(url, tok) {
+  const s = String(url || "");
+  if (!tok) { window.open(s, "_blank", "noopener"); return; }
+  try { sessionStorage.setItem("polaris_access_token", tok); } catch (e) {}
+  const baseSemToken = s.replace(/([?&])token=[^&]*&?/g, "$1").replace(/[?&]$/, "");
+  window.open(baseSemToken + "#token=" + encodeURIComponent(tok), "_blank", "noopener");
+}
 const WAKE_WORD = "polaris";
 // BUG CORRIGIDO (Modo Contínuo travava em "Ouvindo…" pra sempre, sem
 // processar nem sair): com continuous=true + interimResults=true, alguns
@@ -818,19 +847,25 @@ function LoginGate({ onUnlock, contasSalvas }) {
     setError("");
     setVerificandoToken(true);
     try {
-      const resp = await fetch(POLARIS_API_URL, {
+      const resp = await polarisFetchComTimeout(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": tok },
         body: JSON.stringify({ acao: "usuarios" }),
-      });
+      }, 15000);
       if (resp.status === 401) {
         setError("Token inválido. Confere e tenta de novo.");
         setVerificandoToken(false);
         return;
       }
+      const data = await polarisJson(resp).catch(() => null);
+      if (!resp.ok || !data || data.error || data.ok === false || !Array.isArray(data.usuarios)) {
+        setError((data && (data.erro || data.error)) || `Não foi possível autenticar (HTTP ${resp.status}).`);
+        setVerificandoToken(false);
+        return;
+      }
       entrarComToken(tok);
     } catch (e) {
-      setError("Falha ao verificar o token. Tenta de novo.");
+      setError(e && e.name === "AbortError" ? "Tempo limite excedido ao verificar o token. Tenta de novo." : "Falha ao verificar o token. Tenta de novo.");
       setVerificandoToken(false);
     }
   };
@@ -841,13 +876,13 @@ function LoginGate({ onUnlock, contasSalvas }) {
     setEntrandoPorEmail(true);
     setError("");
     try {
-      const resp = await fetch(POLARIS_API_URL, {
+      const resp = await polarisFetchComTimeout(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ acao: "login_por_email", email: emailLogin.trim(), senha: senhaLogin.trim() }),
-      });
+      }, 15000);
       const data = await polarisJson(resp);
-      if (!data.ok) {
+      if (!resp.ok || !data.ok || !data.token) {
         setError(data.erro || "Não foi possível entrar.");
         setEntrandoPorEmail(false);
         return;
@@ -1589,11 +1624,11 @@ function MapaLocalizacoes({ localizacoes, token, T }) {
 
   useEffect(() => {
     let vivo = true;
-    fetch(POLARIS_API_URL, {
+    polarisFetchComTimeout(POLARIS_API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
       body: JSON.stringify({ acao: "maps_chave_publica" }),
-    })
+    }, 12000)
       .then((r) => polarisJson(r))
       .then((d) => { if (vivo) setChave(d && d.configurada ? d.chave : null); })
       .catch(() => { if (vivo) setChave(null); });
@@ -1601,9 +1636,9 @@ function MapaLocalizacoes({ localizacoes, token, T }) {
   }, [token]);
 
   useEffect(() => {
-    if (!chave) return;
+    if (!chave || !Array.isArray(localizacoes) || localizacoes.length === 0) return;
     carregarGoogleMapsScript(chave, () => {
-      if (!mapRef.current || mapaCriado.current) return;
+      if (!mapRef.current || mapaCriado.current || localizacoes.length === 0) return;
       mapaCriado.current = true;
 
       const map = new window.google.maps.Map(mapRef.current, {
@@ -1621,14 +1656,14 @@ function MapaLocalizacoes({ localizacoes, token, T }) {
         const marker = new window.google.maps.Marker({
           position: posicao,
           map,
-          title: loc.nome,
+          title: String(loc.nome || ""),
           icon: {
             url: "icone-192.png",
             scaledSize: new window.google.maps.Size(40, 40),
           },
         });
         const info = new window.google.maps.InfoWindow({
-          content: `<div style="font-family:sans-serif;font-size:13px;color:#12151A"><strong>${loc.nome}</strong><br/>${new Date(loc.ts * 1000).toLocaleString("pt-BR")}</div>`,
+          content: `<div style="font-family:sans-serif;font-size:13px;color:#12151A"><strong>${polarisEscHtml(loc.nome)}</strong><br/>${loc.ts ? new Date(loc.ts * 1000).toLocaleString("pt-BR") : ""}</div>`,
         });
         marker.addListener("click", () => info.open(map, marker));
         bounds.extend(posicao);
@@ -4565,12 +4600,12 @@ const IconAnexar = ({ color = "currentColor" }) => (
 // post/story usa a mesma mídia nos dois lugares que a desenham (o card
 // do feed e o visualizador de story) — um componente só, pra extensão
 // virar <video> ou <img> do mesmo jeito nos dois.
-function MidiaPublicacao({ url, T, altura }) {
+function MidiaPublicacao({ url, T, altura, onCarregada }) {
   if (!url) return null;
   const estilo = { width: "100%", maxHeight: altura, borderRadius: T.raio.md, display: "block", background: T.input };
   return polarisEhVideoUrl(url)
-    ? <video src={url} controls style={estilo} onError={(e) => { e.target.style.display = "none"; }} />
-    : <img src={url} alt="" style={estilo} onError={(e) => { e.target.style.display = "none"; }} />;
+    ? <video src={url} controls style={estilo} onLoadedData={onCarregada} onError={(e) => { e.target.style.display = "none"; }} />
+    : <img src={url} alt="" style={estilo} onLoad={onCarregada} onError={(e) => { e.target.style.display = "none"; }} />;
 }
 
 // Menu de "⋯" reusado em post, comentário, amigo e mensagem — pedido do
@@ -5169,9 +5204,20 @@ function ChatPrivadoThread({ T, token, comQuem, nomeContato, onVoltar }) {
   const [midiaArquivo, setMidiaArquivo] = useState(null); // {previewUrl, ehVideo, nome} ou null
   const [visualizacaoUnica, setVisualizacaoUnica] = useState(false);
   const midiaInputRef = useRef(null);
+  const midiasConsumidasRef = useRef(new Set());
+
+  const confirmarMidiaUnica = (mensagemId) => {
+    if (!mensagemId || midiasConsumidasRef.current.has(mensagemId)) return;
+    midiasConsumidasRef.current.add(mensagemId);
+    polarisFetchComTimeout(POLARIS_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+      body: JSON.stringify({ acao: "chat_privado_consumir_midia", mensagem_id: mensagemId }),
+    }, 15000).catch(() => {});
+  };
 
   const carregar = () => {
-    fetch(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "chat_privado_historico", com_slug: comQuem }) })
+    polarisFetchComTimeout(POLARIS_API_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Polaris-Token": token }, body: JSON.stringify({ acao: "chat_privado_historico", com_slug: comQuem }) }, 15000)
       .then((r) => polarisJson(r))
       .then((data) => {
         if (!data.ok) { setErro(data.erro || "Não consegui abrir essa conversa."); return; }
@@ -5279,7 +5325,12 @@ function ChatPrivadoThread({ T, token, comQuem, nomeContato, onVoltar }) {
                 <div style={{ display: "flex", flexDirection: "column", gap: 4, maxWidth: "100%" }}>
                   {midiaAbertaAgora && (
                     <div style={{ width: 220 }}>
-                      <MidiaPublicacao url={m.midia_url} T={T} altura={220} />
+                      <MidiaPublicacao
+                        url={m.midia_url}
+                        T={T}
+                        altura={220}
+                        onCarregada={m.midia_visualizacao_unica && m.autor_slug === comQuem ? () => confirmarMidiaUnica(m.id) : undefined}
+                      />
                       {m.midia_visualizacao_unica && (
                         <div style={{ fontSize: T.tam.xs, color: T.muted, marginTop: 2 }}>👁 Visualização única</div>
                       )}
@@ -6925,7 +6976,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
   };
 
   const [vozes, setVozes] = useState([]);
-  const [vozSelecionada, setVozSelecionada] = useState(() => localStorage.getItem("polaris_voz_nome") || "");
+  const [vozSelecionada, setVozSelecionada] = useState(() => localStorage.getItem(polarisPrefKey("polaris_voz_nome", token)) || "");
   const [sobreMimTexto, setSobreMimTexto] = useState("");
   const [salvandoSobreMim, setSalvandoSobreMim] = useState(false);
   const [versiculoHoje, setVersiculoHoje] = useState(null);
@@ -7187,7 +7238,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
     if (vistaInicial === "meusarquivos") carregarMeusArquivos();
   }, []);
   const escolherVoz = (nomeVoz) => {
-    localStorage.setItem("polaris_voz_nome", nomeVoz);
+    localStorage.setItem(polarisPrefKey("polaris_voz_nome", token), nomeVoz);
     setVozSelecionada(nomeVoz);
     if (window.speechSynthesis) {
       window.speechSynthesis.cancel();
@@ -7290,26 +7341,25 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
     // devolveu uma URL (ou seja, só quem tem a área 'jogos'). ---
     ...(jogosLiberado && jogosLiberado.url ? [{
       grupo: "jogos", Icon: IconVisao, nome: "Área de Jogos", detalhe: "Mundo Simulado e Mundo Real (GPS), multiplayer ao vivo",
-      acao: () => window.open(jogosLiberado.url + "?token=" + encodeURIComponent(token), "_blank", "noopener"), acaoLabel: "Abrir Área de Jogos",
+      acao: () => polarisAbrirComSessao(jogosLiberado.url, token), acaoLabel: "Abrir Área de Jogos",
     }] : []),
     // --- Live Location: mapa ao vivo, microserviço separado (não roda
-    // dentro do painel). Mesmo padrão de token na URL da Área de Jogos.
-    // Só existe esse item se o backend devolveu uma URL (ou seja, só
-    // quem tem a área 'live-location'). ---
+    // dentro do painel). Só existe esse item se o backend devolveu uma
+    // URL (ou seja, só quem tem a área 'live-location'). ---
     ...(liveLocationLiberado && liveLocationLiberado.url ? [{
       grupo: "live-location", Icon: IconLocalizacao, nome: "Live Location", detalhe: "Mapa de localização ao vivo do ecossistema",
-      acao: () => window.open(liveLocationLiberado.url + "?token=" + encodeURIComponent(token), "_blank", "noopener"), acaoLabel: "Abrir Live Location",
+      acao: () => polarisAbrirComSessao(liveLocationLiberado.url, token), acaoLabel: "Abrir Live Location",
     }] : []),
 
     // --- Chamadas: vídeo/voz em tempo real, microserviço separado (não
-    // roda dentro do painel, mesma razão de Jogos/Live Location). Mesmo
-    // padrão de token na URL. Só existe esse item se o backend devolveu
-    // uma URL (ou seja, só quem tem a área 'chamadas'). ---
+    // roda dentro do painel, mesma razão de Jogos/Live Location).
+    // Só existe esse item se o backend devolveu uma URL (ou seja, só
+    // quem tem a área 'chamadas'). ---
     ...(chamadasLiberado && chamadasLiberado.url ? [{
       // IconTelefone, não IconVoz: o microfone já é o ícone de "Conversar",
       // e dois microfones iguais no mesmo menu não dizem qual é qual.
       grupo: "chamadas", Icon: IconTelefone, nome: "Chamadas", detalhe: "Vídeo e voz em tempo real com pessoas do ecossistema",
-      acao: () => window.open(chamadasLiberado.url + "?token=" + encodeURIComponent(token) + "&php=" + encodeURIComponent(POLARIS_API_URL), "_blank", "noopener"), acaoLabel: "Abrir Chamadas",
+      acao: () => polarisAbrirComSessao(chamadasLiberado.url + "?php=" + encodeURIComponent(POLARIS_API_URL), token), acaoLabel: "Abrir Chamadas",
     }] : []),
   ];
   // "apenasMaster" é um segundo filtro, mais restrito que "apenasAdmin" —
@@ -7321,14 +7371,14 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
   // some sozinho depois que a pessoa clica no item pela primeira vez. ---
   const ITENS_NOVOS = ["Meu Perfil", "Meus contatos", "Blog", "Painel", "Leads capturados", "Mensagem pra todos", "Caixa de feedback", "Notificações", "Uso & créditos", "Agente sênior", "Modelo de IA", "Falar com o admin", "Polaris Shield", "Conversas", "Minha tarefa", "Painel de tarefas", "Dashboard Executivo", "Publicar nas redes sociais", "Vendas por plataforma", "Conectores de risco (Governed Executor)", "Aparência", "Diagnóstico", "Feed", "Amigos", "Chat privado"];
   const [itensVistos, setItensVistos] = useState(() => {
-    try { return new Set(JSON.parse(localStorage.getItem("polaris_itens_vistos") || "[]")); } catch (e) { return new Set(); }
+    try { return new Set(JSON.parse(localStorage.getItem(polarisPrefKey("polaris_itens_vistos", token)) || "[]")); } catch (e) { return new Set(); }
   });
   const marcarItemVisto = (nome) => {
     if (itensVistos.has(nome)) return;
     const novoSet = new Set(itensVistos);
     novoSet.add(nome);
     setItensVistos(novoSet);
-    localStorage.setItem("polaris_itens_vistos", JSON.stringify([...novoSet]));
+    localStorage.setItem(polarisPrefKey("polaris_itens_vistos", token), JSON.stringify([...novoSet]));
   };
   const grupoTemNovo = (chaveGrupo) => {
     if (chaveGrupo === "painel") return !itensVistos.has("Painel");
@@ -7352,13 +7402,13 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
   // aberto na frente dela.
   const [tourGrupoUnico, setTourGrupoUnico] = useState(null);
   const jaExplicados = () => {
-    try { return JSON.parse(localStorage.getItem("polaris_grupos_explicados") || "[]"); }
+    try { return JSON.parse(localStorage.getItem(polarisPrefKey("polaris_grupos_explicados", token)) || "[]"); }
     catch (e) { return []; }
   };
   const marcarGrupoExplicado = (chave) => {
     try {
       const l = jaExplicados();
-      if (!l.includes(chave)) localStorage.setItem("polaris_grupos_explicados", JSON.stringify([...l, chave]));
+      if (!l.includes(chave)) localStorage.setItem(polarisPrefKey("polaris_grupos_explicados", token), JSON.stringify([...l, chave]));
     } catch (e) {}
   };
   // Voz do tour: ligada ou desligada, e a escolha fica. O mesmo botão de
@@ -7366,12 +7416,12 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
   // atual e todos os seguintes, sem tirar o botão da tela nem esconder a
   // opção num menu de configurações que ninguém abre no meio de um tour.
   const [vozTourLigada, setVozTourLigada] = useState(() => {
-    try { return localStorage.getItem("polaris_tour_voz") !== "off"; } catch (e) { return true; }
+    try { return localStorage.getItem(polarisPrefKey("polaris_tour_voz", token)) !== "off"; } catch (e) { return true; }
   });
   const alternarVozTour = () => {
     setVozTourLigada((ligada) => {
       const novo = !ligada;
-      try { localStorage.setItem("polaris_tour_voz", novo ? "on" : "off"); } catch (e) {}
+      try { localStorage.setItem(polarisPrefKey("polaris_tour_voz", token), novo ? "on" : "off"); } catch (e) {}
       // Desligar cala AGORA. Esperar o passo terminar seria ignorar o
       // pedido pelo tempo exato em que ele mais incomoda.
       if (!novo && onParar) { try { onParar(); } catch (e) {} }
@@ -7468,7 +7518,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
   }, [tourAutomatico]);
 
   const marcarTourVisto = () => {
-    try { localStorage.setItem("polaris_tour_visto", "true"); } catch (e) {}
+    try { localStorage.setItem(polarisPrefKey("polaris_tour_visto", token), "true"); } catch (e) {}
   };
   const fecharTour = () => {
     setTourAberto(false);
@@ -7945,7 +7995,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
           const vozesOrdenadas = vozRecomendada
             ? [vozRecomendada, ...vozes.filter((v) => v.name !== vozRecomendada.name)]
             : vozes;
-          const vozElevenAtual = localStorage.getItem("polaris_voz_elevenlabs") || "lairjose";
+          const vozElevenAtual = localStorage.getItem(polarisPrefKey("polaris_voz_elevenlabs", token)) || "lairjose";
           return (
           <div>
             <div className="polaris-mono" style={{ fontSize: T.tam.xs, color: T.successDot, marginBottom: T.esp.sm, textTransform: "uppercase", letterSpacing: "0.08em" }}>
@@ -7981,7 +8031,7 @@ function PainelStatus({ tourEntrada = true, onClose, costToday, token, tema, mod
             {Object.entries(VOZES_ELEVENLABS_UI).map(([id, v]) => (
               <button
                 key={id}
-                onClick={() => localStorage.setItem("polaris_voz_elevenlabs", id)}
+                onClick={() => localStorage.setItem(polarisPrefKey("polaris_voz_elevenlabs", token), id)}
                 style={{
                   width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center",
                   padding: "12px 4px", background: "none", border: "none", borderBottom: `1px solid ${T.borderSoft}`,
@@ -8880,21 +8930,21 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   // nunca ouvia nada de volta, e parecia que "não respondia". Um produto
   // de voz precisa responder em voz por padrão; quem preferir só texto
   // desliga no botão "🔊 Áudio".
-  const [respostaAudio, setRespostaAudio] = useState(() => localStorage.getItem("polaris_resposta_audio") !== "off");
+  const [respostaAudio, setRespostaAudio] = useState(() => localStorage.getItem(polarisPrefKey("polaris_resposta_audio", token)) !== "off");
   const toggleRespostaAudio = () => {
     const novo = !respostaAudio;
     setRespostaAudio(novo);
-    localStorage.setItem("polaris_resposta_audio", novo ? "on" : "off");
+    localStorage.setItem(polarisPrefKey("polaris_resposta_audio", token), novo ? "on" : "off");
     if (!novo && window.speechSynthesis) window.speechSynthesis.cancel();
   };
   // Preferência de gênero do núcleo em vídeo da Chamada — mesmo padrão de
   // campo do respostaAudio acima (useState + localStorage, sem sistema de
   // preferência paralelo): persiste só neste aparelho, default 'masculino'
   // (mesmo comportamento de hoje pra quem nunca escolheu nada).
-  const [nucleoGenero, setNucleoGenero] = useState(() => localStorage.getItem("polaris_nucleo_genero") || "masculino");
+  const [nucleoGenero, setNucleoGenero] = useState(() => localStorage.getItem(polarisPrefKey("polaris_nucleo_genero", token)) || "masculino");
   const escolherNucleoGenero = (genero) => {
     setNucleoGenero(genero);
-    localStorage.setItem("polaris_nucleo_genero", genero);
+    localStorage.setItem(polarisPrefKey("polaris_nucleo_genero", token), genero);
   };
   const [pendingImage, setPendingImage] = useState(null);
   const [showMaisMenu, setShowMaisMenu] = useState(false);
@@ -8929,7 +8979,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(textInput);
     utter.lang = VOICES_LANG;
-    const nomeVozSalva = localStorage.getItem("polaris_voz_nome");
+    const nomeVozSalva = localStorage.getItem(polarisPrefKey("polaris_voz_nome", token));
     const vozes = window.speechSynthesis.getVoices();
     const voz = (nomeVozSalva && vozes.find((v) => v.name === nomeVozSalva)) || escolherVozRecomendada(vozes.filter((v) => v.lang && v.lang.startsWith("pt")));
     if (voz) utter.voice = voz;
@@ -8973,26 +9023,40 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   const salvarConectorPessoal = async () => {
     setSalvandoConector(true);
     try {
-      await fetch(POLARIS_API_URL, {
+      const resp = await polarisFetchComTimeout(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "salvar_conector_pessoal", plataforma: conectorEditando.chave, campos: camposConector }),
-      });
-      setConectorEditando(null);
-      buscarStatusConectores();
-    } catch (e) {}
+      }, 15000);
+      const data = await polarisJson(resp);
+      if (!resp.ok || data.ok === false || data.error || data.erro) {
+        alert(data.erro || data.error || `Erro ao salvar conector (${resp.status}).`);
+      } else {
+        setConectorEditando(null);
+        buscarStatusConectores();
+      }
+    } catch (e) {
+      alert("Falha de rede ao salvar conector.");
+    }
     setSalvandoConector(false);
   };
   const removerConectorPessoal = async () => {
     try {
-      await fetch(POLARIS_API_URL, {
+      const resp = await polarisFetchComTimeout(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "remover_conector_pessoal", plataforma: conectorEditando.chave }),
-      });
-      setConectorEditando(null);
-      buscarStatusConectores();
-    } catch (e) {}
+      }, 15000);
+      const data = await polarisJson(resp);
+      if (!resp.ok || data.ok === false || data.error || data.erro) {
+        alert(data.erro || data.error || `Erro ao remover conector (${resp.status}).`);
+      } else {
+        setConectorEditando(null);
+        buscarStatusConectores();
+      }
+    } catch (e) {
+      alert("Falha de rede ao remover conector.");
+    }
   };
   const [costToday, setCostToday] = useState(null);
   // O aviso de teto que o backend manda quando a pessoa passa de 70% do
@@ -9116,7 +9180,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
   const [tourEntrada, setTourEntrada] = useState(true);
   useEffect(() => {
     let jaViu = false;
-    try { jaViu = localStorage.getItem("polaris_tour_visto") === "true"; } catch (e) {}
+    try { jaViu = localStorage.getItem(polarisPrefKey("polaris_tour_visto", token)) === "true"; } catch (e) {}
     if (!jaViu) {
       setTourEntrada(true);   // gente nova: os três cartões
       setTourAutomatico(true);
@@ -9708,7 +9772,7 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = VOICES_LANG;
     const voices = window.speechSynthesis.getVoices();
-    const nomeVozSalva = localStorage.getItem("polaris_voz_nome");
+    const nomeVozSalva = localStorage.getItem(polarisPrefKey("polaris_voz_nome", token));
     const vozEscolhida = (nomeVozSalva && voices.find((v) => v.name === nomeVozSalva))
       || escolherVozRecomendada(voices.filter((v) => v.lang && v.lang.startsWith("pt")));
     if (vozEscolhida) utter.voice = vozEscolhida;
@@ -9781,14 +9845,14 @@ function Polaris({ token, onAuthFailure, onActivity, onAtivarBiometria, biometri
     const meuPedido = ++pedidoVozRef.current;
     const aindaVale = () => meuPedido === pedidoVozRef.current;
     desbloquearAudio();
-    const vozId = localStorage.getItem("polaris_voz_elevenlabs") || "lairjose";
+    const vozId = localStorage.getItem(polarisPrefKey("polaris_voz_elevenlabs", token)) || "lairjose";
     setStatus("speaking");
     try {
-      const resp = await fetch(POLARIS_API_URL, {
+      const resp = await polarisFetchComTimeout(POLARIS_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
         body: JSON.stringify({ acao: "gerar_voz", texto: text, voz: vozId }),
-      });
+      }, 25000);
       if (!resp.ok) throw new Error("voz_api_falhou");
       if (!aindaVale()) { setStatus("idle"); return; }
       const blob = await resp.blob();
@@ -11738,7 +11802,8 @@ function MartView({ T, token }) {
     if (pagando || !compra || compra.passo !== "confirmar") return;
     setPagando(true);
     try {
-      const data = await chamar({ acao: "mart_comprar", produto_id: compra.produto.id, quantidade: compra.qtd });
+      const chaveIdemp = compra.idempotencyKey || ("mart-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10));
+      const data = await chamar({ acao: "mart_comprar", produto_id: compra.produto.id, quantidade: compra.qtd, idempotency_key: chaveIdemp });
       if (data.ok) setCompra({ ...compra, passo: "ok", resultado: data });
       else setCompra({ ...compra, passo: "erro", mensagem: data.erro || data.error || "Não deu para pagar.", faltam: data.faltam_usd });
     } catch (e) {
@@ -11810,7 +11875,7 @@ function MartView({ T, token }) {
                 {linhaVal("Seu saldo", "US$ " + saldo.toFixed(2))}
                 {linhaVal("Saldo depois", calc.saldoDepois < 0 ? "faltam US$ " + calc.falta.toFixed(2) : "US$ " + calc.saldoDepois.toFixed(2))}
                 {calc.saldoDepois < 0 && <div role="alert" style={{ color: T.error, fontSize: T.tam.sm, marginTop: T.esp.sm }}>Saldo insuficiente para esta compra. Recarregue pelo Extrato ou escolha uma quantidade menor.</div>}
-                <button onClick={() => setCompra({ ...compra, qtd: calc.qtd, passo: "confirmar" })} disabled={!calc.podePagar} style={{ ...estiloBotaoPrincipal(T), width: "100%", marginTop: T.esp.md, opacity: calc.podePagar ? 1 : 0.5, cursor: calc.podePagar ? "pointer" : "default" }}>Pagar com Saldo Polaris Bank</button>
+                <button onClick={() => setCompra({ ...compra, qtd: calc.qtd, passo: "confirmar", idempotencyKey: "mart-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10) })} disabled={!calc.podePagar} style={{ ...estiloBotaoPrincipal(T), width: "100%", marginTop: T.esp.md, opacity: calc.podePagar ? 1 : 0.5, cursor: calc.podePagar ? "pointer" : "default" }}>Pagar com Saldo Polaris Bank</button>
                 <button onClick={fechar} style={{ ...botaoSec, width: "100%", marginTop: T.esp.sm }}>Cancelar</button>
               </div>
             )}

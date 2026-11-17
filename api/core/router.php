@@ -37,20 +37,67 @@ if (!polaris_core_config_carregado()) {
     exit;
 }
 
-// URL real do polaris.php no servidor — mesma pasta 'api/' documentada no
-// cabeçalho de polaris.php, MAS calculada a partir de onde este próprio
-// router.php está rodando (SCRIPT_NAME), não fixada na raiz do domínio.
-// Isso é o que faz um deploy em pasta separada (ex.: starspolaris.com/3.0/)
-// funcionar sem editar nada aqui: SCRIPT_NAME vira
-// "/3.0/api/core/router.php" nesse caso, tira o sufixo conhecido
-// ("/api/core/router.php") e sobra "/3.0" como base — na raiz, o mesmo
-// cálculo sobra "" (vazio), voltando ao comportamento de sempre. Sobrepõe
-// definindo POLARIS_CORE_BACKEND_AI_URL em config.php se o caminho real
-// divergir mesmo assim, sem precisar tocar código.
+function polaris_core_hosts_permitidos() {
+    $hosts = [];
+    foreach ([defined('POLARIS_HOST_PUBLICO') ? POLARIS_HOST_PUBLICO : '', defined('ALLOWED_ORIGIN') ? ALLOWED_ORIGIN : ''] as $origem) {
+        $origem = trim((string)$origem);
+        if ($origem === '' || $origem === '*') continue;
+        $url = strpos($origem, '://') !== false ? $origem : ('https://' . $origem);
+        $p = @parse_url($url);
+        if (!is_array($p) || empty($p['host'])) continue;
+        $h = strtolower((string)$p['host']);
+        $porta = !empty($p['port']) ? ':' . (int)$p['port'] : '';
+        $hosts[] = $h . $porta;
+        if ($porta !== '') $hosts[] = $h;
+        if (!filter_var($h, FILTER_VALIDATE_IP) && $h !== 'localhost') {
+            if (strpos($h, 'www.') === 0) {
+                $hosts[] = substr($h, 4) . $porta;
+            } else {
+                $hosts[] = 'www.' . $h . $porta;
+            }
+        }
+    }
+    return array_values(array_unique(array_filter($hosts)));
+}
+
+function polaris_core_encaminhar_backend($corpoBruto, $sentToken = '') {
+    $headers = ['Content-Type: application/json', 'X-Forwarded-Proto: https'];
+    $tokLimpo = str_replace(["\r", "\n"], '', (string)$sentToken);
+    if ($tokLimpo !== '') {
+        $headers[] = 'X-Polaris-Token: ' . $tokLimpo;
+    }
+    $ch = curl_init(POLARIS_CORE_BACKEND_AI_URL);
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => $corpoBruto,
+        CURLOPT_HTTPHEADER => $headers,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT => 120,
+    ]);
+    $resposta = curl_exec($ch);
+    $erro = curl_error($ch);
+    $codigo = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    return [$codigo, $resposta, $erro];
+}
+
+// URL real do polaris.php no servidor, calculada de SCRIPT_NAME com host
+// estritamente validado na allowlist (POLARIS_HOST_PUBLICO / ALLOWED_ORIGIN)
+// para impedir SSRF e vazamento de token por cabeçalho Host forjado.
 if (!defined('POLARIS_CORE_BACKEND_AI_URL')) {
-    $hostAtual = $_SERVER['HTTP_HOST'] ?? 'starspolaris.com';
-    $scriptAtual = $_SERVER['SCRIPT_NAME'] ?? '/api/core/router.php';
+    $hostsPermitidos = polaris_core_hosts_permitidos();
+    $hostCanonico = $hostsPermitidos[0] ?? 'starspolaris.com';
+    $hostReq = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
+    $hostAtual = (preg_match('/^[a-z0-9.-]+(?::\d{1,5})?$/', $hostReq) && in_array($hostReq, $hostsPermitidos, true))
+        ? $hostReq
+        : $hostCanonico;
+    $scriptAtual = (string)($_SERVER['SCRIPT_NAME'] ?? '/api/core/router.php');
     $basePathAtual = preg_replace('#/api/core/router\.php$#', '', $scriptAtual);
+    if (!is_string($basePathAtual) || preg_match('#^(?:/[A-Za-z0-9_.-]+)*$#', $basePathAtual) !== 1) {
+        $basePathAtual = '';
+    }
     define('POLARIS_CORE_BACKEND_AI_URL', 'https://' . $hostAtual . $basePathAtual . '/api/polaris.php');
 }
 
@@ -65,7 +112,7 @@ if (!$viaHttps) {
 
 header('Access-Control-Allow-Origin: ' . ALLOWED_ORIGIN);
 header('Access-Control-Allow-Methods: POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, X-Polaris-Token, X-Polaris-Module');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Polaris-Token, X-Polaris-Module');
 header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
@@ -104,7 +151,28 @@ if (polaris_core_ip_bloqueado()) {
     exit;
 }
 
-$sentToken = $_SERVER['HTTP_X_POLARIS_TOKEN'] ?? '';
+$acaoPublica = (string)($body['acao'] ?? '');
+if ($acaoPublica === 'versao' || $acaoPublica === 'login_por_email') {
+    [$httpCodePub, $respostaPub, ] = polaris_core_encaminhar_backend($corpoBruto, '');
+    if ($respostaPub === false) {
+        polaris_core_registrar_auditoria('publico', 'core', $acaoPublica, 'publico', false, false, 'erro_upstream');
+        http_response_code(502);
+        echo json_encode(['ok' => false, 'erro' => 'Backend do módulo indisponível.']);
+        exit;
+    }
+    polaris_core_registrar_auditoria('publico', 'core', $acaoPublica, 'publico', false, false, ($httpCodePub >= 200 && $httpCodePub < 400) ? 'permitido' : 'negado');
+    http_response_code($httpCodePub ?: 200);
+    echo $respostaPub;
+    exit;
+}
+
+$sentToken = trim((string)($_SERVER['HTTP_X_POLARIS_TOKEN'] ?? ''));
+if ($sentToken === '') {
+    $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+    if (preg_match('/^\s*Bearer\s+(.+)$/i', $authHeader, $mAuth)) {
+        $sentToken = trim($mAuth[1]);
+    }
+}
 $currentUser = polaris_core_resolver_usuario($sentToken);
 if ($currentUser === null) {
     // Desde a 3.0-ai, praticamente todo tráfego do app passa por aqui
@@ -245,6 +313,21 @@ if ($nivel === 'nenhum') {
     exit;
 }
 
+if (!empty($currentUser['crianca']) && empty($currentUser['admin']) && in_array($moduloSlug, ['bank', 'mart'], true)) {
+    polaris_core_registrar_auditoria($currentUser['slug'], $moduloSlug, $acaoSolicitada, $nivel, false, false, 'negado_menor');
+    http_response_code(403);
+    echo json_encode(['ok' => false, 'erro' => 'Acesso restrito a maiores de 18 anos neste módulo.']);
+    exit;
+}
+
+// Ações administrativas exclusivas de Bank/Mart no roteador unificado.
+if (in_array($acaoSolicitada, ['mart_salvar_produto', 'painel_roi', 'roi_dashboard', 'faturamento_master', 'analytics_master', 'radar_stars_polaris', 'radar_analytics', 'risk_scores'], true) && empty($currentUser['admin'])) {
+    polaris_core_registrar_auditoria($currentUser['slug'], $moduloSlug, $acaoSolicitada, $nivel, false, false, 'negado_admin');
+    http_response_code(403);
+    echo json_encode(['ok' => false, 'erro' => 'Ação restrita a administradores.']);
+    exit;
+}
+
 // --- Confirmação obrigatória por clique em ação de risco alto — decidida
 // ação por ação (ver risco.php), não pelo módulo inteiro: dentro de
 // Security, ler status do kill switch ou listar admins não é risco
@@ -265,43 +348,70 @@ if ($exigeConfirmacao && !$confirmado) {
     exit;
 }
 
-// --- Módulos ainda sem backend (Fase 2 em diante) --- security, pay e
-// rewards entraram nas branches 3.0-security/3.0-pay/3.0-rewards:
-// controle de acesso, Mercado Pago (link/Pix/cartão/checkout) e
-// cashback/pontos/indicação (MGM) também vivem dentro de polaris.php,
-// mesmo padrão de AI/Store — encaminha pro mesmo backend. ---
-if (!in_array($moduloSlug, ['ai', 'store', 'security', 'pay', 'rewards'], true)) {
+// Módulos ativos suportados pelo router (AI, Store, Mart, Security, Pay, Rewards, Bank).
+if (!in_array($moduloSlug, ['ai', 'store', 'mart', 'security', 'pay', 'rewards', 'bank'], true)) {
     polaris_core_registrar_auditoria($currentUser['slug'], $moduloSlug, $acaoSolicitada, $nivel, $exigeConfirmacao, $confirmado, 'nao_implementado');
     http_response_code(501);
-    echo json_encode(['ok' => false, 'erro' => "Módulo '{$moduloSlug}' ainda não implementado (chega na Fase 2)."]);
+    echo json_encode(['ok' => false, 'erro' => "Módulo '{$moduloSlug}' ainda não implementado."]);
+    exit;
+}
+
+// Ações OOP do Bank/Mart roteadas quando os controllers estão presentes (fail-closed com 501 caso contrário).
+$acoesBankOop = ['carteira', 'wallet', 'pix_deposito', 'depositar_pix', 'pix_saque', 'sacar_pix', 'pix_liquidar', 'transferir', 'transfer', 'painel_roi', 'roi_dashboard', 'faturamento_master', 'analytics_master', 'radar_stars_polaris', 'radar_analytics', 'risk_scores'];
+if ($moduloSlug === 'bank' && in_array($acaoSolicitada, $acoesBankOop, true)) {
+    $carregouBank = class_exists('\\Polaris\\Bank\\BankController');
+    if (!$carregouBank && polaris_core_carregar_auth_service()) {
+        foreach ([__DIR__ . '/../../bank/BankController.php', __DIR__ . '/../bank/BankController.php'] as $_bankCtrlPath) {
+            if (is_file($_bankCtrlPath)) {
+                require_once $_bankCtrlPath;
+                $carregouBank = class_exists('\\Polaris\\Bank\\BankController');
+                break;
+            }
+        }
+    }
+    if ($carregouBank) {
+        polaris_core_registrar_auditoria($currentUser['slug'], $moduloSlug, $acaoSolicitada, $nivel, $exigeConfirmacao, $confirmado, 'permitido');
+        (new \Polaris\Bank\BankController())->handle($acaoSolicitada, $body);
+        exit;
+    }
+    polaris_core_registrar_auditoria($currentUser['slug'], $moduloSlug, $acaoSolicitada, $nivel, $exigeConfirmacao, $confirmado, 'indisponivel_core');
+    http_response_code(501);
+    echo json_encode(['ok' => false, 'erro' => 'Operação bancária avançada indisponível neste gateway; utilize o fluxo padrão de carteira/extrato.']);
+    exit;
+}
+
+$acoesMartOop = ['vitrine', 'showcase', 'play_banners', 'radar_clima', 'calls_sugestoes'];
+if ($moduloSlug === 'mart' && in_array($acaoSolicitada, $acoesMartOop, true)) {
+    $carregouMart = class_exists('\\Polaris\\Mart\\MartController');
+    if (!$carregouMart && polaris_core_carregar_auth_service()) {
+        foreach ([__DIR__ . '/../../mart/MartController.php', __DIR__ . '/../mart/MartController.php'] as $_martCtrlPath) {
+            if (is_file($_martCtrlPath)) {
+                require_once $_martCtrlPath;
+                $carregouMart = class_exists('\\Polaris\\Mart\\MartController');
+                break;
+            }
+        }
+    }
+    if ($carregouMart) {
+        polaris_core_registrar_auditoria($currentUser['slug'], $moduloSlug, $acaoSolicitada, $nivel, $exigeConfirmacao, $confirmado, 'permitido');
+        (new \Polaris\Mart\MartController())->handle($acaoSolicitada, $body);
+        exit;
+    }
+    polaris_core_registrar_auditoria($currentUser['slug'], $moduloSlug, $acaoSolicitada, $nivel, $exigeConfirmacao, $confirmado, 'indisponivel_core');
+    http_response_code(501);
+    echo json_encode(['ok' => false, 'erro' => 'Catálogo avançado do Mart indisponível neste gateway.']);
     exit;
 }
 
 // --- Encaminha pro backend real (polaris.php, hoje único dono de AI e
 // Store) — proxy transparente: mesmo corpo bruto, mesmo header de token,
 // resposta relayed como veio. ---
-$ch = curl_init(POLARIS_CORE_BACKEND_AI_URL);
-curl_setopt_array($ch, [
-    CURLOPT_POST => true,
-    CURLOPT_POSTFIELDS => $corpoBruto,
-    // X-Forwarded-Proto: https sempre, mesmo quando a URL de destino já é
-    // https:// — defesa extra pro caso da hospedagem ficar atrás de um
-    // proxy/CDN que termina TLS antes do PHP (ex.: Cloudflare); sem isso,
-    // o polaris.php recusaria esta chamada interna com "HTTPS obrigatório"
-    // se $_SERVER['HTTPS'] não vier setado nesse cenário.
-    CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-Polaris-Token: ' . $sentToken, 'X-Forwarded-Proto: https'],
-    CURLOPT_RETURNTRANSFER => true,
-    CURLOPT_TIMEOUT => 120, // chamadas de IA/voz podem demorar
-]);
-$respostaBackend = curl_exec($ch);
-$erroCurl = curl_error($ch);
-$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-curl_close($ch);
+[$httpCode, $respostaBackend, ] = polaris_core_encaminhar_backend($corpoBruto, $sentToken);
 
 if ($respostaBackend === false) {
     polaris_core_registrar_auditoria($currentUser['slug'], $moduloSlug, $acaoSolicitada, $nivel, $exigeConfirmacao, $confirmado, 'erro_upstream');
     http_response_code(502);
-    echo json_encode(['ok' => false, 'erro' => 'Backend do módulo indisponível.', 'detalhe' => $erroCurl]);
+    echo json_encode(['ok' => false, 'erro' => 'Backend do módulo indisponível.']);
     exit;
 }
 

@@ -3,6 +3,8 @@ polaris-secrets/
 config.php
 *.env
 .env*
+!.env.example
+!*.env.example
 
 # Logs de runtime — podem conter fragmentos de segredo em stack traces
 *.log
@@ -18,3 +20,28 @@ build/
 # reconstruível a partir do código. Não versionado de propósito.
 graphify-out/
 index-compilado.html
+
+# Ambiente virtual Python, pesos de modelos locais (STT/TTS) e áudios de teste
+.venv/
+voice_models/
+voice_out/
+*.onnx
+*.onnx.json
+*.bin
+*.safetensors
+*.pt
+__pycache__/
+*.pyc
+
+# Backups compactados e artefatos históricos de bancada
+*.zip
+backups/
+arquivo-bancada/
+gateway_node_6_0/
+deploy-governed-executor/validacao-web/
+deploy-live-location/diff-completo/
+ENTREGA-APROVACAO-TEMP/
+scratch/
+meu-projeto-driving-v2/
+php_server/
+demonstracao_real_urso_3d_stars_polaris_1080p.mp4

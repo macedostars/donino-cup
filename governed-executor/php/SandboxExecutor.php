@@ -53,7 +53,7 @@ final class SandboxExecutor
         }
 
         $pastaConectores = realpath(__DIR__ . '/connectors');
-        $openBasedir = $pastaConectores . ':' . __DIR__ . ':' . sys_get_temp_dir();
+        $openBasedir = $pastaConectores . PATH_SEPARATOR . __DIR__ . PATH_SEPARATOR . sys_get_temp_dir();
         $funcoesDesabilitadas = 'exec,shell_exec,system,passthru,popen,proc_open,proc_close,pcntl_exec,dl';
 
         $workerScript = escapeshellarg(__DIR__ . '/cli/worker.php');
@@ -139,12 +139,18 @@ final class SandboxExecutor
     private static function envKeysWithPrefix(string $prefixo): array
     {
         $achadas = [];
+        $envAtual = getenv();
+        if (is_array($envAtual)) {
+            foreach ($envAtual as $key => $_) {
+                if (is_string($key) && str_starts_with($key, $prefixo)) $achadas[] = $key;
+            }
+        }
         foreach ($_SERVER as $key => $_) {
             if (is_string($key) && str_starts_with($key, $prefixo)) $achadas[] = $key;
         }
         foreach ($_ENV as $key => $_) {
             if (is_string($key) && str_starts_with($key, $prefixo)) $achadas[] = $key;
         }
-        return array_unique($achadas);
+        return array_values(array_unique($achadas));
     }
 }

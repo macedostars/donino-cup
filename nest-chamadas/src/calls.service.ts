@@ -23,6 +23,7 @@ export class CallsService {
   // mapa que vira o ponto de troca — e é por isso que ele é uma
   // interface de quatro métodos, não um Map exposto.
   private readonly presentes = new Map<string, string>();
+  private readonly jtisUsados = new Map<string, number>();
 
   marcarPresente(slug: string, socketId: string): void {
     this.presentes.set(slug, socketId);
@@ -69,6 +70,7 @@ export class CallsService {
     origem?: string;
     nomeOrigem?: string;
     destino?: string;
+    destinoNome?: string;
     sala?: string;
   } {
     const segredo = process.env.POLARIS_CHAMADAS_HMAC_SECRET;
@@ -86,13 +88,26 @@ export class CallsService {
 
     try {
       const payload = JSON.parse(Buffer.from(payloadB64, 'base64').toString('utf8'));
-      if (!payload.exp || Number(payload.exp) < Math.floor(Date.now() / 1000)) return { ok: false };
+      const agora = Math.floor(Date.now() / 1000);
+      const exp = Number(payload.exp || 0);
+      if (!exp || exp < agora) return { ok: false };
       if (!payload.origem || !payload.destino || !payload.sala) return { ok: false };
+
+      for (const [k, expAt] of this.jtisUsados) {
+        if (expAt < agora) this.jtisUsados.delete(k);
+      }
+      const nonceKey = payload.jti
+        ? String(payload.jti)
+        : crypto.createHash('sha256').update(tokenChamada).digest('hex');
+      if (this.jtisUsados.has(nonceKey)) return { ok: false };
+      this.jtisUsados.set(nonceKey, exp);
+
       return {
         ok: true,
         origem: String(payload.origem),
         nomeOrigem: String(payload.nome_origem || payload.origem),
         destino: String(payload.destino),
+        destinoNome: String(payload.nome_destino || payload.destino),
         sala: String(payload.sala),
       };
     } catch {

@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Simulador Tático — Stars Polaris</title>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+  :root { --bg:#070d18; --painel:rgba(8,16,30,.88); --borda:rgba(56,189,248,.28); --txt:#dbeafe; --suave:#7d93b1;
+          --azul:#38bdf8; --verde:#34d399; --amarelo:#fbbf24; --vermelho:#f87171; --cinza:#94a3b8; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--txt); font:14px/1.4 "Inter", system-ui, sans-serif; overflow:hidden; }
+  button { font:inherit; color:var(--txt); background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.18);
+           border-radius:8px; padding:6px 10px; cursor:pointer; min-height:36px; }
+  button:hover { border-color:var(--azul); }
+  button:focus-visible, a:focus-visible { outline:2px solid var(--azul); outline-offset:2px; }
+  button[aria-pressed="true"] { border-color:var(--azul); background:rgba(56,189,248,.18); }
+  button:disabled { opacity:.4; cursor:default; }
+  .mono { font-family:"IBM Plex Mono", ui-monospace, monospace; }
+
+  #topo { position:fixed; top:0; left:0; right:0; z-index:20; display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px;
+          padding:8px 12px; background:linear-gradient(#0b1528ee,#0b1528aa); border-bottom:1px solid var(--borda); }
+  #topo h1 { font-size:14px; margin:0; letter-spacing:.06em; color:var(--azul); text-transform:uppercase; }
+  #tempo { font-family:"IBM Plex Mono", monospace; font-size:15px; color:#fff; min-width:64px; }
+  #placar { font-family:"IBM Plex Mono", monospace; font-size:13px; color:var(--verde); }
+  .selo { font-size:11px; color:var(--amarelo); border:1px solid var(--amarelo); border-radius:4px; padding:1px 6px; }
+  #controles { display:flex; gap:6px; margin-left:auto; flex-wrap:wrap; }
+  #voltar { text-decoration:none; order:10; }
+
+  #cena { position:fixed; inset:0; top:0; }
+  #cena canvas { display:block; width:100%; height:100%; touch-action:none; }
+
+  .painel { position:fixed; z-index:15; background:var(--painel); border:1px solid var(--borda); border-radius:12px;
+            backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); padding:10px; }
+  #forcas { left:12px; top:64px; width:230px; max-height:calc(100vh - 200px); overflow:auto; }
+  #alertas { right:12px; top:64px; width:290px; max-height:calc(100vh - 220px); overflow:auto; }
+  #ficha { left:12px; right:12px; bottom:12px; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:center; }
+  #ficha .titulo { font-weight:700; font-size:15px; }
+  #ficha .detalhe { color:var(--suave); font-size:12px; margin-top:2px; }
+  #classes { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+  h2 { font-size:12px; margin:0 0 8px; letter-spacing:.08em; color:var(--suave); text-transform:uppercase; font-weight:600; }
+  .lista { display:flex; flex-direction:column; gap:6px; margin-bottom:12px; }
+  .item { display:flex; justify-content:space-between; align-items:center; gap:8px; text-align:left; width:100%; }
+  .item small { color:var(--suave); }
+  .bolinha { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; vertical-align:middle; }
+  #alertas ol { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
+  #alertas li { border-left:3px solid var(--suave); padding:4px 8px; font-size:12px; background:rgba(255,255,255,.03); border-radius:4px; }
+  #alertas li.critico { border-color:var(--vermelho); color:#fecaca; }
+  #alertas li.aviso { border-color:var(--amarelo); }
+  #alertas time { display:block; color:var(--suave); font-size:11px; font-family:"IBM Plex Mono", monospace; }
+  #minimapa { position:fixed; right:12px; bottom:150px; width:160px; height:160px; z-index:14; border:1px solid var(--borda);
+              border-radius:10px; background:rgba(4,9,18,.85); }
+  #fim { position:fixed; inset:0; z-index:40; display:none; align-items:center; justify-content:center; background:rgba(3,6,14,.78); }
+  #fim[aria-hidden="false"] { display:flex; }
+  #fim .cartao { width:min(440px, 92vw); padding:20px; border-radius:14px; background:var(--painel); border:1px solid var(--borda); }
+  #fim h2 { color:var(--azul); font-size:14px; }
+  #fim p { margin:6px 0; }
+  .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  #ajuda { position:fixed; left:12px; top:auto; bottom:12px; z-index:14; display:none; }
+
+  @media (max-width: 760px) {
+    #topo { flex-wrap:wrap; gap:4px 8px; padding:6px 8px; }
+    #topo h1 { font-size:12px; order:1; }
+    .selo { font-size:10px; padding:0 5px; order:2; }
+    #tempo { font-size:13px; min-width:0; order:3; }
+    #placar { font-size:12px; order:4; }
+    #voltar { order:5; margin-left:auto; min-height:44px; }
+    #controles { order:6; width:100%; margin-left:0; flex-wrap:nowrap; overflow-x:auto; padding-bottom:2px; }
+    #controles button { flex:0 0 auto; }
+    #forcas, #alertas { display:none; top:auto; bottom:110px; width:auto; left:8px; right:8px; max-height:44vh; }
+    #forcas.aberto, #alertas.aberto { display:block; }
+    #minimapa { width:110px; height:110px; bottom:auto; top:136px; right:8px; }
+    #ficha { grid-template-columns:1fr; }
+    #classes { justify-content:flex-start; }
+    #classes button, #controles button { min-height:44px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; } }
+</style>
+</head>
+<body>
+
+<header id="topo">
+  <h1>Simulador Tático</h1>
+  <span class="selo">Cenário sintético · treino</span>
+  <span id="tempo" aria-live="off">03:00</span>
+  <span id="placar" aria-live="polite">Pontos: 0</span>
+  <button id="voltar" type="button">◀ Portal</button>
+  <div id="controles" role="group" aria-label="Controles do tempo e painéis">
+    <button id="btnPausa" type="button" aria-pressed="false" aria-label="Pausar ou continuar a simulação">Pausar</button>
+    <button id="btnV1" type="button" aria-pressed="true" data-vel="1">1×</button>
+    <button id="btnV2" type="button" aria-pressed="false" data-vel="2">2×</button>
+    <button id="btnV4" type="button" aria-pressed="false" data-vel="4">4×</button>
+    <button id="btnForcas" type="button" aria-expanded="false" aria-controls="forcas">Forças</button>
+    <button id="btnAlertas" type="button" aria-expanded="false" aria-controls="alertas">Alertas</button>
+    <button id="btnAjuda" type="button" aria-expanded="false" aria-controls="ajuda">Ajuda</button>
+  </div>
+</header>
+
+<div id="cena" aria-label="Mapa tático em 3D. Clique numa força para selecionar. Clique no terreno para dar rota à força selecionada."></div>
+
+<canvas id="minimapa" width="320" height="320" aria-label="Minimapa tático" role="img"></canvas>
+
+<aside id="forcas" class="painel" aria-label="Forças e contatos">
+  <h2>Forças próprias</h2>
+  <div class="lista" id="listaAmigas"></div>
+  <h2>Contatos</h2>
+  <div class="lista" id="listaContatos"></div>
+</aside>
+
+<aside id="alertas" class="painel" aria-label="Alertas">
+  <h2>Registro de alertas</h2>
+  <ol id="listaAlertas" role="log" aria-live="polite" aria-label="Alertas em tempo real"></ol>
+</aside>
+
+<section id="ficha" class="painel" aria-label="Ficha da seleção">
+  <div>
+    <div class="titulo" id="fichaTitulo">Nenhuma seleção</div>
+    <div class="detalhe" id="fichaDetalhe">Selecione uma força ou um contato. Clique no terreno para dar rota à força selecionada (Shift adiciona um ponto).</div>
+  </div>
+  <div id="classes" role="group" aria-label="Classificar contato"></div>
+</section>
+
+<section id="ajuda" class="painel" aria-label="Ajuda">
+  <h2>Atalhos</h2>
+  <div class="detalhe mono">Espaço: pausar · 1 / 2 / 4: velocidade · Tab: próxima força · Esc: limpar seleção<br>
+  Setas: mover a câmera · Roda ou pinça: zoom · Arrastar: girar · A / N / M: classificar contato selecionado (Aliado / Neutro / Ameaça)<br>
+  Contato só pode ser classificado quando está no alcance de um sensor. Acertar: +100 · Errar: −50.</div>
+</section>
+
+<div id="fim" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="fimTitulo">
+  <div class="cartao">
+    <h2 id="fimTitulo">Missão encerrada</h2>
+    <p id="fimResumo"></p>
+    <button id="btnReiniciar" type="button">Jogar de novo</button>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ---------- parâmetros da missão ----------
+const MAPA = 200;            // lado do terreno (unidades)
+const PERIMETRO = 60;        // raio do perímetro protegido
+const SENSOR = 34;           // alcance dos sensores das forças próprias
+const DURACAO = 180;         // segundos de simulação
+const PASSO = 0.1;           // passo fixo da simulação (s)
+const PONTO_CERTO = 100, PONTO_ERRADO = -50;
+const CLASSES = {
+  aliado:  { nome: 'Aliado', cor: 0x34d399, css: '#34d399' },
+  neutro:  { nome: 'Neutro', cor: 0xfbbf24, css: '#fbbf24' },
+  ameaca:  { nome: 'Ameaça', cor: 0xf87171, css: '#f87171' }
+};
+const COR_NAO_CLASSIFICADO = 0x94a3b8;
+const COR_FORCA = 0x38bdf8;
+
+const params = new URLSearchParams(location.search);
+const SEMENTE = Number(params.get('seed')) || 2026;
+
+function gerador(semente) {
+  let a = semente >>> 0;
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+const aleatorio = gerador(SEMENTE);
+
+function altura(x, z) {
+  return 2.2 * Math.sin(x * 0.045) * Math.cos(z * 0.038) + 1.4 * Math.sin((x + z) * 0.021) + 0.6 * Math.cos(x * 0.13);
+}
+
+// ---------- estado da simulação (independente do desenho) ----------
+let estado;
+const gancho = { ouvintes: [] };
+
+function criarEstado() {
+  const amigas = [
+    { id: 'A1', nome: 'Alfa',    x: -78, z: -78 },
+    { id: 'A2', nome: 'Bravo',   x:  78, z: -78 },
+    { id: 'A3', nome: 'Charlie', x: -78, z:  78 },
+    { id: 'A4', nome: 'Delta',   x:  78, z:  78 }
+  ].map((f) => ({ ...f, amiga: true, vel: 9, rota: [], dentro: false }));
+
+  const verdades = ['aliado', 'ameaca', 'neutro', 'aliado', 'ameaca', 'neutro'];
+  const contatos = verdades.map((verdade, i) => {
+    const ang = (i / verdades.length) * Math.PI * 2 + 0.3;
+    const raio = 120 + aleatorio() * 20;
+    return {
+      id: 'C' + (i + 1), nome: 'Contato ' + (i + 1), amiga: false, verdade,
+      x: Math.cos(ang) * raio, z: Math.sin(ang) * raio,
+      vel: verdade === 'ameaca' ? 7 : 4, rota: [], dentro: false,
+      classe: null, correta: null, detectado: false
+    };
+  });
+  contatos.forEach((c) => { c.rota = novaRota(c); });
+  return {
+    t: 0, velocidade: 1, pausada: false, fim: false, pontos: 0,
+    unidades: [...amigas, ...contatos],
+    alertas: [], selecionada: null
+  };
+}
+
+function prender(v) { return Math.max(-MAPA / 2 + 4, Math.min(MAPA / 2 - 4, v)); }
+
+function novaRota(u) {
+  const pts = [];
+  for (let k = 0; k < 3; k++) {
+    if (u.verdade === 'ameaca' && aleatorio() < 0.75) {
+      const a = aleatorio() * Math.PI * 2, r = aleatorio() * (PERIMETRO * 0.8);
+      pts.push({ x: Math.cos(a) * r, z: Math.sin(a) * r });
+    } else {
+      pts.push({ x: prender((aleatorio() - 0.5) * MAPA), z: prender((aleatorio() - 0.5) * MAPA) });
+    }
+  }
+  return pts;
+}
+
+function distancia(a, b) { return Math.hypot(a.x - b.x, a.z - b.z); }
+
+function alertar(texto, sev = 'info') {
+  estado.alertas.unshift({ t: estado.t, texto, sev });
+  if (estado.alertas.length > 60) estado.alertas.length = 60;
+  renderAlertas();
+}
+
+function passo(dt) {
+  if (estado.fim) return;
+  estado.t += dt;
+  for (const u of estado.unidades) {
+    if (u.rota.length === 0 && !u.amiga) u.rota = novaRota(u);
+    if (u.rota.length === 0) continue;
+    const alvo = u.rota[0];
+    const dx = alvo.x - u.x, dz = alvo.z - u.z;
+    const d = Math.hypot(dx, dz), andar = u.vel * dt;
+    if (d <= andar) { u.x = alvo.x; u.z = alvo.z; u.rota.shift(); }
+    else { u.x += dx / d * andar; u.z += dz / d * andar; }
+  }
+  for (const c of estado.unidades.filter((u) => !u.amiga)) {
+    c.detectado = estado.unidades.some((u) => u.amiga && distancia(u, c) <= SENSOR);
+    const dentro = Math.hypot(c.x, c.z) < PERIMETRO;
+    if (dentro && !c.dentro) {
+      c.dentro = true;
+      if (c.verdade === 'ameaca') alertar(`${c.nome} (ameaça) entrou no perímetro`, 'critico');
+      else alertar(`${c.nome} entrou no perímetro`, 'aviso');
+    }
+    if (!dentro) c.dentro = false;
+  }
+  if (estado.t >= DURACAO || estado.unidades.filter((u) => !u.amiga).every((c) => c.classe !== null)) finalizar();
+}
+
+function finalizar() {
+  if (estado.fim) return;
+  estado.fim = true; estado.pausada = true;
+  const contatos = estado.unidades.filter((u) => !u.amiga);
+  const classificados = contatos.filter((c) => c.classe !== null);
+  const certos = classificados.filter((c) => c.correta).length;
+  document.getElementById('fimResumo').textContent =
+    `Pontos: ${estado.pontos} · Classificados: ${classificados.length}/${contatos.length} · Acertos: ${certos}`;
+  document.getElementById('fim').setAttribute('aria-hidden', 'false');
+  document.getElementById('btnReiniciar').focus();
+}
+
+function classificar(id, classe) {
+  const c = estado.unidades.find((u) => u.id === id && !u.amiga);
+  if (!c || !CLASSES[classe] || estado.fim) return { ok: false, motivo: 'indisponível' };
+  if (c.classe !== null) return { ok: false, motivo: 'já classificado' };
+  if (!c.detectado) { alertar(`${c.nome} fora do alcance dos sensores`, 'aviso'); return { ok: false, motivo: 'fora de alcance' }; }
+  c.classe = classe; c.correta = classe === c.verdade;
+  estado.pontos += c.correta ? PONTO_CERTO : PONTO_ERRADO;
+  alertar(`${c.nome} classificado como ${CLASSES[classe].nome}: ${c.correta ? 'correto' : 'errado'}`, c.correta ? 'info' : 'aviso');
+  if (estado.unidades.filter((u) => !u.amiga).every((u) => u.classe !== null)) finalizar();
+  return { ok: true, correta: c.correta };
+}
+
+function comandar(id, x, z, acrescentar) {
+  const f = estado.unidades.find((u) => u.id === id && u.amiga);
+  if (!f) return false;
+  const p = { x: prender(x), z: prender(z) };
+  if (acrescentar) f.rota.push(p); else f.rota = [p];
+  return true;
+}
+
+// ---------- desenho ----------
+const host = document.getElementById('cena');
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(host.clientWidth, host.clientHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+host.appendChild(renderer.domElement);
+
+const cena = new THREE.Scene();
+cena.background = new THREE.Color(0x070d18);
+cena.fog = new THREE.Fog(0x070d18, 190, 430);
+
+const camera = new THREE.PerspectiveCamera(50, host.clientWidth / host.clientHeight, 0.5, 900);
+camera.position.set(0, 135, 165);
+const controles = new OrbitControls(camera, renderer.domElement);
+controles.enableDamping = true;
+controles.dampingFactor = 0.08;
+controles.minDistance = 30;
+controles.maxDistance = 330;
+controles.maxPolarAngle = Math.PI * 0.46;
+controles.target.set(0, 0, 0);
+
+cena.add(new THREE.HemisphereLight(0x9fd4ff, 0x0b1320, 0.85));
+const sol = new THREE.DirectionalLight(0xffffff, 1.5);
+sol.position.set(90, 170, 70);
+sol.castShadow = true;
+sol.shadow.mapSize.set(2048, 2048);
+Object.assign(sol.shadow.camera, { left: -150, right: 150, top: 150, bottom: -150, near: 10, far: 500 });
+cena.add(sol);
+
+const geomTerreno = new THREE.PlaneGeometry(MAPA, MAPA, 160, 160);
+geomTerreno.rotateX(-Math.PI / 2);
+const pos = geomTerreno.attributes.position;
+for (let i = 0; i < pos.count; i++) pos.setY(i, altura(pos.getX(i), pos.getZ(i)));
+geomTerreno.computeVertexNormals();
+const terreno = new THREE.Mesh(geomTerreno, new THREE.MeshStandardMaterial({ color: 0x163049, roughness: 0.95, metalness: 0 }));
+terreno.receiveShadow = true;
+cena.add(terreno);
+
+// perímetro: anel na altura do terreno + parede translúcida
+const pontosAnel = [];
+for (let i = 0; i <= 256; i++) {
+  const a = (i / 256) * Math.PI * 2;
+  const x = Math.cos(a) * PERIMETRO, z = Math.sin(a) * PERIMETRO;
+  pontosAnel.push(new THREE.Vector3(x, altura(x, z) + 0.8, z));
+}
+cena.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pontosAnel),
+  new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 })));
+const parede = new THREE.Mesh(new THREE.CylinderGeometry(PERIMETRO, PERIMETRO, 9, 128, 1, true),
+  new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.06, side: THREE.DoubleSide, depthWrite: false }));
+parede.position.y = 4.5;
+cena.add(parede);
+
+const grupoUnidades = new THREE.Group();
+cena.add(grupoUnidades);
+const malhasPorId = new Map();
+
+function criarEtiqueta(texto) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(4,9,18,.85)'; g.fillRect(0, 0, 256, 64);
+  g.fillStyle = '#e2e8f0'; g.font = 'bold 28px system-ui, sans-serif'; g.textBaseline = 'middle';
+  g.fillText(texto, 12, 32);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+  sprite.scale.set(12, 3, 1);
+  sprite.position.y = 5.5;
+  return { sprite, tex, canvas: c, g };
+}
+function atualizarEtiqueta(e, texto, cor) {
+  e.g.clearRect(0, 0, 256, 64);
+  e.g.fillStyle = 'rgba(4,9,18,.85)'; e.g.fillRect(0, 0, 256, 64);
+  e.g.fillStyle = cor; e.g.font = 'bold 28px system-ui, sans-serif'; e.g.textBaseline = 'middle';
+  e.g.fillText(texto, 12, 32);
+  e.tex.needsUpdate = true;
+}
+
+function criarMalha(u) {
+  const grupo = new THREE.Group();
+  grupo.userData.uid = u.id;
+  let corpo;
+  if (u.amiga) {
+    corpo = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.3, 4.4), new THREE.MeshStandardMaterial({ color: COR_FORCA, emissive: 0x0b3b57, roughness: 0.4, metalness: 0.2 }));
+    corpo.position.y = 1.2; corpo.castShadow = true;
+    const teto = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.9, 2.2), new THREE.MeshStandardMaterial({ color: 0x0f2c42, roughness: 0.5 }));
+    teto.position.set(0, 2.2, -0.3); teto.castShadow = true;
+    grupo.add(corpo, teto);
+    const sensor = new THREE.Mesh(new THREE.RingGeometry(SENSOR - 0.35, SENSOR, 128),
+      new THREE.MeshBasicMaterial({ color: COR_FORCA, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
+    sensor.rotation.x = -Math.PI / 2; sensor.position.y = 0.3;
+    grupo.add(sensor);
+    u.sensorMalha = sensor;
+  } else {
+    corpo = new THREE.Mesh(new THREE.IcosahedronGeometry(1.7, 1),
+      new THREE.MeshStandardMaterial({ color: COR_NAO_CLASSIFICADO, emissive: 0x111827, roughness: 0.3, metalness: 0.4 }));
+    corpo.position.y = 2.2; corpo.castShadow = true;
+    grupo.add(corpo);
+    u.corpoMalha = corpo;
+  }
+  const base = new THREE.Mesh(new THREE.RingGeometry(2.0, 2.5, 32),
+    new THREE.MeshBasicMaterial({ color: u.amiga ? COR_FORCA : COR_NAO_CLASSIFICADO, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+  base.rotation.x = -Math.PI / 2; base.position.y = 0.25;
+  grupo.add(base);
+  u.baseMalha = base;
+  const etiqueta = criarEtiqueta(u.id);
+  grupo.add(etiqueta.sprite);
+  u.etiqueta = etiqueta;
+  grupoUnidades.add(grupo);
+  malhasPorId.set(u.id, grupo);
+  return grupo;
+}
+
+function corDaUnidade(u) {
+  if (u.amiga) return COR_FORCA;
+  if (u.classe) return CLASSES[u.classe].cor;
+  return COR_NAO_CLASSIFICADO;
+}
+
+// linhas de vínculo entre forças e contatos detectados
+const materialVinculo = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35 });
+const geomVinculo = new THREE.BufferGeometry();
+const linhasVinculo = new THREE.LineSegments(geomVinculo, materialVinculo);
+linhasVinculo.frustumCulled = false;
+cena.add(linhasVinculo);
+
+function sincronizarCena() {
+  for (const u of estado.unidades) {
+    if (!malhasPorId.has(u.id)) criarMalha(u);
+    const g = malhasPorId.get(u.id);
+    const y = altura(u.x, u.z);
+    g.position.set(u.x, y, u.z);
+    g.userData.selecionada = estado.selecionada === u.id;
+    g.scale.setScalar(g.userData.selecionada ? 1.25 : 1);
+    const cor = corDaUnidade(u);
+    u.baseMalha.material.color.setHex(g.userData.selecionada ? 0xffffff : cor);
+    if (u.corpoMalha) {
+      u.corpoMalha.material.color.setHex(cor);
+      u.corpoMalha.visible = !!(u.detectado || u.classe); // fora do alcance: só a base, sem o corpo
+    }
+    const rotulo = u.amiga ? u.id + ' ' + u.nome : (u.classe ? CLASSES[u.classe].nome : (u.detectado ? 'Detectado' : '???'));
+    const chaveEtiqueta = u.id + ' · ' + rotulo + '|' + cor;
+    if (u.etiquetaChave !== chaveEtiqueta) {
+      u.etiquetaChave = chaveEtiqueta;
+      atualizarEtiqueta(u.etiqueta, u.id + ' · ' + rotulo, '#' + cor.toString(16).padStart(6, '0'));
+    }
+  }
+  // vínculos
+  const pts = [];
+  for (const f of estado.unidades.filter((u) => u.amiga)) {
+    for (const c of estado.unidades.filter((u) => !u.amiga && u.detectado)) {
+      if (distancia(f, c) <= SENSOR) {
+        pts.push(f.x, altura(f.x, f.z) + 2.5, f.z, c.x, altura(c.x, c.z) + 2.5, c.z);
+      }
+    }
+  }
+  geomVinculo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  geomVinculo.computeBoundingSphere();
+}
+
+// ---------- minimapa ----------
+const mini = document.getElementById('minimapa');
+const gm = mini.getContext('2d');
+function desenharMinimapa() {
+  const w = mini.width, h = mini.height, esc = w / MAPA;
+  gm.fillStyle = '#040912'; gm.fillRect(0, 0, w, h);
+  gm.strokeStyle = 'rgba(56,189,248,.5)'; gm.lineWidth = 2;
+  gm.beginPath(); gm.arc(w / 2, h / 2, PERIMETRO * esc, 0, Math.PI * 2); gm.stroke();
+  gm.strokeStyle = 'rgba(56,189,248,.12)'; gm.lineWidth = 1;
+  for (const f of estado.unidades.filter((u) => u.amiga)) {
+    gm.beginPath(); gm.arc(w / 2 + f.x * esc, h / 2 + f.z * esc, SENSOR * esc, 0, Math.PI * 2); gm.stroke();
+  }
+  for (const u of estado.unidades) {
+    if (!u.amiga && !u.detectado && !u.classe) continue;
+    gm.fillStyle = '#' + corDaUnidade(u).toString(16).padStart(6, '0');
+    gm.beginPath(); gm.arc(w / 2 + u.x * esc, h / 2 + u.z * esc, u.amiga ? 6 : 4.5, 0, Math.PI * 2); gm.fill();
+    if (estado.selecionada === u.id) { gm.strokeStyle = '#fff'; gm.lineWidth = 2; gm.beginPath(); gm.arc(w / 2 + u.x * esc, h / 2 + u.z * esc, 9, 0, Math.PI * 2); gm.stroke(); }
+  }
+}
+
+// ---------- painéis ----------
+const $ = (id) => document.getElementById(id);
+function renderListas() {
+  const amigas = estado.unidades.filter((u) => u.amiga);
+  const contatos = estado.unidades.filter((u) => !u.amiga);
+  $('listaAmigas').innerHTML = amigas.map((u) =>
+    `<button class="item" type="button" data-sel="${u.id}" aria-pressed="${estado.selecionada === u.id}"><span><span class="bolinha" style="background:#38bdf8"></span>${u.id} ${u.nome}</span><small>${u.rota.length ? 'em rota' : 'parada'}</small></button>`).join('');
+  $('listaContatos').innerHTML = contatos.map((u) => {
+    const cor = u.classe ? CLASSES[u.classe].css : '#94a3b8';
+    const estadoTxt = u.classe ? CLASSES[u.classe].nome : (u.detectado ? 'detectado' : 'fora de alcance');
+    return `<button class="item" type="button" data-sel="${u.id}" aria-pressed="${estado.selecionada === u.id}"><span><span class="bolinha" style="background:${cor}"></span>${u.id} ${u.nome}</span><small>${estadoTxt}</small></button>`;
+  }).join('');
+}
+function renderAlertas() {
+  $('listaAlertas').innerHTML = estado.alertas.slice(0, 40).map((a) =>
+    `<li class="${a.sev === 'critico' ? 'critico' : a.sev === 'aviso' ? 'aviso' : ''}"><time>${formatar(a.t)}</time>${a.texto}</li>`).join('');
+}
+function renderFicha() {
+  const u = estado.unidades.find((x) => x.id === estado.selecionada);
+  const classes = $('classes');
+  if (!u) {
+    $('fichaTitulo').textContent = 'Nenhuma seleção';
+    $('fichaDetalhe').textContent = 'Selecione uma força ou um contato. Clique no terreno para dar rota à força selecionada (Shift adiciona um ponto).';
+    classes.innerHTML = '';
+    return;
+  }
+  if (u.amiga) {
+    $('fichaTitulo').textContent = `${u.id} ${u.nome} · força própria`;
+    $('fichaDetalhe').textContent = (u.rota.length ? `Em rota: ${u.rota.length} ponto(s)` : 'Parada') + ' · clique no terreno para dar rota.';
+    classes.innerHTML = '';
+    return;
+  }
+  $('fichaTitulo').textContent = `${u.id} ${u.nome} · ${u.classe ? 'classificado: ' + CLASSES[u.classe].nome : 'não classificado'}`;
+  $('fichaDetalhe').textContent = u.detectado
+    ? `Detectado por sensor · ${u.dentro ? 'dentro' : 'fora'} do perímetro. Escolha a classe.`
+    : 'Fora do alcance dos sensores: não pode ser classificado ainda.';
+  classes.innerHTML = Object.keys(CLASSES).map((k) =>
+    `<button type="button" data-classe="${k}" ${u.classe || !u.detectado || estado.fim ? 'disabled' : ''}>${CLASSES[k].nome}</button>`).join('');
+}
+function formatar(t) {
+  const restante = Math.max(0, DURACAO - t);
+  const m = String(Math.floor(restante / 60)).padStart(2, '0'), s = String(Math.floor(restante % 60)).padStart(2, '0');
+  return m + ':' + s;
+}
+function renderTopo() {
+  $('tempo').textContent = formatar(estado.t);
+  $('placar').textContent = 'Pontos: ' + estado.pontos;
+  $('btnPausa').setAttribute('aria-pressed', String(estado.pausada));
+  $('btnPausa').textContent = estado.pausada ? 'Continuar' : 'Pausar';
+  for (const v of [1, 2, 4]) $('btnV' + v).setAttribute('aria-pressed', String(estado.velocidade === v));
+}
+
+// Só reescreve o HTML dos painéis quando o que aparece muda. Reescrever a cada quadro
+// troca o botão sob o dedo ou o mouse e o clique se perde.
+let assinaturaUI = '';
+function atualizarTudo() {
+  sincronizarCena();
+  const assinatura = JSON.stringify([estado.selecionada, estado.alertas.length,
+    estado.unidades.map((u) => [u.id, u.detectado, u.classe, u.rota.length > 0, u.dentro, u.rota.length])]);
+  if (assinatura !== assinaturaUI) {
+    assinaturaUI = assinatura;
+    renderListas();
+    renderFicha();
+    renderAlertas();
+  }
+  renderTopo();
+}
+
+// ---------- controles ----------
+function selecionar(id) {
+  estado.selecionada = id;
+  atualizarTudo();
+}
+function velocidade(v) {
+  estado.velocidade = v;
+  renderTopo();
+}
+function pausar(p) {
+  estado.pausada = p;
+  renderTopo();
+}
+
+let inicioPonteiro = null;
+renderer.domElement.addEventListener('pointerdown', (ev) => { inicioPonteiro = { x: ev.clientX, y: ev.clientY }; });
+renderer.domElement.addEventListener('pointerup', (ev) => {
+  if (!inicioPonteiro || ev.button !== 0) return;
+  const moveu = Math.hypot(ev.clientX - inicioPonteiro.x, ev.clientY - inicioPonteiro.y);
+  inicioPonteiro = null;
+  if (moveu > 6) return;
+  aoClicar(ev);
+});
+
+const raio = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+const planoTerreno = [terreno];
+function aoClicar(ev) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  raio.setFromCamera(ndc, camera);
+  const acertos = raio.intersectObjects(grupoUnidades.children, true);
+  if (acertos.length) {
+    let o = acertos[0].object;
+    while (o && o.userData.uid === undefined) o = o.parent;
+    if (o) { selecionar(o.userData.uid); return; }
+  }
+  const chao = raio.intersectObjects(planoTerreno, false);
+  if (chao.length && estado.selecionada) {
+    const p = chao[0].point;
+    if (comandar(estado.selecionada, p.x, p.z, ev.shiftKey)) alertar(`${estado.selecionada} recebeu rota`, 'info');
+    atualizarTudo();
+  }
+}
+
+$('listaAmigas').addEventListener('click', (ev) => { const b = ev.target.closest('[data-sel]'); if (b) selecionar(b.dataset.sel); });
+$('listaContatos').addEventListener('click', (ev) => { const b = ev.target.closest('[data-sel]'); if (b) selecionar(b.dataset.sel); });
+$('classes').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-classe]');
+  if (b && estado.selecionada) { classificar(estado.selecionada, b.dataset.classe); atualizarTudo(); }
+});
+$('btnPausa').addEventListener('click', () => pausar(!estado.pausada));
+for (const v of [1, 2, 4]) $('btnV' + v).addEventListener('click', () => velocidade(v));
+$('btnForcas').addEventListener('click', () => alternarPainel('forcas', 'btnForcas'));
+$('btnAlertas').addEventListener('click', () => alternarPainel('alertas', 'btnAlertas'));
+$('btnAjuda').addEventListener('click', () => alternarPainel('ajuda', 'btnAjuda'));
+function alternarPainel(id, btn) {
+  const el = $(id);
+  const aberto = !el.classList.contains('aberto') && el.style.display !== 'block';
+  el.classList.toggle('aberto', aberto);
+  el.style.display = aberto ? 'block' : '';
+  $(btn).setAttribute('aria-expanded', String(aberto));
+}
+$('voltar').addEventListener('click', () => {
+  if (window.parent && window.parent !== window) window.parent.postMessage({ tipo: 'POLARIS_JOGOS_VOLTAR' }, '*');
+  else location.href = 'index.html';
+});
+$('btnReiniciar').addEventListener('click', () => reiniciar());
+
+window.addEventListener('keydown', (ev) => {
+  if (ev.target && ['INPUT', 'TEXTAREA', 'BUTTON'].includes(ev.target.tagName) && ev.key !== 'Escape') return;
+  const k = ev.key.toLowerCase();
+  if (k === ' ') { ev.preventDefault(); pausar(!estado.pausada); }
+  else if (k === '1') velocidade(1);
+  else if (k === '2') velocidade(2);
+  else if (k === '4') velocidade(4);
+  else if (k === 'escape') { estado.selecionada = null; atualizarTudo(); }
+  else if (k === 'tab') {
+    ev.preventDefault();
+    const amigas = estado.unidades.filter((u) => u.amiga).map((u) => u.id);
+    const i = amigas.indexOf(estado.selecionada);
+    selecionar(amigas[(i + 1 + amigas.length) % amigas.length]);
+  } else if (k === 'a' || k === 'n' || k === 'm') {
+    const classe = { a: 'aliado', n: 'neutro', m: 'ameaca' }[k];
+    if (estado.selecionada && estado.unidades.find((u) => u.id === estado.selecionada && !u.amiga)) { classificar(estado.selecionada, classe); atualizarTudo(); }
+  } else if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(k)) {
+    const passoCam = 6;
+    const dx = k === 'arrowleft' ? -passoCam : k === 'arrowright' ? passoCam : 0;
+    const dz = k === 'arrowup' ? -passoCam : k === 'arrowdown' ? passoCam : 0;
+    controles.target.x += dx; controles.target.z += dz;
+    camera.position.x += dx; camera.position.z += dz;
+  }
+});
+
+function reiniciar() {
+  estado = criarEstado();
+  for (const g of malhasPorId.values()) grupoUnidades.remove(g);
+  malhasPorId.clear();
+  $('fim').setAttribute('aria-hidden', 'true');
+  alertar('Missão iniciada. Identifique os contatos dentro do alcance dos sensores.', 'info');
+  atualizarTudo();
+}
+
+// ---------- laço principal ----------
+let acumulado = 0, ultimo = performance.now(), ultimoMinimapa = 0;
+function quadro(agora) {
+  const decorrido = Math.min(0.25, (agora - ultimo) / 1000);
+  ultimo = agora;
+  if (!estado.pausada && !estado.fim) {
+    acumulado += decorrido * estado.velocidade;
+    while (acumulado >= PASSO) { passo(PASSO); acumulado -= PASSO; }
+    atualizarTudo();
+  }
+  controles.update();
+  renderer.render(cena, camera);
+  if (agora - ultimoMinimapa > 150) { desenharMinimapa(); ultimoMinimapa = agora; }
+  requestAnimationFrame(quadro);
+}
+
+function redimensionar() {
+  const w = host.clientWidth, h = host.clientHeight;
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+}
+window.addEventListener('resize', redimensionar);
+
+// ---------- ganchos para teste (não alteram o jogo) ----------
+window.SimuladorTatico = {
+  estado: () => ({
+    t: estado.t, pontos: estado.pontos, fim: estado.fim, pausada: estado.pausada, velocidade: estado.velocidade,
+    unidades: estado.unidades.map((u) => ({ id: u.id, amiga: u.amiga, x: +u.x.toFixed(2), z: +u.z.toFixed(2), detectado: u.detectado, dentro: u.dentro, classe: u.classe, correta: u.correta, verdade: u.amiga ? null : u.verdade, rota: u.rota.length })),
+    alertas: estado.alertas.length
+  }),
+  avancar: (segundos) => { const n = Math.round(segundos / PASSO); for (let i = 0; i < n; i++) passo(PASSO); atualizarTudo(); },
+  comandar, classificar, selecionar, pausar, velocidade, reiniciar,
+  sementeAtual: SEMENTE
+};
+
+reiniciar();
+requestAnimationFrame((t) => { ultimo = t; requestAnimationFrame(quadro); });
+</script>
+</body>
+</html>

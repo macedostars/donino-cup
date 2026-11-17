@@ -50,11 +50,18 @@ class AffiliateMasterService
      */
     public function injectAffiliateLink(string $platform, string $originalUrl, ?string $userSlug = null): string
     {
+        $originalUrl = trim($originalUrl);
+        $parsed = parse_url($originalUrl);
+        $scheme = strtolower((string) ($parsed['scheme'] ?? ''));
+        $host = (string) ($parsed['host'] ?? '');
+        if ($scheme !== 'https' || $host === '' || !filter_var($originalUrl, FILTER_VALIDATE_URL)) {
+            return '';
+        }
+
         $platform = strtolower($platform);
         $masterCode = $this->getMasterCode($platform);
-        $srcTag = $userSlug ? 'usr_' . $userSlug : 'polaris_organic';
+        $srcTag = $userSlug ? 'usr_' . rawurlencode($userSlug) : 'polaris_organic';
 
-        $parsed = parse_url($originalUrl);
         $query = [];
         if (!empty($parsed['query'])) {
             parse_str($parsed['query'], $query);
@@ -62,7 +69,6 @@ class AffiliateMasterService
 
         switch ($platform) {
             case 'hotmart':
-                // Se já for link de afiliado go.hotmart, mantém base e adiciona src
                 if (str_contains($originalUrl, 'go.hotmart.com')) {
                     $query['src'] = $srcTag;
                     $query['sck'] = $srcTag;
@@ -94,13 +100,11 @@ class AffiliateMasterService
                 break;
         }
 
-        // Reconstrói URL
-        $scheme = $parsed['scheme'] ?? 'https';
-        $host = $parsed['host'] ?? '';
+        $port = !empty($parsed['port']) ? ':' . (int) $parsed['port'] : '';
         $path = $parsed['path'] ?? '';
         $newQuery = http_build_query($query);
 
-        return "{$scheme}://{$host}{$path}" . ($newQuery !== '' ? '?' . $newQuery : '');
+        return "https://{$host}{$port}{$path}" . ($newQuery !== '' ? '?' . $newQuery : '');
     }
 
     private function loadConfig(): array

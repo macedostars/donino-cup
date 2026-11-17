@@ -64,6 +64,9 @@ class BankController
         if (!$user) {
             polaris_json_response(['ok' => false, 'error' => 'Autenticação necessária para acessar o Polaris Bank.'], 401);
         }
+        if (!empty($user['crianca'])) {
+            polaris_json_response(['ok' => false, 'error' => 'Contas para menores de 18 anos não possuem acesso ao Polaris Bank.'], 403);
+        }
 
         $userSlug = $user['slug'];
         $userEmail = $user['email'] ?? 'contatostarspolaris@gmail.com';
@@ -195,6 +198,9 @@ class BankController
                     if ($itemCatalogo === null) {
                         polaris_json_response(['ok' => false, 'error' => 'Serviço fora do catálogo.'], 404);
                     }
+                    if (($itemCatalogo['tipo'] ?? '') === 'afiliado') {
+                        polaris_json_response(['ok' => false, 'error' => 'Produto de afiliado deve ser adquirido no link do parceiro.'], 400);
+                    }
                     $cents = LedgerService::toCents($itemCatalogo['price']);
                     $res = $ledger->chargeUser(
                         $userSlug, $cents,
@@ -216,6 +222,22 @@ class BankController
                     }
                 }
 
+                $clubFile = __DIR__ . '/../api/club/beneficios.php';
+                if (!function_exists('polaris_club_beneficios_de') && file_exists($clubFile)) {
+                    require_once $clubFile;
+                }
+                $userPlan = (string)($user['plano'] ?? 'free');
+                $valorUsd = round(($cents / 100) / (defined('COTACAO_USD_BRL') && COTACAO_USD_BRL > 0 ? COTACAO_USD_BRL : 5.10), 4);
+                $clubInfo = function_exists('polaris_club_beneficios_de')
+                    ? polaris_club_beneficios_de($userPlan)
+                    : ['plano' => $userPlan, 'frete_gratis_acima_usd' => null, 'cashback_multiplicador' => 1.0, 'origem' => 'padrao'];
+                $freteGratis = function_exists('polaris_club_tem_frete_gratis')
+                    ? polaris_club_tem_frete_gratis($userPlan, $valorUsd)
+                    : false;
+                $cashbackUsd = function_exists('polaris_club_cashback_usd')
+                    ? polaris_club_cashback_usd($userPlan, round($valorUsd * 0.01, 4))
+                    : 0.0;
+
                 polaris_json_response([
                     'ok' => true,
                     'servico_id' => $servicoId,
@@ -224,6 +246,9 @@ class BankController
                     'novo_saldo_brl' => round($res['balance_cents'] / 100, 2),
                     'tx_hash' => $txId,
                     'duplicado' => !empty($res['duplicate']),
+                    'frete_gratis' => $freteGratis,
+                    'cashback_usd' => $cashbackUsd,
+                    'club' => $clubInfo,
                     'recibo' => [
                         'comprador' => $userEmail,
                         'data' => date('d/m/Y H:i:s'),
@@ -264,81 +289,47 @@ class BankController
             case 'radar_stars_polaris':
             case 'radar_analytics':
             case 'risk_scores':
-                // Retorna telemetria e coordenadas geoclimáticas vivas
-                $radarData = [
-                    'tempo_agora' => [
-                        'cidade' => 'São Paulo / Região Metropolitana',
-                        'temperatura' => 24.5,
-                        'sensacao' => 26.1,
-                        'umidade' => '68%',
-                        'vento' => '14 km/h ENE',
-                        'pressao' => '1014 hPa',
-                        'indice_uv' => 7,
-                        'qualidade_ar' => 'Boa (AQI 32)'
-                    ],
-                    'alertas_geoclimaticos' => [
-                        [
-                            'id' => 'GEO-01',
-                            'nivel' => 'MODERADO',
-                            'cor' => '#3b82f6',
-                            'tipo' => 'Frente Térmica / Zona de Convergência',
-                            'lat' => -23.55052,
-                            'lng' => -46.633308,
-                            'raio_km' => 15,
-                            'coordenadas_poligono' => [
-                                ['lat' => -23.540, 'lng' => -46.620],
-                                ['lat' => -23.560, 'lng' => -46.625],
-                                ['lat' => -23.565, 'lng' => -46.645],
-                                ['lat' => -23.545, 'lng' => -46.640]
-                            ],
-                            'impacto' => 'Sem risco para infraestrutura física de datacenter.'
-                        ],
-                        [
-                            'id' => 'GEO-02',
-                            'nivel' => 'ATENÇÃO',
-                            'cor' => '#f59e0b',
-                            'tipo' => 'Instabilidade Atmosférica em Altitude',
-                            'lat' => -23.53500,
-                            'lng' => -46.65000,
-                            'raio_km' => 25,
-                            'coordenadas_poligono' => [
-                                ['lat' => -23.520, 'lng' => -46.630],
-                                ['lat' => -23.545, 'lng' => -46.640],
-                                ['lat' => -23.550, 'lng' => -46.670],
-                                ['lat' => -23.530, 'lng' => -46.660]
-                            ],
-                            'impacto' => 'Telemetria de antenas de satélite mantendo redundância 100%.'
-                        ]
-                    ],
-                    'status_ia' => 'RADAR STARS POLARIS GEOCLIMATIC PREDICTIVE ENGINE V3.0 OPERATIONAL'
-                ];
-                polaris_json_response(['ok' => true, 'radar' => $radarData]);
+                $this->rbacService->requireAdmin($user);
+                $windowHours = max(1, min(720, (int)($params['window_hours'] ?? 24)));
+                $scores = $this->analyticsService->generateRadarRiskScores($windowHours);
+                polaris_json_response(['ok' => true, 'radar' => $scores]);
                 break;
 
             case 'painel_roi':
             case 'roi_dashboard':
             case 'faturamento_master':
             case 'analytics_master':
-                $wallet = $this->getWalletRecord($userSlug, $userEmail);
-                $history = $this->getTransactionHistory($userSlug);
-
+                $this->rbacService->requireAdmin($user);
+                $unifiedRoi = $this->analyticsService->getUnifiedRoiDashboard();
+                $saldoTotalBrl = null;
                 $totalEntradas = 0.0;
                 $totalSaidas = 0.0;
-                foreach ($history as $h) {
-                    $v = (float)($h['valor'] ?? 0);
-                    if ($v > 0) $totalEntradas += $v;
-                    else $totalSaidas += abs($v);
+                $extratoRecente = [];
+                if ($this->moneyLedger !== null) {
+                    try {
+                        $saldoTotalBrl = round($this->moneyLedger->getBalanceCents($userSlug) / 100, 2);
+                        $history = $this->moneyLedger->getStatement($userSlug, 50);
+                        foreach ($history as $h) {
+                            $cents = (int)($h['amount_cents'] ?? 0);
+                            if ($cents > 0) $totalEntradas += ($cents / 100);
+                            else $totalSaidas += abs($cents / 100);
+                        }
+                        $extratoRecente = array_slice($history, 0, 10);
+                    } catch (\Throwable $e) {}
                 }
+                $mpConfigurado = function_exists('polaris_conector_configurado')
+                    ? polaris_conector_configurado('MERCADOPAGO_ACCESS_TOKEN')
+                    : (defined('MERCADOPAGO_ACCESS_TOKEN') && MERCADOPAGO_ACCESS_TOKEN !== '' && strpos((string)MERCADOPAGO_ACCESS_TOKEN, 'COLE_') !== 0);
 
                 $roiData = [
-                    'saldo_atual_brl' => (float)$wallet['balance_brl'],
-                    'saldo_plc' => (float)$wallet['balance_plc'],
-                    'total_entradas_pix' => $totalEntradas,
-                    'total_saidas_pix' => $totalSaidas,
-                    'volume_total_operado' => $totalEntradas + $totalSaidas,
-                    'taxa_conversao_pix' => '99.4%',
-                    'status_gateway' => 'MERCADOPAGO & PIX DIRECT CONECTADOS',
-                    'extrato_recente' => array_slice($history, 0, 10)
+                    'saldo_atual_brl' => $saldoTotalBrl,
+                    'saldo_plc' => (float)($this->walletService->getOrCreateWallet($userSlug)['balance_plc'] ?? 0.0),
+                    'total_entradas_brl' => round($totalEntradas, 2),
+                    'total_saidas_brl' => round($totalSaidas, 2),
+                    'volume_total_operado' => round($totalEntradas + $totalSaidas, 2),
+                    'status_gateway' => $mpConfigurado ? 'MERCADOPAGO_CONFIGURADO' : 'NAO_CONFIGURADO',
+                    'roi_afiliacao' => $unifiedRoi,
+                    'extrato_recente' => $extratoRecente,
                 ];
 
                 polaris_json_response(['ok' => true, 'roi_dashboard' => $roiData, 'faturamento' => $roiData]);
@@ -409,7 +400,7 @@ class BankController
         try {
             $cents = LedgerService::toCents($params['valor'] ?? $params['amount'] ?? '');
             $tipo  = (string)($params['tipo_chave'] ?? 'email');
-            $chave = (string)($params['chave_pix'] ?? '');
+            $chave = trim((string)($params['chave_pix'] ?? $params['chave'] ?? ''));
 
             $r = $ledger->requestWithdrawal(
                 $userSlug, $cents, $tipo, $chave,

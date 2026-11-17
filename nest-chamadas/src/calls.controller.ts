@@ -14,7 +14,12 @@ export class CallsController {
     if (!token) throw new HttpException('Token ausente.', HttpStatus.UNAUTHORIZED);
     const acesso = await this.polarisAuth.verificarAcesso(token);
     if (!acesso.ok) throw new HttpException(acesso.erro || 'Acesso negado.', HttpStatus.FORBIDDEN);
-    const pessoas = await this.polarisAuth.listarPessoas(token);
+    let pessoas;
+    try {
+      pessoas = await this.polarisAuth.listarPessoas(token);
+    } catch (e) {
+      throw new HttpException('Falha ao consultar diretório de chamadas no Polaris.', HttpStatus.BAD_GATEWAY);
+    }
     // QUEM ESTÁ ONLINE AGORA. Esta linha faltava, e a falta era visível:
     // a tela lê `p.online` pra desenhar a bolinha verde e escrever
     // "Online agora". Sem ninguém preencher esse campo ele chegava

@@ -148,14 +148,49 @@ function radar_ve_todos(array $usuario): bool
     return !empty($usuario['master_admin']) || !empty($usuario['admin']);
 }
 
-/** Flags de menor vindas do POLARIS_USERS (única fonte onde 'crianca'/'responsavel' existem). */
+/** Flags de menor vindas do POLARIS_USERS, pré-cadastros aprovados e AuthService. */
 function radar_info_menor(string $slug): array
 {
+    if ($slug === '') {
+        return ['crianca' => false, 'responsavel' => ''];
+    }
     if (defined('POLARIS_USERS') && is_array(POLARIS_USERS)) {
         foreach (POLARIS_USERS as $info) {
             if (is_array($info) && ($info['slug'] ?? '') === $slug && !empty($info['crianca'])) {
                 return ['crianca' => true, 'responsavel' => (string)($info['responsavel'] ?? '')];
             }
+        }
+    }
+    if (defined('POLARIS_SECRETS_DIR')) {
+        $pcFile = rtrim((string)POLARIS_SECRETS_DIR, '/\\') . '/pre-cadastros.json';
+        if (is_file($pcFile)) {
+            $listaPc = json_decode((string)@file_get_contents($pcFile), true);
+            if (is_array($listaPc)) {
+                if (!function_exists('polaris_pi_aplicar_idade')) {
+                    foreach ([__DIR__ . '/protecao-infantil.php', __DIR__ . '/../protecao-infantil.php'] as $_piCand) {
+                        if (is_file($_piCand)) { require_once $_piCand; break; }
+                    }
+                }
+                foreach ($listaPc as $pc) {
+                    if (!is_array($pc) || ($pc['slug'] ?? '') !== $slug || ($pc['status'] ?? '') !== 'aprovado') {
+                        continue;
+                    }
+                    $pcNorm = function_exists('polaris_pi_aplicar_idade') ? polaris_pi_aplicar_idade($pc) : $pc;
+                    if (!empty($pcNorm['crianca'])) {
+                        return ['crianca' => true, 'responsavel' => (string)($pcNorm['responsavel'] ?? '')];
+                    }
+                }
+            }
+        }
+    }
+    if (class_exists('\\Polaris\\Auth\\AuthService')) {
+        try {
+            foreach ((new \Polaris\Auth\AuthService())->getAllUsers() as $u) {
+                if (is_array($u) && ($u['slug'] ?? '') === $slug && !empty($u['crianca'])) {
+                    return ['crianca' => true, 'responsavel' => (string)($u['responsavel'] ?? '')];
+                }
+            }
+        } catch (\Throwable $e) {
         }
     }
     return ['crianca' => false, 'responsavel' => ''];

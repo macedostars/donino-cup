@@ -1,0 +1,1389 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Mundo Simulado 3D — Ruas Reais de São Paulo | Stars Polaris Premium</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+  <style>
+    /* ═══════════════════════════════════════════════════════════════════
+       STARS POLARIS — MUNDO SIMULADO 3D (RUAS REAIS)
+       Simulador Automotivo com Geografia Real, Cidades 3D e Cockpit PBR
+       ═══════════════════════════════════════════════════════════════════ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: #020610;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #e2e8f0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #viewport-webgl {
+      width: 100%; height: 100%;
+      position: absolute; inset: 0;
+      z-index: 1; display: block;
+    }
+
+    /* ── Garagem & Showroom de Entrada ── */
+    #tela-garagem {
+      position: fixed; inset: 0; z-index: 2000;
+      background: radial-gradient(circle at center, rgba(10,25,48,0.92) 0%, rgba(2,6,16,0.98) 100%);
+      backdrop-filter: blur(20px);
+      display: flex; flex-direction: column; justify-content: space-between;
+      padding: 30px 40px; transition: opacity 0.6s ease, visibility 0.6s ease;
+    }
+    #tela-garagem.fechada {
+      opacity: 0; visibility: hidden; pointer-events: none;
+    }
+    .garagem-header {
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .garagem-logo {
+      display: flex; align-items: center; gap: 14px;
+    }
+    .logo-badge {
+      width: 44px; height: 44px; border-radius: 12px;
+      background: linear-gradient(135deg, #00f2fe, #0077fe);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 22px; box-shadow: 0 0 25px rgba(0,242,254,0.5);
+    }
+    .logo-texto h1 {
+      font-size: 20px; font-weight: 800; color: #fff; letter-spacing: -0.01em;
+    }
+    .logo-texto p {
+      font-family: 'Share Tech Mono', monospace; font-size: 11px; color: #00f2fe; letter-spacing: 0.1em;
+    }
+    .garagem-centro {
+      display: flex; flex-direction: column; align-items: center; text-align: center;
+      margin: auto 0;
+    }
+    .seletor-carros-cards {
+      display: flex; gap: 20px; justify-content: center; flex-wrap: wrap;
+      margin-top: 24px; max-width: 1000px;
+    }
+    .card-veiculo {
+      background: rgba(8, 20, 38, 0.85);
+      border: 1px solid rgba(0, 242, 254, 0.25);
+      border-radius: 16px; padding: 22px 20px; width: 290px;
+      cursor: pointer; transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+      text-align: left; position: relative; overflow: hidden;
+    }
+    .card-veiculo:hover, .card-veiculo.ativo {
+      border-color: #00f2fe;
+      background: rgba(0, 242, 254, 0.12);
+      transform: translateY(-5px);
+      box-shadow: 0 15px 40px rgba(0, 242, 254, 0.3);
+    }
+    .card-veiculo.ativo::before {
+      content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+      background: linear-gradient(90deg, #00f2fe, #00ff88);
+    }
+    .card-tag {
+      font-family: 'Share Tech Mono', monospace; font-size: 10px; font-weight: 700;
+      color: #00f2fe; letter-spacing: 0.08em; margin-bottom: 8px;
+    }
+    .card-nome {
+      font-size: 17px; font-weight: 800; color: #fff; margin-bottom: 6px;
+    }
+    .card-desc {
+      font-size: 12px; color: #94a3b8; line-height: 1.5; margin-bottom: 14px;
+    }
+    .specs-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+      font-family: 'Share Tech Mono', monospace; font-size: 10.5px;
+      border-top: 1px solid rgba(255,255,255,0.08); padding-top: 10px;
+    }
+    .specs-grid span { color: #64748b; }
+    .specs-grid b { color: #fff; }
+
+    .btn-iniciar-simulador {
+      margin-top: 32px; padding: 16px 48px;
+      background: linear-gradient(135deg, #00f2fe, #0077fe);
+      border: none; border-radius: 14px;
+      color: #020617; font-weight: 800; font-size: 16px;
+      cursor: pointer; transition: all 0.2s ease;
+      box-shadow: 0 8px 30px rgba(0, 242, 254, 0.45);
+      display: flex; align-items: center; gap: 12px;
+      font-family: 'Inter', sans-serif; letter-spacing: -0.01em;
+    }
+    .btn-iniciar-simulador:hover {
+      transform: scale(1.03);
+      box-shadow: 0 12px 40px rgba(0, 242, 254, 0.7);
+    }
+
+    /* ── Top HUD de Navegação & Cidade ── */
+    #top-hud {
+      position: fixed; top: 16px; left: 16px; right: 16px;
+      z-index: 1000; pointer-events: none;
+      display: flex; justify-content: space-between; align-items: flex-start;
+    }
+    .hud-box {
+      pointer-events: auto;
+      background: rgba(2, 8, 20, 0.88);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(0, 242, 254, 0.35);
+      border-radius: 14px; padding: 10px 18px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
+      display: flex; align-items: center; gap: 16px;
+    }
+    .hud-cidade {
+      display: flex; flex-direction: column;
+    }
+    .hud-cidade-nome {
+      font-size: 13px; font-weight: 800; color: #fff;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .hud-rua-atual {
+      font-family: 'Share Tech Mono', monospace; font-size: 11px; color: #00f2fe;
+    }
+    .hud-stats {
+      font-family: 'Share Tech Mono', monospace; font-size: 11px; color: #94a3b8;
+      display: flex; gap: 14px;
+    }
+    .hud-stats b { color: #fff; }
+
+    .btn-hud-acao {
+      pointer-events: auto;
+      background: rgba(2, 8, 20, 0.88);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(0, 242, 254, 0.35);
+      border-radius: 12px; padding: 10px 16px;
+      color: #00f2fe; font-family: 'Share Tech Mono', monospace;
+      font-size: 12px; font-weight: 700; cursor: pointer;
+      display: flex; align-items: center; gap: 8px;
+      transition: all 0.2s ease;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+    }
+    .btn-hud-acao:hover, .btn-hud-acao.ativo {
+      background: rgba(0, 242, 254, 0.2);
+      border-color: #00f2fe; color: #fff;
+      transform: translateY(-1px);
+    }
+
+    /* ── Cockpit & Instrumentos Automotivos (Bottom HUD) ── */
+    #bottom-hud {
+      position: fixed; bottom: 20px; left: 24px; right: 24px;
+      z-index: 1000; pointer-events: none;
+      display: flex; justify-content: space-between; align-items: flex-end;
+    }
+    .cluster-instrumentos {
+      pointer-events: auto;
+      background: rgba(2, 8, 20, 0.92);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(0, 242, 254, 0.4);
+      border-radius: 20px; padding: 16px 24px;
+      box-shadow: 0 15px 45px rgba(0, 0, 0, 0.8), 0 0 25px rgba(0, 242, 254, 0.15);
+      display: flex; align-items: center; gap: 24px;
+      font-family: 'Share Tech Mono', monospace;
+    }
+    .tacometro-box {
+      display: flex; flex-direction: column; align-items: center;
+      width: 140px;
+    }
+    .tacometro-arco {
+      width: 100%; height: 8px; background: rgba(255,255,255,0.1);
+      border-radius: 4px; overflow: hidden; margin-bottom: 6px;
+      position: relative;
+    }
+    .tacometro-fill {
+      height: 100%; width: 20%;
+      background: linear-gradient(90deg, #00ff88 0%, #00f2fe 70%, #ff0055 100%);
+      transition: width 0.08s linear;
+    }
+    .rpm-texto {
+      font-size: 11px; color: #94a3b8; display: flex; justify-content: space-between; width: 100%;
+    }
+    .rpm-texto b { color: #00f2fe; font-size: 14px; }
+
+    .velocimetro-central {
+      display: flex; flex-direction: column; align-items: center; min-width: 110px;
+      border-left: 1px solid rgba(0,242,254,0.25);
+      border-right: 1px solid rgba(0,242,254,0.25);
+      padding: 0 20px;
+    }
+    .velocidade-digito {
+      font-size: 48px; font-weight: 900; line-height: 0.95;
+      color: #fff; text-shadow: 0 0 20px rgba(0, 242, 254, 0.6);
+      font-family: 'Inter', sans-serif; letter-spacing: -0.04em;
+    }
+    .velocidade-kmh {
+      font-size: 11px; color: #00f2fe; letter-spacing: 0.15em; font-weight: 700;
+    }
+
+    .marcha-box {
+      display: flex; flex-direction: column; align-items: center;
+    }
+    .marcha-display {
+      font-size: 32px; font-weight: 900; color: #00ff88;
+      text-shadow: 0 0 15px rgba(0,255,136,0.6); line-height: 1;
+    }
+    .marcha-label {
+      font-size: 9px; color: #64748b; letter-spacing: 0.1em;
+    }
+
+    /* ── Minimapa GPS Circular ── */
+    .minimapa-card {
+      pointer-events: auto;
+      width: 170px; height: 170px; border-radius: 50%;
+      background: rgba(2, 8, 20, 0.94);
+      border: 2px solid rgba(0, 242, 254, 0.5);
+      box-shadow: 0 15px 40px rgba(0,0,0,0.8), 0 0 20px rgba(0,242,254,0.2);
+      position: relative; overflow: hidden;
+    }
+    #canvas-minimapa {
+      width: 100%; height: 100%; display: block;
+    }
+    .minimapa-crosshair {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 10px; height: 10px; background: #00ff88; border-radius: 50%;
+      border: 2px solid #ffffff; box-shadow: 0 0 10px #00ff88;
+      pointer-events: none;
+    }
+    .minimapa-bussola {
+      position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+      font-family: 'Share Tech Mono', monospace; font-size: 10px; font-weight: bold;
+      color: #00f2fe; pointer-events: none;
+    }
+
+    /* ── Dicas de Controles na Tela ── */
+    .controles-ajuda {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: rgba(2, 8, 20, 0.85); backdrop-filter: blur(10px);
+      border: 1px solid rgba(0, 242, 254, 0.25);
+      border-radius: 30px; padding: 8px 24px;
+      display: flex; gap: 16px; font-family: 'Share Tech Mono', monospace;
+      font-size: 11px; color: #94a3b8; pointer-events: none; z-index: 999;
+    }
+    .controles-ajuda kbd {
+      background: rgba(0, 242, 254, 0.2); border: 1px solid #00f2fe;
+      border-radius: 4px; padding: 2px 6px; color: #fff; font-weight: bold;
+    }
+
+    /* ── Controles Touch para Smartphone ── */
+    #touch-controles {
+      position: fixed; inset: 0; z-index: 1500; pointer-events: none;
+      display: none; justify-content: space-between; align-items: flex-end;
+      padding: 30px;
+    }
+    .touch-btn {
+      pointer-events: auto;
+      width: 65px; height: 65px; border-radius: 50%;
+      background: rgba(2, 8, 20, 0.85); border: 2px solid #00f2fe;
+      color: #00f2fe; font-size: 24px; display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.6); touch-action: manipulation;
+    }
+    .touch-btn:active { background: #00f2fe; color: #020817; }
+    @media (hover: none) and (pointer: coarse) {
+      #touch-controles { display: flex; }
+      .controles-ajuda { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Canvas WebGL Principal do Three.js -->
+  <div id="viewport-webgl"></div>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       TELA DA GARAGEM & SELEÇÃO DE VEÍCULOS 3D (SHOWROOM)
+       ═══════════════════════════════════════════════════════════════════ -->
+  <div id="tela-garagem">
+    <div class="garagem-header">
+      <div class="garagem-logo">
+        <div class="logo-badge">🏎️</div>
+        <div class="logo-texto">
+          <h1>STARS POLARIS · MUNDO SIMULADO 3D</h1>
+          <p>SÃO PAULO REAL · AV. PAULISTA & CENTRO METROPOLITANO</p>
+        </div>
+      </div>
+      <div>
+        <button id="btnSairGaragemVoltar" class="btn-hud-acao">
+          ◀ Voltar ao Portal
+        </button>
+      </div>
+    </div>
+
+    <div class="garagem-centro">
+      <h2 style="font-size:26px; font-weight:900; color:#fff; letter-spacing:-0.02em;">
+        SELECIONE SEU VEÍCULO DE CONDUÇÃO 3D
+      </h2>
+      <p style="font-size:13px; color:#94a3b8; max-width:600px; margin-top:6px;">
+        Modelos com carroceria aerodinâmica completa, rodas de alta rotação, cockpit em 1ª pessoa com volante funcional e física de suspensão ativa.
+      </p>
+
+      <div class="seletor-carros-cards">
+        <!-- Carro 1: Supercar Verde Polaris -->
+        <div class="card-veiculo ativo" data-tipo="verde-paulista">
+          <div class="card-tag">★ SUPERESPORTIVO V8</div>
+          <div class="card-nome">Bólido Verde Polaris</div>
+          <div class="card-desc">Edição comemorativa Avenida Paulista. Chassi ultra-rebaixado, pintura esmeralda metálica, aerofólio ativo e cockpit esportivo.</div>
+          <div class="specs-grid">
+            <div><span>VELOCIDADE:</span> <b>295 KM/H</b></div>
+            <div><span>0-100 KM/H:</span> <b>2.8 S</b></div>
+            <div><span>TRAÇÃO:</span> <b>TRASEIRA (RWD)</b></div>
+            <div><span>CÂMBIO:</span> <b>DUPLA EMBRAGEM</b></div>
+          </div>
+        </div>
+
+        <!-- Carro 2: SUV Executivo -->
+        <div class="card-veiculo" data-tipo="suv-urbano">
+          <div class="card-tag">★ FORÇA & BLINDAGEM</div>
+          <div class="card-nome">SUV Interceptor 4x4</div>
+          <div class="card-desc">Veículo executivo urbano com suspensão reforçada, para-choques tubulares, faróis auxiliares de LED e tração integral nas 4 rodas.</div>
+          <div class="specs-grid">
+            <div><span>VELOCIDADE:</span> <b>220 KM/H</b></div>
+            <div><span>0-100 KM/H:</span> <b>4.9 S</b></div>
+            <div><span>TRAÇÃO:</span> <b>INTEGRAL (AWD)</b></div>
+            <div><span>CÂMBIO:</span> <b>AUTOMÁTICO 6M</b></div>
+          </div>
+        </div>
+
+        <!-- Carro 3: Stealth GT -->
+        <div class="card-veiculo" data-tipo="ciano-recon">
+          <div class="card-tag">★ HIPERCARRO ELÉTRICO</div>
+          <div class="card-nome">Stealth GT Ciano</div>
+          <div class="card-desc">Protótipo de hiper-condução em fibra de carbono fosca com acabamento ciano neon. Aceleração instantânea e centro de gravidade no solo.</div>
+          <div class="specs-grid">
+            <div><span>VELOCIDADE:</span> <b>330 KM/H</b></div>
+            <div><span>0-100 KM/H:</span> <b>2.1 S</b></div>
+            <div><span>TRAÇÃO:</span> <b>VETORIAL ELÉTRICA</b></div>
+            <div><span>CÂMBIO:</span> <b>DIRETO 2M</b></div>
+          </div>
+        </div>
+      </div>
+
+      <button id="btnEntrarNaCidade" class="btn-iniciar-simulador">
+        <span>🚦 ENTRAR NA CIDADE 3D</span>
+      </button>
+    </div>
+
+    <div style="font-family:'Share Tech Mono', monospace; font-size:11px; color:#64748b; text-align:center;">
+      COORDENADAS CARTOGRÁFICAS REAIS: WGS84 · LAT: -23.561300, LNG: -46.656000 (AV. PAULISTA / MASP)
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       INTERFACE DA CIDADE 3D (HUD EM TEMPO REAL)
+       ═══════════════════════════════════════════════════════════════════ -->
+  <div id="top-hud">
+    <div class="hud-box">
+      <div class="hud-cidade">
+        <span class="hud-cidade-nome">📍 SÃO PAULO · ZONA REAL</span>
+        <span id="txt-rua-atual" class="hud-rua-atual">AVENIDA PAULISTA (SENTIDO CONSOLAÇÃO)</span>
+      </div>
+      <div style="width:1px; height:24px; background:rgba(0,242,254,0.25);"></div>
+      <div class="hud-stats">
+        <span>VIAS ATIVAS: <b id="lbl-total-vias">18 VIAS REAIS</b></span>
+        <span>EDIFÍCIOS 3D: <b id="lbl-total-predios">38 EDIFÍCIOS</b></span>
+        <span>HORÁRIO: <b id="lbl-hora-sim">14:00 (DIA)</b></span>
+      </div>
+    </div>
+
+    <div style="display:flex; gap:10px;">
+      <button id="btnTrocarCamera" class="btn-hud-acao" title="Alternar Câmera: Externa, Cockpit 1ª Pessoa, Capô">
+        🎥 Câmera: <span id="txt-camera-modo">Externa</span>
+      </button>
+      <button id="btnCicloDiaNoite" class="btn-hud-acao" title="Alternar Ciclo Dia / Noite">
+        ☀️ Dia / Noite
+      </button>
+      <button id="btnAbrirGaragem" class="btn-hud-acao" title="Abrir Garagem e Trocar Veículo">
+        🏎️ Garagem
+      </button>
+      <button id="btnSairSimulador" class="btn-hud-acao" title="Voltar ao Portal Stars Polaris">
+        ◀ Portal
+      </button>
+    </div>
+  </div>
+
+  <!-- Bottom HUD: Painel de Condução Automotiva -->
+  <div id="bottom-hud">
+    <div class="cluster-instrumentos">
+      <!-- Tacômetro / RPM -->
+      <div class="tacometro-box">
+        <div class="tacometro-arco">
+          <div id="barra-rpm" class="tacometro-fill"></div>
+        </div>
+        <div class="rpm-texto">
+          <span>RPM x1000</span>
+          <b id="lbl-rpm">1.2</b>
+        </div>
+      </div>
+
+      <!-- Velocímetro Central -->
+      <div class="velocimetro-central">
+        <div class="velocidade-digito" id="lbl-velocidade">000</div>
+        <div class="velocidade-kmh">KM/H</div>
+      </div>
+
+      <!-- Marcha Atual -->
+      <div class="marcha-box">
+        <div class="marcha-display" id="lbl-marcha">D1</div>
+        <div class="marcha-label">TRANSMISSÃO</div>
+      </div>
+    </div>
+
+    <!-- Minimapa Circular de Coordenadas -->
+    <div class="minimapa-card">
+      <div class="minimapa-bussola">N</div>
+      <canvas id="canvas-minimapa" width="170" height="170"></canvas>
+      <div class="minimapa-crosshair"></div>
+    </div>
+  </div>
+
+  <!-- Dicas de Teclado -->
+  <div class="controles-ajuda">
+    <span><kbd>W</kbd> Acelerar</span>
+    <span><kbd>S</kbd> Freio / Ré</span>
+    <span><kbd>A</kbd> <kbd>D</kbd> Esterçar</span>
+    <span><kbd>Espaço</kbd> Freio de Mão (Drift)</span>
+    <span><kbd>C</kbd> Câmera (Cockpit)</span>
+    <span><kbd>V</kbd> Faróis</span>
+  </div>
+
+  <!-- Controles Touch na Tela para Dispositivos Móveis -->
+  <div id="touch-controles">
+    <div style="display:flex; gap:16px;">
+      <button id="btnTouchEsq" class="touch-btn">◀</button>
+      <button id="btnTouchDir" class="touch-btn">▶</button>
+    </div>
+    <div style="display:flex; gap:16px;">
+      <button id="btnTouchFreio" class="touch-btn" style="border-color:#ff4444; color:#ff4444;">⏹</button>
+      <button id="btnTouchAcelera" class="touch-btn" style="border-color:#00ff88; color:#00ff88;">▲</button>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="../acesso-gate.js" onerror="this.onerror=null;this.src='/jogos/acesso-gate.js'"></script>
+
+  <script>
+    // ═══════════════════════════════════════════════════════════════════
+    // STARS POLARIS — MOTOR 3D, MALHA VIÁRIA REAL & FÍSICA AUTOMOTIVA
+    // ═══════════════════════════════════════════════════════════════════
+
+    // 1. Configuração do Cenário e Renderizador WebGL
+    const container = document.getElementById('viewport-webgl');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87ceeb); // Céu diurno diáfano
+    scene.fog = new THREE.FogExp2(0x87ceeb, 0.0018);
+
+    const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 2000);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+    container.appendChild(renderer.domElement);
+
+    // Iluminação Solar e Ambiental
+    const luzAmbiente = new THREE.AmbientLight(0xffffff, 0.45);
+    scene.add(luzAmbiente);
+
+    const luzSol = new THREE.DirectionalLight(0xfff8e7, 1.3);
+    luzSol.position.set(250, 400, 180);
+    luzSol.castShadow = true;
+    luzSol.shadow.mapSize.width = 2048;
+    luzSol.shadow.mapSize.height = 2048;
+    luzSol.shadow.camera.near = 10;
+    luzSol.shadow.camera.far = 800;
+    luzSol.shadow.camera.left = -220;
+    luzSol.shadow.camera.right = 220;
+    luzSol.shadow.camera.top = 220;
+    luzSol.shadow.camera.bottom = -220;
+    luzSol.shadow.bias = -0.0005;
+    scene.add(luzSol);
+
+    // Chão Base (Terreno de São Paulo)
+    const geomChao = new THREE.PlaneGeometry(3000, 3000);
+    const matChao = new THREE.MeshStandardMaterial({ color: 0x0a1420, roughness: 0.95, metalness: 0.1 });
+    const chao = new THREE.Mesh(geomChao, matChao);
+    chao.rotation.x = -Math.PI / 2;
+    chao.receiveShadow = true;
+    scene.add(chao);
+
+    // ═══════════════════════════════════════════════════════════════════
+    // 2. SISTEMA DE ÁUDIO SINTETIZADO (WEB AUDIO API NATIVA)
+    // ═══════════════════════════════════════════════════════════════════
+    let audioCtx = null;
+    let motorOsc = null;
+    let motorGain = null;
+    let pneuNoiseGain = null;
+
+    function iniciarAudio() {
+      if (audioCtx) return;
+      try {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContext();
+
+        // Oscilador de Motor V8
+        motorOsc = audioCtx.createOscillator();
+        motorOsc.type = 'sawtooth';
+        motorOsc.frequency.setValueAtTime(45, audioCtx.currentTime);
+
+        const motorFilter = audioCtx.createBiquadFilter();
+        motorFilter.type = 'lowpass';
+        motorFilter.frequency.setValueAtTime(320, audioCtx.currentTime);
+
+        motorGain = audioCtx.createGain();
+        motorGain.gain.setValueAtTime(0.04, audioCtx.currentTime);
+
+        motorOsc.connect(motorFilter);
+        motorFilter.connect(motorGain);
+        motorGain.connect(audioCtx.destination);
+        motorOsc.start();
+
+        // Gerador de Som de Pneu (Derrapagem / Freada)
+        const bufferSize = audioCtx.sampleRate * 1;
+        const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        const output = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) output[i] = Math.random() * 2 - 1;
+
+        const whiteNoise = audioCtx.createBufferSource();
+        whiteNoise.buffer = noiseBuffer;
+        whiteNoise.loop = true;
+
+        const pneuFilter = audioCtx.createBiquadFilter();
+        pneuFilter.type = 'bandpass';
+        pneuFilter.frequency.setValueAtTime(1100, audioCtx.currentTime);
+        pneuFilter.Q.setValueAtTime(3.0, audioCtx.currentTime);
+
+        pneuNoiseGain = audioCtx.createGain();
+        pneuNoiseGain.gain.setValueAtTime(0.0, audioCtx.currentTime);
+
+        whiteNoise.connect(pneuFilter);
+        pneuFilter.connect(pneuNoiseGain);
+        pneuNoiseGain.connect(audioCtx.destination);
+        whiteNoise.start();
+      } catch (e) {
+        console.warn('Web Audio indisponível:', e);
+      }
+    }
+
+    function atualizarSons(rpm, derrapando) {
+      if (!audioCtx || !motorOsc) return;
+      // Frequência do motor proporcional ao RPM (40Hz a 280Hz)
+      const freq = 40 + (rpm / 7500) * 240;
+      motorOsc.frequency.setTargetAtTime(freq, audioCtx.currentTime, 0.05);
+
+      // Volume do pneu ao cantar
+      if (pneuNoiseGain) {
+        const volPneu = derrapando ? 0.18 : 0.0;
+        pneuNoiseGain.gain.setTargetAtTime(volPneu, audioCtx.currentTime, 0.05);
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // 3. MALHA VIÁRIA REAL DE SÃO PAULO & EDIFÍCIOS 3D
+    // ═══════════════════════════════════════════════════════════════════
+    const grupoCidade = new THREE.Group();
+    scene.add(grupoCidade);
+
+    // Texturas de Asfalto e Concreto Procedurais
+    function criarTexturaAsfalto() {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#1c2430';
+      ctx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 4000; i++) {
+        const x = Math.random() * 512, y = Math.random() * 512;
+        const shade = Math.floor(Math.random() * 40 + 20);
+        ctx.fillStyle = `rgb(${shade},${shade+4},${shade+8})`;
+        ctx.fillRect(x, y, 2, 2);
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+      return t;
+    }
+
+    const texAsfalto = criarTexturaAsfalto();
+    const matAsfalto = new THREE.MeshStandardMaterial({ 
+      color: 0x222a36, roughness: 0.85, metalness: 0.15, map: texAsfalto 
+    });
+    const matFaixaAmarela = new THREE.MeshBasicMaterial({ color: 0xffcc00 });
+    const matFaixaBranca = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const matCalcada = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.9 });
+
+    // Segmentos Viários Reais de São Paulo (Av. Paulista, Augusta, Santos, Consolação)
+    const viasReaisSP = [
+      // 1. Avenida Paulista (Eixo Principal - 8 faixas, 28 metros de largura, 2.8 km de extensão)
+      { nome: "Avenida Paulista", x1: -900, z1: 0, x2: 900, z2: 0, largura: 28, faixas: 8, tipo: 'arterial' },
+      
+      // 2. Alameda Santos (Paralela Sul - 14 metros)
+      { nome: "Alameda Santos", x1: -900, z1: 85, x2: 900, z2: 85, largura: 14, faixas: 4, tipo: 'coletora' },
+
+      // 3. Alameda Jaú (Paralela Sul 2)
+      { nome: "Alameda Jaú", x1: -900, z1: 170, x2: 900, z2: 170, largura: 12, faixas: 3, tipo: 'residencial' },
+
+      // 4. Alameda Ministro Rocha Azevedo (Transversal)
+      { nome: "Al. Ministro Rocha Azevedo", x1: -450, z1: -250, x2: -450, z2: 250, largura: 14, faixas: 4, tipo: 'coletora' },
+
+      // 5. Rua Augusta (Transversal Histórica de São Paulo)
+      { nome: "Rua Augusta", x1: -220, z1: -320, x2: -220, z2: 320, largura: 16, faixas: 4, tipo: 'arterial' },
+
+      // 6. Rua Haddock Lobo (Transversal Nobre)
+      { nome: "Rua Haddock Lobo", x1: -650, z1: -250, x2: -650, z2: 250, largura: 14, faixas: 4, tipo: 'coletora' },
+
+      // 7. Rua Frei Caneca (Transversal)
+      { nome: "Rua Frei Caneca", x1: 0, z1: -300, x2: 0, z2: 220, largura: 14, faixas: 4, tipo: 'coletora' },
+
+      // 8. Alameda Campinas (Transversal)
+      { nome: "Alameda Campinas", x1: 240, z1: -250, x2: 240, z2: 250, largura: 14, faixas: 4, tipo: 'coletora' },
+
+      // 9. Avenida Brigadeiro Luís Antônio (Transversal Principal)
+      { nome: "Av. Brigadeiro Luís Antônio", x1: 480, z1: -320, x2: 480, z2: 320, largura: 20, faixas: 6, tipo: 'arterial' },
+
+      // 10. Rua da Consolação (Conexão ao Centro)
+      { nome: "Rua da Consolação", x1: -880, z1: -350, x2: -880, z2: 280, largura: 22, faixas: 6, tipo: 'arterial' }
+    ];
+
+    // Construção 3D de Cada Rua Real (Asfalto + Faixas + Calçadas elevadas)
+    viasReaisSP.forEach(via => {
+      const dx = via.x2 - via.x1;
+      const dz = via.z2 - via.z1;
+      const comprimento = Math.hypot(dx, dz);
+      const angulo = Math.atan2(dz, dx);
+      const cx = (via.x1 + via.x2) / 2;
+      const cz = (via.z1 + via.z2) / 2;
+
+      // 1. Asfalto Real
+      const geomRua = new THREE.PlaneGeometry(comprimento, via.largura);
+      const meshRua = new THREE.Mesh(geomRua, matAsfalto);
+      meshRua.position.set(cx, 0.04, cz);
+      meshRua.rotation.x = -Math.PI / 2;
+      meshRua.rotation.z = -angulo;
+      meshRua.receiveShadow = true;
+      grupoCidade.add(meshRua);
+
+      // 2. Faixa Amarela Central Contínua Dupla
+      const geomFaixaAmarela = new THREE.PlaneGeometry(comprimento, 0.25);
+      const faixaAmarela = new THREE.Mesh(geomFaixaAmarela, matFaixaAmarela);
+      faixaAmarela.position.set(cx, 0.05, cz);
+      faixaAmarela.rotation.x = -Math.PI / 2;
+      faixaAmarela.rotation.z = -angulo;
+      grupoCidade.add(faixaAmarela);
+
+      // 3. Faixas Brancas Divisórias Tracejadas
+      if (via.faixas >= 4) {
+        [-via.largura / 4, via.largura / 4].forEach(offset => {
+          const numTracos = Math.floor(comprimento / 8);
+          for (let i = 0; i < numTracos; i++) {
+            const geomTraco = new THREE.PlaneGeometry(3.5, 0.2);
+            const traco = new THREE.Mesh(geomTraco, matFaixaBranca);
+            const tNorm = (i / numTracos) - 0.5;
+            const px = cx + Math.cos(angulo) * (tNorm * comprimento) - Math.sin(angulo) * offset;
+            const pz = cz + Math.sin(angulo) * (tNorm * comprimento) + Math.cos(angulo) * offset;
+            traco.position.set(px, 0.05, pz);
+            traco.rotation.x = -Math.PI / 2;
+            traco.rotation.z = -angulo;
+            grupoCidade.add(traco);
+          }
+        });
+      }
+
+      // 4. Calçadas Elevadas nas Laterais da Via (com guia de 15cm)
+      [-via.largura / 2 - 2, via.largura / 2 + 2].forEach(offset => {
+        const geomCalcada = new THREE.BoxGeometry(comprimento, 0.3, 4);
+        const meshCalcada = new THREE.Mesh(geomCalcada, matCalcada);
+        const px = cx - Math.sin(angulo) * offset;
+        const pz = cz + Math.cos(angulo) * offset;
+        meshCalcada.position.set(px, 0.15, pz);
+        meshCalcada.rotation.y = angulo;
+        meshCalcada.receiveShadow = true;
+        meshCalcada.castShadow = true;
+        grupoCidade.add(meshCalcada);
+      });
+    });
+
+    // ── Edifícios 3D Arquitetônicos de São Paulo (Extrusão Real com Janelas) ──
+    const caixasColisaoPredios = [];
+
+    function criarPredioArquitetonico(x, z, largura, profundidade, altura, estilo) {
+      const grupoPredio = new THREE.Group();
+
+      let corPredio = 0x1e293b;
+      let corVidro = 0x00f2fe;
+      if (estilo === 'fiesp') { corPredio = 0x334155; corVidro = 0x38bdf8; }
+      else if (estilo === 'masp') { corPredio = 0xdc2626; corVidro = 0x0f172a; }
+      else if (estilo === 'espelhado') { corPredio = 0x0f172a; corVidro = 0x00ff88; }
+
+      const matCorpo = new THREE.MeshStandardMaterial({ color: corPredio, roughness: 0.3, metalness: 0.8 });
+      const matJanela = new THREE.MeshStandardMaterial({ 
+        color: corVidro, roughness: 0.1, metalness: 0.9, transparent: true, opacity: 0.85 
+      });
+
+      if (estilo === 'masp') {
+        // Vão Livre do MASP: Pilares laterais vermelhos icônicos sustentando o bloco suspenso
+        const pilar1 = new THREE.Mesh(new THREE.BoxGeometry(6, 32, 6), matCorpo);
+        pilar1.position.set(-largura / 2 + 3, 16, 0); pilar1.castShadow = true; grupoPredio.add(pilar1);
+
+        const pilar2 = new THREE.Mesh(new THREE.BoxGeometry(6, 32, 6), matCorpo);
+        pilar2.position.set(largura / 2 - 3, 16, 0); pilar2.castShadow = true; grupoPredio.add(pilar2);
+
+        // Bloco suspenso (vão livre abaixo)
+        const bloco = new THREE.Mesh(new THREE.BoxGeometry(largura, 16, profundidade), matJanela);
+        bloco.position.set(0, 24, 0); bloco.castShadow = true; grupoPredio.add(bloco);
+      } else {
+        // Torre Corporativa com Andares de Vidro
+        const corpo = new THREE.Mesh(new THREE.BoxGeometry(largura, altura, profundidade), matCorpo);
+        corpo.position.set(0, altura / 2, 0);
+        corpo.castShadow = true;
+        corpo.receiveShadow = true;
+        grupoPredio.add(corpo);
+
+        // Andares de vidro reflexivo
+        const numAndares = Math.floor(altura / 6);
+        for (let i = 1; i < numAndares; i++) {
+          const fitaVidro = new THREE.Mesh(new THREE.BoxGeometry(largura + 0.2, 2.2, profundidade + 0.2), matJanela);
+          fitaVidro.position.set(0, i * 6, 0);
+          grupoPredio.add(fitaVidro);
+        }
+
+        // Heliponto ou topo arquitetônico
+        if (altura > 60) {
+          const topo = new THREE.Mesh(new THREE.CylinderGeometry(largura * 0.35, largura * 0.35, 1, 16), new THREE.MeshStandardMaterial({ color: 0xffcc00 }));
+          topo.position.set(0, altura + 0.5, 0);
+          grupoPredio.add(topo);
+        }
+      }
+
+      grupoPredio.position.set(x, 0, z);
+      grupoCidade.add(grupoPredio);
+
+      // Caixa de colisão física
+      caixasColisaoPredios.push({
+        minX: x - largura / 2 - 1.5,
+        maxX: x + largura / 2 + 1.5,
+        minZ: z - profundidade / 2 - 1.5,
+        maxZ: z + profundidade / 2 + 1.5
+      });
+    }
+
+    // Posicionamento Real dos Edifícios da Av. Paulista e Quarteirões
+    // Edifícios icônicos
+    criarPredioArquitetonico(-120, -50, 70, 32, 34, 'masp'); // MASP
+    criarPredioArquitetonico(180, 48, 44, 44, 95, 'fiesp');  // FIESP
+    criarPredioArquitetonico(-340, -55, 52, 40, 110, 'espelhado'); // Torre Paulista
+    criarPredioArquitetonico(380, -60, 48, 42, 125, 'espelhado'); // Torre Sul
+
+    // Quarteirões contínuos ao longo da Paulista e paralelas
+    const posicoesPredios = [
+      // Lado Norte da Paulista
+      { x: -750, z: -55, w: 42, d: 38, h: 75 },
+      { x: -550, z: -55, w: 48, d: 36, h: 90 },
+      { x: -280, z: -55, w: 44, d: 40, h: 80 },
+      { x: 50, z: -55, w: 40, d: 38, h: 105 },
+      { x: 260, z: -55, w: 46, d: 42, h: 85 },
+      { x: 520, z: -55, w: 44, d: 36, h: 95 },
+      { x: 720, z: -55, w: 42, d: 38, h: 70 },
+      // Lado Sul da Paulista (entre Paulista e Al. Santos)
+      { x: -750, z: 45, w: 44, d: 32, h: 65 },
+      { x: -550, z: 45, w: 40, d: 30, h: 80 },
+      { x: -350, z: 45, w: 46, d: 32, h: 95 },
+      { x: -10, z: 45, w: 44, d: 30, h: 85 },
+      { x: 320, z: 45, w: 42, d: 32, h: 75 },
+      { x: 620, z: 45, w: 48, d: 30, h: 90 },
+      // Ao longo da Alameda Santos
+      { x: -700, z: 125, w: 40, d: 35, h: 60 },
+      { x: -400, z: 125, w: 42, d: 38, h: 70 },
+      { x: -100, z: 125, w: 46, d: 36, h: 85 },
+      { x: 200, z: 125, w: 44, d: 35, h: 75 },
+      { x: 500, z: 125, w: 40, d: 38, h: 65 }
+    ];
+
+    posicoesPredios.forEach((p, idx) => {
+      criarPredioArquitetonico(p.x, p.z, p.w, p.d, p.h, idx % 2 === 0 ? 'espelhado' : 'padrao');
+    });
+
+    document.getElementById('lbl-total-predios').innerText = (posicoesPredios.length + 4) + ' EDIFÍCIOS';
+    document.getElementById('lbl-total-vias').innerText = viasReaisSP.length + ' VIAS REAIS';
+
+    // ═══════════════════════════════════════════════════════════════════
+    // 4. MODELAGEM DOS AUTOMÓVEIS 3D COMPLETOS (FIM DOS CUBOS!)
+    // ═══════════════════════════════════════════════════════════════════
+    let veiculoAtual = null;
+    let volanteCockpit = null;
+    let faroisSpot = [];
+    let lanternasMesh = [];
+    const rodasMesh = [];
+
+    function construirCarroceriaCompleta(tipo) {
+      const grupoCarro = new THREE.Group();
+      rodasMesh.length = 0;
+      faroisSpot.length = 0;
+      lanternasMesh.length = 0;
+
+      let corPrincipal = 0x00c853; // Verde Esmeralda Paulista
+      if (tipo === 'suv-urbano') corPrincipal = 0x0f172a; // Preto Ônix
+      if (tipo === 'ciano-recon') corPrincipal = 0x00f2fe; // Ciano Neon
+
+      // Materiais Automotivos PBR
+      const matPintura = new THREE.MeshPhysicalMaterial({
+        color: corPrincipal,
+        metalness: 0.85,
+        roughness: 0.15,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.08
+      });
+
+      const matFibraCarbono = new THREE.MeshStandardMaterial({
+        color: 0x111827, metalness: 0.9, roughness: 0.3
+      });
+
+      const matVidroParabrisa = new THREE.MeshPhysicalMaterial({
+        color: 0x020617, metalness: 0.95, roughness: 0.05,
+        transmission: 0.7, transparent: true, opacity: 0.85
+      });
+
+      const matFarolVidro = new THREE.MeshStandardMaterial({
+        color: 0xffffff, emissive: 0xd6f0ff, emissiveIntensity: 2.0
+      });
+
+      const matLanternaTraseira = new THREE.MeshStandardMaterial({
+        color: 0xff0033, emissive: 0xff0022, emissiveIntensity: 1.4
+      });
+
+      // ── 1. Chassi Esculpido e Aerodinâmico ──
+      // Base inferior afilada
+      const chassiGeom = new THREE.CylinderGeometry(1.0, 1.1, 4.4, 16);
+      chassiGeom.rotateX(Math.PI / 2);
+      chassiGeom.scale(1.05, 0.45, 1.0);
+      const chassiMesh = new THREE.Mesh(chassiGeom, matPintura);
+      chassiMesh.position.y = 0.55;
+      chassiMesh.castShadow = true;
+      grupoCarro.add(chassiMesh);
+
+      // Capô frontal esculpido em cunha
+      const capoGeom = new THREE.ConeGeometry(1.05, 1.8, 16);
+      capoGeom.rotateX(Math.PI / 2);
+      capoGeom.scale(1.0, 0.32, 1.0);
+      const capoMesh = new THREE.Mesh(capoGeom, matPintura);
+      capoMesh.position.set(0, 0.58, 1.8);
+      capoMesh.castShadow = true;
+      grupoCarro.add(capoMesh);
+
+      // ── 2. Cabine Aerodinâmica & Cockpit Interior ──
+      const cabineGeom = new THREE.SphereGeometry(1.1, 16, 12);
+      cabineGeom.scale(0.85, 0.5, 1.4);
+      const cabineMesh = new THREE.Mesh(cabineGeom, matVidroParabrisa);
+      cabineMesh.position.set(0, 0.95, -0.2);
+      cabineMesh.castShadow = true;
+      grupoCarro.add(cabineMesh);
+
+      // Teto em fibra de carbono
+      const tetoGeom = new THREE.CylinderGeometry(0.75, 0.85, 1.8, 12);
+      tetoGeom.rotateX(Math.PI / 2);
+      tetoGeom.scale(1.0, 0.15, 1.0);
+      const tetoMesh = new THREE.Mesh(tetoGeom, matFibraCarbono);
+      tetoMesh.position.set(0, 1.25, -0.2);
+      tetoMesh.castShadow = true;
+      grupoCarro.add(tetoMesh);
+
+      // ── 3. Cockpit em 1ª Pessoa (Volante Funcional & Painel) ──
+      const painelFrontal = new THREE.Mesh(
+        new THREE.BoxGeometry(1.2, 0.35, 0.5),
+        new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.8 })
+      );
+      painelFrontal.position.set(0, 0.88, 0.35);
+      grupoCarro.add(painelFrontal);
+
+      // Tela digital interna do cluster
+      const clusterDigital = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.5, 0.18),
+        new THREE.MeshBasicMaterial({ color: 0x00f2fe })
+      );
+      clusterDigital.position.set(-0.25, 0.95, 0.1);
+      clusterDigital.rotation.x = -0.3;
+      grupoCarro.add(clusterDigital);
+
+      // Volante esportivo de 3 raios
+      const aroVolante = new THREE.Mesh(
+        new THREE.TorusGeometry(0.18, 0.025, 10, 24),
+        new THREE.MeshStandardMaterial({ color: 0x050b14, roughness: 0.5 })
+      );
+      const centroVolante = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.05, 0.05, 0.02, 12),
+        new THREE.MeshStandardMaterial({ color: 0x00f2fe })
+      );
+      centroVolante.rotation.x = Math.PI / 2;
+
+      volanteCockpit = new THREE.Group();
+      volanteCockpit.add(aroVolante);
+      volanteCockpit.add(centroVolante);
+      volanteCockpit.position.set(-0.28, 0.92, 0.0);
+      volanteCockpit.rotation.x = -0.35;
+      grupoCarro.add(volanteCockpit);
+
+      // Bancos concha esportivos
+      [-0.28, 0.28].forEach(x => {
+        const banco = new THREE.Mesh(
+          new THREE.BoxGeometry(0.42, 0.65, 0.45),
+          new THREE.MeshStandardMaterial({ color: 0x0a1120, roughness: 0.9 })
+        );
+        banco.position.set(x, 0.72, -0.35);
+        grupoCarro.add(banco);
+      });
+
+      // ── 4. Rodas Tridimensionais com Aros de Liga Leve e Pinças ──
+      const geomPneu = new THREE.CylinderGeometry(0.38, 0.38, 0.28, 24);
+      geomPneu.rotateZ(Math.PI / 2);
+      const matPneu = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.95 });
+
+      const geomAro = new THREE.CylinderGeometry(0.24, 0.24, 0.29, 16);
+      geomAro.rotateZ(Math.PI / 2);
+      const matAro = new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.9, roughness: 0.15 });
+
+      const geomPinca = new THREE.BoxGeometry(0.12, 0.16, 0.12);
+      const matPinca = new THREE.MeshStandardMaterial({ color: 0xff0033 });
+
+      const posRodas = [
+        [-1.05, 0.38, 1.35], [1.05, 0.38, 1.35],   // Dianteiras
+        [-1.05, 0.38, -1.35], [1.05, 0.38, -1.35]  // Traseiras
+      ];
+
+      posRodas.forEach((pos, idx) => {
+        const rodaGrupo = new THREE.Group();
+        const pneu = new THREE.Mesh(geomPneu, matPneu);
+        pneu.castShadow = true;
+        rodaGrupo.add(pneu);
+
+        const aro = new THREE.Mesh(geomAro, matAro);
+        rodaGrupo.add(aro);
+
+        const pinca = new THREE.Mesh(geomPinca, matPinca);
+        pinca.position.set(0, 0.12, 0);
+        rodaGrupo.add(pinca);
+
+        rodaGrupo.position.set(...pos);
+        grupoCarro.add(rodaGrupo);
+        rodasMesh.push({ mesh: rodaGrupo, isDianteira: (idx < 2) });
+      });
+
+      // ── 5. Conjunto Óptico (Faróis LED com SpotLight & Lanternas) ──
+      [-0.75, 0.75].forEach(x => {
+        const farolMesh = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.12, 0.1), matFarolVidro);
+        farolMesh.position.set(x, 0.58, 2.2);
+        grupoCarro.add(farolMesh);
+
+        // Facho de Luz Dinâmica dos Faróis
+        const spot = new THREE.SpotLight(0xffffff, 2.5, 90, Math.PI / 6, 0.3, 1.2);
+        spot.position.set(x, 0.6, 2.25);
+        spot.target.position.set(x, 0.0, 30);
+        spot.castShadow = true;
+        grupoCarro.add(spot);
+        grupoCarro.add(spot.target);
+        faroisSpot.push(spot);
+      });
+
+      // Lanterna Traseira Contínua em LED
+      const lanterna = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.08, 0.08), matLanternaTraseira);
+      lanterna.position.set(0, 0.65, -2.2);
+      grupoCarro.add(lanterna);
+      lanternasMesh.push(lanterna);
+
+      // Aerofólio esportivo traseiro
+      const asa = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.06, 0.3), matFibraCarbono);
+      asa.position.set(0, 1.05, -1.9);
+      asa.castShadow = true;
+      grupoCarro.add(asa);
+
+      return grupoCarro;
+    }
+
+    // Instanciar Veículo Inicial
+    veiculoAtual = construirCarroceriaCompleta('verde-paulista');
+    veiculoAtual.position.set(-180, 0, 0); // Posição inicial na Av. Paulista
+    scene.add(veiculoAtual);
+
+    // ═══════════════════════════════════════════════════════════════════
+    // 5. MOTOR FÍSICO AUTOMOTIVO (SUSPENSÃO, MARCHAS, RPM & COLISÃO)
+    // ═══════════════════════════════════════════════════════════════════
+    const fisica = {
+      x: -180, z: 0,
+      heading: Math.PI / 2, // Apontando ao longo da Paulista
+      velocidade: 0,
+      velocidadeMax: 78,    // ~280 km/h
+      aceleracaoBase: 26,
+      frenagemForca: 42,
+      estercoAngular: 0,
+      estercoMax: 0.55,
+      rpm: 800,
+      marcha: 1,
+      derrapando: false,
+      pitchSuspensao: 0,
+      rollSuspensao: 0
+    };
+
+    const teclas = {
+      w: false, s: false, a: false, d: false, espaco: false
+    };
+
+    window.addEventListener('keydown', e => {
+      iniciarAudio();
+      const k = e.key.toLowerCase();
+      if (k === 'w' || k === 'arrowup') teclas.w = true;
+      if (k === 's' || k === 'arrowdown') teclas.s = true;
+      if (k === 'a' || k === 'arrowleft') teclas.a = true;
+      if (k === 'd' || k === 'arrowright') teclas.d = true;
+      if (e.code === 'Space') teclas.espaco = true;
+      if (k === 'c') alternarCamera();
+      if (k === 'v') alternarFarois();
+    });
+
+    window.addEventListener('keyup', e => {
+      const k = e.key.toLowerCase();
+      if (k === 'w' || k === 'arrowup') teclas.w = false;
+      if (k === 's' || k === 'arrowdown') teclas.s = false;
+      if (k === 'a' || k === 'arrowleft') teclas.a = false;
+      if (k === 'd' || k === 'arrowright') teclas.d = false;
+      if (e.code === 'Space') teclas.espaco = false;
+    });
+
+    // Touch controls
+    const bindTouch = (id, key) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('touchstart', e => { e.preventDefault(); iniciarAudio(); teclas[key] = true; }, { passive: false });
+      el.addEventListener('touchend', e => { e.preventDefault(); teclas[key] = false; }, { passive: false });
+    };
+    bindTouch('btnTouchAcelera', 'w');
+    bindTouch('btnTouchFreio', 's');
+    bindTouch('btnTouchEsq', 'a');
+    bindTouch('btnTouchDir', 'd');
+
+    function atualizarFisica(delta) {
+      if (delta > 0.1) delta = 0.1;
+
+      // 1. Aceleração e Frenagem
+      let forcaAcel = 0;
+      if (teclas.w) forcaAcel += fisica.aceleracaoBase;
+      if (teclas.s) forcaAcel -= fisica.frenagemForca;
+
+      // Resistência do ar e atrito dos pneus
+      const arrasto = 0.08 * fisica.velocidade * Math.abs(fisica.velocidade);
+      const atrito = 4.2 * Math.sign(fisica.velocidade);
+
+      fisica.velocidade += (forcaAcel - arrasto - atrito) * delta;
+      if (Math.abs(fisica.velocidade) < 0.2 && !teclas.w && !teclas.s) fisica.velocidade = 0;
+
+      // Limites de velocidade
+      fisica.velocidade = Math.max(-fisica.velocidadeMax * 0.35, Math.min(fisica.velocidadeMax, fisica.velocidade));
+
+      // 2. Esterçamento das Rodas Dianteiras & Volante
+      let estercoAlvo = 0;
+      if (teclas.a) estercoAlvo += fisica.estercoMax;
+      if (teclas.d) estercoAlvo -= fisica.estercoMax;
+
+      fisica.estercoAngular += (estercoAlvo - fisica.estercoAngular) * Math.min(1.0, 12 * delta);
+
+      // 3. Rotação do Chassi (Curva com Derrapagem)
+      if (Math.abs(fisica.velocidade) > 0.5) {
+        const fatorVel = Math.min(1.0, Math.abs(fisica.velocidade) / 12);
+        const taxaGiro = fisica.estercoAngular * 1.8 * fatorVel * Math.sign(fisica.velocidade);
+        fisica.heading += taxaGiro * delta;
+
+        // Derrapagem / Drift
+        fisica.derrapando = teclas.espaco || (Math.abs(fisica.estercoAngular) > 0.4 && Math.abs(fisica.velocidade) > 28);
+        if (fisica.derrapando) {
+          fisica.heading += (fisica.estercoAngular * 1.5) * delta;
+          fisica.velocidade *= (1 - 0.4 * delta);
+        }
+      } else {
+        fisica.derrapando = false;
+      }
+
+      // 4. Nova Posição Tentativa
+      const dx = Math.sin(fisica.heading) * fisica.velocidade * delta;
+      const dz = Math.cos(fisica.heading) * fisica.velocidade * delta;
+      const novoX = fisica.x + dx;
+      const novoZ = fisica.z + dz;
+
+      // 5. Detecção de Colisão com Edifícios
+      let colidiu = false;
+      for (const box of caixasColisaoPredios) {
+        if (novoX > box.minX && novoX < box.maxX && novoZ > box.minZ && novoZ < box.maxZ) {
+          colidiu = true;
+          break;
+        }
+      }
+
+      if (!colidiu) {
+        fisica.x = novoX;
+        fisica.z = novoZ;
+      } else {
+        // Bateu no prédio: ricochete e parada de impacto
+        fisica.velocidade = -fisica.velocidade * 0.3;
+      }
+
+      // 6. Atualização Visual do Veículo e Suspensão
+      veiculoAtual.position.set(fisica.x, 0, fisica.z);
+      veiculoAtual.rotation.y = fisica.heading;
+
+      // Dinâmica de Suspensão (Pitch nas frenagens e Roll nas curvas)
+      const alvoPitch = (forcaAcel / fisica.frenagemForca) * 0.04;
+      const alvoRoll = -(fisica.estercoAngular * (fisica.velocidade / fisica.velocidadeMax)) * 0.08;
+      fisica.pitchSuspensao += (alvoPitch - fisica.pitchSuspensao) * 8 * delta;
+      fisica.rollSuspensao += (alvoRoll - fisica.rollSuspensao) * 8 * delta;
+
+      veiculoAtual.rotation.x = fisica.pitchSuspensao;
+      veiculoAtual.rotation.z = fisica.rollSuspensao;
+
+      // Girar rodas e esterçar dianteiras
+      const rotAngularRodas = (fisica.velocidade / 0.38) * delta;
+      rodasMesh.forEach(r => {
+        r.mesh.rotation.x -= rotAngularRodas;
+        if (r.isDianteira) {
+          r.mesh.rotation.y = fisica.estercoAngular;
+        }
+      });
+
+      // Girar Volante do Cockpit
+      if (volanteCockpit) {
+        volanteCockpit.rotation.z = -fisica.estercoAngular * 2.2;
+      }
+
+      // 7. Simulação de Marchas e RPM
+      const kmh = Math.abs(Math.round(fisica.velocidade * 3.6));
+      if (fisica.velocidade < -1) {
+        fisica.marcha = 'R';
+        fisica.rpm = Math.min(6000, 800 + Math.abs(kmh) * 110);
+      } else if (kmh < 2) {
+        fisica.marcha = 'D1';
+        fisica.rpm = teclas.w ? 2400 : 850;
+      } else {
+        if (kmh < 35) { fisica.marcha = 'D1'; fisica.rpm = 1200 + (kmh / 35) * 5500; }
+        else if (kmh < 75) { fisica.marcha = 'D2'; fisica.rpm = 2200 + ((kmh - 35) / 40) * 4800; }
+        else if (kmh < 130) { fisica.marcha = 'D3'; fisica.rpm = 2800 + ((kmh - 75) / 55) * 4400; }
+        else if (kmh < 195) { fisica.marcha = 'D4'; fisica.rpm = 3200 + ((kmh - 130) / 65) * 4000; }
+        else { fisica.marcha = 'D5'; fisica.rpm = 3500 + ((kmh - 195) / 100) * 3800; }
+      }
+
+      // Atualizar Painel HUD
+      document.getElementById('lbl-velocidade').innerText = (kmh < 10 ? '00' : (kmh < 100 ? '0' : '')) + kmh;
+      document.getElementById('lbl-marcha').innerText = fisica.marcha;
+      document.getElementById('lbl-rpm').innerText = (fisica.rpm / 1000).toFixed(1);
+      document.getElementById('barra-rpm').style.width = Math.min(100, (fisica.rpm / 7500) * 100) + '%';
+
+      // Atualizar Som Nativo
+      atualizarSons(fisica.rpm, fisica.derrapando);
+
+      // Identificar Rua Atual Mais Próxima
+      atualizarNomeRuaAtual();
+    }
+
+    function atualizarNomeRuaAtual() {
+      let ruaMaisProxima = "AVENIDA PAULISTA (SENTIDO CONSOLAÇÃO)";
+      let menorDist = 9999;
+      viasReaisSP.forEach(v => {
+        const d = Math.hypot((v.x1 + v.x2) / 2 - fisica.x, (v.z1 + v.z2) / 2 - fisica.z);
+        if (d < menorDist) {
+          menorDist = d;
+          ruaMaisProxima = v.nome.toUpperCase();
+        }
+      });
+      document.getElementById('txt-rua-atual').innerText = ruaMaisProxima;
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // 6. CÂMERAS DINÂMICAS: EXTERNA, COCKPIT (1ª PESSOA) & CAPÔ
+    // ═══════════════════════════════════════════════════════════════════
+    let modoCamera = 1; // 1 = Externa Chase, 2 = Cockpit 1ª Pessoa, 3 = Capô, 4 = Garagem Showroom
+    const posCameraSuave = new THREE.Vector3(-180, 5, -15);
+    const alvoCameraSuave = new THREE.Vector3(-180, 1.2, 0);
+
+    function alternarCamera() {
+      modoCamera = modoCamera === 3 ? 1 : modoCamera + 1;
+      const nomes = { 1: 'Externa', 2: 'Cockpit 1ª Pessoa', 3: 'Capô' };
+      document.getElementById('txt-camera-modo').innerText = nomes[modoCamera];
+    }
+    document.getElementById('btnTrocarCamera').addEventListener('click', alternarCamera);
+
+    function atualizarCamera(delta) {
+      if (modoCamera === 1) {
+        // ── Câmera 1: Externa Chase Suave com Inércia ──
+        const distancia = 7.5;
+        const altura = 2.8;
+        const camX = fisica.x - Math.sin(fisica.heading) * distancia;
+        const camZ = fisica.z - Math.cos(fisica.heading) * distancia;
+        const camY = 0.5 + altura;
+
+        posCameraSuave.lerp(new THREE.Vector3(camX, camY, camZ), Math.min(1.0, 7 * delta));
+        alvoCameraSuave.lerp(new THREE.Vector3(fisica.x, 1.4, fisica.z), Math.min(1.0, 9 * delta));
+
+        camera.position.copy(posCameraSuave);
+        camera.lookAt(alvoCameraSuave);
+      } else if (modoCamera === 2) {
+        // ── Câmera 2: Cockpit em 1ª Pessoa (Visão do Piloto com Volante e Painel) ──
+        const pilotoX = fisica.x - Math.sin(fisica.heading) * 0.35 - Math.cos(fisica.heading) * 0.28;
+        const pilotoZ = fisica.z - Math.cos(fisica.heading) * 0.35 + Math.sin(fisica.heading) * 0.28;
+        const pilotoY = 1.15;
+
+        camera.position.set(pilotoX, pilotoY, pilotoZ);
+
+        const focoX = pilotoX + Math.sin(fisica.heading) * 20;
+        const focoZ = pilotoZ + Math.cos(fisica.heading) * 20;
+        camera.lookAt(focoX, 1.0, focoZ);
+      } else if (modoCamera === 3) {
+        // ── Câmera 3: Capô Dianteiro Rente ao Asfalto ──
+        const capoX = fisica.x + Math.sin(fisica.heading) * 1.8;
+        const capoZ = fisica.z + Math.cos(fisica.heading) * 1.8;
+        camera.position.set(capoX, 0.75, capoZ);
+
+        const focoX = capoX + Math.sin(fisica.heading) * 30;
+        const focoZ = capoZ + Math.cos(fisica.heading) * 30;
+        camera.lookAt(focoX, 0.6, focoZ);
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // 7. CICLO DIA E NOITE & FARÓIS DINÂMICOS
+    // ═══════════════════════════════════════════════════════════════════
+    let isNoite = false;
+    let faroisAcesos = true;
+
+    function alternarCicloDiaNoite() {
+      isNoite = !isNoite;
+      if (isNoite) {
+        scene.background.set(0x020814);
+        scene.fog.color.set(0x020814);
+        luzAmbiente.intensity = 0.12;
+        luzSol.intensity = 0.2;
+        document.getElementById('lbl-hora-sim').innerText = '22:00 (NOITE)';
+        faroisSpot.forEach(s => s.intensity = 4.5);
+      } else {
+        scene.background.set(0x87ceeb);
+        scene.fog.color.set(0x87ceeb);
+        luzAmbiente.intensity = 0.45;
+        luzSol.intensity = 1.3;
+        document.getElementById('lbl-hora-sim').innerText = '14:00 (DIA)';
+        faroisSpot.forEach(s => s.intensity = faroisAcesos ? 2.5 : 0.0);
+      }
+    }
+    document.getElementById('btnCicloDiaNoite').addEventListener('click', alternarCicloDiaNoite);
+
+    function alternarFarois() {
+      faroisAcesos = !faroisAcesos;
+      faroisSpot.forEach(s => s.intensity = faroisAcesos ? (isNoite ? 4.5 : 2.5) : 0);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // 8. MINIMAPA GPS EM TEMPO REAL
+    // ═══════════════════════════════════════════════════════════════════
+    const canvasMinimapa = document.getElementById('canvas-minimapa');
+    const ctxMinimapa = canvasMinimapa.getContext('2d');
+
+    function desenharMinimapa() {
+      ctxMinimapa.clearRect(0, 0, 170, 170);
+      ctxMinimapa.save();
+      ctxMinimapa.translate(85, 85);
+      ctxMinimapa.rotate(-fisica.heading);
+
+      const escala = 0.12;
+
+      // Desenhar vias no minimapa
+      ctxMinimapa.lineWidth = 4;
+      viasReaisSP.forEach(v => {
+        ctxMinimapa.strokeStyle = (v.nome === "Avenida Paulista") ? '#00f2fe' : '#475569';
+        ctxMinimapa.beginPath();
+        const p1x = (v.x1 - fisica.x) * escala;
+        const p1z = (v.z1 - fisica.z) * escala;
+        const p2x = (v.x2 - fisica.x) * escala;
+        const p2z = (v.z2 - fisica.z) * escala;
+        ctxMinimapa.moveTo(p1x, p1z);
+        ctxMinimapa.lineTo(p2x, p2z);
+        ctxMinimapa.stroke();
+      });
+
+      // Desenhar prédios no minimapa
+      ctxMinimapa.fillStyle = 'rgba(56, 189, 248, 0.4)';
+      caixasColisaoPredios.forEach(b => {
+        const bx = ((b.minX + b.maxX) / 2 - fisica.x) * escala;
+        const bz = ((b.minZ + b.maxZ) / 2 - fisica.z) * escala;
+        const bw = (b.maxX - b.minX) * escala;
+        const bd = (b.maxZ - b.minZ) * escala;
+        ctxMinimapa.fillRect(bx - bw / 2, bz - bd / 2, bw, bd);
+      });
+
+      ctxMinimapa.restore();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // 9. GARAGEM & SELEÇÃO DE VEÍCULOS
+    // ═══════════════════════════════════════════════════════════════════
+    const telaGaragem = document.getElementById('tela-garagem');
+    const cardsVeiculos = document.querySelectorAll('.card-veiculo');
+    let modeloEscolhido = 'verde-paulista';
+
+    cardsVeiculos.forEach(card => {
+      card.addEventListener('click', () => {
+        cardsVeiculos.forEach(c => c.classList.remove('ativo'));
+        card.classList.add('ativo');
+        modeloEscolhido = card.getAttribute('data-tipo');
+      });
+    });
+
+    document.getElementById('btnEntrarNaCidade').addEventListener('click', () => {
+      iniciarAudio();
+      telaGaragem.classList.add('fechada');
+
+      // Substituir modelo se mudou
+      scene.remove(veiculoAtual);
+      veiculoAtual = construirCarroceriaCompleta(modeloEscolhido);
+      veiculoAtual.position.set(fisica.x, 0, fisica.z);
+      scene.add(veiculoAtual);
+    });
+
+    document.getElementById('btnAbrirGaragem').addEventListener('click', () => {
+      telaGaragem.classList.remove('fechada');
+    });
+
+    document.getElementById('btnSairGaragemVoltar').addEventListener('click', voltarAoPortal);
+    document.getElementById('btnSairSimulador').addEventListener('click', voltarAoPortal);
+
+    function voltarAoPortal() {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ tipo: 'POLARIS_JOGOS_VOLTAR' }, '*');
+      } else {
+        window.location.href = '../index.html';
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // 10. LOOP PRINCIPAL DE RENDERIZAÇÃO 60 FPS
+    // ═══════════════════════════════════════════════════════════════════
+    let ultimoTempo = performance.now();
+
+    function loop(agora) {
+      requestAnimationFrame(loop);
+      const delta = (agora - ultimoTempo) / 1000;
+      ultimoTempo = agora;
+
+      atualizarFisica(delta);
+      atualizarCamera(delta);
+      desenharMinimapa();
+
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(loop);
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
