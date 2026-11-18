@@ -9,13 +9,22 @@ caixa de triagem em `caixa-triagem.json`; entrada de WhatsApp em
 Um agente só pode ficar **Ativo** quando tem executor (lista
 `AGENTES_COM_EXECUTOR` no `polaris.php`). Quem não tem fica **Planejado**.
 
-| Agente | Etapa | Estado |
+Os 11 agentes do catálogo têm executor (conferido no código e rodados um a um em 18/11/2026). Todos **nascem
+pausados**: só rodam depois de ativados no painel e, os proativos, com o cron abaixo.
+
+| Agente | Tipo | O que precisa para trabalhar (resposta do próprio agente sem configuração) |
 |---|---|---|
-| Agente de e-mail (15 min) | 2 | tem executor |
-| Agente de WhatsApp (5 min) | 2 | tem executor |
-| Vigia de serviços (5 min) | 3 | tem executor |
-| Piloto do dia (diário 08:00) | 3 | tem executor |
-| Demais | 4 a 6 | planejados |
+| Agente de e-mail (15 min) | proativo | `POLARIS_AGENTES_DONO` + Gmail conectado |
+| Agente de WhatsApp (5 min) | proativo | webhook da Meta (`WHATSAPP_APP_SECRET`); sem mensagens: "Nenhuma mensagem nova" |
+| Briefing de agenda (15 min) | proativo | `POLARIS_AGENDA_ICS_URL` (endereço iCal secreto do Google Agenda) |
+| Piloto do dia (08:00) | proativo | roda já; produção e prazos aparecem "sem fonte" |
+| Vigia de serviços (5 min) | proativo | `POLARIS_VIGIA_SERVICOS` (sem isso: "sem integração") |
+| Pós-reunião (4 h) | proativo | roda já, sobre as tarefas e registros guardados |
+| Rascunho no meu estilo | sob demanda | `POLARIS_AGENTES_DONO` + Gmail + chave da Anthropic |
+| Arquivador de comprovantes | sob demanda | `POLARIS_AGENTES_DONO` + Gmail |
+| Fechamento mensal | sob demanda | roda já, sobre os lançamentos do mês |
+| Radar de concorrentes | sob demanda | `POLARIS_RADAR_CONCORRENTES` (nome => endereço) |
+| Analisador de ganchos e funil | sob demanda | a tabela de funil colada no painel |
 
 ## Config (config.php, fora do repositório)
 
