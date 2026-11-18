@@ -61,8 +61,14 @@ echo ""
 echo "=== A marca continua onde ela é marca ==="
 # Se alguém "arrumar" isto trocando o accent pelo accentTexto no fundo, o
 # botão fica escuro e a identidade do tema some da tela.
-check "o acento ainda pinta fundo e traço" "4" \
+# 18/11/2026: eram 4 quando este teste nasceu; hoje são 7, todos legítimos — o botão principal, o selo "PEDIDO DE
+# PLANO" e o contador de não lidas (os três com texto em T.onAccent, par medido acima), o ponto de "não lida" e três
+# barras de progresso (sem texto). Se o número CAIR, alguém trocou a marca por outra cor; se SUBIR, confira o uso novo.
+check "o acento ainda pinta fundo e traço" "7" \
   "$(grep -cE '(background|backgroundColor|borderColor|stroke|fill): T\.accent\b' "$FONTE")"
+# O que protege a leitura: texto sobre o acento só em T.onAccent, a cor medida para ele.
+check "texto sobre o acento usa só o onAccent" "0" \
+  "$(grep -E 'background: T\.accent\b' "$FONTE" | grep -E 'color: ' | grep -cvE 'color: T\.onAccent\b')"
 check "e nenhum texto usa o acento cru"    "0" \
   "$(grep -cE 'color: T\.accent\b' "$FONTE")"
 # O muted é token de TEXTO. No dia em que alguém pintar fundo com ele, a

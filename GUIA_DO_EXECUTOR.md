@@ -52,12 +52,12 @@ Backend (precisa de MariaDB descartável na 3307 com `schema.sql`, como a rede s
 
 ```sh
 npm run build                         # gera build/index.html, que o teste do painel compara
-bash tests/run_all.sh                 # esperado: 122 suítes, 120 passam
+bash tests/run_all.sh                 # esperado: 122 suítes, 122 passam
 bash tests/comercio_autonomo_test.sh  # esperado: 58 ok + 35 ok, PASS
 ```
 
-As 2 falhas aceitas são "Versão e data de build" e "Contraste dos temas" (decisões do dono). Qualquer outra falha:
-pare.
+Qualquer falha: pare. ("Versão e data de build" e "Contraste dos temas" foram decididas em 18/11/2026: o front
+oficial é o `index.html` do commit 3538137 e a paleta medida fica como está; ver `REVENUE_ECOSYSTEM_1_3.md`.)
 
 Live-location (PostgreSQL descartável nas portas 5433 e 5436, autenticação trust):
 
@@ -114,8 +114,6 @@ Siga `growth-network/implantacao/LEIA.md` no Polaris-live-location. Em resumo:
 ## 6. Decisões que são do dono (não execute sem a ordem dele)
 
 - Ligar qualquer trava de dinheiro real.
-- Qual `index.html` é o oficial (hash da versão de build).
-- Contraste dos temas.
 - Frases da tela do Bank (cartão VISA, patrimônio auditado, saque Pix).
 - IPTV.
 - Licença das fotos de perfil.

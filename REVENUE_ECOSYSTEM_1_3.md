@@ -21,8 +21,7 @@ Como aplicar: `GUIA_DO_EXECUTOR.md`, nesta mesma pasta.
 - **Classificação 1.3:** A 0 · B 11 · C 17 · D 2 · E 2 (32 itens). Única mudança de letra: **Autonomous Commerce
   E → C**. O resto melhorou dentro da mesma letra, porque a régua da 1.0 pede pagamento real comprovado para subir,
   e pagamento real comprovado **continua zero**.
-- **Suíte do backend na branch:** 122 suítes, 120 passam. As 2 que falham são decisões do dono (hash do front oficial
-  e contraste dos temas). Na 1.2: 120 suítes, 109 passavam.
+- **Suíte do backend na branch:** 122 suítes, **122 passam**. Na 1.2: 120 suítes, 109 passavam.
 
 ## 2. Riscos da 1.2: situação agora
 
@@ -36,7 +35,7 @@ Como aplicar: `GUIA_DO_EXECUTOR.md`, nesta mesma pasta.
 | IPTV com lista pública | Igual. Decisão do dono | — |
 | Fotos de pessoas reais sem licença | Igual | — |
 | Termos sem revisão jurídica registrada | Igual no Polaris. Revenue Engine ganhou rascunhos para o advogado | 00f3f2c |
-| Front oficial diferente do hash | Igual. Decisão do dono | — |
+| Front oficial diferente do hash | **Decidido (18/11):** o oficial é o `index.html` atual (commit 3538137), idêntico ao `index-integrado.html` compilado; README com o hash novo `3aa89618…`. O hash antigo era de 12/11, de antes de três commits intencionais | branch |
 | Comentário do Blog sem moderação prévia | Igual | — |
 | `POLARIS_PERMITIR_SIMULACAO` | Igual: manter desligada | — |
 
@@ -122,6 +121,11 @@ Para rodarem sozinhos: ativar no painel e criar o cron de 1 minuto (`LEIA-AGENTE
   logotipo, nos formatos 16:9, 9:16 e 1:1.
 - **Clipe gerado por IA (Veo) e voz sintética:** prontos, mas desligados. Faltam a chave e o orçamento aprovado.
 - **Trilha:** use trilha licenciada para redes (o Studio bloqueia trilha sem direito).
+
+**Contraste dos temas (decidido em 18/11):** a medição real passa, 56 de 56 pares na AA. O teste esperava 4 usos do acento
+como fundo e há 7, todos legítimos (botão principal, selo de pedido de plano, contador de não lidas, ponto de não lida e três
+barras). A paleta não mudou; o teste passou a esperar 7 e ganhou a verificação que importa: texto sobre o acento só em
+`T.onAccent` (provada: trocar a cor de um selo faz o teste falhar).
 
 ## 6. Achados novos
 
