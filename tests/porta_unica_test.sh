@@ -48,6 +48,10 @@ echo "=== Cada ponto de entrada inclui as portas em vez de copiá-las ==="
 for f in polaris.php conectores.php cadastro.php checkout_self_service.php \
          api/core/identidade.php api/core/antifraude.php; do
   N="$(grep -c "require_once.*estado\.php" "$f" || true)"
+  # Forma com candidatos (raiz e pasta 3.0): a lista de caminhos termina em
+  # estado.php e o require_once usa a variável. Continua sendo inclusão do
+  # arquivo compartilhado, não cópia — então conta como uma inclusão.
+  if [ "$N" = "0" ] && grep -q "estado\.php'\] as \$candEstado" "$f" && grep -q 'require_once \$candEstado' "$f"; then N=1; fi
   check "$f inclui estado.php" "1" "$N"
 done
 

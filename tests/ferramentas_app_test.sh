@@ -91,8 +91,11 @@ pg() { rm -f "$SEGREDOS/rate-limit.json"; polaris_post "$1" "$2"; }
 echo "--- quais conectores estão ligados (nunca as credenciais)"
 check "sem conector nenhum: lista vazia" "0" "$(pg TOKEN_ADMIN '{"acao":"ver_meus_conectores"}' | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo count($d["conectores"] ?? [1]);')"
 pg TOKEN_ADMIN '{"acao":"salvar_conector_pessoal","plataforma":"telegram","campos":{"bot_token":"SEGREDO-DO-BOT-123","chat_id":"999"}}' > /dev/null
-pg TOKEN_ADMIN '{"acao":"salvar_conector_pessoal","plataforma":"steam","campos":{"api_key":"CHAVE-STEAM-XYZ","steam_id":"7656"}}' > /dev/null
+# steam_id no formato real (SteamID64, 17 dígitos): o servidor recusa ID curto
+STEAM_RUIM="$(pg TOKEN_ADMIN '{"acao":"salvar_conector_pessoal","plataforma":"steam","campos":{"api_key":"CHAVE-STEAM-XYZ","steam_id":"7656"}}')"
+pg TOKEN_ADMIN '{"acao":"salvar_conector_pessoal","plataforma":"steam","campos":{"api_key":"CHAVE-STEAM-XYZ","steam_id":"76561198000000001"}}' > /dev/null
 R="$(pg TOKEN_ADMIN '{"acao":"ver_meus_conectores"}')"
+check "steam_id curto demais é recusado"        "false" "$(echo "$STEAM_RUIM" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo var_export($d["ok"] ?? null, true);')"
 check "telegram e steam aparecem como ligados"  "telegram,steam" "$(echo "$R" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo implode(",", array_keys($d["conectores"]));')"
 check "e nenhuma credencial vai junto"          "0" "$(echo "$R" | grep -c 'SEGREDO-DO-BOT-123\|CHAVE-STEAM-XYZ')"
 check "cada pessoa vê só os seus"               "0" "$(pg TOKEN_MASTER '{"acao":"ver_meus_conectores"}' | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo count($d["conectores"] ?? [1]);')"

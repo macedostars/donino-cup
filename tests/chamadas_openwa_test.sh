@@ -111,7 +111,11 @@ for c in POLARIS_CHAMADAS_URL OPENWA_API_URL OPENWA_API_KEY STARS_POLARIS_API_UR
 done
 # O Diagnóstico cobra essas constantes; se ele cobra e o config não
 # documenta, a pessoa vê "faltando" sem ter onde descobrir o que é.
-check "e o Diagnóstico cobra a de chamadas" "1" "$(grep -c "POLARIS_CHAMADAS_URL" "$RAIZ/polaris.php" | head -1)"
+# O polaris.php lê a constante (liberação da tela e, desde 18/11, o link do
+# toque por WhatsApp). O que importa é que ele a leia pelo defined(), para o
+# config de referência ser cobrado; o número de usos pode crescer.
+check "e o polaris.php lê a de chamadas pelo defined()" "sim" \
+  "$(grep -q "defined('POLARIS_CHAMADAS_URL')" "$RAIZ/polaris.php" && echo sim || echo nao)"
 
 echo ""
 echo "=== 6. O fonte JSX tem o que o compilado tem ==="

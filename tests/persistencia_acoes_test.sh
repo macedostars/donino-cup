@@ -103,9 +103,15 @@ grava_e_le "salvar_sobre_mim" \
 grava_e_le "adicionar_contato" \
   "{\"acao\":\"adicionar_contato\",\"nome\":\"selo-contato-$SUF\",\"telefone\":\"11999\"}" \
   "selo-contato-$SUF" ver_meus_contatos
+# Plataforma só da lista permitida (polaris_conectores_pessoais_schema), e a
+# leitura devolve só QUAIS estão ligadas, nunca o valor. Então a prova é o
+# antes/depois: telegram não está ligado, grava, passa a estar.
+ANTES_CON="$(polaris_post TOKEN_MASTER '{"acao":"ver_meus_conectores"}')"
+check "salvar_conector_pessoal: telegram ainda não está ligado" "NAO" \
+  "$(printf '%s' "$ANTES_CON" | grep -q '"telegram":true' && echo sim || echo NAO)"
 grava_e_le "salvar_conector_pessoal" \
-  "{\"acao\":\"salvar_conector_pessoal\",\"plataforma\":\"selo-conector-$SUF\",\"campos\":{\"k\":\"v\"}}" \
-  "selo-conector-$SUF" ver_meus_conectores
+  "{\"acao\":\"salvar_conector_pessoal\",\"plataforma\":\"telegram\",\"campos\":{\"bot_token\":\"selo-conector-$SUF\",\"chat_id\":\"12345\"}}" \
+  '"telegram":true' ver_meus_conectores
 
 echo ""
 echo "=== Checklist do monitoramento ==="

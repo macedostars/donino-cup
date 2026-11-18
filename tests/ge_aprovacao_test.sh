@@ -142,7 +142,10 @@ echo "=== Aprovar executa o que foi aprovado — com os parâmetros guardados ==
 AP="$(pg TOKEN_MASTER "{\"acao\":\"ge_aprovacao_decidir\",\"id\":$ID1,\"decisao\":\"aprovar\",\"motivo\":\"cliente confirmou\",\"params\":{\"payment_id\":\"OUTRO\",\"valor\":99999}}")"
 check "aprovação ok"                         "approved" "$(echo "$AP" | campo status)"
 check "e a ação foi executada"               "True" "$(echo "$AP" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo var_export($d["executado"] ?? null, true) === "true" ? "True" : "False";')"
-check "no banco: approved, por quem, por quê" "approved|chefe|cliente confirmou" "$(sql "SELECT CONCAT(status,'|',decided_by,'|',decision_reason) FROM approval_requests WHERE id=$ID1")"
+# Depois de executada, a aprovação vira 'consumed' (Gateway.php): a mesma
+# aprovação não pode disparar a ação de novo. Quem decidiu e por quê ficam.
+check "no banco: consumed, por quem, por quê" "consumed|chefe|cliente confirmou" "$(sql "SELECT CONCAT(status,'|',decided_by,'|',decision_reason) FROM approval_requests WHERE id=$ID1")"
+check "e o momento do consumo foi gravado" "1" "$(sql "SELECT COUNT(*) FROM approval_requests WHERE id=$ID1 AND consumed_at IS NOT NULL")"
 check "executou UMA vez" "1" "$(sql "SELECT COUNT(*) FROM audit_logs_ge WHERE action='estornar_pagamento' AND final_result='success'")"
 check "com os parâmetros do pedido (PAG-111), não os do navegador" "1" \
   "$(sql "SELECT COUNT(*) FROM audit_logs_ge WHERE action='estornar_pagamento' AND final_result='success' AND input_summary LIKE '%PAG-111%'")"

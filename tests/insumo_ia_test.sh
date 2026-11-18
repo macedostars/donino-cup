@@ -89,10 +89,12 @@ check "os dois caminhos chamam a mesma função" "2" \
   "$(grep -c "? polaris_chamar_gpt(\$systemPrompt, \$messages)" "$RAIZ/polaris.php")"
 
 echo ""
-echo "=== Os TRÊS sítios que chamam a Anthropic conferem o HTTP ==="
+echo "=== Os QUATRO sítios que chamam a Anthropic conferem o HTTP ==="
 # Dois deles liam ['content'][0]['text'] ?? '' sem olhar o código, e com a
 # conta seca seguiam com string vazia.
-check "três chamadas à Anthropic" "3" "$(grep -c 'api.anthropic.com/v1/messages' "$RAIZ/polaris.php")"
+# Era 3. Subiu para 4 com os agentes (rascunho no meu estilo e pós-reunião,
+# polaris_agente_llm), que chamam a Anthropic por conta própria.
+check "quatro chamadas à Anthropic" "4" "$(grep -c 'api.anthropic.com/v1/messages' "$RAIZ/polaris.php")"
 # Os três sítios da Anthropic, pelos nomes exatos das variáveis deles. A
 # primeira versão contou TODO curl_getinfo do arquivo e achou 9 — havia
 # seis chamadas de outros assuntos (ElevenLabs, MercadoPago, diagnóstico)
@@ -100,6 +102,14 @@ check "três chamadas à Anthropic" "3" "$(grep -c 'api.anthropic.com/v1/message
 check "o do documento confere"  "1" "$(grep -c 'httpDoc = curl_getinfo($chDoc, CURLINFO_HTTP_CODE)' "$RAIZ/polaris.php")"
 check "o da extração confere"   "1" "$(grep -c 'httpExtr = curl_getinfo($chExtr, CURLINFO_HTTP_CODE)' "$RAIZ/polaris.php")"
 check "o do chat já conferia"   "1" "$(grep -c '^\$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);' "$RAIZ/polaris.php")"
+# Recorte do sítio dos agentes: das 30 linhas depois do endpoint próprio
+# (POLARIS_AGENTES_LLM_BASE), tem que sair o código HTTP e o classificador.
+BLOCO_AG="$(grep -n "\$url = \$base . '/v1/messages';" "$RAIZ/polaris.php" | head -1 | cut -d: -f1)"
+RECORTE_AG="$(sed -n "${BLOCO_AG:-1},$(( ${BLOCO_AG:-1} + 30 ))p" "$RAIZ/polaris.php")"
+check "o dos agentes confere e classifica" "sim" \
+  "$(printf '%s' "$RECORTE_AG" | grep -q 'curl_getinfo($ch, CURLINFO_HTTP_CODE)' && printf '%s' "$RECORTE_AG" | grep -q 'polaris_classificar_falha_ia($http' && echo sim || echo nao)"
+check "e avisa o dono quando é falta de insumo" "1" \
+  "$(grep -c "polaris_log_error('Erro API Anthropic no rascunho de estilo" "$RAIZ/polaris.php")"
 # SEIS desde 16/09: os três sítios da Anthropic, um dentro de cada
 # cérebro reserva, e o sexto na ação que pede token do Agora à Polaris
 # API — porque a API no Railway também pode ficar sem crédito ou com a
@@ -107,7 +117,11 @@ check "o do chat já conferia"   "1" "$(grep -c '^\$httpCode = curl_getinfo($ch,
 #
 # Era 5. Subiu com motivo escrito, que é a regra da casa pra linha de
 # base: número que sobe sem explicação é número que ninguém revisou.
-check "seis usos do classificador" "6" \
+#
+# OITO desde 18/11: + o dos agentes (a 4ª chamada à Anthropic, acima) e +
+# a moderação das contas infantis (OpenAI moderations), que também pode
+# ficar sem crédito e precisa avisar o dono pelo mesmo caminho.
+check "oito usos do classificador" "8" \
   "$(grep -c 'polaris_classificar_falha_ia(' "$RAIZ/polaris.php" | awk '{print $1-1}')"
 
 echo ""

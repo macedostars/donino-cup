@@ -56,9 +56,12 @@ echo "=== E nenhum acesso com um nível a mais ==="
 check "nenhum '.sockets.sockets'"            "0" \
   "$(printf '%s' "$LIMPO" | grep -c 'this.server.sockets.sockets')"
 # Os três lugares que tinham o erro: reentrada por link de toque, o
-# 'chamar' e o 'aceitar'. Os três têm que estar na forma certa.
-check "os três acessos usam um nível só"     "3" \
-  "$(printf '%s' "$LIMPO" | grep -c 'this.server.sockets.get(')"
+# 'chamar' e o 'aceitar'. Os três têm que estar na forma certa — e todo
+# acesso novo ao mapa de conexões também (em 18/11 já são cinco).
+CERTOS="$(printf '%s' "$LIMPO" | grep -o 'this\.server\.sockets\.get(' | wc -l | tr -d ' ')"
+TODOS="$(printf '%s' "$LIMPO" | grep -oE 'this\.server\.sockets\.[A-Za-z_]+' | wc -l | tr -d ' ')"
+check "pelo menos os três acessos originais"  "sim" "$([ "$CERTOS" -ge 3 ] && echo sim || echo nao)"
+check "todo acesso usa um nível só (.get)"    "$TODOS" "$CERTOS"
 
 echo ""
 echo "=== A prova ponta a ponta continua no repositório ==="

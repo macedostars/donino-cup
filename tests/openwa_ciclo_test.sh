@@ -201,9 +201,17 @@ check "toque por WhatsApp enviado" "true" "$(echo "$R" | jcampo toque_whatsapp)"
 check "uma mensagem chegou no OpenWA" "$((ANTES + 1))" "$(recebidas)"
 L="$(ultima)"
 check "pro telefone salvo do Gestor" "5551987654321@c.us" "$(echo "$L" | jcampo corpo.chatId)"
-check "com o texto exato, emoji incluso" "📞 Chefe está te chamando agora no Stars Polaris! Abra o app pra atender." \
-  "$(echo "$L" | jcampo corpo.text)"
+# Desde 18/11 o toque leva um link para atender direto (sala + token
+# assinado da chamada), no lugar de "Abra o app pra atender".
+TXT="$(echo "$L" | jcampo corpo.text)"
+check "com o texto exato na 1ª linha, emoji incluso" "📞 Chefe está te chamando agora no Stars Polaris!" \
+  "$(printf '%s' "$TXT" | head -1)"
 SALA="$(echo "$R" | jcampo sala)"
+TOKEN_CH="$(echo "$R" | jcampo tokenChamada)"
+check "2ª linha: link para atender com a sala desta chamada" "sim" \
+  "$(printf '%s' "$TXT" | sed -n 2p | grep -qF "sala=${SALA}&t=" && echo sim || echo nao)"
+check "e o token do link é o token assinado desta chamada" "sim" \
+  "$(php -r '$l=$argv[1]; parse_str(parse_url(trim(substr($l, strpos($l, "http"))), PHP_URL_QUERY), $q); echo ($q["t"] ?? "") === $argv[2] ? "sim" : "nao";' "$(printf '%s' "$TXT" | sed -n 2p)" "$TOKEN_CH")"
 check "sala nomeada origem_destino" "polaris_chefe_gestor_" "${SALA:0:21}"
 TOK="$(echo "$R" | jcampo tokenChamada)"
 PAYLOAD="$(printf '%s' "${TOK%%.*}" | base64 -d 2>/dev/null)"
