@@ -8,7 +8,8 @@ const BASE = process.env.GROWTH_BASE || 'http://127.0.0.1:8966'; const SEC = pro
 const FOTOS = process.env.GROWTH_FOTOS || '/tmp/comercio-ui'; fs.mkdirSync(FOTOS, { recursive: true });
 const DB = ['--no-defaults', '-h', process.env.GROWTH_DB_HOST || '127.0.0.1', '-P', process.env.GROWTH_DB_PORT || '3307', '-u', process.env.GROWTH_DB_USER || 'polaris_teste',
   `-p${process.env.GROWTH_DB_PASS || 'senha-de-teste'}`, process.env.GROWTH_DB_NAME || 'polaris_teste', '-N', '-e'];
-const sql = (q) => execFileSync('mariadb', [...DB, q]).toString().trim();
+const CLIENTE = (() => { for (const c of ['mariadb', 'mysql']) { try { execFileSync('sh', ['-c', `command -v ${c}`]); return c; } catch (e) {} } return 'mysql'; })();
+const sql = (q) => execFileSync(CLIENTE, [...DB, q]).toString().trim();
 const PROD = 'loja-camiseta-ui';
 let ok = 0, falhas = 0; const errosConsole = [];
 const confere = (nome, cond, det) => { if (cond) { ok++; console.log('  ok   ' + nome); } else { falhas++; console.log('  FALHA ' + nome + (det ? ' — ' + String(det).slice(0, 200) : '')); } };

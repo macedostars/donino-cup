@@ -99,8 +99,11 @@ jobs:
           for f in growth/migracoes/001_community_core.sql growth/migracoes/002_diretor.sql growth/migracoes/003_inteligencia.sql growth/migracoes/004_distribuicao.sql growth/migracoes/005_comercio.sql growth/migracoes/006_criadores.sql growth/migracoes/007_receita.sql; do
             mysql -h 127.0.0.1 -P 3307 -u polaris_teste -psenha-de-teste polaris_teste < "$f"
           done
+          # O 04_policies.sql cria os gatilhos que tornam a auditoria do executor imutável. No MySQL 8 com log binário,
+          # criar gatilho pede privilégio de administrador; por isso o SQL do executor entra com o root deste banco
+          # descartável (como em produção, onde a estrutura é criada pelo administrador do banco, não pelo usuário do app).
           for f in governed-executor/sql/01_kernel_identity.sql governed-executor/sql/02_policy_approval.sql governed-executor/sql/03_audit_sessions.sql governed-executor/sql/04_policies.sql governed-executor/sql/05_seed_connectors.sql governed-executor/sql/06_seed_connectors_stack_real.sql governed-executor/sql/08_seed_connector_baas_molde.sql; do
-            mysql -h 127.0.0.1 -P 3307 -u polaris_teste -psenha-de-teste polaris_teste < "$f"
+            mysql -h 127.0.0.1 -P 3307 -u root -praiz-de-teste polaris_teste < "$f"
           done
 
       - name: Validar contrato e provas de segurança do módulo Chamadas (NestJS)

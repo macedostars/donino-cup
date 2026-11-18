@@ -17,8 +17,11 @@ OK = FALHA = 0
 REGISTRO = []
 MASTER, ADMIN, ANA, BRUNO, CARLA, FILHO = 'tok-master', 'tok-admin', 'tok-ana', 'tok-bruno', 'tok-carla', 'tok-filho'
 
+import shutil
+CLIENTE = shutil.which('mariadb') or shutil.which('mysql') or 'mysql'   # o runner do GitHub tem só o cliente mysql
+
 def sql(q):
-    r = subprocess.run(['mariadb', '--no-defaults', '-h', DB['host'], '-P', DB['port'], '-u', DB['user'], f"-p{DB['senha']}", DB['name'], '-N', '-e', q],
+    r = subprocess.run([CLIENTE, '--no-defaults', '-h', DB['host'], '-P', DB['port'], '-u', DB['user'], f"-p{DB['senha']}", DB['name'], '-N', '-e', q],
                        capture_output=True, text=True)
     if r.returncode != 0: raise RuntimeError(r.stderr)
     return r.stdout.strip()

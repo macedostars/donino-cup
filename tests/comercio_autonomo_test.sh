@@ -16,7 +16,8 @@ RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORTA=8967
 export GROWTH_DB_HOST="${SOCIAL_DB_HOST:-127.0.0.1}" GROWTH_DB_PORT="${SOCIAL_DB_PORT:-3307}" GROWTH_DB_NAME="${SOCIAL_DB_NAME:-polaris_teste}"
 export GROWTH_DB_USER="${SOCIAL_DB_USER:-polaris_teste}" GROWTH_DB_PASS="${SOCIAL_DB_PASS:-senha-de-teste}"
-banco() { mariadb --no-defaults -h "$GROWTH_DB_HOST" -P "$GROWTH_DB_PORT" -u "$GROWTH_DB_USER" -p"$GROWTH_DB_PASS" "$GROWTH_DB_NAME" "$@"; }
+CLIENTE_BANCO="$(command -v mariadb || command -v mysql)"   # o runner do GitHub tem só o cliente mysql
+banco() { "$CLIENTE_BANCO" --no-defaults -h "$GROWTH_DB_HOST" -P "$GROWTH_DB_PORT" -u "$GROWTH_DB_USER" -p"$GROWTH_DB_PASS" "$GROWTH_DB_NAME" "$@"; }
 
 if ! banco -e "SELECT 1" >/dev/null 2>&1; then
   echo "FALHA: não consegui falar com o MySQL de teste em ${GROWTH_DB_HOST}:${GROWTH_DB_PORT}/${GROWTH_DB_NAME}" >&2
