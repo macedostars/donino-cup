@@ -211,7 +211,8 @@ foreach ($pagamentos as $p) {
 
     $novoSaldo = polaris_adicionar_saldo_extra(
         $slug, $decisao['usd'],
-        ($decisao['tipo'] === 'recarga' ? 'Recarga Pix via MP' : 'Pagamento MercadoPago') . ' (conciliacao)',
+        ($decisao['tipo'] === 'recarga' ? 'Recarga Pix via MP'
+            : ($decisao['tipo'] === 'plano' ? "Pagamento do plano {$plano} (sem credito de uso)" : 'Pagamento MercadoPago')) . ' (conciliacao)',
         $id,
         'conciliacao-mercadopago'
     );

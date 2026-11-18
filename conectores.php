@@ -1569,7 +1569,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
         $creditoUsd = (float) $decisao['usd'];
         $novoSaldoCreditado = polaris_adicionar_saldo_extra(
             $slugPagamento, $creditoUsd,
-            $ehRecarga ? 'Recarga Pix via MP' : 'Pagamento MercadoPago',
+            $ehRecarga ? 'Recarga Pix via MP'
+                : ($decisao['tipo'] === 'plano' ? "Pagamento do plano {$planoPagamento} (sem crédito de uso)" : 'Pagamento MercadoPago'),
             (string) $paymentIdReal,
             'webhook-mercadopago'
         );
@@ -1591,7 +1592,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
         polaris_registrar_auditoria(
             'webhook-mercadopago',
             'pagamento_automatico',
-            "Pagamento MercadoPago {$paymentIdReal} aprovado: R\$ " . number_format($valorPago, 2, ',', '.') . " (" . ($ehRecarga ? "recarga {$idPacotePago}, US\$ " . number_format($creditoUsd, 2, ',', '.') . " de tabela" : "US\$ " . number_format($creditoUsd, 2, ',', '.') . " na carteira, cotação " . COTACAO_USD_BRL) . ") creditado pra '{$slugPagamento}'" . ($planoPagamento ? ", plano atualizado pra '{$planoPagamento}'" : '') . ". R\$ " . number_format($valorReservadoFundoInfra, 2, ',', '.') . ' reservado pro Fundo de Infra (total agora R$ ' . number_format($totalFundoInfraAtual ?? 0, 2, ',', '.') . ').',
+            "Pagamento MercadoPago {$paymentIdReal} aprovado: R\$ " . number_format($valorPago, 2, ',', '.') . " (" . ($ehRecarga ? "recarga {$idPacotePago}, US\$ " . number_format($creditoUsd, 2, ',', '.') . " de tabela" : ($decisao['tipo'] === 'plano' ? "plano, sem crédito de uso" : "US\$ " . number_format($creditoUsd, 2, ',', '.') . " na carteira, cotação " . COTACAO_USD_BRL)) . ") creditado pra '{$slugPagamento}'" . ($planoPagamento ? ", plano atualizado pra '{$planoPagamento}'" : '') . ". R\$ " . number_format($valorReservadoFundoInfra, 2, ',', '.') . ' reservado pro Fundo de Infra (total agora R$ ' . number_format($totalFundoInfraAtual ?? 0, 2, ',', '.') . ').',
             'webhook'
         );
     }

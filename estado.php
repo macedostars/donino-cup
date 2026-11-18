@@ -736,6 +736,35 @@ function polaris_mp_credito_usd($planoPagamento, $valorPago) {
                 'pacote' => $idPacote, 'motivo' => ''];
     }
 
-    return ['ok' => true, 'usd' => polaris_brl_para_usd($valorPago), 'tipo' => 'plano',
+    // PAGAMENTO DE PLANO NÃO VIRA SALDO DE USO (18/11/2026).
+    // Antes, a mesma aprovação liberava o plano E creditava o valor pago,
+    // convertido em dólar, na carteira de uso avulso: quem pagava R$ 39,90
+    // no Pro levava o plano (com o teto mensal dele) e mais US$ 7,82 para
+    // gastar em imagem, vídeo e voz. O plano já é o que a pessoa comprou;
+    // o saldo de uso só entra por recarga ou por cobrança avulsa.
+    // Continua passando por polaris_adicionar_saldo_extra, com US$ 0: é a
+    // linha do extrato com o ID do pagamento que impede a conciliação de
+    // processar o mesmo pagamento duas vezes. Nome que não é plano pagável
+    // (inclusive 'free') não libera nada sozinho: vai para revisão manual.
+    $plano = trim((string) $planoPagamento);
+    if ($plano !== '') {
+        if (!in_array($plano, polaris_planos_pagaveis(), true)) {
+            return ['ok' => false, 'usd' => 0.0, 'tipo' => 'revisao', 'pacote' => null,
+                    'motivo' => "plano '{$plano}' desconhecido: não libera nada sozinho"];
+        }
+        return ['ok' => true, 'usd' => 0.0, 'tipo' => 'plano', 'pacote' => null, 'motivo' => ''];
+    }
+
+    // Cobrança avulsa (sem plano nem pacote, ex.: link ou checkout de itens
+    // criado pelo admin): o valor pago vira saldo de uso, como antes.
+    return ['ok' => true, 'usd' => polaris_brl_para_usd($valorPago), 'tipo' => 'avulso',
             'pacote' => null, 'motivo' => ''];
+}
+
+// Os planos que se pagam. Fica aqui, e não em polaris.php, porque o webhook
+// (conectores.php) e a conciliação não carregam o polaris.php. Tem que
+// bater com as chaves de $PLANOS_PRECOS_BRL: tests/conciliacao_mp_test.sh
+// falha se as duas listas divergirem.
+function polaris_planos_pagaveis() {
+    return ['pro', 'plus', 'premium'];
 }

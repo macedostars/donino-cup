@@ -44,19 +44,22 @@ limpar() {
 }
 trap limpar EXIT
 
-# A MercadoPago de mentira. Três pagamentos aprovados: um de plano
-# (R$ 19,90), um de recarga que não casa com pacote nenhum (R$ 7,77), que tem
-# que cair na revisão manual em vez de ser creditado por aproximação, e um
-# sem dono.
+# A MercadoPago de mentira. Quatro pagamentos aprovados: um de plano
+# (Pro, R$ 39,90), que libera o plano e NÃO vira saldo de uso; um avulso
+# (R$ 19,90, sem plano), que vira saldo convertido; um de recarga que não
+# casa com pacote nenhum (R$ 7,77), que tem que cair na revisão manual em vez
+# de ser creditado por aproximação; e um sem dono.
 cat > "$AREA/mp-falsa.php" <<'PHP'
 <?php
 header('Content-Type: application/json');
 if (strpos($_SERVER['REQUEST_URI'], '/v1/payments/search') !== 0) {
     http_response_code(404); echo '{}'; exit;
 }
-echo json_encode(['paging' => ['total' => 3, 'limit' => 50, 'offset' => 0], 'results' => [
-    ['id' => 111, 'status' => 'approved', 'transaction_amount' => 19.90,
-     'external_reference' => 'ana:mensal',     'date_created' => gmdate('c')],
+echo json_encode(['paging' => ['total' => 4, 'limit' => 50, 'offset' => 0], 'results' => [
+    ['id' => 111, 'status' => 'approved', 'transaction_amount' => 39.90,
+     'external_reference' => 'ana:pro',        'date_created' => gmdate('c')],
+    ['id' => 444, 'status' => 'approved', 'transaction_amount' => 19.90,
+     'external_reference' => 'carla:',         'date_created' => gmdate('c')],
     ['id' => 222, 'status' => 'approved', 'transaction_amount' => 7.77,
      'external_reference' => 'bruno:saldo:x',  'date_created' => gmdate('c')],
     ['id' => 333, 'status' => 'approved', 'transaction_amount' => 50.00,
@@ -95,10 +98,12 @@ cp "$RAIZ/estado.php" "$CENARIO/"
 echo "=== Ensaio: acha o que falta e não credita ==="
 
 SAIDA="$(php "$CENARIO/ferramentas/conciliar-mercadopago.php" --dias=1 2>&1)"
-check "achou os 3 pagamentos aprovados" "sim" \
-  "$(grep -q 'Pagamentos aprovados na janela: 3' <<<"$SAIDA" && echo sim || echo nao)"
-check "diria que creditaria a ana"     "sim" \
-  "$(grep -q 'FALTA  111 (ana)' <<<"$SAIDA" && echo sim || echo nao)"
+check "achou os 4 pagamentos aprovados" "sim" \
+  "$(grep -q 'Pagamentos aprovados na janela: 4' <<<"$SAIDA" && echo sim || echo nao)"
+check "diria que processaria o plano da ana, sem saldo" "sim" \
+  "$(grep -q 'FALTA  111 (ana): creditaria US\$ 0.0000 .*plano)' <<<"$SAIDA" && echo sim || echo nao)"
+check "diria que creditaria o avulso da carla"          "sim" \
+  "$(grep -q 'FALTA  444 (carla): creditaria US\$ 3.9020 .*avulso)' <<<"$SAIDA" && echo sim || echo nao)"
 check "e nada foi creditado"           "0" \
   "$([ -f "$SEC/saldos-extra.json" ] && php -r "echo count(json_decode(file_get_contents('$SEC/saldos-extra.json'),true));" || echo 0)"
 
@@ -107,10 +112,15 @@ echo "=== Aplicando: credita o que faltava ==="
 
 SAIDA="$(php "$CENARIO/ferramentas/conciliar-mercadopago.php" --dias=1 --aplicar 2>&1)"
 SALDO_ANA="$(php -r "\$s=json_decode(file_get_contents('$SEC/saldos-extra.json'),true); echo \$s['ana'] ?? 'nenhum';")"
-# R$ 19,90 / 5,10 = US$ 3,902
-check "a ana foi creditada em dólar convertido" "3.902" "$SALDO_ANA"
-check "o plano dela foi aplicado"               "ana=mensal" \
+SALDO_CARLA="$(php -r "\$s=json_decode(file_get_contents('$SEC/saldos-extra.json'),true); echo \$s['carla'] ?? 'nenhum';")"
+# Plano: o que ela comprou é o plano. Nenhum dólar de uso avulso a mais.
+check "o pagamento do plano NÃO virou saldo de uso" "0" "$SALDO_ANA"
+check "o plano dela foi aplicado"               "ana=pro" \
   "$(cat "$SEC/planos-aplicados.txt" 2>/dev/null | head -1)"
+# Avulso: R$ 19,90 / 5,10 = US$ 3,902
+check "o avulso virou saldo convertido"         "3.902" "$SALDO_CARLA"
+check "e o avulso não mexeu em plano"           "1" \
+  "$(wc -l < "$SEC/planos-aplicados.txt" | tr -d ' ')"
 
 echo
 echo "=== A recarga de valor estranho NÃO é creditada ==="
@@ -129,11 +139,15 @@ echo "=== Rodar de novo NÃO credita de novo ==="
 
 php "$CENARIO/ferramentas/conciliar-mercadopago.php" --dias=1 --aplicar >"$AREA/segunda.txt" 2>&1
 SALDO_DEPOIS="$(php -r "\$s=json_decode(file_get_contents('$SEC/saldos-extra.json'),true); echo \$s['ana'];")"
-check "o saldo da ana não dobrou"            "3.902" "$SALDO_DEPOIS"
+check "o saldo da ana continua zero"         "0" "$SALDO_DEPOIS"
+check "o saldo da carla não dobrou"          "3.902" \
+  "$(php -r "\$s=json_decode(file_get_contents('$SEC/saldos-extra.json'),true); echo \$s['carla'];")"
+check "o plano não foi aplicado duas vezes"  "1" \
+  "$(wc -l < "$SEC/planos-aplicados.txt" | tr -d ' ')"
 check "a segunda rodada creditou zero"       "sim" \
   "$(grep -q 'Creditados agora:      0' "$AREA/segunda.txt" && echo sim || echo nao)"
-check "e viu que já estava no extrato"       "sim" \
-  "$(grep -q 'Ja estavam no extrato: 1' "$AREA/segunda.txt" && echo sim || echo nao)"
+check "e viu que os dois já estavam no extrato" "sim" \
+  "$(grep -q 'Ja estavam no extrato: 2' "$AREA/segunda.txt" && echo sim || echo nao)"
 
 echo
 echo "=== O extrato registrou a recuperação ==="
@@ -155,6 +169,34 @@ check "uma linha só para a ana"             "linhas=1"                       "$
 check "com o id do pagamento"               "ref=111"                        "$(grep '^ref=' <<<"$SC")"
 check "e marcada como vinda da conciliação" "origem=conciliacao-mercadopago" "$(grep '^origem=' <<<"$SC")"
 check "extrato fecha com a carteira"        "fecha=sim"                      "$(grep '^fecha=' <<<"$SC")"
+
+echo
+echo "=== A regra, direto na função (polaris_mp_credito_usd) ==="
+
+cat > "$AREA/regra.php" <<PHP
+<?php
+define('POLARIS_SECRETS_DIR', '${SEC}');
+define('COTACAO_USD_BRL', 5.10);
+function polaris_log_error(\$m) {}
+require '${CENARIO}/estado.php';
+foreach ([['pro', 39.90], ['premium', 139.90], ['', 19.90], ['saldo:p20', 19.90], ['mensal', 39.90], ['free', 10.00]] as [\$pl, \$v]) {
+    \$d = polaris_mp_credito_usd(\$pl, \$v);
+    echo (\$pl === '' ? 'avulso' : \$pl) . '=' . (\$d['ok'] ? 'ok' : 'parado') . ':' . \$d['tipo'] . ':' . number_format(\$d['usd'], 2, '.', '') . "\n";
+}
+PHP
+RG="$(php "$AREA/regra.php")"
+check "plano Pro: libera, US\$ 0 de saldo"       "pro=ok:plano:0.00"          "$(grep '^pro=' <<<"$RG")"
+check "plano Premium: libera, US\$ 0 de saldo"   "premium=ok:plano:0.00"      "$(grep '^premium=' <<<"$RG")"
+check "avulso: vira saldo convertido"             "avulso=ok:avulso:3.90"      "$(grep '^avulso=' <<<"$RG")"
+check "recarga p20: valor de tabela"              "saldo:p20=ok:recarga:1.30"  "$(grep '^saldo:p20=' <<<"$RG")"
+check "plano desconhecido: para na revisão"       "mensal=parado:revisao:0.00" "$(grep '^mensal=' <<<"$RG")"
+check "free não é plano pagável: revisão"         "free=parado:revisao:0.00"   "$(grep '^free=' <<<"$RG")"
+
+# A lista de planos pagáveis mora em estado.php porque o webhook não carrega
+# o polaris.php. Ela tem que ser exatamente as chaves da tabela de preços.
+PRECOS="$(awk '/^\$PLANOS_PRECOS_BRL = \[/{f=1;next} f&&/\];/{exit} f' "$RAIZ/polaris.php" | grep -oE "'[a-z]+'" | tr -d "'" | sort | tr '\n' ' ')"
+PAGAVEIS="$(php -r "define('POLARIS_SECRETS_DIR','${SEC}'); function polaris_log_error(\$m){} require '${CENARIO}/estado.php'; \$l=polaris_planos_pagaveis(); sort(\$l); echo implode(' ', \$l), ' ';")"
+check "planos pagáveis = chaves de \$PLANOS_PRECOS_BRL" "$PRECOS" "$PAGAVEIS"
 
 echo
 echo "=== Rede caída: para e avisa, não credita às cegas ==="
