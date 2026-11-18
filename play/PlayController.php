@@ -114,7 +114,12 @@ class PlayController
                 }
                 $url = trim((string)($params['url'] ?? $params['m3u_url'] ?? ''));
                 $content = trim((string)($params['m3u_content'] ?? $params['conteudo'] ?? ''));
+                $preset = trim((string)($params['preset'] ?? ''));
                 $affLink = trim((string)($params['link_afiliado'] ?? ''));
+
+                if ($url === '' && $preset === 'br') {
+                    $url = 'https://iptv-org.github.io/iptv/countries/br.m3u';
+                }
 
                 if ($url !== '') {
                     $res = $this->iptvImporter->importFromUrl($url, $affLink);
@@ -172,6 +177,10 @@ class PlayController
                     }
                     $streamUrl = $manifesto;
                     $protocol  = (str_ends_with($manifesto, '.mp4') || str_contains($manifesto, '.mp4?')) ? 'MP4' : 'HLS';
+                } elseif (preg_match('/\.mp4(?:\?|$)/i', $manifesto)) {
+                    // Arquivo MP4 local verificado no servidor (compatível com raiz e /3.0/)
+                    $streamUrl = ltrim($manifesto, '/');
+                    $protocol  = 'MP4';
                 } else {
                     // Arquivo local (.m3u8 / slug no container): assina via StreamController
                     $slugCandidate = preg_replace('#^.*/videos/hls/([^/]+)/[^/]+\.m3u8$#i', '$1', $manifesto);

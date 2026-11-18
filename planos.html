@@ -283,8 +283,8 @@
       <label class="termo-check">
         <input type="checkbox" id="campoTermo" />
         <span>
-          Li e aceito o Termo de Uso, Coleta de Dados e Aceite de Permissões do StarsPolaris.
-          <a href="/termos" target="_blank" rel="noopener noreferrer">Ler o Termo</a>.
+          Li e aceito os Termos de Uso, Coleta de Dados, Política de Privacidade e Aceite de Permissões do Stars Polaris.
+          <a href="/termos" target="_blank" rel="noopener noreferrer">Ler os Termos</a>.
         </span>
       </label>
     </div>
@@ -293,7 +293,7 @@
       <input id="campoToken" type="password" placeholder="Seu token de acesso" />
     </div>
 
-    <button type="button" class="confirmar" id="btnConfirmar" onclick="iniciarCheckout()">Continuar pro pagamento</button>
+    <button type="button" class="confirmar" id="btnConfirmar" onclick="iniciarCheckout()">Continuar para o pagamento</button>
     <button type="button" class="fechar" onclick="fecharOverlay()">Cancelar</button>
   </div>
 </div>
@@ -393,15 +393,15 @@ async function iniciarCheckout() {
     const senha = document.getElementById('campoSenha').value;
     const nascimento = document.getElementById('campoNascimento').value.trim();
     const termo = document.getElementById('campoTermo').checked;
-    if (nome.length < 2) { mostrarErroCheckout('Digita seu nome completo.'); return; }
-    if (!email.includes('@')) { mostrarErroCheckout('Digita um e-mail válido.'); return; }
+    if (nome.length < 2) { mostrarErroCheckout('Informe seu nome completo.'); return; }
+    if (!email.includes('@')) { mostrarErroCheckout('Informe um e-mail válido.'); return; }
     if (senha.length < 6) { mostrarErroCheckout('A senha precisa ter pelo menos 6 caracteres.'); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(nascimento)) { mostrarErroCheckout('Escolha sua data de nascimento no calendário.'); return; }
-    if (!termo) { mostrarErroCheckout('Você precisa aceitar o Termo de Uso pra continuar.'); return; }
+    if (!termo) { mostrarErroCheckout('Você precisa aceitar os Termos de Uso e a Política de Privacidade para continuar.'); return; }
     body.nome = nome; body.email = email; body.senha = senha; body.nascimento = nascimento; body.termo_aceito = termo;
   } else {
     const token = document.getElementById('campoToken').value.trim();
-    if (!token) { mostrarErroCheckout('Cola seu token de acesso.'); return; }
+    if (!token) { mostrarErroCheckout('Informe seu token de acesso.'); return; }
     body.token = token;
   }
 

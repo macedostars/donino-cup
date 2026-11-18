@@ -62,96 +62,80 @@ class MovieSeederService
     }
 
     /**
-     * Catálogo base inicial (sem streams públicos de demonstração nem URLs de checkout externas).
+     * Catálogo base inicial (mídia própria + acervo verificado em domínio público).
      * Títulos adicionais e canais IPTV são cadastrados na tabela canônica `polaris_videos`.
      */
     public function getSeedList(): array
     {
-        return [
+        $base = [
             [
                 'slug'                     => 'starspolaris-abertura',
-                'titulo'                   => 'STARS POLARIS 3.0: O Despertar do Ecossistema',
+                'titulo'                   => 'STARS POLARIS: Apresentação do Ecossistema',
                 'tipo'                     => 'filme',
                 'categoria'                => 'Filmes',
                 'ano'                      => 2026,
                 'pais'                     => 'Brasil',
-                'sinopse'                  => 'Documentário operacional sobre a arquitetura de dados, streaming seguro e governança do ecossistema Stars Polaris.',
-                'thumbnail'                => '/icone-512.png',
-                'manifesto_url'            => '/videos/hls/starspolaris-abertura/playlist.m3u8',
+                'sinopse'                  => 'Apresentação audiovisual oficial do ecossistema Stars Polaris, arquitetura de inteligência e operações integradas.',
+                'thumbnail'                => 'icone-512.png',
+                'manifesto_url'            => 'videos/starspolaris-abertura.mp4',
                 'espelhos'                 => [
-                    ['nome' => 'HLS Polaris Principal', 'url' => '/videos/hls/starspolaris-abertura/playlist.m3u8'],
+                    ['nome' => 'MP4 Polaris Oficial', 'url' => 'videos/starspolaris-abertura.mp4'],
                 ],
-                'duracao_segundos'         => 7200,
+                'duracao_segundos'         => 10,
                 'link_afiliado_contextual' => '',
-                'afiliado_tag'             => 'Stars Polaris 3.0',
+                'afiliado_tag'             => 'Stars Polaris',
                 'afiliado_titulo'          => 'Planos e Recursos Oficiais Polaris',
                 'afiliado_cta'             => 'Ver Planos',
             ],
-            [
-                'slug'                     => 'matrix-reloaded-2026',
-                'titulo'                   => 'Matrix Operacional: Conexão Neural Polaris',
-                'tipo'                     => 'filme',
-                'categoria'                => 'Filmes',
-                'ano'                      => 2026,
-                'pais'                     => 'Brasil',
-                'sinopse'                  => 'Visão detalhada da malha de agentes, conectores auditáveis e operação em nuvem.',
-                'thumbnail'                => '/icone-512.png',
-                'manifesto_url'            => '/videos/hls/matrix-reloaded-2026/playlist.m3u8',
-                'espelhos'                 => [
-                    ['nome' => 'HLS Polaris Principal', 'url' => '/videos/hls/matrix-reloaded-2026/playlist.m3u8'],
-                ],
-                'duracao_segundos'         => 8100,
-                'link_afiliado_contextual' => '',
-                'afiliado_tag'             => 'Stars Polaris 3.0',
-                'afiliado_titulo'          => 'Arquitetura Multiplataforma',
-                'afiliado_cta'             => 'Ver Planos',
-            ],
-            [
-                'slug'                     => 'sentinel-serie-ep1',
-                'titulo'                   => 'Sentinel Premium: Episódio 1 - Governança Contínua',
-                'tipo'                     => 'serie',
-                'categoria'                => 'Programas de TV',
-                'ano'                      => 2026,
-                'pais'                     => 'Brasil',
-                'temporada'                => 1,
-                'episodio'                 => 1,
-                'sinopse'                  => 'Primeiro episódio técnico sobre trilhas de auditoria, aprovações humanas e custódia segura.',
-                'thumbnail'                => '/icone-512.png',
-                'manifesto_url'            => '/videos/hls/sentinel-serie-ep1/playlist.m3u8',
-                'espelhos'                 => [
-                    ['nome' => 'HLS Polaris Principal', 'url' => '/videos/hls/sentinel-serie-ep1/playlist.m3u8'],
-                ],
-                'duracao_segundos'         => 3600,
-                'link_afiliado_contextual' => '',
-                'afiliado_tag'             => 'Governed Executor',
-                'afiliado_titulo'          => 'Operação Auditável Polaris',
-                'afiliado_cta'             => 'Ver Planos',
-            ],
-            [
-                'slug'                     => 'sentinel-serie-ep2',
-                'titulo'                   => 'Sentinel Premium: Episódio 2 - Multiplataforma em Ação',
-                'tipo'                     => 'serie',
-                'categoria'                => 'Programas de TV',
-                'ano'                      => 2026,
-                'pais'                     => 'Brasil',
-                'temporada'                => 1,
-                'episodio'                 => 2,
-                'sinopse'                  => 'Segundo episódio cobrindo chamadas WebRTC seguras, monitoramento e integrações ERP.',
-                'thumbnail'                => '/icone-512.png',
-                'manifesto_url'            => '/videos/hls/sentinel-serie-ep2/playlist.m3u8',
-                'espelhos'                 => [
-                    ['nome' => 'HLS Polaris Principal', 'url' => '/videos/hls/sentinel-serie-ep2/playlist.m3u8'],
-                ],
-                'duracao_segundos'         => 3420,
-                'link_afiliado_contextual' => '',
-                'afiliado_tag'             => 'Conectores Oficiais',
-                'afiliado_titulo'          => 'Integrações de Produção',
-                'afiliado_cta'             => 'Ver Planos',
-            ],
         ];
+        return array_merge($base, $this->loadVerifiedAcervoItems());
     }
 
-    private function ensureVideosTable(PDO $db): void
+    /**
+     * Carrega filmes clássicos verificados de acervo-publico.json (Internet Archive)
+     */
+    private function loadVerifiedAcervoItems(): array
+    {
+        $candidatos = [
+            __DIR__ . '/../../acervo-publico.json',
+            __DIR__ . '/../acervo-publico.json',
+        ];
+        foreach ($candidatos as $arq) {
+            if (!is_file($arq)) continue;
+            $raw = @file_get_contents($arq);
+            $arr = $raw ? json_decode($raw, true) : null;
+            if (!is_array($arr)) continue;
+            $saida = [];
+            foreach ($arr as $t) {
+                if (!is_array($t) || empty($t['slug']) || empty($t['video'])) continue;
+                $videoUrl = (string)$t['video'];
+                if (!str_starts_with($videoUrl, 'https://')) continue;
+                $saida[] = [
+                    'slug'                     => (string)$t['slug'],
+                    'titulo'                   => (string)($t['titulo'] ?? $t['slug']),
+                    'tipo'                     => 'filme',
+                    'categoria'                => 'Filmes',
+                    'ano'                      => (int)($t['ano'] ?? 1968),
+                    'pais'                     => 'Domínio Público',
+                    'sinopse'                  => trim((string)($t['porque'] ?? $t['resumo'] ?? '')),
+                    'thumbnail'                => !empty($t['capa']) ? (string)$t['capa'] : 'icone-512.png',
+                    'manifesto_url'            => $videoUrl,
+                    'espelhos'                 => [
+                        ['nome' => 'Internet Archive HD', 'url' => $videoUrl],
+                    ],
+                    'duracao_segundos'         => (int)($t['total'] ?? 3600),
+                    'link_afiliado_contextual' => '',
+                    'afiliado_tag'             => 'Acervo em Domínio Público',
+                    'afiliado_titulo'          => 'Preservação Internet Archive',
+                    'afiliado_cta'             => 'Ver Planos',
+                ];
+            }
+            if (!empty($saida)) return $saida;
+        }
+        return [];
+    }
+
+    public function ensureVideosTable(PDO $db): void
     {
         $db->exec("
             CREATE TABLE IF NOT EXISTS `polaris_videos` (
@@ -280,12 +264,55 @@ class MovieSeederService
         ];
     }
 
+    private function lowerSafe(string $texto): string
+    {
+        return function_exists('mb_strtolower') ? mb_strtolower($texto, 'UTF-8') : strtolower($texto);
+    }
+
+    private function filterCatalogList(array $list, ?string $categoria, ?string $busca): array
+    {
+        if ($categoria && $categoria !== 'Todos' && $categoria !== 'Lar') {
+            $ehCanais = ($categoria === 'TV Brasil (IPTV)' || $categoria === 'Canais Ao Vivo');
+            $list = array_values(array_filter($list, function ($item) use ($categoria, $ehCanais) {
+                $catItem = (string)($item['categoria'] ?? '');
+                $tipoItem = (string)($item['tipo'] ?? '');
+                if ($ehCanais) {
+                    return $tipoItem === 'canal'
+                        || strcasecmp($catItem, 'TV Brasil (IPTV)') === 0
+                        || strcasecmp($catItem, 'Canais Ao Vivo') === 0
+                        || ($tipoItem !== 'filme' && $tipoItem !== 'serie' && strcasecmp($catItem, 'Filmes') !== 0);
+                }
+                return strcasecmp($catItem, $categoria) === 0 || strcasecmp($tipoItem, $categoria) === 0;
+            }));
+        }
+
+        if ($busca) {
+            $termo = $this->lowerSafe($busca);
+            $list = array_values(array_filter($list, function ($item) use ($termo) {
+                return str_contains($this->lowerSafe((string)($item['titulo'] ?? '')), $termo) ||
+                       str_contains($this->lowerSafe((string)($item['sinopse'] ?? '')), $termo);
+            }));
+        }
+
+        return $list;
+    }
+
+    private function localManifestExists(string $manifestoUrl): bool
+    {
+        if ($manifestoUrl === '' || str_starts_with($manifestoUrl, 'http://') || str_starts_with($manifestoUrl, 'https://')) {
+            return true;
+        }
+        $rel = ltrim($manifestoUrl, '/');
+        return is_file(__DIR__ . '/../../' . $rel);
+    }
+
     /**
      * Retorna o catálogo filtrado por categoria ou termo de busca
      */
     public function getCatalog(?string $categoria = null, ?string $busca = null): array
     {
-        $list = $this->getSeedList();
+        $seedValid = $this->filterCatalogList($this->getSeedList(), $categoria, $busca);
+        $mergedBySlug = [];
 
         if ($this->db) {
             try {
@@ -293,9 +320,13 @@ class MovieSeederService
                 $params = [];
 
                 if ($categoria && $categoria !== 'Todos' && $categoria !== 'Lar') {
-                    $sql .= " AND (`categoria` = :cat OR `tipo` = :tipo_cat)";
-                    $params[':cat'] = $categoria;
-                    $params[':tipo_cat'] = $categoria;
+                    if ($categoria === 'TV Brasil (IPTV)' || $categoria === 'Canais Ao Vivo') {
+                        $sql .= " AND (`categoria` IN ('TV Brasil (IPTV)', 'Canais Ao Vivo') OR `tipo` = 'canal' OR (`tipo` <> 'filme' AND `tipo` <> 'serie' AND `categoria` <> 'Filmes' AND `categoria` <> 'Programas de TV'))";
+                    } else {
+                        $sql .= " AND (`categoria` = :cat OR `tipo` = :tipo_cat)";
+                        $params[':cat'] = $categoria;
+                        $params[':tipo_cat'] = $categoria;
+                    }
                 }
 
                 if ($busca) {
@@ -310,35 +341,31 @@ class MovieSeederService
                 $stmt->execute($params);
                 $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-                foreach ($rows as &$r) {
+                foreach ($rows as $r) {
+                    $mUrl = trim((string)($r['manifesto_url'] ?? ''));
+                    if (!$this->localManifestExists($mUrl)) {
+                        continue;
+                    }
                     if (!empty($r['espelhos_json'])) {
                         $r['espelhos'] = json_decode((string)$r['espelhos_json'], true) ?: [];
                     } else {
                         $r['espelhos'] = [['nome' => 'Stream Principal']];
                     }
+                    $mergedBySlug[(string)$r['slug']] = $r;
                 }
-                return $rows;
             } catch (Exception $e) {
-                // Fallback controlado em memória apenas se a tabela/banco ainda não estiver inicializado
+                // Fallback controlado para itens verificados locais / acervo
             }
         }
 
-        if ($categoria && $categoria !== 'Todos' && $categoria !== 'Lar') {
-            $list = array_values(array_filter($list, function ($item) use ($categoria) {
-                return strcasecmp((string)($item['categoria'] ?? ''), $categoria) === 0 ||
-                       strcasecmp((string)($item['tipo'] ?? ''), $categoria) === 0;
-            }));
+        foreach ($seedValid as $sv) {
+            $slug = (string)($sv['slug'] ?? '');
+            if ($slug !== '' && !isset($mergedBySlug[$slug])) {
+                $mergedBySlug[$slug] = $sv;
+            }
         }
 
-        if ($busca) {
-            $termo = mb_strtolower($busca);
-            $list = array_values(array_filter($list, function ($item) use ($termo) {
-                return str_contains(mb_strtolower((string)($item['titulo'] ?? '')), $termo) ||
-                       str_contains(mb_strtolower((string)($item['sinopse'] ?? '')), $termo);
-            }));
-        }
-
-        return $list;
+        return array_values($mergedBySlug);
     }
 
     /**
@@ -351,7 +378,7 @@ class MovieSeederService
                 $stmt = $this->db->prepare("SELECT * FROM `polaris_videos` WHERE `slug` = :slug LIMIT 1");
                 $stmt->execute([':slug' => $slug]);
                 $row = $stmt->fetch(PDO::FETCH_ASSOC);
-                if ($row) {
+                if ($row && $this->localManifestExists((string)($row['manifesto_url'] ?? ''))) {
                     if (!empty($row['espelhos_json'])) {
                         $row['espelhos'] = json_decode((string)$row['espelhos_json'], true) ?: [];
                     }

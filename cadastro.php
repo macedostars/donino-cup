@@ -242,8 +242,8 @@ function polaris_smtp_enviar_generico($assunto, $corpoTexto, $emailDestino) {
 }
 
 function polaris_enviar_token_email($nomePessoa, $emailDestino, $naoUsado = '') {
-    $corpo = "Oi, {$nomePessoa}!\n\nSeu acesso ao Polaris já está liberado.\n\nPara entrar, acesse o portal com seu e-mail e a senha escolhida no cadastro.\n\nQualquer dúvida, é só chamar.";
-    return polaris_smtp_enviar_generico('Seu acesso ao Polaris', $corpo, $emailDestino);
+    $corpo = "Olá, {$nomePessoa}!\n\nSeu acesso ao Stars Polaris já está liberado.\n\nPara entrar, acesse o portal com seu e-mail e a senha definida no cadastro.\n\nEm caso de dúvidas, utilize o canal de suporte dentro do portal.";
+    return polaris_smtp_enviar_generico('Seu acesso ao Stars Polaris', $corpo, $emailDestino);
 }
 
 // Avisa o admin (campainha por e-mail) que chegou um pedido novo —
@@ -252,8 +252,8 @@ function polaris_enviar_token_email($nomePessoa, $emailDestino, $naoUsado = '') 
 function polaris_notificar_admin_novo_pedido($nomePessoa, $emailPessoa) {
     $destinoAviso = (defined('BACKUP_EMAIL_DESTINO') && strpos(BACKUP_EMAIL_DESTINO, 'COLE_') !== 0) ? BACKUP_EMAIL_DESTINO : null;
     if (!$destinoAviso) return false;
-    $corpo = "Novo cadastro no Polaris (acesso já liberado automaticamente, plano Free):\n\nNome: {$nomePessoa}\nE-mail: {$emailPessoa}\n\nSe quiser revisar, revogar ou mudar o plano, entra no painel (Pessoas).";
-    return polaris_smtp_enviar_generico('Novo cadastro — Polaris', $corpo, $destinoAviso);
+    $corpo = "Novo cadastro no Stars Polaris (acesso liberado automaticamente no plano Free):\n\nNome: {$nomePessoa}\nE-mail: {$emailPessoa}\n\nPara revisar, gerenciar plano ou revogar acesso, acesse o painel administrativo (Pessoas).";
+    return polaris_smtp_enviar_generico('Novo cadastro — Stars Polaris', $corpo, $destinoAviso);
 }
 
 // --- POST: processa o cadastro ---
@@ -261,7 +261,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     header('Content-Type: application/json; charset=utf-8');
 
     if (polaris_detectar_ataque_cadastro()) {
-        echo json_encode(['ok' => false, 'erro' => 'Muitas tentativas recentes desse local. Tenta de novo mais tarde.']);
+        echo json_encode(['ok' => false, 'erro' => 'Muitas tentativas recentes originadas deste endereço. Tente novamente mais tarde.']);
         exit;
     }
 
@@ -300,7 +300,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // no backend, não só no formulário (o formulário é só conveniência,
     // quem garante de verdade é essa checagem). ---
     if (!$termoAceito) {
-        echo json_encode(['ok' => false, 'erro' => 'Você precisa aceitar o Termo de Uso, Coleta de Dados e Aceite de Permissões pra concluir o cadastro.']);
+        echo json_encode(['ok' => false, 'erro' => 'Você precisa aceitar os Termos de Uso, Coleta de Dados, Política de Privacidade e Aceite de Permissões para concluir o cadastro.']);
         exit;
     }
 
@@ -662,8 +662,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <!-- Quem chega por indicação vê que chegou por indicação. Sem isso o
          convite some no caminho e a pessoa que indicou nunca é creditada. -->
     <div id="veioPorIndicacao">
-      Você chegou pelo convite de <strong id="quemIndicou">alguém do StarsPolaris</strong>.
-      Seu cadastro conta a indicação — não precisa fazer mais nada.
+      Você chegou pelo convite de <strong id="quemIndicou">um membro verificado do Stars Polaris</strong>.
+      Seu cadastro vincula a indicação automaticamente para crédito no programa.
     </div>
     <input id="nome" placeholder="Seu nome completo" autocomplete="name" />
     <input id="email" type="email" placeholder="Seu e-mail" autocomplete="email" />
@@ -752,10 +752,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <label class="termo-check">
       <input type="checkbox" id="termoAceito" />
       <span>
-        Li e aceito o Termo de Uso, Coleta de Dados e Aceite de Permissões do StarsPolaris.
-        Entendo que meus dados serão processados conforme meu nível de acesso, com segurança
-        criptografada e trilha de auditoria completa.
-        <a href="/termos" target="_blank" rel="noopener noreferrer">Ler o Termo de Uso, Coleta de Dados e Aceite de Permissões</a>.
+        Li e aceito os Termos de Uso, Coleta de Dados, Política de Privacidade e Aceite de Permissões do Stars Polaris.
+        Entendo que meus dados serão tratados conforme meu nível de acesso, com segurança
+        criptográfica e trilha de auditoria completa.
+        <a href="/termos" target="_blank" rel="noopener noreferrer">Ler os Termos de Uso, Privacidade e Aceite de Permissões</a>.
       </span>
     </label>
     <button type="button" id="btnCadastrar" onclick="enviar()">Fazer cadastro</button>
@@ -841,7 +841,7 @@ async function enviar() {
   // aqui; quem garante de verdade é a validação no POST do servidor.
   if (!termoAceito) {
     div.className = 'erro';
-    div.textContent = 'Você precisa aceitar o Termo de Uso, Coleta de Dados e Aceite de Permissões pra concluir o cadastro.';
+    div.textContent = 'Você precisa aceitar os Termos de Uso, Coleta de Dados, Política de Privacidade e Aceite de Permissões para concluir o cadastro.';
     botao.textContent = 'Fazer cadastro';
     botao.disabled = false;
     return;

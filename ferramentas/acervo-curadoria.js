@@ -42,4 +42,36 @@ module.exports = [
           + 'público nos EUA em 1968 por falha no aviso de copyright da '
           + 'distribuidora, e é dos títulos mais bem documentados do acervo.',
   },
+  {
+    slug: 'gabinete-dr-caligari',
+    identificador: 'DasKabinettdesDoktorCaligariTheCabinetofDrCaligari',
+    prateleira: 'Clássicos',
+    porque: 'Obra-prima do expressionismo alemão de 1919/1920 dirigida por '
+          + 'Robert Wiene (falecido em 1938), em domínio público internacional '
+          + 'inclusive sob a regra dos 70 anos da Lei nº 9.610/98.',
+  },
+  {
+    slug: 'o-fantasma-da-opera-1925',
+    identificador: 'ThePhantomoftheOpera',
+    prateleira: 'Clássicos',
+    porque: 'Clássico do cinema mudo de 1925 dirigido por Rupert Julian '
+          + '(falecido em 1943) e estrelado por Lon Chaney, em domínio público '
+          + 'há décadas e preservado no Internet Archive.',
+  },
+  {
+    slug: 'vinte-mil-leguas-submarinas-1916',
+    identificador: '20000LeaguesUndertheSea',
+    prateleira: 'Aventura',
+    porque: 'Adaptação pioneira de 1916 dirigida por Stuart Paton (falecido '
+          + 'em 1944), baseada na obra de Júlio Verne, com filmagens subaquáticas '
+          + 'históricas em domínio público.',
+  },
+  {
+    slug: 'encouracado-potemkin-1925',
+    identificador: 'BattleshipPotemkin',
+    prateleira: 'Históricos',
+    porque: 'Marco mundial da montagem cinematográfica de 1925 dirigido por '
+          + 'Sergei Eisenstein (falecido em 1948), amplamente estudado e em '
+          + 'domínio público nos termos da legislação brasileira.',
+  },
 ];

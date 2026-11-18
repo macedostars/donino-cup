@@ -989,6 +989,14 @@ const TELAS_DO_PAINEL = {
   amigos: ["Comunidade", "Amigos"],
   chatprivado: ["Comunidade", "Chat privado"],
   notificacoessociais: ["Comunidade", "Notificações da comunidade"],
+  cinema: ["Polaris Play", "Cinema, Séries & IPTV"],
+  carteira: ["Polaris Bank", "Carteira Digital"],
+  bank: ["Polaris Bank", "Carteira Digital"],
+  bank_wallet: ["Polaris Bank", "Carteira Digital"],
+  mart_hub: ["Polaris Mart", "Marketplace Oficial"],
+  mart_wallet: ["Polaris Mart", "Marketplace Oficial"],
+  mapa_tatico: ["Live Location", "Mapa Tático (GPS)"],
+  radar: ["Radar Stars Polaris", "Radar Tático 3D"],
   play: ["Guias", "Guias em vídeo"],
   acervo: ["Guias", "Acervo em domínio público"],
   minhatarefa: ["Operação", "Minha tarefa"],
@@ -14156,7 +14164,7 @@ function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocati
   }, {
     key: "cinema",
     nome: "Polaris Play",
-    desc: "Cinema 24h, séries e TV Brasil ao vivo (144 canais IPTV)",
+    desc: "Filmes, séries e TV Brasil ao vivo (IPTV)",
     Icon: IconCromoCinema,
     apenasAdmin: false
   }, {
@@ -14558,6 +14566,9 @@ function PolarisPlayView({
   const [bannerFade, setBannerFade] = useState(1);
   const [buscaAberta, setBuscaAberta] = useState(false);
   const [detalhesItem, setDetalhesItem] = useState(null);
+  const [importandoIptv, setImportandoIptv] = useState(false);
+  const [urlM3uAdmin, setUrlM3uAdmin] = useState("https://iptv-org.github.io/iptv/countries/br.m3u");
+  const [avisoPlayAdmin, setAvisoPlayAdmin] = useState("");
 
   const refPlayerContainer = useRef(null);
   const refVideoTag = useRef(null);
@@ -14612,6 +14623,28 @@ function PolarisPlayView({
     carregarCatalogo();
   }, [carregarCatalogo]);
 
+  const executarAcaoPlayAdmin = async payload => {
+    if (importandoIptv) return;
+    setImportandoIptv(true);
+    setAvisoPlayAdmin("");
+    try {
+      const r = await chamarApi(payload);
+      if (r && r.ok) {
+        const msg = r.total_imported !== undefined
+          ? `Canais IPTV importados: ${r.total_imported} salva(s) no banco (${r.total_parsed || r.total_imported} lidos).`
+          : (r.mensagem || "Catálogo atualizado no banco.");
+        setAvisoPlayAdmin("✅ " + msg);
+        await carregarCatalogo();
+      } else {
+        setAvisoPlayAdmin("⚠️ " + ((r && (r.error || r.erro)) || "Não foi possível atualizar o catálogo."));
+      }
+    } catch (e) {
+      setAvisoPlayAdmin("⚠️ " + (e.message || "Falha ao atualizar canais IPTV."));
+    } finally {
+      setImportandoIptv(false);
+    }
+  };
+
   // Banner rotation — pick a random item with thumbnail every 8s
   useEffect(() => {
     if (!catalogo.length) return;
@@ -14665,13 +14698,22 @@ function PolarisPlayView({
     }
   };
 
-  // Carrega Hls.js ou vídeo nativo com validação estrita de URL segura (sem proxy inexistente)
+  // Carrega Hls.js ou vídeo nativo com validação segura de URL (HTTPS, mesma origem ou localhost)
   useEffect(() => {
     if (!espelhoAtual || !espelhoAtual.url || !refVideoTag.current) return;
     const video = refVideoTag.current;
     const rawUrl = String(espelhoAtual.url || "").trim();
     const ehLocalhost = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
-    const urlPermitida = rawUrl.startsWith("https://") || rawUrl.startsWith("/") || (ehLocalhost && rawUrl.startsWith("http://"));
+    let urlPermitida = false;
+    try {
+      const parsed = new URL(rawUrl, window.location.href);
+      const mesmaOrigem = parsed.origin === window.location.origin;
+      urlPermitida = parsed.protocol === "https:" ||
+        (mesmaOrigem && (parsed.protocol === "https:" || parsed.protocol === window.location.protocol)) ||
+        (ehLocalhost && parsed.protocol === "http:");
+    } catch (e) {
+      urlPermitida = false;
+    }
 
     if (!urlPermitida) {
       setStatusPlayer("erro");
@@ -14690,7 +14732,9 @@ function PolarisPlayView({
     if (isMp4) {
       video.src = rawUrl;
       video.load();
-      video.play().then(() => setStatusPlayer("reproduzindo")).catch(() => setStatusPlayer("erro"));
+      video.play()
+        .then(() => setStatusPlayer("reproduzindo"))
+        .catch(err => setStatusPlayer(err && err.name === "NotAllowedError" ? "reproduzindo" : "erro"));
       return;
     }
 
@@ -15225,8 +15269,24 @@ function PolarisPlayView({
             }
           },
             /*#__PURE__*/React.createElement("div", { style: { fontSize: "2.2rem" } }, "📡"),
-            /*#__PURE__*/React.createElement("div", { style: { color: "#fca5a5", fontSize: "0.92rem", fontWeight: 700 } }, "Sinal instável ou fora do ar"),
-            /*#__PURE__*/React.createElement("div", { style: { color: "#64748b", fontSize: "0.78rem" } }, "Tente outro espelho ou escolha outro título.")
+            /*#__PURE__*/React.createElement("div", { style: { color: "#fca5a5", fontSize: "0.92rem", fontWeight: 700 } }, erro || "Sinal instável ou bloqueado pelo transmissor"),
+            /*#__PURE__*/React.createElement("div", { style: { color: "#94a3b8", fontSize: "0.78rem", maxWidth: 460 } }, "Algumas emissoras bloqueiam player embutido por CORS. Tente outro espelho, outro canal ou abra a transmissão direta."),
+            espelhoAtual?.url && /^https?:\/\//i.test(espelhoAtual.url) && /*#__PURE__*/React.createElement("a", {
+              href: espelhoAtual.url,
+              target: "_blank",
+              rel: "noopener noreferrer",
+              style: {
+                marginTop: 4,
+                background: "rgba(0,242,254,0.14)",
+                border: "1px solid rgba(0,242,254,0.45)",
+                color: "#67d4ec",
+                padding: "8px 16px",
+                borderRadius: 10,
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                textDecoration: "none"
+              }
+            }, "↗ Abrir stream diretamente")
           )
         ),
 
@@ -15350,6 +15410,97 @@ function PolarisPlayView({
       /*#__PURE__*/React.createElement("div", {
         style: { padding: "24px 32px 60px" }
       },
+        souMasterAdmin && /*#__PURE__*/React.createElement("div", {
+          style: {
+            background: "rgba(14,22,38,0.82)",
+            border: "1px solid rgba(0,242,254,0.22)",
+            borderRadius: 14,
+            padding: "14px 18px",
+            marginBottom: 22,
+            display: "flex",
+            flexDirection: "column",
+            gap: 10
+          }
+        },
+          /*#__PURE__*/React.createElement("div", {
+            style: { display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }
+          },
+            /*#__PURE__*/React.createElement("span", {
+              className: "polaris-mono",
+              style: { fontSize: "0.74rem", fontWeight: 800, color: accentColor, letterSpacing: "0.08em" }
+            }, "PAINEL ADMIN · CANAIS IPTV & CATÁLOGO POLARIS PLAY"),
+            /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
+              /*#__PURE__*/React.createElement("button", {
+                type: "button",
+                disabled: importandoIptv,
+                onClick: () => executarAcaoPlayAdmin({ acao: "importar_iptv", preset: "br" }),
+                style: {
+                  background: "linear-gradient(135deg, #00f2fe 0%, #3b82f6 100%)",
+                  border: "none",
+                  color: "#04101d",
+                  padding: "7px 14px",
+                  borderRadius: 9,
+                  fontSize: "0.76rem",
+                  fontWeight: 800,
+                  cursor: importandoIptv ? "wait" : "pointer"
+                }
+              }, importandoIptv ? "Importando…" : "📡 Carregar Canais TV Brasil (IPTV)"),
+              /*#__PURE__*/React.createElement("button", {
+                type: "button",
+                disabled: importandoIptv,
+                onClick: () => executarAcaoPlayAdmin({ acao: "play_seeder" }),
+                style: {
+                  background: "rgba(255,255,255,0.07)",
+                  border: "1px solid rgba(255,255,255,0.16)",
+                  color: "#e2e8f0",
+                  padding: "7px 14px",
+                  borderRadius: 9,
+                  fontSize: "0.76rem",
+                  fontWeight: 700,
+                  cursor: importandoIptv ? "wait" : "pointer"
+                }
+              }, "🎬 Inicializar Tabela / Catálogo")
+            )
+          ),
+          /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
+            /*#__PURE__*/React.createElement("input", {
+              type: "url",
+              value: urlM3uAdmin,
+              onChange: e => setUrlM3uAdmin(e.target.value),
+              placeholder: "Cole URL de lista .m3u ou .m3u8 HTTPS",
+              style: {
+                flex: 1,
+                minWidth: 220,
+                background: "rgba(4,9,20,0.8)",
+                border: "1px solid rgba(103,212,236,0.25)",
+                borderRadius: 9,
+                padding: "8px 12px",
+                color: "#eef4ff",
+                fontSize: "0.78rem",
+                outline: "none"
+              }
+            }),
+            /*#__PURE__*/React.createElement("button", {
+              type: "button",
+              disabled: importandoIptv || !urlM3uAdmin.trim(),
+              onClick: () => executarAcaoPlayAdmin({ acao: "importar_iptv", url: urlM3uAdmin.trim() }),
+              style: {
+                background: "rgba(0,242,254,0.12)",
+                border: "1px solid rgba(0,242,254,0.35)",
+                color: "#67d4ec",
+                padding: "8px 14px",
+                borderRadius: 9,
+                fontSize: "0.76rem",
+                fontWeight: 700,
+                cursor: importandoIptv ? "wait" : "pointer"
+              }
+            }, "Importar Lista M3U")
+          ),
+          avisoPlayAdmin && /*#__PURE__*/React.createElement("div", {
+            style: { fontSize: "0.78rem", color: avisoPlayAdmin.startsWith("⚠️") ? "#fca5a5" : "#6ee7b7", fontWeight: 600 }
+          }, avisoPlayAdmin)
+        ),
+
         // Loading state
         carregando && /*#__PURE__*/React.createElement("div", {
           style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 20, marginBottom: 20 }
@@ -15368,9 +15519,23 @@ function PolarisPlayView({
             border: "1px solid rgba(239,68,68,0.25)",
             color: "#fca5a5", padding: "14px 20px",
             borderRadius: 12, marginBottom: 20,
-            fontSize: "0.84rem", display: "flex", alignItems: "center", gap: 10
+            fontSize: "0.84rem", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10
           }
-        }, "⚠️ ", erro),
+        },
+          /*#__PURE__*/React.createElement("span", null, "⚠️ ", erro),
+          /plano/i.test(erro) && /*#__PURE__*/React.createElement("a", {
+            href: "planos.html",
+            style: {
+              background: "linear-gradient(135deg, #00f2fe 0%, #3b82f6 100%)",
+              color: "#04101d",
+              padding: "6px 14px",
+              borderRadius: 8,
+              fontSize: "0.76rem",
+              fontWeight: 800,
+              textDecoration: "none"
+            }
+          }, "Ver Planos Pro / Plus →")
+        ),
 
         // HOME: show rows by category
         categorizado ? categorizado.map(([catNome, itens], catIdx) => /*#__PURE__*/React.createElement("div", {
@@ -15463,10 +15628,25 @@ function PolarisPlayView({
           ),
 
           catalogo.length === 0 ? /*#__PURE__*/React.createElement("div", {
-            style: { padding: 60, textAlign: "center", color: "#4b5563" }
+            style: { padding: 60, textAlign: "center", color: "#94a3b8" }
           },
             /*#__PURE__*/React.createElement("div", { style: { fontSize: "2.4rem", marginBottom: 12 } }, "🎬"),
-            "Nenhum título encontrado para o filtro selecionado."
+            /*#__PURE__*/React.createElement("div", { style: { marginBottom: 14 } }, "Nenhum canal ou título encontrado para o filtro selecionado."),
+            souMasterAdmin && (categoriaAtiva === "TV Brasil (IPTV)" || categoriaAtiva === "Canais Ao Vivo") && /*#__PURE__*/React.createElement("button", {
+              type: "button",
+              disabled: importandoIptv,
+              onClick: () => executarAcaoPlayAdmin({ acao: "importar_iptv", preset: "br" }),
+              style: {
+                background: "linear-gradient(135deg, #00f2fe 0%, #3b82f6 100%)",
+                border: "none",
+                color: "#04101d",
+                padding: "10px 20px",
+                borderRadius: 10,
+                fontSize: "0.82rem",
+                fontWeight: 800,
+                cursor: "pointer"
+              }
+            }, importandoIptv ? "Importando canais…" : "📡 Carregar Canais TV Brasil (IPTV) Agora")
           ) : /*#__PURE__*/React.createElement("div", {
             style: {
               display: "grid",
@@ -17334,10 +17514,10 @@ function PolarisBankWalletView({ T, token, souAdmin, abaInicial = "saldo" }) {
   const [modalConfirmacao, setModalConfirmacao] = useState(null); // Dados para confirmação explícita
   const saqueKeyRef = useRef(null); // chave de idempotência
 
-  // 1. Fetch Assíncrono da Carteira Real
+  // 1. Fetch Assíncrono da Carteira Real (com fallback seguro para saldo_extra + meu_extrato)
   const carregarCarteira = useCallback(async (silencioso = false) => {
     if (!silencioso) setCarregando(true);
-    setErro("");
+    if (!silencioso) setErro("");
     try {
       const resp = await polarisFetchComTimeout(POLARIS_API_URL, {
         method: "POST",
@@ -17346,14 +17526,52 @@ function PolarisBankWalletView({ T, token, souAdmin, abaInicial = "saldo" }) {
       }, 15000);
       const res = await polarisJson(resp);
       if (res && res.ok) {
+        setErro("");
         setCarteira(prev => {
-          // Detecta recarga / mudança positiva de saldo para notificar com animação
           if (prev && res.balance_brl > prev.balance_brl) {
             const delta = res.balance_brl - prev.balance_brl;
             setMsgSucesso(`⚡ Recarga confirmada: +R$ ${delta.toFixed(2)} creditados instantaneamente no Ledger!`);
             setTimeout(() => setMsgSucesso(""), 8000);
           }
           return res;
+        });
+        return;
+      }
+
+      // Fallback para contas/ambientes sem o schema SQL de ledger provisionado no MySQL
+      const [respSaldo, respExt] = await Promise.all([
+        polarisFetchComTimeout(POLARIS_API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+          body: JSON.stringify({ acao: "meu_saldo_extra" })
+        }, 12000).then(r => polarisJson(r)).catch(() => null),
+        polarisFetchComTimeout(POLARIS_API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+          body: JSON.stringify({ acao: "meu_extrato", limite: 30 })
+        }, 12000).then(r => polarisJson(r)).catch(() => null)
+      ]);
+      if (respSaldo && respSaldo.ok) {
+        const saldoBrlBase = Number(respSaldo.saldo_brl) || Math.round((Number(respSaldo.saldo_usd) || 0) * COTACAO_USD_BRL * 100) / 100;
+        const linhasExt = (respExt && respExt.ok && Array.isArray(respExt.linhas))
+          ? respExt.linhas.map(l => ({
+              id: l.id,
+              tx_hash: l.referencia || ("EXT-" + (l.id || "")),
+              descricao: l.descricao || l.tipo || "Movimentação",
+              valor: l.tipo === "ENTRADA" ? Math.abs(Number(l.valor_brl) || 0) : -Math.abs(Number(l.valor_brl) || 0),
+              created_at: l.ts ? new Date(l.ts * 1000).toLocaleString("pt-BR") : (l.criado_em || "")
+            }))
+          : [];
+        setErro("");
+        setCarteira({
+          ok: true,
+          modo_fallback: true,
+          address: "Carteira Base (sem Ledger SQL)",
+          email: respSaldo.email || respSaldo.slug || "Conta conectada",
+          balance_brl: saldoBrlBase,
+          balance_plc: 0,
+          chave_pix: respSaldo.email || "Não configurada",
+          history: linhasExt
         });
       } else {
         if (!silencioso) setErro(res?.error || res?.erro || "Falha ao carregar carteira bancária.");
@@ -17460,10 +17678,10 @@ function PolarisBankWalletView({ T, token, souAdmin, abaInicial = "saldo" }) {
 
   const saldoBrl = carteira?.balance_brl ?? 0;
   const saldoPlc = carteira?.balance_plc ?? 0;
-  const totalPatrimonioBrl = saldoBrl + (saldoPlc * 5.0);
-  const walletAddress = carteira?.address ?? "0xb6c33d4a7a835904dfd7e25c748955f201fb8dee";
-  const titularEmail = carteira?.email || "contatostarspolaris@gmail.com";
-  const chavePixCadastrada = carteira?.chave_pix || titularEmail;
+  const totalPatrimonioBrl = saldoBrl + (saldoPlc * COTACAO_USD_BRL);
+  const walletAddress = carteira?.address || "Carteira em provisionamento";
+  const titularEmail = carteira?.email || "Conta autenticada";
+  const chavePixCadastrada = carteira?.chave_pix || "Não configurada";
   const historicoBruto = carteira?.history || carteira?.extrato_recente || [];
 
   // Filtro de Extrato
@@ -17571,9 +17789,9 @@ function PolarisBankWalletView({ T, token, souAdmin, abaInicial = "saldo" }) {
           className: "polaris-mono",
           style: {
             fontSize: "0.72rem",
-            color: "#10b981",
-            background: "rgba(16, 185, 129, 0.10)",
-            border: "1px solid rgba(16, 185, 129, 0.30)",
+            color: carteira?.modo_fallback ? "#fbbf24" : "#10b981",
+            background: carteira?.modo_fallback ? "rgba(251, 191, 36, 0.10)" : "rgba(16, 185, 129, 0.10)",
+            border: carteira?.modo_fallback ? "1px solid rgba(251, 191, 36, 0.30)" : "1px solid rgba(16, 185, 129, 0.30)",
             padding: "7px 12px",
             borderRadius: 10,
             display: "flex",
@@ -17584,10 +17802,11 @@ function PolarisBankWalletView({ T, token, souAdmin, abaInicial = "saldo" }) {
           /*#__PURE__*/React.createElement("span", {
             style: {
               width: 6, height: 6, borderRadius: "50%",
-              background: "#10b981", boxShadow: "0 0 8px #10b981"
+              background: carteira?.modo_fallback ? "#fbbf24" : "#10b981",
+              boxShadow: carteira?.modo_fallback ? "0 0 8px #fbbf24" : "0 0 8px #10b981"
             }
           }),
-          "Ledger Online"
+          carteira?.modo_fallback ? "Carteira Base Ativa" : "Ledger Online"
         ),
 
         // Botão de Atualização
@@ -18069,8 +18288,13 @@ function PolarisBankWalletView({ T, token, souAdmin, abaInicial = "saldo" }) {
             )
           ),
           /*#__PURE__*/React.createElement("p", {
-            style: { color: "#fde68a", fontSize: "0.88rem", lineHeight: 1.6, margin: 0 }
-          }, "A recarga via chave PIX estática encontra-se temporariamente pausada para prevenção de conciliações manuais. O gateway PSP dinâmico com QR Code em tempo real será ativado na próxima janela de produção.")
+            style: { color: "#fde68a", fontSize: "0.88rem", lineHeight: 1.6, margin: "0 0 16px" }
+          }, "A recarga via chave PIX estática permanece desativada para segurança da conciliação automática. Para adquirir planos ou créditos via Mercado Pago (Pix / Cartão), utilize o checkout oficial:"),
+          /*#__PURE__*/React.createElement("a", {
+            href: "planos.html",
+            className: "pb-btn-primary",
+            style: { display: "inline-flex", alignItems: "center", gap: 8, textDecoration: "none" }
+          }, "💳 Abrir Planos & Checkout Mercado Pago →")
         )
       ) : (
         /*#__PURE__*/React.createElement("div", {
@@ -18474,6 +18698,16 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
   const [quantidade, setQuantidade] = useState(1);
   const [processandoCheckout, setProcessandoCheckout] = useState(false);
   const [clubInfo, setClubInfo] = useState(null);
+  const [formAdmin, setFormAdmin] = useState({
+    produto_id: "",
+    nome: "",
+    preco_dolar: "",
+    estoque: "10",
+    tipo: "interno",
+    url_afiliado: "",
+    descricao: ""
+  });
+  const [salvandoProduto, setSalvandoProduto] = useState(false);
   const checkoutKeyRef = useRef(null);
 
   const precoUsdDe = p => Number(p && (p.preco_usd ?? p.preco_dolar ?? 0)) || 0;
@@ -18584,6 +18818,71 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
     } finally {
       setProcessandoCheckout(false);
       setTimeout(() => setMsgSucesso(""), 12000);
+    }
+  };
+
+  // 3. Cadastro / Edição Administrativa de Produto (Admin -> mart_salvar_produto)
+  const salvarProdutoAdmin = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!souAdmin || salvandoProduto) return;
+    const nomeTrim = (formAdmin.nome || "").trim();
+    const rawId = (formAdmin.produto_id || "").trim() || nomeTrim
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 64);
+    const precoUsdNum = parseFloat(String(formAdmin.preco_dolar || "").replace(",", "."));
+    const estoqueNum = Math.max(0, parseInt(formAdmin.estoque || "0", 10) || 0);
+    const tipoProd = formAdmin.tipo === "afiliado" ? "afiliado" : "interno";
+    const urlAfil = (formAdmin.url_afiliado || "").trim();
+
+    if (!nomeTrim || !/^[a-zA-Z0-9_-]{1,64}$/.test(rawId)) {
+      setErro("Informe o nome e um ID válido (apenas letras, números, '-' ou '_').");
+      return;
+    }
+    if (!Number.isFinite(precoUsdNum) || precoUsdNum <= 0) {
+      setErro("Informe um preço em USD maior que zero.");
+      return;
+    }
+    if (tipoProd === "afiliado" && !/^https:\/\/.+/i.test(urlAfil)) {
+      setErro("Produtos afiliados exigem URL externa HTTPS válida.");
+      return;
+    }
+
+    setSalvandoProduto(true);
+    setErro("");
+    setMsgSucesso("");
+    try {
+      const resp = await fetch(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify({
+          acao: "mart_salvar_produto",
+          produto_id: rawId,
+          nome: nomeTrim,
+          preco_dolar: precoUsdNum,
+          estoque: estoqueNum,
+          tipo: tipoProd,
+          url_afiliado: urlAfil,
+          descricao: (formAdmin.descricao || "").trim(),
+          ativo: true
+        })
+      });
+      const res = await polarisJson(resp);
+      if (res && res.ok) {
+        setMsgSucesso(`Produto "${nomeTrim}" (${res.produto_id || rawId}) salvo no catálogo do Polaris Mart.`);
+        setFormAdmin({ produto_id: "", nome: "", preco_dolar: "", estoque: "10", tipo: "interno", url_afiliado: "", descricao: "" });
+        await carregarDadosMart();
+        setAbaAtiva("catalogo");
+      } else {
+        setErro(res?.error || res?.erro || "Não foi possível salvar o produto no catálogo.");
+      }
+    } catch (err) {
+      setErro("Falha ao salvar produto: " + err.message);
+    } finally {
+      setSalvandoProduto(false);
     }
   };
 
@@ -18775,7 +19074,7 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
         marginBottom: 20
       }
     },
-      /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 8 } },
+      /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
         /*#__PURE__*/React.createElement("button", {
           onClick: () => setAbaAtiva("catalogo"),
           className: "pb-nav-tab" + (abaAtiva === "catalogo" ? " pb-nav-tab-active" : ""),
@@ -18785,7 +19084,12 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
           onClick: () => setAbaAtiva("pedidos"),
           className: "pb-nav-tab" + (abaAtiva === "pedidos" ? " pb-nav-tab-active" : ""),
           style: abaAtiva === "pedidos" ? { border: "1px solid #10b981", color: "#10b981" } : {}
-        }, `📦 Meus Pedidos (${pedidos.length})`)
+        }, `📦 Meus Pedidos (${pedidos.length})`),
+        souAdmin && /*#__PURE__*/React.createElement("button", {
+          onClick: () => setAbaAtiva("gestao"),
+          className: "pb-nav-tab" + (abaAtiva === "gestao" ? " pb-nav-tab-active" : ""),
+          style: abaAtiva === "gestao" ? { border: "1px solid #f59e0b", color: "#fbbf24" } : {}
+        }, "⚙️ Gerenciar Produtos (Admin)")
       ),
 
       // Campo de Busca no Catálogo
@@ -18839,8 +19143,30 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
       // Grid de Produtos Comerciais
       produtosFiltrados.length === 0 ? (
         /*#__PURE__*/React.createElement("div", {
-          style: { padding: "60px 20px", textAlign: "center", color: "#64748b" }
-        }, "Nenhum produto encontrado com os filtros aplicados.")
+          className: "pb-glass-card",
+          style: { padding: "48px 24px", textAlign: "center", color: "#94a3b8" }
+        },
+          /*#__PURE__*/React.createElement("div", { style: { fontSize: "2.2rem", marginBottom: 10 } }, "🛍️"),
+          /*#__PURE__*/React.createElement("div", { style: { fontWeight: 700, color: "#fff", marginBottom: 6 } },
+            produtos.length === 0 ? "Catálogo do Polaris Mart ainda sem itens publicados." : "Nenhum produto encontrado com os filtros aplicados."
+          ),
+          /*#__PURE__*/React.createElement("div", { style: { fontSize: "0.82rem", color: "#64748b", marginBottom: 16 } },
+            produtos.length === 0
+              ? (souAdmin ? "Cadastre produtos digitais, licenças ou itens parceiros na aba Gerenciar Produtos." : "Novos itens serão exibidos aqui assim que publicados pela administração.")
+              : "Tente limpar a busca ou selecionar outra categoria."
+          ),
+          /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" } },
+            (busca || categoriaAtiva !== "todos") && /*#__PURE__*/React.createElement("button", {
+              onClick: () => { setBusca(""); setCategoriaAtiva("todos"); },
+              className: "pb-nav-tab"
+            }, "Limpar Filtros"),
+            souAdmin && /*#__PURE__*/React.createElement("button", {
+              onClick: () => setAbaAtiva("gestao"),
+              className: "pb-btn-primary",
+              style: { background: "linear-gradient(135deg, #f59e0b 0%, #d97706 100%)", color: "#000" }
+            }, "➕ Cadastrar Produto (Admin)")
+          )
+        )
       ) : (
         /*#__PURE__*/React.createElement("div", {
           style: {
@@ -19043,6 +19369,151 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
                 }
               }, "ATIVO / ENTREGUE")
             )
+          ))
+        )
+      )
+    ),
+
+    // ── ABA 3: GERENCIAMENTO DE PRODUTOS (ADMIN) ─────────────────────────────
+    abaAtiva === "gestao" && souAdmin && /*#__PURE__*/React.createElement("div", {
+      className: "pb-glass-card",
+      style: { padding: "24px" }
+    },
+      /*#__PURE__*/React.createElement("div", { style: { marginBottom: 18 } },
+        /*#__PURE__*/React.createElement("h4", { style: { fontSize: "1.15rem", color: "#fff", margin: 0 } }, "Cadastro & Atualização de Produtos"),
+        /*#__PURE__*/React.createElement("p", { style: { fontSize: "0.82rem", color: "#94a3b8", margin: "4px 0 0" } },
+          "Publique produtos próprios (débito no Polaris Bank) ou recomendações parceiras via HTTPS."
+        )
+      ),
+
+      /*#__PURE__*/React.createElement("form", {
+        onSubmit: salvarProdutoAdmin,
+        style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14, marginBottom: 24 }
+      },
+        /*#__PURE__*/React.createElement("div", null,
+          /*#__PURE__*/React.createElement("label", { style: { display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: 6 } }, "Nome Comercial *"),
+          /*#__PURE__*/React.createElement("input", {
+            type: "text",
+            className: "pb-input",
+            placeholder: "Ex.: Licença Radar Enterprise",
+            value: formAdmin.nome,
+            onChange: e => setFormAdmin({ ...formAdmin, nome: e.target.value })
+          })
+        ),
+        /*#__PURE__*/React.createElement("div", null,
+          /*#__PURE__*/React.createElement("label", { style: { display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: 6 } }, "ID / Slug (opcional)"),
+          /*#__PURE__*/React.createElement("input", {
+            type: "text",
+            className: "pb-input",
+            placeholder: "licenca-radar-enterprise",
+            value: formAdmin.produto_id,
+            onChange: e => setFormAdmin({ ...formAdmin, produto_id: e.target.value })
+          })
+        ),
+        /*#__PURE__*/React.createElement("div", null,
+          /*#__PURE__*/React.createElement("label", { style: { display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: 6 } },
+            `Preço Base (USD) * ${Number(formAdmin.preco_dolar) > 0 ? "≈ " + formatoBrl(Number(formAdmin.preco_dolar) * COTACAO_USD_BRL) : ""}`
+          ),
+          /*#__PURE__*/React.createElement("input", {
+            type: "number",
+            step: "0.01",
+            min: "0.10",
+            className: "pb-input",
+            placeholder: "19.90",
+            value: formAdmin.preco_dolar,
+            onChange: e => setFormAdmin({ ...formAdmin, preco_dolar: e.target.value })
+          })
+        ),
+        /*#__PURE__*/React.createElement("div", null,
+          /*#__PURE__*/React.createElement("label", { style: { display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: 6 } }, "Tipo"),
+          /*#__PURE__*/React.createElement("select", {
+            className: "pb-input",
+            value: formAdmin.tipo,
+            onChange: e => setFormAdmin({ ...formAdmin, tipo: e.target.value })
+          },
+            /*#__PURE__*/React.createElement("option", { value: "interno", style: { background: "#090f24" } }, "Interno (checkout Polaris Bank)"),
+            /*#__PURE__*/React.createElement("option", { value: "afiliado", style: { background: "#090f24" } }, "Afiliado / Parceiro HTTPS")
+          )
+        ),
+        formAdmin.tipo === "interno" ? /*#__PURE__*/React.createElement("div", null,
+          /*#__PURE__*/React.createElement("label", { style: { display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: 6 } }, "Estoque Inicial"),
+          /*#__PURE__*/React.createElement("input", {
+            type: "number",
+            min: "0",
+            className: "pb-input",
+            value: formAdmin.estoque,
+            onChange: e => setFormAdmin({ ...formAdmin, estoque: e.target.value })
+          })
+        ) : /*#__PURE__*/React.createElement("div", null,
+          /*#__PURE__*/React.createElement("label", { style: { display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: 6 } }, "URL Externa HTTPS *"),
+          /*#__PURE__*/React.createElement("input", {
+            type: "url",
+            className: "pb-input",
+            placeholder: "https://loja-parceira.com/produto",
+            value: formAdmin.url_afiliado,
+            onChange: e => setFormAdmin({ ...formAdmin, url_afiliado: e.target.value })
+          })
+        ),
+        /*#__PURE__*/React.createElement("div", { style: { gridColumn: "1 / -1" } },
+          /*#__PURE__*/React.createElement("label", { style: { display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: 6 } }, "Descrição Comercial"),
+          /*#__PURE__*/React.createElement("textarea", {
+            className: "pb-input",
+            rows: 3,
+            placeholder: "Detalhes de entrega, benefícios ou especificações...",
+            value: formAdmin.descricao,
+            onChange: e => setFormAdmin({ ...formAdmin, descricao: e.target.value })
+          })
+        ),
+        /*#__PURE__*/React.createElement("div", { style: { gridColumn: "1 / -1", display: "flex", gap: 10, justifyContent: "flex-end" } },
+          /*#__PURE__*/React.createElement("button", {
+            type: "button",
+            className: "pb-nav-tab",
+            onClick: () => setFormAdmin({ produto_id: "", nome: "", preco_dolar: "", estoque: "10", tipo: "interno", url_afiliado: "", descricao: "" })
+          }, "Limpar"),
+          /*#__PURE__*/React.createElement("button", {
+            type: "submit",
+            disabled: salvandoProduto,
+            className: "pb-btn-primary",
+            style: { background: "linear-gradient(135deg, #f59e0b 0%, #d97706 100%)", color: "#000" }
+          }, salvandoProduto ? "Salvando Produto…" : "💾 Salvar Produto no Catálogo")
+        )
+      ),
+
+      produtos.length > 0 && /*#__PURE__*/React.createElement("div", null,
+        /*#__PURE__*/React.createElement("h5", { style: { fontSize: "0.88rem", color: "#cbd5e1", margin: "0 0 10px" } }, `Produtos Cadastrados (${produtos.length})`),
+        /*#__PURE__*/React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 8 } },
+          produtos.map(p => /*#__PURE__*/React.createElement("div", {
+            key: p.id,
+            style: {
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 12,
+              padding: "10px 14px",
+              background: "rgba(255,255,255,0.02)",
+              border: "1px solid rgba(255,255,255,0.08)",
+              borderRadius: 10
+            }
+          },
+            /*#__PURE__*/React.createElement("div", null,
+              /*#__PURE__*/React.createElement("div", { style: { fontWeight: 700, fontSize: "0.86rem", color: "#fff" } }, p.nome),
+              /*#__PURE__*/React.createElement("div", { className: "polaris-mono", style: { fontSize: "0.72rem", color: "#64748b" } },
+                `${p.id} · ${formatoBrl(precoBrlDe(p))} · ${p.tipo || "interno"}`
+              )
+            ),
+            /*#__PURE__*/React.createElement("button", {
+              type: "button",
+              className: "pb-nav-tab",
+              onClick: () => setFormAdmin({
+                produto_id: p.id || "",
+                nome: p.nome || "",
+                preco_dolar: String(precoUsdDe(p) || ""),
+                estoque: String(p.estoque ?? 0),
+                tipo: p.tipo === "afiliado" ? "afiliado" : "interno",
+                url_afiliado: urlParceiroDe(p) || "",
+                descricao: p.descricao || ""
+              })
+            }, "✏️ Editar")
           ))
         )
       )
@@ -20405,64 +20876,64 @@ function PainelStatus({
   }] : []),
   // === POLARIS PLAY (GRUPO PRÓPRIO) ===
   {
-    grupo: "play",
+    grupo: "cinema",
     Icon: IconVisao,
     nome: "Polaris Play — Cinema & IPTV",
-    detalhe: "144 canais ao vivo, 6 canais 24h Pluto TV e catálogo completo",
+    detalhe: "Filmes em domínio público, séries e TV Brasil ao vivo (IPTV)",
     acao: () => setVista("cinema"),
     acaoLabel: "Assistir"
   }, {
-    grupo: "play",
+    grupo: "cinema",
     Icon: IconMemoria,
     nome: "Acervo em domínio público",
     detalhe: "Filmes cujo direito já caiu, servidos pelo Internet Archive",
     acao: () => setVista("acervo"),
     acaoLabel: "Abrir Acervo"
   }, {
-    grupo: "play",
+    grupo: "cinema",
     Icon: IconVisao,
     nome: "Guias em vídeo",
     detalhe: "Os mesmos passos, assistidos — abre aqui dentro",
     acao: () => setVista("play"),
     acaoLabel: "Abrir Guias"
   },
-  // === POLARIS BANK & MART (GRUPO PRÓPRIO) ===
+  // === POLARIS BANK & MART (GRUPOS PRÓPRIOS) ===
   {
-    grupo: "banco",
+    grupo: "bank",
     Icon: IconFinanceiro,
     nome: "Polaris Bank — Carteira",
     detalhe: "Saldo, Pix, transferências, depósitos e gestão da carteira digital",
     acao: () => setVista("carteira"),
     acaoLabel: "Abrir Carteira"
   }, {
-    grupo: "banco",
+    grupo: "mart",
     Icon: IconFinanceiro,
     nome: "Polaris Mart — Marketplace",
     detalhe: "Loja oficial: compre com o saldo do Polaris Bank ou navegue nos produtos",
-    acao: () => setVista("mart"),
+    acao: () => setVista("mart_hub"),
     acaoLabel: "Abrir Loja"
   }, {
-    grupo: "banco",
+    grupo: "bank",
     Icon: IconFinanceiro,
     nome: "Extrato Bancário",
     detalhe: "Entradas, saídas e custos com saldo após cada linha",
     acao: () => setVista("extrato"),
     acaoLabel: "Ver Extrato"
   },
-  // === MAPA STARS POLARIS (GRUPO PRÓPRIO) ===
+  // === MAPA & RADAR STARS POLARIS ===
   {
-    grupo: "mapa",
+    grupo: "live-location",
     Icon: IconLocalizacao,
     nome: "Mapa Tático Stars Polaris (GPS)",
     detalhe: "Mapa tático ao vivo, satélite, coordenadas GPS e visualização estratégica",
     acao: () => setVista("mapa_tatico"),
     acaoLabel: "Abrir Mapa"
   }, {
-    grupo: "mapa",
+    grupo: "radar",
     Icon: IconLocalizacao,
     nome: "Radar & GPS ao Vivo",
-    detalhe: "Rastreamento em tempo real do ecossistema e GPS",
-    acao: () => polarisAbrirComSessao("https://starspolaris.com/jogos/mapa.html", token),
+    detalhe: "Simulador tático 3D ultra-realista com telemetria e radar WGS84",
+    acao: () => setVista("radar"),
     acaoLabel: "Abrir Radar"
   },
   // === CHAMADAS (GRUPO PRÓPRIO) ===

@@ -1,5 +1,5 @@
-/* Polaris Telas 2.0 — Full Design System
-   Mapeia todos os 20 módulos do portal e todas as 144 ações reais de api/polaris.php + telas interativas (#root / URLs). */
+/* Polaris Telas 5.0 — OriginKit Full Design System
+   Mapeia os módulos do portal e ações de api/polaris.php + telas interativas (#root / URLs). */
 (function () {
   'use strict';
   var API = 'api/polaris.php';
@@ -34,7 +34,7 @@
       btn: 'Enviar PLC',
       confirmar: true,
       campos: [
-        { k: 'destinatario', lbl: 'Destinatário (usuário ou carteira)', req: true, ph: 'ex.: maria' },
+        { k: 'destinatario', lbl: 'Destinatário (usuário ou carteira)', req: true, ph: 'ex.: slug-usuario' },
         { k: 'valor_plc', lbl: 'Quantidade (PLC)', tipo: 'number', step: '0.01', req: true, ph: '10.00' },
         { k: 'memo', lbl: 'Descrição (opcional)', ph: 'Pagamento, presente...' }
       ]
@@ -67,8 +67,28 @@
       btn: 'Confirmar Compra',
       confirmar: true,
       campos: [
-        { k: 'produto_id', lbl: 'ID do Produto', req: true, ph: 'ex.: prod_01' },
+        { k: 'produto_id', lbl: 'ID do Produto', req: true, ph: 'ex.: prod-01' },
         { k: 'quantidade', lbl: 'Quantidade', tipo: 'number', val: '1', req: true }
+      ]
+    },
+    mart_salvar_produto: {
+      titulo: 'Cadastrar / Atualizar Produto no Mart',
+      btn: 'Salvar Produto',
+      campos: [
+        { k: 'produto_id', lbl: 'ID único (sem espaços)', req: true, ph: 'ex.: pacote-ia-pro' },
+        { k: 'nome', lbl: 'Nome do produto', req: true, ph: 'Ex.: Consultoria Automação' },
+        { k: 'preco_dolar', lbl: 'Preço em Dólar (US$)', tipo: 'number', step: '0.01', req: true, ph: '19.90' },
+        { k: 'estoque', lbl: 'Estoque disponível', tipo: 'number', val: '10', req: true },
+        { k: 'tipo', lbl: 'Tipo (interno ou afiliado)', val: 'interno', ph: 'interno' },
+        { k: 'url_afiliado', lbl: 'Link do parceiro (https:// se afiliado)', ph: 'https://...' },
+        { k: 'descricao', lbl: 'Descrição', tipo: 'textarea', ph: 'Detalhes comerciais do item' }
+      ]
+    },
+    importar_iptv: {
+      titulo: 'Importar Canais IPTV (.m3u / .m3u8)',
+      btn: 'Importar Lista IPTV',
+      campos: [
+        { k: 'url', lbl: 'URL da lista M3U (padrão: TV Brasil)', val: 'https://iptv-org.github.io/iptv/countries/br.m3u', req: true, ph: 'https://...' }
       ]
     },
     salvar_sobre_mim: {
@@ -141,7 +161,7 @@
       titulo: 'Iniciar Chamada',
       btn: 'Chamar agora',
       campos: [
-        { k: 'destinatario', lbl: 'Usuário (slug)', req: true, ph: 'ex.: joao' }
+        { k: 'destinatario', lbl: 'Usuário (slug)', req: true, ph: 'ex.: usuario-destino' }
       ]
     },
     atualizar_localizacao: {
@@ -182,15 +202,15 @@
       btn: 'Enviar para todos',
       confirmar: true,
       campos: [
-        { k: 'mensagem', lbl: 'Mensagem para todos os sócios', tipo: 'textarea', req: true }
+        { k: 'mensagem', lbl: 'Mensagem para todos os membros', tipo: 'textarea', req: true }
       ]
     },
     admin_criar_acesso_direto: {
       titulo: 'Criar Acesso Direto',
       btn: 'Gerar Token',
       campos: [
-        { k: 'nome', lbl: 'Nome do convidado/lead', req: true, ph: 'Nome' },
-        { k: 'plano', lbl: 'Plano inicial', ph: 'basico' }
+        { k: 'nome', lbl: 'Nome do convidado/lead', req: true, ph: 'Nome completo' },
+        { k: 'plano', lbl: 'Plano inicial', ph: 'free / pro / plus / premium' }
       ]
     },
     criar_notificacao: {
@@ -232,11 +252,10 @@
       desc: 'Carteira digital, transferências PLC, Pix, checkout Mercado Pago e extrato',
       hero: ['meu_saldo_extra', 'meu_plano'],
       blocos: [
-        { id: 'Polaris Bank — Carteira', titulo: 'Carteira & Saldo Extra', detalhe: 'Saldo extra em dólares/reais e recarga rápida.', acoes: ['meu_saldo_extra', 'meu_plano'], form: 'comprar_saldo_extra', item: 'Polaris Bank — Carteira' },
+        { id: 'Polaris Bank — Carteira', titulo: 'Carteira & Saldo Extra', detalhe: 'Saldo extra em dólares/reais e recarga rápida.', acoes: ['meu_saldo_extra', 'meu_plano'], form: 'comprar_saldo_extra', abrirApp: true, item: 'Polaris Bank — Carteira' },
         { id: 'Transferir / Sacar', titulo: 'Transferir PLC', detalhe: 'Envie Polaris Coin para outro usuário com revisão.', form: 'transferir', item: 'Transferir / Sacar' },
         { id: 'Depositar via Pix', titulo: 'Depositar & Pagamentos (Mercado Pago)', detalhe: 'Gere Pix na hora, checkout único, cartão ou link de pagamento.', acoes: ['mp_chave_publica', 'mp_criar_checkout_unico', 'mp_criar_pagamento_cartao', 'mp_diagnosticar_link', 'checkout_self_service'], form: 'mp_criar_pagamento_pix', extraForms: ['mp_criar_link_pagamento'] },
-        { id: 'Extrato Bancário', titulo: 'Extrato Bancário', detalhe: 'Entradas, saídas e saldo após cada lançamento.', acoes: ['meu_extrato'], item: 'Extrato Bancário' },
-        { id: 'Polaris Mart — Marketplace', titulo: 'Polaris Mart — Marketplace', detalhe: 'Catálogo oficial integrado à carteira.', acoes: ['mart_catalogo'], form: 'mart_comprar', item: 'Polaris Mart — Marketplace' }
+        { id: 'Extrato Bancário', titulo: 'Extrato Bancário', detalhe: 'Entradas, saídas e saldo após cada lançamento.', acoes: ['meu_extrato'], abrirApp: true, item: 'Extrato Bancário' }
       ]
     },
     {
@@ -244,18 +263,19 @@
       desc: 'Marketplace oficial de produtos e serviços Stars Polaris',
       hero: ['mart_catalogo', 'meu_saldo_extra'],
       blocos: [
-        { id: 'Mart-catalogo', titulo: 'Catálogo Oficial', detalhe: 'Navegue pelos itens disponíveis e confira seu saldo.', acoes: ['mart_catalogo', 'meu_saldo_extra'], form: 'mart_comprar' },
-        { id: 'Mart-admin', titulo: 'Gestão do Catálogo (Admin)', detalhe: 'Salvar ou atualizar produtos do marketplace.', acoes: ['mart_salvar_produto'], admin: true }
+        { id: 'Mart-catalogo', titulo: 'Catálogo Oficial', detalhe: 'Navegue pelos itens disponíveis e confira seu saldo.', acoes: ['mart_catalogo', 'meu_saldo_extra'], form: 'mart_comprar', abrirApp: true, item: 'Polaris Mart — Marketplace' },
+        { id: 'Mart-admin', titulo: 'Gestão do Catálogo (Admin)', detalhe: 'Cadastrar ou atualizar produtos do marketplace.', acoes: ['mart_catalogo'], form: 'mart_salvar_produto', admin: true }
       ]
     },
     {
       nome: 'Polaris Play',
-      desc: 'Cinema 24h, séries, TV Brasil ao vivo (144 canais IPTV) e acervo público',
+      desc: 'Cinema, séries, TV Brasil ao vivo (IPTV) e acervo em domínio público',
       hero: ['play_catalogo'],
       blocos: [
-        { id: 'Polaris Play — Cinema & IPTV', titulo: 'Cinema, Séries & IPTV', detalhe: 'Catálogo completo com abertura direta do player HLS no app.', acoes: ['play_catalogo', 'play_marcar', 'verificar_video'], abrirApp: true, item: 'Polaris Play — Cinema & IPTV' },
-        { id: 'Acervo em domínio público', titulo: 'Acervo & Biblioteca', detalhe: 'Obras em domínio público e registro de downloads.', acoes: ['acervo_listar', 'acervo_marcar', 'ver_biblioteca', 'registrar_download'], item: 'Acervo em domínio público' },
-        { id: 'Guias em vídeo', titulo: 'Guias em vídeo', detalhe: 'Tutoriais passo a passo em vídeo.', acoes: ['play_listar', 'guias_disponiveis', 'guia_verificar_acesso'], item: 'Guias em vídeo' }
+        { id: 'Polaris Play — Cinema & IPTV', titulo: 'Cinema, Séries & IPTV', detalhe: 'Catálogo completo com abertura direta do player HLS/MP4 no app.', acoes: ['play_catalogo', 'play_marcar', 'verificar_video'], abrirApp: true, item: 'Polaris Play — Cinema & IPTV' },
+        { id: 'Acervo em domínio público', titulo: 'Acervo & Biblioteca', detalhe: 'Obras em domínio público e registro de downloads.', acoes: ['acervo_listar', 'acervo_marcar', 'ver_biblioteca', 'registrar_download'], abrirApp: true, item: 'Acervo em domínio público' },
+        { id: 'Guias em vídeo', titulo: 'Guias em vídeo', detalhe: 'Tutoriais passo a passo em vídeo.', acoes: ['play_listar', 'guias_disponiveis', 'guia_verificar_acesso'], abrirApp: true, item: 'Guias em vídeo' },
+        { id: 'Play-admin', titulo: 'Importar Canais IPTV & Catálogo (Admin)', detalhe: 'Carrega canais de TV Brasil IPTV (.m3u) e executa o seeder do catálogo no servidor.', acoes: ['play_seeder'], form: 'importar_iptv', admin: true }
       ]
     },
     {
@@ -573,6 +593,9 @@
         var v = inputs[k].value.trim();
         if (v !== '') payload[k] = inputs[k].type === 'number' ? Number(v) : v;
       });
+      if (formKey === 'mart_comprar' && !payload.idempotency_key) {
+        payload.idempotency_key = 'mart-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
+      }
       btn.disabled = true; btn.textContent = 'Enviando…'; msg.textContent = ''; msg.className = 'pt-msg';
       chamar(formKey, payload).then(function (j) {
         btn.disabled = false; btn.textContent = spec.btn || 'Enviar';

@@ -265,7 +265,7 @@ if ($acaoCheckout !== 'iniciar') {
 }
 
 if (polaris_checkout_detectar_abuso()) {
-    echo json_encode(['ok' => false, 'erro' => 'Muitas tentativas recentes desse local. Tenta de novo mais tarde.']);
+    echo json_encode(['ok' => false, 'erro' => 'Muitas tentativas recentes originadas deste endereço. Tente novamente mais tarde.']);
     exit;
 }
 
@@ -282,7 +282,7 @@ if ($modoCheckout === 'existente') {
     $tokenExistente = trim($body['token'] ?? '');
     $slugParaCobrar = polaris_checkout_resolver_slug_por_token($tokenExistente);
     if (!$slugParaCobrar) {
-        echo json_encode(['ok' => false, 'erro' => 'Não encontramos essa conta. Confere se o token de acesso está certo.']);
+        echo json_encode(['ok' => false, 'erro' => 'Conta não localizada. Verifique se o token de acesso informado está correto.']);
         exit;
     }
     $planoAtualExistente = polaris_checkout_plano_efetivo($slugParaCobrar);
@@ -309,7 +309,7 @@ if ($modoCheckout === 'existente') {
         echo json_encode(['ok' => false, 'erro' => 'Data de nascimento inválida.']);
         exit;
     }
-    if (!$termoAceitoNovo) { echo json_encode(['ok' => false, 'erro' => 'Você precisa aceitar o Termo de Uso, Coleta de Dados e Aceite de Permissões pra continuar.']); exit; }
+    if (!$termoAceitoNovo) { echo json_encode(['ok' => false, 'erro' => 'Você precisa aceitar os Termos de Uso, Coleta de Dados, Política de Privacidade e Aceite de Permissões para continuar.']); exit; }
 
     $perfilIdadeCheckout = function_exists('polaris_pi_aplicar_idade')
         ? polaris_pi_aplicar_idade(['nascimento' => $nascimentoNovo])
@@ -323,7 +323,7 @@ if ($modoCheckout === 'existente') {
         foreach ($todos as $i => $existente) {
             if (strcasecmp((string)($existente['email'] ?? ''), $emailNovo) === 0) {
                 if (($existente['status'] ?? '') !== 'pendente_pagamento') {
-                    return [null, ['ok' => false, 'erro' => 'Você já tem cadastro com esse e-mail. Escolhe "Já tenho conta" e entra com seu token pra fazer upgrade.']];
+                    return [null, ['ok' => false, 'erro' => 'Este e-mail já possui cadastro ativo. Selecione "Já tenho conta" e informe seu token de acesso para realizar o upgrade.']];
                 }
                 $senhaConfere = !empty($existente['senha_hash'])
                     ? password_verify($senhaNovo, (string)$existente['senha_hash'])

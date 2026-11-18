@@ -227,6 +227,14 @@ class IptvImporterService
             ];
         }
 
+        $ehDev = function_exists('polaris_ambiente_dev') && polaris_ambiente_dev();
+        if (!$ehDev) {
+            $httpsItems = array_values(array_filter($items, static fn(array $it): bool => str_starts_with(strtolower((string)($it['stream_url'] ?? '')), 'https://')));
+            if (!empty($httpsItems)) {
+                $items = $httpsItems;
+            }
+        }
+
         if (count($items) > 5000) {
             $items = array_slice($items, 0, 5000);
         }
@@ -237,6 +245,11 @@ class IptvImporterService
                 'error'        => 'Banco de dados indisponível para salvar os canais importados.',
                 'total_parsed' => count($items),
             ];
+        }
+
+        // Garante existência da tabela canônica antes da importação
+        if (class_exists('\\Polaris\\Play\\Services\\MovieSeederService')) {
+            (new MovieSeederService($this->db))->ensureVideosTable($this->db);
         }
 
         // 5. Salva os itens no MySQL na tabela canônica polaris_videos
@@ -268,11 +281,11 @@ class IptvImporterService
                 try {
                     $stmt->execute([
                         ':slug'           => $item['slug'],
-                        ':titulo'         => mb_substr((string)$item['titulo'], 0, 255),
+                        ':titulo'         => $this->substrSafe((string)$item['titulo'], 0, 255),
                         ':tipo'           => $item['is_live'] ? 'canal' : 'filme',
-                        ':categoria'      => mb_substr((string)$item['categoria'], 0, 80),
-                        ':thumbnail'      => mb_substr((string)$item['logo'], 0, 255),
-                        ':manifesto_url'  => mb_substr((string)$item['stream_url'], 0, 500),
+                        ':categoria'      => $this->substrSafe((string)$item['categoria'], 0, 80),
+                        ':thumbnail'      => $this->substrSafe((string)$item['logo'], 0, 255),
+                        ':manifesto_url'  => $this->substrSafe((string)$item['stream_url'], 0, 500),
                         ':link_afiliado'  => $affLink !== '' ? $affLink : null,
                         ':afiliado_tag'   => '⚡ Recomendação Master • STARS POLARIS 3.0',
                         ':afiliado_titulo'=> 'Acesso Exclusivo Polaris VIP • Cashback PLC',
@@ -355,8 +368,8 @@ class IptvImporterService
         }
 
         // Categorização inteligente no ecossistema Polaris
-        $normGroup = mb_strtolower($group);
-        $normTitle = mb_strtolower($title);
+        $normGroup = $this->lowerSafe($group);
+        $normTitle = $this->lowerSafe($title);
 
         $categoria = 'Canais Ao Vivo';
         $isLive    = true;
@@ -390,7 +403,7 @@ class IptvImporterService
 
         // Gera slug único e sanitizado
         $cleanTitle = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $title) ?: $title;
-        $slugBase   = preg_replace('/[^a-z0-9\-]+/i', '-', mb_strtolower((string)$cleanTitle));
+        $slugBase   = preg_replace('/[^a-z0-9\-]+/i', '-', $this->lowerSafe((string)$cleanTitle));
         $slug       = 'iptv-' . substr(trim((string)$slugBase, '-'), 0, 50) . '-' . substr(md5($title . $raw), 0, 6);
 
         return [
@@ -400,5 +413,15 @@ class IptvImporterService
             'logo'      => $logo,
             'is_live'   => $isLive,
         ];
+    }
+
+    private function lowerSafe(string $texto): string
+    {
+        return function_exists('mb_strtolower') ? mb_strtolower($texto, 'UTF-8') : strtolower($texto);
+    }
+
+    private function substrSafe(string $texto, int $inicio, int $limite): string
+    {
+        return function_exists('mb_substr') ? mb_substr($texto, $inicio, $limite, 'UTF-8') : substr($texto, $inicio, $limite);
     }
 }
