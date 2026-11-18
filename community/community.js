@@ -154,15 +154,15 @@
     pin: 'M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z',
     casa: 'M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', lupa: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm9 16-4.3-4.3',
     grupo: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 3-5 6-5s6 2 6 5M14 15c3 0 8 1 8 5', loja: 'M4 9h16l-1-5H5zm1 0v11h14V9M9 20v-6h6v6',
-    agenda: 'M5 5h14v15H5zM5 10h14M9 3v4M15 3v4', sino: 'M6 9a6 6 0 1 1 12 0c0 6 3 8 3 8H3s3-2 3-8m4 11a2 2 0 0 0 4 0', escudo: 'M12 3 20 6v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z'
+    agenda: 'M5 5h14v15H5zM5 10h14M9 3v4M15 3v4', sacola: 'M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2', sino: 'M6 9a6 6 0 1 1 12 0c0 6 3 8 3 8H3s3-2 3-8m4 11a2 2 0 0 0 4 0', escudo: 'M12 3 20 6v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z'
   };
   function icone(n) { var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); var p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', ICONES[n] || ''); s.appendChild(p); return s; }
 
   function moldura(conteudo, lateral) {
     app.textContent = '';
     var rota = location.hash || '#/';
-    var links = NAV.concat([['#/prova', 'Meu local', 'pin']]).concat(estado.admin ? [['#/moderacao', 'Moderação', 'escudo'], ['#/revisao-prova', 'Revisar local', 'pin']] : []).map(function (n) {
-      var ativo = (n[0] === '#/' ? rota === '#/' || rota === '' : rota.indexOf(n[0]) === 0);
+    var links = NAV.concat([['#/pedidos', 'Meus pedidos', 'sacola'], ['#/prova', 'Meu local', 'pin']]).concat(estado.admin ? [['#/pedidos/admin', 'Pedidos (admin)', 'sacola'], ['#/moderacao', 'Moderação', 'escudo'], ['#/revisao-prova', 'Revisar local', 'pin']] : []).map(function (n) {
+      var ativo = n[0] === '#/' ? rota === '#/' || rota === '' : n[0] === '#/pedidos' ? rota === '#/pedidos' || rota.indexOf('#/pedido/') === 0 : rota.indexOf(n[0]) === 0;
       var a = el('a', { href: n[0], class: ativo ? 'ativo' : '', 'aria-current': ativo ? 'page' : null }, [icone(n[2]), el('span', { text: n[1] })]);
       if (n[2] === 'sino' && estado.naoLidas) a.appendChild(el('b', { class: 'contagem', text: String(Math.min(99, estado.naoLidas)) }));
       return a;
@@ -220,7 +220,8 @@
         return p.indisponivel ? el('div', { class: 'produto fora', text: 'Produto indisponível' }) : el('div', { class: 'produto vidro' }, [
           el('strong', { text: p.nome }), el('span', { class: 'preco', text: 'US$ ' + p.preco_dolar.toFixed(2).replace('.', ',') }),
           el('span', { class: 'fraco', text: p.tipo === 'afiliado' ? 'Loja parceira' : (p.disponivel ? 'Polaris Mart' : 'Sem estoque') }),
-          el('a', { class: 'chip', href: '../index.html', title: 'Comprar no Polaris Mart', text: 'Ver no Mart' })
+          p.tipo === 'afiliado' ? el('a', { class: 'chip', href: '../index.html', title: 'Comprar no Polaris Mart', text: 'Ver no Mart' })
+            : el('a', { class: 'chip', href: '#/comprar/' + encodeURIComponent(p.produto_id), text: p.disponivel ? 'Comprar' : 'Ver produto' })
         ]);
       })));
     }
@@ -350,7 +351,7 @@
         res.textContent = '';
         secao('Pessoas', d.pessoas, function (p) { return el('div', { class: 'linha-item' }, [avatar(p.nome, p.avatar_url), el('div', { class: 'quem' }, [el('a', { href: '#/perfil/' + p.slug, class: 'nome', text: p.nome })])]); });
         secao('Empresas e creators', d.paginas, linhaPagina); secao('Grupos', d.grupos, linhaGrupo);
-        secao('Produtos do Polaris Mart', d.produtos, function (p) { return el('div', { class: 'linha-item' }, [el('div', { class: 'quem' }, [el('strong', { text: p.nome }), el('span', { class: 'meta', text: 'US$ ' + p.preco_dolar.toFixed(2).replace('.', ',') + ' · ' + (p.tipo === 'afiliado' ? 'parceiro' : 'Mart') })])]); });
+        secao('Produtos do Polaris Mart', d.produtos, function (p) { return el('div', { class: 'linha-item' }, [p.tipo === 'afiliado' ? null : el('a', { class: 'chip', href: '#/comprar/' + encodeURIComponent(p.produto_id), text: 'Comprar' }), el('div', { class: 'quem' }, [el('strong', { text: p.nome }), el('span', { class: 'meta', text: 'US$ ' + p.preco_dolar.toFixed(2).replace('.', ',') + ' · ' + (p.tipo === 'afiliado' ? 'parceiro' : 'Mart') })])]); });
         secao('Publicações', d.publicacoes, cartao);
         if (!res.childNodes.length) res.appendChild(el('p', { class: 'vazio', text: 'Nada encontrado para "' + d.q + '".' }));
       }).catch(falhou);
@@ -644,6 +645,120 @@
     });
   }
 
+  /* ---------- comércio: comprar, pedidos, admin (Growth fase 6) ---------- */
+  var ESTADO_PEDIDO = { aguardando_pagamento: 'Aguardando pagamento', pago: 'Pago', enviado: 'Enviado', concluido: 'Entregue', cancelado: 'Cancelado', reembolsado: 'Reembolsado' };
+  function usd(v) { return 'US$ ' + Number(v).toFixed(2).replace('.', ','); }
+  function chavePedido() { var a = new Uint8Array(12); (window.crypto || window.msCrypto).getRandomValues(a); return 'web-' + Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
+  function seloEstado(e) { return el('span', { class: 'selo estado-' + e, text: ESTADO_PEDIDO[e] || e }); }
+
+  function telaComprar(id) {
+    Promise.all([api('cg_mart_ext_ver', { produto_id: id }), api('cg_estoque_livre', { produto_id: id })]).then(function (r) {
+      var pr = r[0].produto, livres = {}; r[1].livre.forEach(function (x) { livres[x.variacao_id || ''] = x.livre; });
+      var temVar = pr.variacoes && pr.variacoes.length, drop = pr.modelo_entrega === 'dropshipping';
+      var sel = temVar ? el('select', { id: 'cp-var', 'aria-describedby': 'cp-disp' }, [el('option', { value: '', text: 'Escolha…' })].concat(pr.variacoes.map(function (v) {
+        return el('option', { value: v.id, text: v.nome + (v.preco_adicional_usd ? ' (+' + usd(v.preco_adicional_usd) + ')' : '') + ' · ' + (livres[v.id] || 0) + ' disponível(is)' }); }))) : null;
+      var qtd = el('input', { id: 'cp-qtd', type: 'number', min: '1', max: '10', value: '1', inputmode: 'numeric' });
+      var total = el('strong', { class: 'preco', 'aria-live': 'polite' }), disp = el('span', { id: 'cp-disp', class: 'fraco' });
+      var botao = el('button', { class: 'primario', type: 'submit', text: 'Fazer pedido' });
+      function atualizar() {
+        var v = temVar ? pr.variacoes.filter(function (x) { return x.id === sel.value; })[0] : null, n = Math.max(1, Math.min(10, parseInt(qtd.value, 10) || 1));
+        var unit = pr.preco_dolar + (v ? Number(v.preco_adicional_usd || 0) : 0), livre = drop ? null : (temVar ? (v ? livres[v.id] || 0 : null) : (livres[''] || 0));
+        total.textContent = 'Total: ' + usd(unit * n);
+        disp.textContent = drop ? 'Enviado pelo fornecedor' + (pr.fornecedor ? ' em até ' + pr.fornecedor.prazo_dias + ' dias' : '') : livre === null ? 'Escolha uma variação' : livre > 0 ? livre + ' disponível(is)' : 'Sem estoque agora';
+        botao.disabled = (temVar && !v) || (!drop && livre !== null && livre < n);
+      }
+      var form = el('form', { class: 'vidro compra', onsubmit: function (ev) {
+        ev.preventDefault(); botao.disabled = true; botao.textContent = 'Enviando…';
+        api('cg_pedido_criar', { produto_id: id, variacao_id: temVar ? sel.value : undefined, quantidade: parseInt(qtd.value, 10) || 1, chave: chavePedido() })
+          .then(function (d) { location.hash = '#/pedido/' + d.pedido.pedido_id; })
+          .catch(function (e) { falhou(e); botao.textContent = 'Fazer pedido'; atualizar(); });
+      } }, [
+        el('h1', { class: 'titulo', text: pr.nome }),
+        pr.descricao ? el('p', { text: pr.descricao }) : null,
+        el('p', { class: 'preco', text: usd(pr.preco_dolar) + (temVar ? ' (base)' : '') }),
+        temVar ? el('label', { for: 'cp-var', text: 'Variação' }) : null, sel,
+        el('label', { for: 'cp-qtd', text: 'Quantidade' }), qtd, disp, total,
+        el('p', { class: 'fraco', text: 'O pedido reserva as unidades para você. Depois você paga com o saldo do Polaris Bank, quando disponível, ou a equipe confirma o pagamento.' }),
+        botao
+      ]);
+      if (sel) sel.addEventListener('change', atualizar); qtd.addEventListener('input', atualizar); atualizar();
+      moldura(form);
+    }).catch(falhou);
+  }
+
+  function telaPedido(id) {
+    api('cg_pedido_ver', { pedido_id: id }).then(function (d) {
+      var pe = d.pedido, cont = el('div', { class: 'vidro compra' }, [
+        el('h1', { class: 'titulo', text: 'Pedido' }), seloEstado(pe.estado),
+        el('p', { text: pe.quantidade + ' × ' + (pe.produto_nome || pe.produto_id) + (pe.variacao_id ? ' (' + pe.variacao_id + ')' : '') }),
+        el('p', { class: 'preco', text: usd(pe.valor_usd) }),
+        el('p', { class: 'fraco', text: 'Feito ' + quando(pe.criado_em) + (pe.pago_com === 'saldo' ? ' · pago com o saldo do Polaris Bank' : pe.pago_com ? ' · pagamento confirmado pela equipe' : '') }),
+        pe.motivo ? el('p', { class: 'fraco', text: 'Motivo: ' + pe.motivo }) : null
+      ]);
+      var acoes = el('div', { class: 'linha' });
+      if (pe.pode_pagar_saldo) {
+        var pagar = el('button', { class: 'primario', type: 'button', text: 'Pagar ' + usd(pe.valor_usd) + ' com o saldo do Polaris Bank', onclick: function () {
+          pagar.disabled = true; pagar.textContent = 'Pagando…';
+          api('cg_pedido_pagar_saldo', { pedido_id: id }).then(function () { aviso('Pagamento feito com o seu saldo.'); telaPedido(id); }).catch(function (e) { falhou(e); telaPedido(id); });
+        } });
+        acoes.appendChild(pagar);
+        api('mart_catalogo', {}).then(function (m) { cont.insertBefore(el('p', { class: 'fraco', text: 'Seu saldo: ' + usd(m.saldo_usd || 0) }), acoes); }).catch(function () {});
+      } else if (pe.estado === 'aguardando_pagamento') {
+        cont.appendChild(el('p', { text: 'As unidades estão reservadas. A equipe confirma o pagamento e você recebe o aviso aqui.' }));
+      }
+      if (pe.pode_cancelar) acoes.appendChild(el('button', { class: 'secundario', type: 'button', text: 'Cancelar pedido', onclick: function () {
+        if (!confirm('Cancelar este pedido? As unidades voltam para a loja.')) return;
+        api('cg_pedido_cancelar', { pedido_id: id }).then(function () { aviso('Pedido cancelado.'); telaPedido(id); }).catch(falhou); } }));
+      if (pe.estado === 'enviado' && estado.eu && pe.comprador.slug === estado.eu.slug) acoes.appendChild(el('button', { class: 'primario', type: 'button', text: 'Recebi o pedido', onclick: function () {
+        api('cg_pedido_concluir', { pedido_id: id }).then(function () { aviso('Obrigado! Pedido concluído.'); telaPedido(id); }).catch(falhou); } }));
+      cont.appendChild(acoes);
+      cont.appendChild(el('a', { href: estado.admin && pe.comprador.slug !== (estado.eu && estado.eu.slug) ? '#/pedidos/admin' : '#/pedidos', class: 'chip', text: '← Pedidos' }));
+      moldura(cont);
+    }).catch(falhou);
+  }
+
+  function linhaPedido(pe, admin) {
+    var acoes = admin ? acoesAdminPedido(pe) : null;
+    return el('div', { class: 'vidro linha-item pedido' }, [
+      el('div', { class: 'quem' }, [el('a', { href: '#/pedido/' + pe.pedido_id, class: 'nome', text: pe.quantidade + ' × ' + (pe.produto_nome || pe.produto_id) + (pe.variacao_id ? ' (' + pe.variacao_id + ')' : '') }),
+        el('span', { class: 'meta', text: usd(pe.valor_usd) + ' · ' + quando(pe.criado_em) + (admin ? ' · ' + pe.comprador.nome : '') })]),
+      seloEstado(pe.estado), acoes]);
+  }
+  function telaPedidos() {
+    api('cg_pedidos_listar', {}).then(function (d) {
+      var cont = el('div', null, [el('h1', { class: 'titulo', text: 'Meus pedidos' })]);
+      if (!d.pedidos.length) cont.appendChild(el('p', { class: 'vazio', text: 'Você ainda não fez pedidos. Os produtos aparecem nas vitrines das publicações e na busca.' }));
+      d.pedidos.forEach(function (pe) { cont.appendChild(linhaPedido(pe, false)); });
+      moldura(cont);
+    }).catch(falhou);
+  }
+  function acoesAdminPedido(pe) {
+    var box = el('div', { class: 'linha' });
+    function feito(msg) { return function () { aviso(msg); telaPedidosAdmin(); }; }
+    if (pe.estado === 'aguardando_pagamento') box.appendChild(el('button', { class: 'chip', type: 'button', text: 'Confirmar pagamento', onclick: function () {
+      var ref = prompt('Referência do pagamento recebido (ex.: id do Pix ou do comprovante):'); if (!ref) return;
+      api('cg_pedido_confirmar_pagamento', { pedido_id: pe.pedido_id, pagamento_ref: ref }).then(feito('Pagamento confirmado.')).catch(falhou); } }));
+    if (pe.estado === 'pago') box.appendChild(el('button', { class: 'chip', type: 'button', text: 'Marcar enviado', onclick: function () {
+      api('cg_pedido_enviar', { pedido_id: pe.pedido_id }).then(feito('Pedido marcado como enviado.')).catch(falhou); } }));
+    if (pe.pode_reembolsar) box.appendChild(el('button', { class: 'chip', type: 'button', text: 'Reembolsar', onclick: function () {
+      var m = prompt('Motivo do reembolso' + (pe.pago_com === 'saldo' ? ' (o valor volta para o saldo do comprador)' : '') + ':'); if (!m) return;
+      api('cg_pedido_reembolsar', { pedido_id: pe.pedido_id, motivo: m }).then(feito('Pedido reembolsado.')).catch(falhou); } }));
+    return box;
+  }
+  function telaPedidosAdmin() {
+    if (!estado.admin) { location.hash = '#/pedidos'; return; }
+    api('cg_pedidos_listar', { todos: true }).then(function (d) {
+      var cont = el('div', null, [el('h1', { class: 'titulo', text: 'Pedidos (admin)' })]);
+      var grupos = [['Aguardando pagamento', ['aguardando_pagamento']], ['A enviar', ['pago']], ['Enviados', ['enviado']], ['Encerrados', ['concluido', 'cancelado', 'reembolsado']]];
+      grupos.forEach(function (g) {
+        var lista = d.pedidos.filter(function (pe) { return g[1].indexOf(pe.estado) !== -1; });
+        cont.appendChild(el('h2', { text: g[0] + ' (' + lista.length + ')' }));
+        lista.forEach(function (pe) { cont.appendChild(linhaPedido(pe, true)); });
+      });
+      moldura(cont);
+    }).catch(falhou);
+  }
+
   /* ---------- rotas ---------- */
   function rotear() {
     var h = location.hash || '#/', m;
@@ -658,6 +773,10 @@
     if (h === '#/notificacoes') return telaNotificacoes(); if (h === '#/moderacao') return telaModeracao();
     if (h === '#/prova') return telaProva(); if (h === '#/prova/captura') return telaCapturaProva();
     if (h === '#/revisao-prova') return telaRevisaoProva();
+    if ((m = h.match(/^#\/comprar\/(.+)$/))) return telaComprar(decodeURIComponent(m[1]));
+    if ((m = h.match(/^#\/pedido\/(.+)$/))) return telaPedido(decodeURIComponent(m[1]));
+    if (h === '#/pedidos/admin') return telaPedidosAdmin();
+    if (h === '#/pedidos') return telaPedidos();
     return telaFeed();
   }
 

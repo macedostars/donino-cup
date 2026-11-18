@@ -197,7 +197,11 @@ S5="$(php "$AREA/t5.php" 2>&1)"
 check "sem a constante, a compra é recusada (motivo mart_desligado)" "motivo=mart_desligado" "$(grep '^motivo=' <<<"$S5")"
 check "sem a constante, nenhum centavo sai do saldo"                 "delta=0"               "$(grep '^delta=' <<<"$S5")"
 check "o padrão do polaris.php é desligado (false)"                  "1" "$(grep -c "define('POLARIS_MART_DINHEIRO_REAL', false)" "$RAIZ/polaris.php")"
-check "a mesma trava existe na confirmação de pagamento do Growth"   "1" "$(grep -c "mart_desligado" "$RAIZ/growth/comercio.php")"
+# 18/11/2026: o Growth tem dois caminhos de dinheiro do pedido — a confirmação manual do admin e o pagamento com o
+# saldo do Bank (cg_acao_pedido_pagar_saldo, via cg_pagar_saldo_ligado). Os dois atrás da mesma trava.
+check "a mesma trava existe na confirmação de pagamento do Growth"   "1" "$(sed -n '/^function cg_acao_pedido_confirmar_pagamento/,/^}/p' "$RAIZ/growth/comercio.php" | grep -c "mart_desligado")"
+check "e no pagamento do pedido com o saldo do Bank"                 "1" "$(sed -n '/^function cg_pagar_saldo_ligado/,/^}/p' "$RAIZ/growth/comercio.php" | grep -c "POLARIS_MART_DINHEIRO_REAL === true")"
+check "o pagamento com saldo recusa quando a trava está desligada"  "1" "$(sed -n '/^function cg_acao_pedido_pagar_saldo/,/^}/p' "$RAIZ/growth/comercio.php" | grep -c "if (!cg_pagar_saldo_ligado()) throw new CgErro(.*'mart_desligado'")"
 check "o padrão do Bank é desligado (polaris.php)"                   "1" "$(grep -c "define('POLARIS_BANK_DINHEIRO_REAL', false)" "$RAIZ/polaris.php")"
 check "a compra do Mart pelo Bank tem a mesma trava"                 "1" "$(grep -c "POLARIS_MART_DINHEIRO_REAL === true" "$RAIZ/bank/BankController.php")"
 check "transferência e saque do Bank têm a trava própria (2 pontos)" "2" "$(grep -c "POLARIS_BANK_DINHEIRO_REAL === true" "$RAIZ/bank/BankController.php")"

@@ -2523,12 +2523,36 @@ function polaris_mart_catalogo($incluirInativos = false) {
 // Reserva a unidade. A conferência de estoque e a baixa acontecem dentro da
 // MESMA trava: duas pessoas comprando a última unidade ao mesmo tempo — só
 // uma leva.
+// Unidades que os pedidos da Community (growth/comercio.php) já reservaram da prateleira do Mart, por produto.
+// Só pedidos ativos, sem variação e sem dropshipping (variação tem estoque próprio; dropshipping não usa prateleira).
+// Sem o módulo instalado: nada reservado. Com o módulo e sem banco: null — quem chama recusa, porque vender sem
+// saber o que já foi reservado é vender a mesma unidade duas vezes. Ler sempre com a trava do produtos.json na mão
+// (a Community reserva com essa mesma trava).
+function polaris_mart_reservas_community() {
+    if (!is_file(__DIR__ . '/growth/comercio.php')) return [];
+    $db = function_exists('polaris_get_db') ? polaris_get_db() : null;
+    if (!$db instanceof PDO) return null;
+    try {
+        $st = $db->query("SELECT produto_id, COALESCE(SUM(quantidade),0) q FROM cg_pedidos WHERE estado IN ('aguardando_pagamento','pago','enviado','concluido') AND variacao_id IS NULL AND modelo_entrega <> 'dropshipping' GROUP BY produto_id");
+        $out = [];
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $l) $out[(string) $l['produto_id']] = (int) $l['q'];
+        return $out;
+    } catch (\Throwable $e) {
+        if (strpos($e->getMessage(), '42S02') !== false || stripos($e->getMessage(), "doesn't exist") !== false) return [];   // tabelas da Community ainda não criadas
+        error_log('[mart] reservas da Community indisponíveis: ' . $e->getMessage());
+        return null;
+    }
+}
+
 function polaris_mart_reservar_estoque($produtoId, $qtd) {
     [, $r] = polaris_json_transacao(PRODUTOS_FILE, function ($cat) use ($produtoId, $qtd) {
         if (!isset($cat[$produtoId])) return [null, ['ok' => false, 'erro' => 'Produto não existe.']];
         $p = $cat[$produtoId];
         if (empty($p['ativo'])) return [null, ['ok' => false, 'erro' => 'Produto fora de catálogo.']];
-        if ((int) $p['estoque'] < $qtd) {
+        // com a trava do catálogo na mão: o que a Community já reservou não está mais na prateleira
+        $reservas = polaris_mart_reservas_community();
+        if ($reservas === null) return [null, ['ok' => false, 'erro' => 'Não consegui conferir o estoque agora. Tente de novo em instantes.']];
+        if ((int) $p['estoque'] - ($reservas[$produtoId] ?? 0) < $qtd) {
             return [null, ['ok' => false, 'erro' => 'Estoque insuficiente.', 'produto' => $p]];
         }
         $cat[$produtoId]['estoque'] = (int) $p['estoque'] - $qtd;
@@ -7235,6 +7259,7 @@ if (($body['acao'] ?? '') === 'mart_catalogo') {
     // mesmo que mande 'incluir_inativos'.
     $incluirOcultosMart = $currentUserIsAdmin && !empty($body['incluir_inativos']);
     $cat = polaris_mart_catalogo($incluirOcultosMart);
+    $reservasCommunity = polaris_mart_reservas_community() ?? [];
     $itens = [];
     foreach ($cat as $id => $p) {
         $itens[] = [
@@ -7249,7 +7274,8 @@ if (($body['acao'] ?? '') === 'mart_catalogo') {
             // para a tela significaria a cotação morando em dois lugares, e
             // duas cópias de uma regra de dinheiro divergem.
             'preco_brl' => round(((float) $p['preco_dolar']) * COTACAO_USD_BRL, 2),
-            'estoque' => (int) $p['estoque'],
+            // o que os pedidos da Community já reservaram não aparece como disponível
+            'estoque' => max(0, (int) $p['estoque'] - ($reservasCommunity[$id] ?? 0)),
             'descricao' => $p['descricao'] ?? '',
         ];
     }

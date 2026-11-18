@@ -33,6 +33,29 @@ function cg_estoque_limite(string $produtoId, ?string $variacaoId): ?int
     return $orig ? (int)($orig['estoque'] ?? 0) : null;
 }
 
+/**
+ * Trava compartilhada com o Mart original: o mesmo arquivo (produtos.json) que polaris_mart_reservar_estoque trava.
+ * Pedido da Community sem variação e o Mart disputam a MESMA prateleira; com uma trava só, um enxerga o que o outro
+ * acabou de reservar e nenhum vende a mesma unidade duas vezes. Devolve o recurso travado (ou null sem catálogo).
+ */
+function cg_trava_mart()
+{
+    $arq = defined('PRODUTOS_FILE') ? PRODUTOS_FILE : (defined('POLARIS_SECRETS_DIR') ? POLARIS_SECRETS_DIR . '/produtos.json' : '');
+    if ($arq === '' || !is_file($arq)) return null;
+    $fp = @fopen($arq, 'r');
+    if (!$fp || !flock($fp, LOCK_EX)) { if ($fp) fclose($fp); throw new CgErro('Não consegui conferir o estoque agora. Tente de novo.', 'estoque_ocupado', 503); }
+    return $fp;
+}
+function cg_destravar_mart($fp): void { if ($fp) { flock($fp, LOCK_UN); fclose($fp); } }
+/** Estoque do Mart lido AGORA do arquivo travado (o cg_mart_catalogo guarda a leitura do começo do pedido). */
+function cg_estoque_mart_fresco($fp, string $produtoId): ?int
+{
+    rewind($fp); $cat = json_decode((string)stream_get_contents($fp), true);
+    $p = is_array($cat) ? ($cat[$produtoId] ?? null) : null;
+    if (!is_array($p) || (isset($p['ativo']) && !$p['ativo'])) return null;
+    return (int)($p['estoque'] ?? 0);
+}
+
 /** Unidades já reservadas por pedidos ativos (sem cancelados nem reembolsados). */
 function cg_estoque_reservado(PDO $db, string $produtoId, ?string $variacaoId): int
 {
@@ -44,12 +67,15 @@ function cg_estoque_reservado(PDO $db, string $produtoId, ?string $variacaoId): 
 
 function cg_pedido_saida(array $p, CgPessoa $viewer): array
 {
-    return ['pedido_id' => $p['pedido_id'], 'produto_id' => $p['produto_id'], 'variacao_id' => $p['variacao_id'], 'quantidade' => (int)$p['quantidade'],
+    $nomeProduto = (string)(cg_mart_catalogo()[$p['produto_id']]['nome'] ?? $p['produto_id']);
+    return ['pedido_id' => $p['pedido_id'], 'produto_id' => $p['produto_id'], 'produto_nome' => $nomeProduto, 'variacao_id' => $p['variacao_id'], 'quantidade' => (int)$p['quantidade'],
         'valor_usd' => (float)$p['valor_usd'], 'modelo_entrega' => $p['modelo_entrega'], 'estado' => $p['estado'],
         'comprador' => cg_pessoa_publica($p['comprador_slug']), 'pagamento_confirmado' => !empty($p['pagamento_ref']),
         'motivo' => $p['motivo'], 'criado_em' => $p['criado_em'], 'atualizado_em' => $p['atualizado_em'],
         'pode_cancelar' => $p['estado'] === 'aguardando_pagamento' && ($viewer->admin || $viewer->slug === $p['comprador_slug']),
-        'pode_reembolsar' => $viewer->admin && in_array($p['estado'], ['pago', 'enviado', 'concluido'], true)];
+        'pode_reembolsar' => $viewer->admin && in_array($p['estado'], ['pago', 'enviado', 'concluido'], true),
+        'pago_com' => str_starts_with((string)$p['pagamento_ref'], 'saldo:') ? 'saldo' : (!empty($p['pagamento_ref']) ? 'confirmacao_admin' : null),
+        'pode_pagar_saldo' => $p['estado'] === 'aguardando_pagamento' && $viewer->slug === $p['comprador_slug'] && cg_pagar_saldo_ligado()];
 }
 
 function cg_pedido_ver_interno(string $id): ?array
@@ -92,6 +118,9 @@ function cg_acao_pedido_criar(CgPessoa $p, array $b): array
     // (era essa disputa que causava deadlock entre pedidos simultâneos)
     $db->prepare("INSERT IGNORE INTO cg_estoque_trava (produto_id) VALUES (?)")->execute([$produto]);
     $id = cg_id('pd');
+    // produto sem variação e com estoque próprio: a reserva disputa a prateleira do Mart → trava do Mart por fora
+    $travaMart = ($modelo !== 'dropshipping' && $variacao === null) ? cg_trava_mart() : null;
+    try {
     for ($tentativa = 1; ; $tentativa++) {
         try {
             $db->beginTransaction();
@@ -100,7 +129,7 @@ function cg_acao_pedido_criar(CgPessoa $p, array $b): array
             $ja->execute([$p->slug, $chave]); $corrida = $ja->fetch();
             if ($corrida) { $db->commit(); return ['ok' => true, 'pedido' => cg_pedido_saida($corrida, $p), 'repetido' => true]; }
             if ($modelo !== 'dropshipping') {
-                $limite = cg_estoque_limite($produto, $variacao);
+                $limite = $travaMart ? cg_estoque_mart_fresco($travaMart, $produto) : cg_estoque_limite($produto, $variacao);
                 $livre = ($limite ?? 0) - cg_estoque_reservado($db, $produto, $variacao);
                 if ($limite === null || $qtd > $livre) {
                     $db->rollBack();
@@ -124,6 +153,7 @@ function cg_acao_pedido_criar(CgPessoa $p, array $b): array
             throw $e;
         }
     }
+    } finally { cg_destravar_mart($travaMart); }
 
     $pedido = cg_pedido_ver_interno($id);
     cg_auditar($p->slug, 'pedido_criar', 'pedido', $id, ['produto' => $produto, 'variacao' => $variacao, 'qtd' => $qtd]);
@@ -226,12 +256,90 @@ function cg_acao_pedido_reembolsar(CgPessoa $p, array $b): array
         cg_auditar($p->slug, 'pedido_reembolsado', 'pedido', $pe['pedido_id'], ['motivo' => $motivo]);
         cg_evento('commerce.order.refunded', $p->slug, 'pedido', $pe['pedido_id'], ['valor_usd' => (float)$pe['valor_usd'], 'motivo' => $motivo], "order.refunded:{$pe['pedido_id']}", 1, 'commerce');
         cg_receita_estornar('mart_pedido', $pe['pedido_id'], $p->slug);
+        // pago com saldo: o dinheiro volta sozinho para a carteira de quem comprou (antes do commit: se não voltar,
+        // o pedido continua pago e o admin tenta de novo). Devolver nunca depende da trava de dinheiro real.
+        $devolvido = str_starts_with((string)$pe['pagamento_ref'], 'saldo:') ? cg_devolver_saldo($pe) : 0.0;
         $db->commit();
     } catch (\Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
     }
-    return ['ok' => true, 'pedido' => cg_pedido_saida(cg_pedido_ver_interno($pe['pedido_id']), $p)];
+    return ['ok' => true, 'pedido' => cg_pedido_saida(cg_pedido_ver_interno($pe['pedido_id']), $p), 'devolvido_saldo_usd' => $devolvido];
+}
+
+/* ===================== PAGAR COM O SALDO DO POLARIS BANK ===================== */
+
+/** Mesma trava da compra no Mart original: pagar com saldo é dinheiro real saindo da carteira. */
+function cg_pagar_saldo_ligado(): bool
+{
+    return defined('POLARIS_MART_DINHEIRO_REAL') && POLARIS_MART_DINHEIRO_REAL === true && function_exists('polaris_usar_saldo_extra');
+}
+
+/** Soma dos lançamentos APROVADOS desta pessoa com a referência exata, por tipo (SAIDA/ENTRADA), no extrato selado. */
+function cg_saldo_soma(string $slug, string $ref, string $tipo): float
+{
+    if (!function_exists('polaris_extrato_ler')) return 0.0;
+    $s = 0.0;
+    foreach (polaris_extrato_ler(['usuario_id' => $slug, 'external_reference' => $ref, 'status' => 'APROVADO', 'tipo' => $tipo, 'limite' => 5000]) as $l) $s += (float)$l['valor'];
+    return round($s, 4);
+}
+/** Quanto do pedido está pago com saldo agora: débitos menos o que foi desfeito ou devolvido. */
+function cg_saldo_liquido_pedido(string $slug, string $id): float
+{
+    return round(cg_saldo_soma($slug, "cg-pedido:$id", 'SAIDA') - cg_saldo_soma($slug, "cg-pedido-desfeito:$id", 'ENTRADA')
+        - cg_saldo_soma($slug, "cg-pedido-estorno:$id", 'ENTRADA'), 4);
+}
+
+/**
+ * O comprador paga o próprio pedido com o saldo do Polaris Bank (US$, a mesma moeda do pedido). Com o pedido travado
+ * no banco (FOR UPDATE), confere quanto já saiu da carteira para ele — repetir o clique ou duas abas não debitam duas
+ * vezes — e debita o que falta. Se gravar o pedido falhar depois do débito, o débito é desfeito na hora.
+ */
+function cg_acao_pedido_pagar_saldo(CgPessoa $p, array $b): array
+{
+    if (!cg_pagar_saldo_ligado()) throw new CgErro('Pagar com o saldo está desligado nesta instalação. O pedido continua aguardando e a equipe confirma o pagamento.', 'mart_desligado', 503);
+    $id = (string)($b['pedido_id'] ?? '');
+    $db = cg_db();
+    $db->beginTransaction();
+    $debitouAgora = 0.0;
+    try {
+        $st = $db->prepare("SELECT * FROM cg_pedidos WHERE pedido_id = ? FOR UPDATE"); $st->execute([$id]); $pe = $st->fetch();
+        if (!$pe || $pe['comprador_slug'] !== $p->slug) throw new CgErro('Pedido não encontrado.', 'nao_encontrado', 404);
+        if ($pe['estado'] !== 'aguardando_pagamento') {
+            if (str_starts_with((string)$pe['pagamento_ref'], 'saldo:')) { $db->commit(); return ['ok' => true, 'pedido' => cg_pedido_saida($pe, $p), 'repetido' => true]; }
+            throw new CgErro('Este pedido não está aguardando pagamento.', 'estado_invalido', 409);
+        }
+        $valor = round((float)$pe['valor_usd'], 2);
+        $falta = round($valor - cg_saldo_liquido_pedido($p->slug, $id), 4);
+        if ($falta > 0) {
+            if (function_exists('polaris_estado_congelado') && function_exists('polaris_arquivo_saldos') && polaris_estado_congelado(polaris_arquivo_saldos()))
+                throw new CgErro('A carteira está em manutenção agora. Tente de novo mais tarde.', 'carteira_congelada', 503);
+            if (!polaris_usar_saldo_extra($p->slug, $falta, "Pedido $id na Community", "cg-pedido:$id", 'community_commerce'))
+                throw new CgErro('Saldo insuficiente para pagar este pedido.', 'saldo_insuficiente', 409);
+            $debitouAgora = $falta;
+        }
+        $db->prepare("UPDATE cg_pedidos SET estado = 'pago', pagamento_ref = ? WHERE pedido_id = ?")->execute(["saldo:cg-pedido:$id", $id]);
+        cg_auditar($p->slug, 'pedido_pago_saldo', 'pedido', $id, ['valor_usd' => $valor]);
+        cg_evento('commerce.order.paid', $p->slug, 'pedido', $id, ['valor_usd' => $valor, 'referencia' => "saldo:cg-pedido:$id"], "order.paid:$id", 1, 'commerce');
+        cg_receita_apurar('mart_pedido', $id, 'plataforma', $valor, $p->slug, false);
+        $db->commit();
+    } catch (\Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        if ($debitouAgora > 0) polaris_adicionar_saldo_extra($p->slug, $debitouAgora, "Pagamento desfeito: pedido $id", "cg-pedido-desfeito:$id", 'community_commerce');
+        throw $e;
+    }
+    return ['ok' => true, 'pedido' => cg_pedido_saida(cg_pedido_ver_interno($id), $p), 'repetido' => false];
+}
+
+/** Reembolso de pedido pago com saldo: devolve à carteira o que ainda está pago (idempotente pela referência). */
+function cg_devolver_saldo(array $pe): float
+{
+    $id = $pe['pedido_id']; $slug = $pe['comprador_slug'];
+    $liquido = cg_saldo_liquido_pedido($slug, $id);
+    if ($liquido <= 0) return 0.0;
+    if (!function_exists('polaris_adicionar_saldo_extra') || polaris_adicionar_saldo_extra($slug, $liquido, "Reembolso do pedido $id", "cg-pedido-estorno:$id", 'community_commerce') === null)
+        throw new CgErro('Não consegui devolver o saldo agora. O pedido continua pago; tente de novo.', 'devolucao_falhou', 503);
+    return $liquido;
 }
 
 /** Disponibilidade para a vitrine: estoque livre por produto/variação (sem expor pedidos de outras pessoas). */

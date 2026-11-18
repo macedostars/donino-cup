@@ -393,3 +393,15 @@ h1 .selo-ok { width: 22px; height: 22px; font-size: 13px; }
   .sp-bg video { display: none; }
   * { transition: none !important; animation: none !important; }
 }
+
+/* ---------- comércio (comprar, pedidos) ---------- */
+.compra { display: flex; flex-direction: column; gap: 10px; padding: 18px; max-width: 560px; }
+.compra label { font-weight: 700; margin-top: 4px; }
+.compra .preco { font: 800 20px/1.2 var(--titulo); font-variant-numeric: tabular-nums; color: var(--sp-gold); margin: 0; }
+.compra .linha { display: flex; flex-wrap: wrap; gap: 8px; }
+.compra > .chip { align-self: flex-start; }
+.pedido .linha { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.pedido { flex-wrap: wrap; margin-bottom: 8px; }
+.selo.estado-pago, .selo.estado-concluido { color: #7ee2a8; }
+.selo.estado-cancelado, .selo.estado-reembolsado { color: var(--texto2); }
+.compra > .selo { align-self: flex-start; }
