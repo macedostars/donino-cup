@@ -5689,9 +5689,11 @@ function polaris_sandbox_conector($tipo, $params, $credenciais) {
 // níveis, o deploy da 3.0 apontava pra DENTRO da raiz web — lugar errado
 // e público. Primeiro candidato é exatamente o caminho de sempre, então
 // a raiz nunca muda de comportamento.
+// Só fora do public_html (18/11/2026): os candidatos dentro do site, que
+// entraram em 17/11 na frente dos de sempre, faziam uma cópia publicada do
+// kernel ganhar prioridade. O kernel tem banco e um CLI que executa ações de
+// dinheiro: dentro da raiz web ele é alcançável por URL (LEIA-GOVERNED-EXECUTOR.md).
 $geCliCandidatos = [
-    __DIR__ . '/governed-executor/php/cli/execute_action.php',
-    __DIR__ . '/../governed-executor/php/cli/execute_action.php',
     __DIR__ . '/../../governed-executor/php/cli/execute_action.php',
     __DIR__ . '/../../../governed-executor/php/cli/execute_action.php',
 ];
@@ -5701,7 +5703,7 @@ foreach ($geCliCandidatos as $geCliCandidato) {
 }
 // Sem nenhum candidato, mantém o caminho de sempre — polaris_ge_execute()
 // já trata a ausência com fail closed e mensagem clara.
-if (!defined('GE_CLI_PATH')) define('GE_CLI_PATH', $geCliEncontrado ?? $geCliCandidatos[2]);
+if (!defined('GE_CLI_PATH')) define('GE_CLI_PATH', $geCliEncontrado ?? $geCliCandidatos[0]);
 
 function polaris_ge_ambiente() {
     $envProc = getenv();

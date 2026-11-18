@@ -293,7 +293,7 @@ for (const [pasta, dentro, rotulo] of [
   ['bank',                  'bank',                  'raiz E 3.0'],
   ['mart',                  'mart',                  'raiz E 3.0'],
   ['connectors',            'connectors',            'raiz E 3.0'],
-  ['governed-executor/php', 'governed-executor/php', 'raiz E 3.0'],
+  // governed-executor/php NÃO entra: o kernel mora fora do public_html (LEIA-GOVERNED-EXECUTOR.md).
   ['calls',                 'calls',                 'raiz E 3.0'],
   ['play',                  'play',                  'raiz E 3.0'],
   ['radar',                 'radar',                 'raiz E 3.0'],
