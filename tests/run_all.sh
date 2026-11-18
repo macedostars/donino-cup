@@ -80,6 +80,7 @@ rodar "Migração JSON para Postgres" tests/migracao_postgres_test.sh
 rodar "Conciliação MercadoPago" tests/conciliacao_mp_test.sh
 rodar "Astra e contexto real" tests/astra_contexto_test.sh
 rodar "Benefícios do Polaris Club" tests/club_beneficios_test.sh
+rodar "Entrada no Studio e Revenue Engine; ponte do Bank" tests/entrada_satelites_test.sh
 rodar "Cache do .htaccess"               tests/htaccess_cache_test.sh
 rodar "Arranque do ecossistema"           tests/arranque_ecossistema_test.sh
 rodar "Arranque executado no Wine"       tests/arranque_wine_test.sh

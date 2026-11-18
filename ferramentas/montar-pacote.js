@@ -143,6 +143,11 @@ const CONTEUDO = [
   // estava sendo conferida.
   ['estado.php',                       'estado.php',                       'raiz do site'],
   ['checkout_self_service.php',        'api/checkout_self_service.php',    'raiz E 3.0'],
+  // Entrada no Visual Studio e no Revenue Engine (fichas assinadas) e a ponte
+  // do Bank com o Revenue Engine, chamada servidor a servidor (18/11/2026).
+  ['studio-ficha.php',                 'api/studio-ficha.php',             'raiz E 3.0'],
+  ['revenue-ficha.php',                'api/revenue-ficha.php',            'raiz E 3.0'],
+  ['revenue-bank.php',                 'api/revenue-bank.php',             'raiz E 3.0'],
   ['termos/index.html',                'termos/index.html',                'raiz do site, pasta termos/'],
   // A PORTA DE ENTRADA do funil. A landing aprovada existia so num zip de
   // materiais, fora de todo repositorio: o funil ia de planos.html pra

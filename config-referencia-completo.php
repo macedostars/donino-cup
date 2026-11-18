@@ -64,6 +64,30 @@ define('ALLOWED_ORIGIN', 'https://starspolaris.com');
 // define('POLARIS_CHAMADAS_URL', 'https://SEU-SERVICO-DE-CHAMADAS.up.railway.app/');
 
 // ------------------------------------------------------------
+// VISUAL STUDIO e REVENUE ENGINE — entrada pelo Stars Polaris (ficha curta, assinada)
+// ------------------------------------------------------------
+// As ações studio_ficha e revenue_ficha assinam uma ficha de 2 minutos, de uso
+// único, com Ed25519. A chave PRIVADA fica só aqui; cada serviço guarda só a
+// chave PÚBLICA (VS_POLARIS_CHAVE_PUBLICA / RV_POLARIS_CHAVE_PUBLICA no ambiente
+// dele). Sem estas constantes, a ação responde "não configurado".
+// Gere cada par uma vez, na sua máquina:
+//   php studio-ficha.php gerar-chaves      (Visual Studio)
+//   php revenue-ficha.php gerar-chaves     (Revenue Engine)
+// define('VS_STUDIO_URL', 'https://SEU-VISUAL-STUDIO/');
+// define('VS_STUDIO_CHAVE_PRIVADA', 'COLE_A_CHAVE_PRIVADA_GERADA');
+// define('POLARIS_REVENUE_URL', 'https://SEU-REVENUE-ENGINE/');
+// define('POLARIS_REVENUE_CHAVE_PRIVADA', 'COLE_A_CHAVE_PRIVADA_GERADA');
+//
+// POLARIS_REVENUE_SEGREDO: segredo compartilhado (32+ caracteres) entre o
+// Polaris e o Revenue Engine, que ASSINA (HMAC-SHA256) cada pedido
+// servidor-a-servidor ao revenue-bank.php para debitar ou devolver saldo do
+// Bank quando a pessoa paga uma fatura de empresa com o próprio saldo. Gere com
+// `openssl rand -hex 32` e ponha o MESMO valor em RV_POLARIS_BANK_TOKEN no
+// Revenue Engine. Com menos de 32 caracteres a ponte fica DESLIGADA (503).
+// O DÉBITO ainda depende de POLARIS_BANK_DINHEIRO_REAL = true (seção das travas).
+// define('POLARIS_REVENUE_SEGREDO', 'COLE_QUANDO_TIVER');
+
+// ------------------------------------------------------------
 // OPENWA — canal de WhatsApp PRÓPRIO da plataforma
 // ------------------------------------------------------------
 // NÃO confundir com o conector 'whatsapp' de conectores.php: aquele é o

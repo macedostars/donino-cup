@@ -7362,6 +7362,50 @@ if (($body['acao'] ?? '') === 'mart_salvar_produto') {
     exit;
 }
 
+// --- Entrada no Visual Studio e no Revenue Engine pelo Stars Polaris (18/11/2026).
+// A ficha de acesso do Polaris nunca sai daqui: para quem veio do pré-cadastro
+// ela é a própria senha e não vence. Em vez dela, o Polaris assina uma ficha
+// curta (2 minutos, uso único, só para aquele serviço) com Ed25519; o serviço
+// guarda só a chave PÚBLICA. Sem as constantes no config.php, responde
+// "não configurado". Conta infantil não entra em nenhum dos dois.
+// Detalhes: growth-network/visual-studio/integracao-polaris/LEIA.md e
+// growth-network/revenue-engine/docs/ENTREGA.md (repositório Polaris-live-location).
+// Uma comparação por ação (e não in_array): o contrato tela <-> backend
+// (tests/tela_backend_test.sh) só enxerga ações escritas assim.
+if (($body['acao'] ?? '') === 'studio_ficha' || ($body['acao'] ?? '') === 'revenue_ficha') {
+    $ehStudio = ($body['acao'] === 'studio_ficha');
+    $nomeServico = $ehStudio ? 'Visual Studio' : 'Revenue Engine';
+    if ($currentUserIsCrianca) {
+        echo json_encode(['ok' => false, 'erro' => "O {$nomeServico} não está disponível para contas infantis."]);
+        exit;
+    }
+    // Requires literais de propósito: o montador do pacote lê estas linhas
+    // para levar os arquivos junto (fecho de dependências).
+    if ($ehStudio) { require_once __DIR__ . '/studio-ficha.php'; } else { require_once __DIR__ . '/revenue-ficha.php'; }
+    $chavePriv = $ehStudio
+        ? (defined('VS_STUDIO_CHAVE_PRIVADA') ? (string) VS_STUDIO_CHAVE_PRIVADA : '')
+        : (defined('POLARIS_REVENUE_CHAVE_PRIVADA') ? (string) POLARIS_REVENUE_CHAVE_PRIVADA : '');
+    $urlServico = $ehStudio
+        ? (defined('VS_STUDIO_URL') ? trim((string) VS_STUDIO_URL) : '')
+        : (defined('POLARIS_REVENUE_URL') ? trim((string) POLARIS_REVENUE_URL) : '');
+    if ($chavePriv === '' || $urlServico === '' || strpos($chavePriv, 'COLE_') === 0) {
+        echo json_encode(['ok' => false, 'erro' => "{$nomeServico} não configurado."]);
+        exit;
+    }
+    try {
+        $fichaServico = $ehStudio
+            ? polaris_studio_emitir_ficha($currentUser + ['slug' => $currentUserSlug], $chavePriv, 120)
+            : polaris_revenue_emitir_ficha($currentUser + ['slug' => $currentUserSlug], $chavePriv, 120);
+    } catch (Throwable $e) {
+        polaris_log_error("Ficha do {$nomeServico} não emitida: " . $e->getMessage());
+        echo json_encode(['ok' => false, 'erro' => "{$nomeServico} com configuração inválida. Avise o administrador."]);
+        exit;
+    }
+    polaris_registrar_auditoria($currentUserSlug, $ehStudio ? 'studio_ficha_emitida' : 'revenue_ficha_emitida', "entrada no {$nomeServico}");
+    echo json_encode(['ok' => true, 'url' => rtrim($urlServico, '/') . '/entrar#ficha=' . $fichaServico]);
+    exit;
+}
+
 // --- O extrato da pessoa. A resposta para "onde foi meu dinheiro".
 //
 // POR QUE ESTA AÇÃO NÃO ACEITA UM slug DE OUTRA PESSOA

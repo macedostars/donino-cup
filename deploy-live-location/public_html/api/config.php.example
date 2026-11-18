@@ -484,6 +484,19 @@ define('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO', 500.00);
 // valida com ele. Diferentes, todo link de chamada é recusado — e o
 // sintoma é a chamada ficar "chamando..." pra sempre, sem erro na tela.
 // define('POLARIS_CHAMADAS_URL', 'https://SEU-SERVICO-DE-CHAMADAS.up.railway.app/');
+
+// --- Visual Studio e Revenue Engine: entrada pelo Stars Polaris — [OPCIONAL] ---
+// Chave PRIVADA Ed25519 de cada serviço (gere com "php studio-ficha.php gerar-chaves"
+// e "php revenue-ficha.php gerar-chaves"); a pública vai no ambiente do serviço.
+// Sem elas, "studio_ficha" e "revenue_ficha" respondem "não configurado".
+// define('VS_STUDIO_URL', 'https://SEU-VISUAL-STUDIO/');
+// define('VS_STUDIO_CHAVE_PRIVADA', 'COLE_A_CHAVE_PRIVADA_GERADA');
+// define('POLARIS_REVENUE_URL', 'https://SEU-REVENUE-ENGINE/');
+// define('POLARIS_REVENUE_CHAVE_PRIVADA', 'COLE_A_CHAVE_PRIVADA_GERADA');
+// Ponte do Bank (revenue-bank.php): segredo HMAC de 32+ caracteres, o mesmo
+// de RV_POLARIS_BANK_TOKEN no Revenue Engine. O débito ainda exige
+// POLARIS_BANK_DINHEIRO_REAL = true.
+// define('POLARIS_REVENUE_SEGREDO', 'COLE_QUANDO_TIVER');
 // define('POLARIS_CHAMADAS_HMAC_SECRET', 'COLE_UM_SEGREDO_LONGO_E_ALEATORIO');
 
 // --- OpenWA, a chave: o par do OPENWA_API_URL logo acima. É o que faz o

@@ -43,6 +43,13 @@ chamada_tocar
 #     se alguém esquecer de tirar.
 chamada_token_agora
 
+#     studio_ficha e revenue_ficha (18/11/2026): entrada no Visual Studio e
+#     no Revenue Engine pelo Polaris (ficha assinada de 2 minutos). Backend
+#     pronto e testado (tests/entrada_satelites_test.sh); o botão no menu do
+#     app espera o dono aprovar onde ele fica e os dois serviços estarem no ar.
+studio_ficha
+revenue_ficha
+
 #  2. FERRAMENTAS — as sete que moravam aqui (enviar e-mail, Discord e
 #     Telegram, ler e escrever planilha, biblioteca e Steam) ganharam a
 #     tela Ferramentas do app e saíram da lista. Seção mantida só para o
