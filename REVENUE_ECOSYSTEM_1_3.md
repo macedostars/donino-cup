@@ -10,6 +10,7 @@ nenhuma trava de dinheiro foi ligada.
 |---|---|---|
 | Polaris-backend-v2 | `correcoes-seguranca-margem-2026-11` | 064e5a6 · adb1f95 · 19ab150 · 717d16f · 578b658 (+ este documento) |
 | Polaris-live-location | `organiza-studio-revenue-2026-11` | 31ef50a · 7f45dac · 25b4a54 · 9fcd159 · 00f3f2c · 2976cc8 · bb83098 |
+| Polaris-live-location | `ccr-24545f95-086dq3` (19/11) | 27ec156 recorrência + e-mail · 2b97312 skill de vídeo · 7faf169 e 654ac77 vídeos da loja |
 
 Como aplicar: `GUIA_DO_EXECUTOR.md`, nesta mesma pasta.
 
@@ -46,7 +47,13 @@ Como aplicar: `GUIA_DO_EXECUTOR.md`, nesta mesma pasta.
   cobrança. 6 testes; navegador 15/15 (2976cc8).
 - Reembolso parcial reduz a comissão na mesma proporção; renovação ajusta o preço da recorrência do cartão (7f45dac).
 - Ponte com o Polaris Bank: débito atrás de `POLARIS_BANK_DINHEIRO_REAL`; estorno funciona com a trava desligada.
-- Suíte 75/75.
+- **Recorrência do cartão de ponta a ponta (19/11, 27ec156):** o cliente cadastra o cartão em Planos
+  (`POST /v1/cliente/assinatura/cartao`). Uma recorrência por assinatura, mesmo com dois cliques; cancelar ou reembolsar
+  encerra a recorrência no Mercado Pago; o ciclo geral encerra as que ficaram para trás.
+- **E-mail do arrependimento (27ec156):** confirmação do pedido e da conclusão do reembolso, por fila (`email_saida`)
+  com novas tentativas. Variáveis `RV_EMAIL_SMTP_URL`, `RV_EMAIL_REMETENTE`, `RV_EMAIL_ATENDIMENTO`; sem elas o e-mail
+  fica na fila e nada se perde.
+- Suíte 84/84 (75 + 9 da recorrência e do e-mail).
 
 **Visual Studio**
 - Servidor na branch, 114/114 testes (campanha completa, vídeo, publicação com aprovação, isolamento por cliente).
@@ -119,7 +126,12 @@ Para rodarem sozinhos: ativar no painel e criar o cron de 1 minuto (`LEIA-AGENTE
 **Vídeo de lançamento.**
 - **Já sai**, sem custo de IA: abertura com efeitos, cenas de foto e vídeo, legendas, trilha, encerramento com
   logotipo, nos formatos 16:9, 9:16 e 1:1.
-- **Clipe gerado por IA (Veo) e voz sintética:** prontos, mas desligados. Faltam a chave e o orçamento aprovado.
+- **Clipe gerado por IA (Veo) e voz paga (ElevenLabs/OpenAI):** prontos, mas desligados. Faltam a chave e o orçamento aprovado.
+- **Vídeos da loja da Community (19/11)**, feitos fora do Studio com a skill Bang Motion, em
+  `growth-network/lancamentos/` do Polaris-live-location:
+  - 31 s, nos formatos 16:9 e 9:16;
+  - uma versão com o urso mascote apresentando;
+  - narração com voz sintética gratuita (Letícia-F123, RHVoice, CC BY-SA 4.0: exige crédito na legenda).
 - **Trilha:** use trilha licenciada para redes (o Studio bloqueia trilha sem direito).
 
 **Contraste dos temas (decidido em 18/11):** a medição real passa, 56 de 56 pares na AA. O teste esperava 4 usos do acento
@@ -133,7 +145,7 @@ barras). A paleta não mudou; o teste passou a esperar 7 e ganhou a verificaçã
 |---|---|
 | Mart e Community vendiam a mesma unidade | Corrigido (578b658). Provado com a janela de corrida aberta à força: sem a trava, 2 unidades vendidas de 1 |
 | Dois cliques em "pagar" podiam debitar duas vezes sem o `FOR UPDATE` | Coberto: com a janela aberta, sem a trava, US$ 30 saíram por um pedido de US$ 10; com ela, US$ 10 |
-| Recorrência de cartão do Revenue Engine não é criada por nenhuma rota | Aberto (desenvolvimento) |
+| Recorrência de cartão do Revenue Engine não é criada por nenhuma rota | **Resolvido (19/11, 27ec156):** rota, tela, encerramento e varredura; 9 testes |
 | Botão vermelho cheio do Revenue Engine reprova contraste no tema escuro | Evitado no botão novo; o estilo continua lá, sem uso |
 | Limite de 20 chamadas/min por pessoa no `polaris.php` | Observação: suficiente para uso normal da Community; só pesa em automação |
 | Processos de teste que caem entre comandos nesta máquina | Irrelevante para produção; anotado porque derrubou a bancada uma vez |

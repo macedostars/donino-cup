@@ -22,6 +22,7 @@ seguinte. O que mudou e por quê está em `REVENUE_ECOSYSTEM_1_3.md`.
 |---|---|---|---|
 | 1 | Polaris-backend-v2 | `correcoes-seguranca-margem-2026-11` | `main` |
 | 2 | Polaris-live-location | `organiza-studio-revenue-2026-11` | `main` |
+| 3 | Polaris-live-location | `ccr-24545f95-086dq3` (recorrência, e-mail, vídeos) | `main` |
 
 **Commits do backend:**
 
@@ -62,7 +63,7 @@ oficial é o `index.html` do commit 3538137 e a paleta medida fica como está; v
 Live-location (PostgreSQL descartável nas portas 5433 e 5436, autenticação trust):
 
 ```sh
-cd growth-network/revenue-engine && npm ci && npm test   # 75/75; o bank.test precisa de RV_MONO_ESTADO=<backend>/estado.php
+cd growth-network/revenue-engine && npm ci && npm test   # 84/84 com a branch 3 (75/75 sem ela); o bank.test precisa de RV_MONO_ESTADO=<backend>/estado.php
 cd ../visual-studio && npm ci && npm test                # 114/114
 cd ../revenue-engine && npm run e2e                      # 15/15 etapas no navegador
 ```
