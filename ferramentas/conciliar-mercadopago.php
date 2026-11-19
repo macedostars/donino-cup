@@ -146,6 +146,28 @@ foreach ($pagamentos as $p) {
     $id = (string) ($p['id'] ?? '');
     if ($id === '') continue;
 
+    // Deposito do Polaris Bank ("pbank:..."): vai para o ledger em reais, com a mesma regra do webhook.
+    // O credito e idempotente pelo id do pagamento, entao rodar junto com o webhook nao duplica.
+    if (strncmp((string) ($p['external_reference'] ?? ''), 'pbank:', 6) === 0) {
+        $bkLedger = function_exists('polaris_bank_ledger_mp') ? polaris_bank_ledger_mp() : null;
+        if ($bkLedger === null) {
+            conciliar_log("  PARADO {$id}: deposito do Bank sem acesso ao banco de dados. Tento na proxima rodada.");
+            continue;
+        }
+        $bkTeto = (defined('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO') && MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO > 0) ? (float) MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO : 500.0;
+        try {
+            $bk = \Polaris\Bank\DepositoPixMercadoPago::creditar($bkLedger, $p, $bkTeto);
+        } catch (\Throwable $e) {
+            conciliar_log("  ERRO   {$id}: deposito do Bank nao creditado: " . $e->getMessage());
+            continue;
+        }
+        if ($bk['acao'] === 'creditado') { $creditados++; $faltando++; }
+        elseif ($bk['acao'] === 'duplicado') { $jaOk++; }
+        elseif ($bk['acao'] === 'revisao') { $revisao++; }
+        conciliar_log("  BANK   {$id}: deposito " . $bk['acao'] . (isset($bk['motivo']) ? ' (' . $bk['motivo'] . ')' : ''));
+        continue;
+    }
+
     // TRAVA 1 — o extrato. A pergunta direta: este pagamento ja virou
     // dinheiro na carteira de alguem?
     $linhas = polaris_extrato_ler(['external_reference' => $id, 'tipo' => 'ENTRADA', 'limite' => 5]);

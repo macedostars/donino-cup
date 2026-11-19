@@ -357,7 +357,7 @@ if (!in_array($moduloSlug, ['ai', 'store', 'mart', 'security', 'pay', 'rewards',
 }
 
 // Ações OOP do Bank/Mart roteadas quando os controllers estão presentes (fail-closed com 501 caso contrário).
-$acoesBankOop = ['carteira', 'wallet', 'pix_deposito', 'depositar_pix', 'pix_saque', 'sacar_pix', 'pix_liquidar', 'transferir', 'transfer', 'painel_roi', 'roi_dashboard', 'faturamento_master', 'analytics_master', 'radar_stars_polaris', 'radar_analytics', 'risk_scores'];
+$acoesBankOop = ['carteira', 'wallet', 'pix_deposito', 'depositar_pix', 'pix_saque', 'sacar_pix', 'pix_saque_conciliar', 'pix_liquidar', 'transferir', 'transfer', 'painel_roi', 'roi_dashboard', 'faturamento_master', 'analytics_master', 'radar_stars_polaris', 'radar_analytics', 'risk_scores'];
 if ($moduloSlug === 'bank' && in_array($acaoSolicitada, $acoesBankOop, true)) {
     $carregouBank = class_exists('\\Polaris\\Bank\\BankController');
     if (!$carregouBank && polaris_core_carregar_auth_service()) {

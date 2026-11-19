@@ -118,6 +118,13 @@ Siga `growth-network/implantacao/LEIA.md` no Polaris-live-location. Em resumo:
 3. Ative cada agente no painel (Central → Agentes). Eles nascem pausados de propósito.
 4. Confira com "Rodar agora": a resposta de cada um diz o que ainda falta.
 
+## 5b. Depósito e saque Pix do Bank pelo Mercado Pago (19/11/2026)
+
+Passo a passo em `BANK_PIX_MERCADOPAGO.md`, com o banco, a chave de assinatura, as travas, o cron e o roteiro do teste real com
+valores mínimos.
+
+**Não ligue `POLARIS_PERMITIR_SIMULACAO` junto.** Ela credita saldo sem pagamento.
+
 ## 6. Decisões que são do dono (não execute sem a ordem dele)
 
 - Ligar qualquer trava de dinheiro real.

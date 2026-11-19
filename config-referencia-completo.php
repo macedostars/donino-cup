@@ -508,8 +508,20 @@ define('MERCADOPAGO_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
 // define('POLARIS_MART_DINHEIRO_REAL', false);
 // POLARIS_BANK_DINHEIRO_REAL: transferência e saque Pix do Bank.
 // define('POLARIS_BANK_DINHEIRO_REAL', false);
-// POLARIS_BANK_PIX_ATIVO: depósito Pix (cobrança). Hoje só gera BRCode estático.
+// POLARIS_BANK_PIX_ATIVO: depósito Pix do Bank por cobrança do Mercado Pago (19/11/2026). O saldo só
+// sobe quando o pagamento aprovado é consultado na API (webhook ou ferramentas/conciliar-mercadopago.php).
 // define('POLARIS_BANK_PIX_ATIVO', false);
+
+// --- Saque Pix do Bank pelo Mercado Pago (Payouts) — [ESPECÍFICA] — 19/11/2026 ---
+// Passo a passo completo: BANK_PIX_MERCADOPAGO.md. Usa o mesmo MERCADOPAGO_ACCESS_TOKEN.
+// MERCADOPAGO_PAYOUT_CHAVE_PRIVADA: chave Ed25519 que assina cada saque (obrigatória em produção).
+//   Gere com: php ferramentas/gerar-chave-saque.php — ele mostra a pública (mande ao time de
+//   integrações do Mercado Pago) e a privada (cole SÓ aqui). Aceita Base64 ou PEM.
+// MERCADOPAGO_PAYOUT_TESTE: true = ambiente de teste do Mercado Pago (cabeçalho X-test-token, sem
+//   assinatura e sem dinheiro de verdade). Para dinheiro real, deixe false ou apague a linha.
+// Sem a chave (e sem o modo de teste), o saque fica registrado com o valor reservado e não é enviado.
+// define('MERCADOPAGO_PAYOUT_CHAVE_PRIVADA', 'COLE_QUANDO_TIVER');
+// define('MERCADOPAGO_PAYOUT_TESTE', false);
 
 // MERCADOPAGO_PUBLIC_KEY: mesma tela das credenciais, campo "Public Key".
 // É a única das três que PODE aparecer no navegador — a MercadoPago a

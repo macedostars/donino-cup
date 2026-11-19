@@ -340,8 +340,16 @@ define('MERCADOPAGO_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
 // define('POLARIS_MART_DINHEIRO_REAL', false);
 // POLARIS_BANK_DINHEIRO_REAL: transferência e saque Pix do Bank.
 // define('POLARIS_BANK_DINHEIRO_REAL', false);
-// POLARIS_BANK_PIX_ATIVO: depósito Pix (cobrança). Hoje só gera BRCode estático.
+// POLARIS_BANK_PIX_ATIVO: depósito Pix do Bank por cobrança do Mercado Pago (crédito só com o
+// pagamento aprovado consultado na API). Passo a passo: BANK_PIX_MERCADOPAGO.md.
 // define('POLARIS_BANK_PIX_ATIVO', false);
+
+// --- Saque Pix do Bank pelo Mercado Pago (Payouts) — 19/11/2026 ---
+// MERCADOPAGO_PAYOUT_CHAVE_PRIVADA: Ed25519 que assina cada saque (obrigatória em produção). Gere com
+//   php ferramentas/gerar-chave-saque.php: a pública vai ao Mercado Pago, a privada SÓ aqui.
+// MERCADOPAGO_PAYOUT_TESTE: true = ambiente de teste do Mercado Pago (sem assinatura, sem dinheiro real).
+// define('MERCADOPAGO_PAYOUT_CHAVE_PRIVADA', 'COLE_QUANDO_TIVER');
+// define('MERCADOPAGO_PAYOUT_TESTE', false);
 // Limite de sanidade do webhook: pagamento aprovado com valor ACIMA
 // disso não credita sozinho — fica retido em
 // pagamentos-pendentes-revisao.json e vira notificação urgente pro

@@ -982,6 +982,12 @@ function polaris_mp_consultar_preferencia($preferenceId) {
 // real. $planoOuVazio pode ser '' pra um pagamento avulso que só credita
 // saldo, sem mudar plano nenhum (mesma regra do webhook).
 function polaris_mp_criar_pagamento_pix($slug, $planoOuVazio, $valorReais, $descricao, $emailPagador) {
+    return polaris_mp_criar_cobranca_pix($slug . ':' . $planoOuVazio, $valorReais, $descricao, $emailPagador);
+}
+
+// A cobrança Pix com a referência pronta. O depósito do Polaris Bank usa "pbank:<slug>:<aleatório>"
+// (19/11/2026); recarga e plano continuam "slug:plano", pela função de cima.
+function polaris_mp_criar_cobranca_pix($externalReference, $valorReais, $descricao, $emailPagador) {
     if (!polaris_conector_configurado('MERCADOPAGO_ACCESS_TOKEN')) {
         return ['ok' => false, 'erro' => 'MercadoPago ainda não configurado — adicione MERCADOPAGO_ACCESS_TOKEN no config.php'];
     }
@@ -996,13 +1002,13 @@ function polaris_mp_criar_pagamento_pix($slug, $planoOuVazio, $valorReais, $desc
             // a chamada for reenviada por retry de rede) — diferente da
             // idempotência do webhook (polaris_mp_ja_processado_ou_marca),
             // que é do lado da CONFIRMAÇÃO. As duas se complementam.
-            'X-Idempotency-Key: pix-' . $slug . '-' . $planoOuVazio . '-' . round($valorReais * 100) . '-' . bin2hex(random_bytes(8)),
+            'X-Idempotency-Key: pix-' . str_replace(':', '-', (string) $externalReference) . '-' . round($valorReais * 100) . '-' . bin2hex(random_bytes(8)),
         ],
         CURLOPT_POSTFIELDS => json_encode([
             'transaction_amount' => (float) $valorReais,
             'description' => $descricao,
             'payment_method_id' => 'pix',
-            'external_reference' => $slug . ':' . $planoOuVazio,
+            'external_reference' => (string) $externalReference,
             'notification_url' => polaris_mp_notification_url($hostAtual),
             'payer' => ['email' => $emailPagador],
         ]),
@@ -1106,6 +1112,16 @@ function polaris_mp_buscar_pagamento($paymentId) {
     curl_close($ch);
     if ($codigoHttp !== 200) return null;
     return json_decode($resposta, true);
+}
+
+// O ledger do Polaris Bank para quem chega por aqui (webhook, conciliação). null = sem banco: falha fechada.
+function polaris_bank_ledger_mp() {
+    foreach ([__DIR__ . '/bootstrap.php', __DIR__ . '/../bootstrap.php'] as $_bankBoot) {
+        if (is_file($_bankBoot)) { require_once $_bankBoot; break; }
+    }
+    if (!class_exists('\\Polaris\\Bank\\LedgerService') || !function_exists('polaris_get_db')) return null;
+    $pdo = polaris_get_db();
+    return $pdo ? new \Polaris\Bank\LedgerService($pdo) : null;
 }
 
 // ============================================================
@@ -1449,6 +1465,34 @@ if (is_array($wppJson) && ($wppJson['object'] ?? '') === 'whatsapp_business_acco
 }
 
 // ------------------------------------------------------------
+// NOTIFICAÇÃO DE SAQUE PIX (Mercado Pago Payouts) — 19/11/2026.
+// A URL vai no pedido de saque com ?polaris_payout=1. A notificação chega SEM assinatura, então o
+// corpo só serve para saber QUAL saque olhar: a decisão sai de uma consulta nossa à API do Mercado
+// Pago, pela referência guardada no saque. Quem forjar uma notificação só faz a gente perguntar.
+// ------------------------------------------------------------
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['polaris_payout'] ?? '') === '1') {
+    $poCorpo = json_decode((string) file_get_contents('php://input'), true);
+    $poRef = is_array($poCorpo) ? (string) ($poCorpo['external_reference'] ?? ($poCorpo['payout']['external_reference'] ?? '')) : '';
+    $poLedger = polaris_bank_ledger_mp();
+    if ($poLedger === null) {
+        http_response_code(500); // o Mercado Pago tenta de novo
+        echo json_encode(['ok' => false]);
+        exit;
+    }
+    $poId = \Polaris\Bank\SaquesPix::idDaReferencia($poRef);
+    $poStatus = 'ignorado';
+    if ($poId > 0) {
+        $poGw = \Polaris\Bank\MercadoPagoPayoutGateway::fromConfig(polaris_mp_notification_url(polaris_mp_host_publico()) . '?polaris_payout=1');
+        if ($poGw !== null) {
+            $poStatus = \Polaris\Bank\SaquesPix::conciliar($poLedger, $poGw, $poId);
+        }
+    }
+    polaris_webhook_log_append('MP saque ' . substr($poRef, 0, 60) . ' | ' . $poStatus);
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+// ------------------------------------------------------------
 // WEBHOOK MERCADOPAGO — chega em POST com "type"/"topic" na query string
 // (nunca vem 'acao'), formato bem diferente do webhook da Meta acima.
 // Checa isso ANTES do catch-all genérico de baixo, senão cairia lá.
@@ -1496,6 +1540,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
     // resolver — devolver erro só faria a MercadoPago insistir à toa).
     if (!$pagamento || empty($pagamento['id'])) {
         polaris_registrar_auditoria('webhook-mercadopago', 'mp_pagamento_nao_encontrado', "data_id={$mpDataId} — API da MercadoPago não devolveu o pagamento. NÃO creditado.", 'webhook');
+        echo json_encode(['ok' => true]);
+        exit;
+    }
+
+    // Depósito do Polaris Bank (referência "pbank:..."): vai para o ledger em reais, não para o saldo
+    // extra. O crédito é idempotente pelo id do pagamento (reenvio e conciliação não duplicam).
+    if (strncmp((string) ($pagamento['external_reference'] ?? ''), 'pbank:', 6) === 0) {
+        $bkLedger = polaris_bank_ledger_mp();
+        if ($bkLedger === null) {
+            http_response_code(500);
+            echo json_encode(['ok' => false]);
+            exit;
+        }
+        $bkTeto = (defined('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO') && MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO > 0) ? (float) MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO : 500.0;
+        try {
+            $bk = \Polaris\Bank\DepositoPixMercadoPago::creditar($bkLedger, $pagamento, $bkTeto);
+        } catch (\Throwable $e) {
+            polaris_registrar_auditoria('webhook-mercadopago', 'bank_deposito_falhou', 'Pagamento ' . $pagamento['id'] . ': ' . $e->getMessage(), 'webhook');
+            http_response_code(500);
+            echo json_encode(['ok' => false]);
+            exit;
+        }
+        polaris_webhook_log_append('MP depósito Bank ' . $pagamento['id'] . ' | ' . $bk['acao']);
+        if ($bk['acao'] === 'revisao' || $bk['acao'] === 'creditado') {
+            polaris_registrar_auditoria('webhook-mercadopago', 'bank_deposito_' . $bk['acao'],
+                'Pagamento ' . $pagamento['id'] . ' (R$ ' . number_format((float) ($pagamento['transaction_amount'] ?? 0), 2, ',', '.') . ')' . (isset($bk['motivo']) ? ': ' . $bk['motivo'] : ''), 'webhook');
+        }
         echo json_encode(['ok' => true]);
         exit;
     }

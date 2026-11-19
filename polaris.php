@@ -2873,6 +2873,29 @@ if (($body['acao'] ?? '') === 'rewards_minhas_indicacoes') {
     exit;
 }
 
+// --- Polaris Bank (ledger em reais) pela tela do app (19/11/2026).
+// A tela do Bank chama "carteira" e "pix_saque" aqui, no polaris.php. Até esta data nada aqui
+// atendia essas ações: elas caíam no fim do arquivo (conversa com a IA) e voltavam "Corpo da
+// requisição inválido" — o saque da tela nunca chegava ao ledger, e a carteira caía no plano B
+// (saldo extra). Só o api/core/router.php encaminhava, e nenhuma tela chama o router.
+// As travas continuam dentro do BankController (POLARIS_BANK_DINHEIRO_REAL no saque,
+// POLARIS_BANK_PIX_ATIVO no depósito), assim como a recusa de conta infantil.
+if (($body['acao'] ?? '') === 'carteira' || ($body['acao'] ?? '') === 'pix_saque'
+    || ($body['acao'] ?? '') === 'pix_deposito' || ($body['acao'] ?? '') === 'pix_saque_conciliar') {
+    foreach ([__DIR__ . '/bootstrap.php', __DIR__ . '/../bootstrap.php'] as $_polarisBankBoot) {
+        if (is_file($_polarisBankBoot)) { require_once $_polarisBankBoot; break; }
+    }
+    if (!class_exists('\\Polaris\\Bank\\BankController')) {
+        echo json_encode(['ok' => false, 'error' => 'Polaris Bank indisponível nesta instalação.']);
+        exit;
+    }
+    if (($body['acao'] ?? '') !== 'carteira') {
+        polaris_registrar_auditoria($currentUserSlug, 'bank_' . $body['acao'], 'pela tela do app');
+    }
+    (new \Polaris\Bank\BankController())->handle((string) $body['acao'], $body);
+    exit;
+}
+
 // --- Saldo de pontos — mesmo padrão de filtro acima. ---
 if (($body['acao'] ?? '') === 'rewards_saldo') {
     $slugAlvoSaldo = ($currentUserIsAdmin && !empty($body['usuario'])) ? trim($body['usuario']) : $currentUserSlug;

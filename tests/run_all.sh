@@ -74,6 +74,7 @@ rodar "Busca de comando e Guia"        tests/busca_guia_test.sh
 rodar "Concorrência no caminho de dinheiro" tests/concorrencia_dinheiro_test.sh
 rodar "Presença sob concorrência"       tests/presenca_concorrencia_test.sh
 rodar "Extrato do Polaris Bank" tests/extrato_bank_test.sh
+rodar "Polaris Bank × Mercado Pago (depósito e saque Pix)" tests/saque_pix_mp_test.sh
 rodar "Polaris Mart com saldo" tests/mart_saldo_test.sh
 rodar "Polaris Mart com afiliados"        tests/mart_afiliado_test.sh
 rodar "Migração JSON para Postgres" tests/migracao_postgres_test.sh
