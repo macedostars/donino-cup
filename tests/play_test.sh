@@ -102,6 +102,14 @@ echo "=== O pacote leva o que a tela precisa ==="
 # O pacote já levou UM dos 33 guias uma vez, e os outros 32 davam 404. O
 # guias-capitulos.json tem o mesmo peso: sem ele a área sobe e mostra
 # zero capítulo em todo guia — quebra silenciosa.
+# Os casos de zero e de um vídeo continuam testados como antes; os vídeos
+# reais do repositório ficam guardados ao lado durante esses dois casos e
+# voltam no fim (o trap devolve mesmo se a suíte cair no meio).
+REAIS=$(ls "$RAIZ/videos/guias/"*.mp4 2>/dev/null | wc -l | tr -d ' ')
+GUARDA="$RAIZ/videos/.guias-guardados-pelo-teste"
+devolver() { if [ -d "$GUARDA" ]; then mv "$GUARDA"/*.mp4 "$RAIZ/videos/guias/" 2>/dev/null; rmdir "$GUARDA" 2>/dev/null; fi; }
+trap 'devolver' EXIT
+if [ "$REAIS" -gt 0 ]; then mkdir -p "$GUARDA" && mv "$RAIZ/videos/guias/"*.mp4 "$GUARDA/"; fi
 PAC="$(mktemp -d)"
 node "$RAIZ/ferramentas/montar-pacote.js" v2.9.0 "$PAC" >/dev/null 2>&1
 check "guias-capitulos.json vai no pacote"           "1" \
@@ -127,7 +135,7 @@ rm -rf "$PAC"
 # nos três testes acima e passaria a mentir no dia em que o primeiro vídeo
 # entrasse — que é exatamente o dia em que alguém vai ler essa linha.
 FALSO="$RAIZ/videos/guias/zz-video-de-teste.mp4"
-trap 'rm -f "$FALSO"' EXIT
+trap 'rm -f "$FALSO"; devolver' EXIT
 mkdir -p "$RAIZ/videos/guias"
 printf 'nao e video de verdade' > "$FALSO"
 PAC2="$(mktemp -d)"
@@ -138,6 +146,25 @@ check "e o mp4 entra no pacote"                      "1" \
   "$([ -f "$PAC2/pacote/videos/guias/zz-video-de-teste.mp4" ] && echo 1 || echo 0)"
 rm -rf "$PAC2"
 rm -f "$FALSO"
+devolver
 trap - EXIT
+
+# --- Com os vídeos reais de volta, o pacote leva todos e diz quantos. ---
+if [ "$REAIS" -gt 0 ]; then
+  PAC3="$(mktemp -d)"
+  node "$RAIZ/ferramentas/montar-pacote.js" v2.9.0 "$PAC3" >/dev/null 2>&1
+  check "os vídeos reais voltaram pro lugar"          "$REAIS" \
+    "$(ls "$RAIZ/videos/guias/"*.mp4 | wc -l | tr -d ' ')"
+  check "o LEIA conta os vídeos reais"                "1" \
+    "$(grep -cF "Este pacote leva $REAIS video(s) de guia" "$PAC3/pacote/LEIA-COMO-SUBIR-E-TESTAR.md")"
+  check "e todos entram no pacote"                    "$REAIS" \
+    "$(ls "$PAC3/pacote/videos/guias/"*.mp4 | wc -l | tr -d ' ')"
+  check "todo vídeo é de um guia que existe"          "sim" \
+    "$(cd "$RAIZ" && node -e '
+       const k = require("./guias-capitulos.json"); const fs = require("fs");
+       const sobra = fs.readdirSync("videos/guias").filter(f => f.endsWith(".mp4")).map(f => f.slice(0, -4)).filter(s => !k[s]);
+       console.log(sobra.length ? sobra.join(",") : "sim");')"
+  rm -rf "$PAC3"
+fi
 
 resumo "Polaris Play"

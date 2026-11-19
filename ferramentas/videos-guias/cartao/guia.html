@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="fontes.css">
+<style>*{margin:0;padding:0;box-sizing:border-box}
+body{width:1280px;height:720px;overflow:hidden;font-family:"Manrope";color:#EAF6FF;background:radial-gradient(80% 100% at 75% 45%,#123456 0%,#0A1E36 42%,#050B18 100%)}
+.est{position:absolute;inset:0;background-image:radial-gradient(1.3px 1.3px at 8% 14%,#fff7,transparent),radial-gradient(1px 1px at 40% 80%,#fff5,transparent),radial-gradient(1.4px 1.4px at 62% 10%,#fff8,transparent),radial-gradient(1px 1px at 86% 60%,#fff6,transparent),radial-gradient(1.2px 1.2px at 95% 20%,#fff7,transparent),radial-gradient(1px 1px at 25% 50%,#fff5,transparent)}
+.chao{position:absolute;left:30px;bottom:18px;width:340px;height:40px;border-radius:50%;background:radial-gradient(closest-side,#4FC3F733,transparent)}
+.col{position:absolute;left:390px;top:56px;width:480px}
+.kick{font:700 15px "Manrope";letter-spacing:.24em;color:#4FC3F7;text-transform:uppercase}
+.gt{font:600 24px "Space Grotesk";color:#A9C4D8;margin-top:8px}
+.pn{display:inline-block;margin-top:40px;font:800 16px "Manrope";letter-spacing:.08em;color:#06324A;background:#F5C55B;padding:7px 16px;border-radius:999px}
+.st{font:600 40px "Space Grotesk";line-height:1.1;margin-top:16px;letter-spacing:-.01em}
+.tx{font:500 22px "Manrope";line-height:1.5;color:#D5E6F2;margin-top:20px}
+.big{font:600 52px "Space Grotesk";line-height:1.08;margin-top:26px;letter-spacing:-.015em}
+.barra{display:flex;gap:6px;margin-top:30px}.barra i{height:6px;flex:1;border-radius:3px;background:#ffffff22}.barra i.on{background:linear-gradient(90deg,#4FC3F7,#F5C55B)}
+.fone{position:absolute;right:52px;top:32px;width:304px;height:656px;border-radius:44px;background:#101826;border:3px solid #5A7896;padding:10px;box-shadow:0 30px 60px #0009}
+.fone img{width:100%;height:100%;object-fit:cover;object-position:top;border-radius:34px;display:block}
+.marca{position:absolute;left:390px;bottom:34px;font:700 14px "Manrope";letter-spacing:.3em;color:#ffffff55}
+</style></head><body><div class="est"></div><div class="chao"></div><div id="c"></div>
+<script>
+const q=JSON.parse(decodeURIComponent(location.hash.slice(1)));const c=document.getElementById('c');
+const barra=q.total?`<div class="barra">${Array.from({length:q.total},(_,i)=>`<i class="${i<q.n?'on':''}"></i>`).join('')}</div>`:'';
+let mid='';
+if(q.tipo==='abre')mid=`<div class="kick">Guia em vídeo · Polaris</div><div class="big">${q.titulo}</div><div class="tx">${q.total} passos, com o urso da StarsPolaris</div>`;
+else if(q.tipo==='fecha')mid=`<div class="kick">${q.titulo}</div><div class="big">Pronto!</div><div class="tx">Ficou com dúvida? É só chamar o Polaris no app.</div>${barra}`;
+else mid=`<div class="kick">Guia em vídeo · Polaris</div><div class="gt">${q.titulo}</div><div class="pn">PASSO ${q.n} DE ${q.total}</div><div class="st">${q.st}</div><div class="tx">${q.tx}</div>${barra}`;
+c.innerHTML=`<div class="col">${mid}</div><div class="fone"><img src="${q.img}"></div><div class="marca">STARSPOLARIS</div>`;
+</script></body></html>

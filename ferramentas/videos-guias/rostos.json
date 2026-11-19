@@ -1,0 +1,121 @@
+{
+ "arquivos": {
+  "primesystem": "urso-terno",
+  "sublimacao": "urso-sublimacao",
+  "croche": "urso-croche-bordado",
+  "pedraria": "urso-pedraria-premium",
+  "brilhante": "urso-brilhante"
+ },
+ "rostos_em_imagem_3x_recortada": {
+  "primesystem": {
+   "boca": [
+    229,
+    339,
+    354,
+    389
+   ],
+   "olhos": [
+    [
+     162,
+     198,
+     219,
+     272
+    ],
+    [
+     322,
+     176,
+     387,
+     245
+    ]
+   ]
+  },
+  "sublimacao": {
+   "boca": [
+    222,
+    320,
+    341,
+    370
+   ],
+   "olhos": [
+    [
+     162,
+     185,
+     219,
+     255
+    ],
+    [
+     310,
+     170,
+     360,
+     232
+    ]
+   ]
+  },
+  "croche": {
+   "boca": [
+    185,
+    307,
+    291,
+    351
+   ],
+   "olhos": [
+    [
+     122,
+     195,
+     160,
+     257
+    ],
+    [
+     266,
+     170,
+     322,
+     232
+    ]
+   ]
+  },
+  "pedraria": {
+   "boca": [
+    229,
+    307,
+    341,
+    357
+   ],
+   "olhos": [
+    [
+     158,
+     181,
+     224,
+     251
+    ],
+    [
+     316,
+     170,
+     372,
+     226
+    ]
+   ]
+  },
+  "brilhante": {
+   "boca": [
+    191,
+    307,
+    304,
+    357
+   ],
+   "olhos": [
+    [
+     135,
+     189,
+     172,
+     251
+    ],
+    [
+     272,
+     170,
+     329,
+     226
+    ]
+   ]
+  }
+ }
+}
