@@ -1,1499 +1,1499 @@
 {
  "app-recompensas": {
-  "estimado": true,
-  "total": 99,
+  "estimado": false,
+  "total": 91,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"24\" cy=\"32\" r=\"12\" stroke=\"currentColor\"/><path d=\"M40 22a12 12 0 010 20\" stroke=\"currentColor\"/><path d=\"M48 18a18 18 0 010 28\" stroke=\"currentColor\"/><path d=\"M19 32l4 4 7-8\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Seu código nasce com você",
     "texto": "Menu → Saldo → Recompensas. O código é um só, seu, e dá pra usar quantas vezes você quiser — não é de uso único. Ele sai do seu nome mais quatro caracteres, tipo DANIELA-3F9C.",
-    "inicio": 0,
-    "dur": 19
+    "inicio": 4,
+    "dur": 16
    },
    {
     "n": 2,
     "titulo": "Como a pessoa entra pela sua indicação",
     "texto": "Mande o link que a tela monta. Quem abrir cai no cadastro com o código já preenchido, e o nome de quem indicou aparece na tela pra pessoa confirmar que é você.",
-    "inicio": 19,
-    "dur": 18
+    "inicio": 20,
+    "dur": 14
    },
    {
     "n": 3,
     "titulo": "Quando os 500 pontos caem",
     "texto": "A indicação entra na sua lista assim que a pessoa se cadastra, mas os 500 pontos só entram quando o admin confirma que ela virou assinante de verdade. É de propósito: cadastro não é venda, e ninguém ganha ponto por cadastro que não vira nada.",
-    "inicio": 37,
-    "dur": 23
+    "inicio": 34,
+    "dur": 20
    },
    {
     "n": 4,
     "titulo": "Ponto vira crédito de IA, não dinheiro na conta",
     "texto": "Cem pontos viram um real de saldo extra — crédito de uso do Polaris. Digite quantos pontos quer resgatar e o servidor faz a conta na hora; a tela não repete a taxa, justamente pra ela nunca discordar do servidor.",
-    "inicio": 60,
-    "dur": 21
+    "inicio": 54,
+    "dur": 19
    },
    {
     "n": 5,
     "titulo": "Tudo fica registrado",
     "texto": "Cada resgate e cada crédito manual entram na auditoria com quem fez, quanto e por quê. Se o número não bater, o histórico responde.",
-    "inicio": 81,
-    "dur": 18
+    "inicio": 73,
+    "dur": 12
    }
   ]
  },
  "app-custo": {
-  "estimado": true,
-  "total": 90,
+  "estimado": false,
+  "total": 74,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"12\" y=\"36\" width=\"40\" height=\"14\" rx=\"3\" stroke=\"currentColor\"/><path d=\"M12 36h22\" stroke=\"currentColor\"/><path d=\"M12 22h40M12 28h28\" stroke=\"currentColor\"/><path d=\"M44 14v10\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "O que o número é",
     "texto": "Menu → Saldo → Custo mostra o que a SUA conta gastou de IA hoje, em dólar, com quatro casas. Não é o gasto da empresa nem o de outra pessoa: é o seu dia.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 3,
+    "dur": 12
    },
    {
     "n": 2,
     "titulo": "Por que ele zera",
     "texto": "A conta é por dia, contada a partir da primeira mensagem. Vira o dia, começa do zero — o número que você viu ontem não some, só não é mais o de hoje.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 15,
+    "dur": 13
    },
    {
     "n": 3,
     "titulo": "O limite ao lado",
     "texto": "Cada conta tem um teto diário próprio. Quando você chega nele, o Polaris para de responder até virar o dia ou até você resgatar saldo extra em Recompensas.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 28,
+    "dur": 13
    },
    {
     "n": 4,
     "titulo": "Voz e imagem contam separado",
     "texto": "A voz premium tem teto próprio, e imagem e vídeo também. Estourar o teto da voz não derruba o chat: ele cai na voz do navegador e continua respondendo.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 41,
+    "dur": 14
    },
    {
     "n": 5,
     "titulo": "Se você for admin, a tela muda",
     "texto": "Administrador vê a linha de cada pessoa e o total do dia, com o provedor de cada uma. É a mesma tela — o que muda é quem ela deixa enxergar.",
-    "inicio": 72,
-    "dur": 18
+    "inicio": 55,
+    "dur": 13
    }
   ]
  },
  "eco-whatsapp": {
-  "estimado": true,
-  "total": 105,
+  "estimado": false,
+  "total": 100,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 20h24v16H24l-8 6v-6h-4z\" stroke=\"currentColor\"/><path d=\"M32 30h20v14H42l-6 5v-5h-4\" stroke=\"currentColor\"/><circle cx=\"24\" cy=\"28\" r=\"2\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "São dois WhatsApps, e confundir os dois custa caro",
     "texto": "O Polaris tem um número próprio, automatizado, que fala COM você em nome da plataforma. E tem o conector de WhatsApp, que é a SUA conta comercial ligada ao Polaris pra ele trabalhar as suas conversas. Um avisa, o outro trabalha.",
-    "inicio": 0,
-    "dur": 22
+    "inicio": 3,
+    "dur": 21
    },
    {
     "n": 2,
     "titulo": "O número da plataforma: quando ele te procura",
     "texto": "É por ele que chega o aviso de chamada perdida com o link pra entrar na sala, e o aviso de que alguém que você acompanha parou de atualizar a localização. Você não configura nada: ele já é do Polaris.",
-    "inicio": 22,
-    "dur": 20
+    "inicio": 24,
+    "dur": 18
    },
    {
     "n": 3,
     "titulo": "O seu conector: quando VOCÊ liga o seu número",
     "texto": "Menu → Núcleo → Conectores. Ali entra a sua conta do WhatsApp Business pela API oficial da Meta. A partir daí o Polaris lê e responde as suas conversas, com as suas credenciais — que ficam cifradas e nunca aparecem na tela de novo.",
     "inicio": 42,
-    "dur": 23
+    "dur": 19
    },
    {
     "n": 4,
     "titulo": "Por que o serviço é separado",
     "texto": "O número da plataforma roda como serviço Node à parte, em porta própria, porque hospedagem PHP compartilhada não sustenta conexão viva de WhatsApp. Se ele cair, o app continua inteiro — o que para é o aviso, não o Polaris.",
-    "inicio": 65,
-    "dur": 22
+    "inicio": 61,
+    "dur": 19
    },
    {
     "n": 5,
     "titulo": "Quando o aviso não chega",
     "texto": "Menu → Sistema → Diagnóstico diz se o canal está de pé e o motivo se não estiver. Aviso que não chega quase sempre é chave faltando no servidor, não número errado.",
-    "inicio": 87,
-    "dur": 18
+    "inicio": 80,
+    "dur": 14
    }
   ]
  },
  "eco-live-location": {
-  "estimado": true,
-  "total": 116,
+  "estimado": false,
+  "total": 108,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M32 52c0 0-13-13-13-22a13 13 0 0126 0c0 9-13 22-13 22z\" stroke=\"currentColor\"/><circle cx=\"32\" cy=\"29\" r=\"5\" stroke=\"currentColor\"/><path d=\"M12 44a24 24 0 0040 0\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Aparece só pra quem tem a área liberada",
     "texto": "Live Location não é plano, é permissão. Se o item não está no seu menu, a área não foi liberada pra sua conta — quem libera é o admin, pessoa por pessoa.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 14
    },
    {
     "n": 2,
     "titulo": "Você entra com o login que já tem",
     "texto": "Não existe conta nova nem senha nova: o mapa aceita o mesmo token do Polaris. Token inválido é recusado em toda rota, sem exceção.",
     "inicio": 18,
-    "dur": 18
+    "dur": 13
    },
    {
     "n": 3,
     "titulo": "O mapa guarda onde você está, não por onde passou",
     "texto": "Só a posição atual fica, e fica na memória do serviço. Não existe histórico de trajeto pra consultar depois — foi decisão de projeto, não limitação.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 31,
+    "dur": 15
    },
    {
     "n": 4,
     "titulo": "Cinco minutos sem atualizar e você some do mapa",
     "texto": "Quem fecha o app, perde sinal ou desliga o celular sai da lista sozinho. Some do mapa não quer dizer que a pessoa sumiu: quer dizer que o mapa parou de ter notícia dela.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 46,
+    "dur": 16
    },
    {
     "n": 5,
     "titulo": "Monitoramento parental é declarado, não escondido",
     "texto": "Conta marcada como menor fica ligada ao responsável, e a interface diz \"monitoramento parental ativo\" em letra visível. Dá pra configurar uma área segura (casa, escola) com raio em metros: entrar e sair dela avisa o responsável no WhatsApp, e ficar cinco minutos sem sinal também.",
-    "inicio": 72,
-    "dur": 26
+    "inicio": 62,
+    "dur": 24
    },
    {
     "n": 6,
     "titulo": "O que ainda depende do aplicativo",
     "texto": "Rastreamento com o app fechado só acontece pelo aplicativo Android, que ainda está em desenvolvimento. Pelo navegador, a posição atualiza enquanto a página estiver aberta.",
-    "inicio": 98,
-    "dur": 18
+    "inicio": 86,
+    "dur": 16
    }
   ]
  },
  "app-guia-completo": {
-  "estimado": true,
-  "total": 90,
+  "estimado": false,
+  "total": 69,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"32\" cy=\"32\" r=\"20\" stroke=\"currentColor\"/><path d=\"M32 12v4M32 48v4M12 32h4M48 32h4\" stroke=\"currentColor\"/><path d=\"M25 39l6-14 8 14-7-3z\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Onde tudo começa",
     "texto": "A caixa de texto embaixo e o urso no meio da tela são as duas portas. Escreva, ou toque no urso e fale — as duas levam ao mesmo lugar.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 12
    },
    {
     "n": 2,
     "titulo": "Achar qualquer coisa em um passo",
     "texto": "Ctrl+K (ou \"Buscar tela, ação ou guia\" no menu) procura por tela, ação e guia ao mesmo tempo. É mais rápido que lembrar em que grupo a coisa mora.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 16,
+    "dur": 14
    },
    {
     "n": 3,
     "titulo": "O menu ☰",
     "texto": "Tudo que não é conversa mora ali, dividido em grupos: Conversar, Pessoas, Negócio, Painel. O nome do grupo diz o assunto.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 30,
+    "dur": 11
    },
    {
     "n": 4,
     "titulo": "O \"+\" do chat",
     "texto": "Câmera/Fotos, Meus arquivos, Conectores, Agente sênior e Modelo de IA. É o gesto de anexar e de trocar o jeito dele pensar.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 41,
+    "dur": 11
    },
    {
     "n": 5,
     "titulo": "Quando travar",
     "texto": "Menu → Diagnóstico mostra o que está ligado e o que não está, com o motivo. Quase toda pergunta de \"por que não funciona\" se responde ali.",
-    "inicio": 72,
-    "dur": 18
+    "inicio": 52,
+    "dur": 11
    }
   ]
  },
  "app-conversar": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 57,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 18h28v18H22l-8 7v-7h-4z\" stroke=\"currentColor\"/><path d=\"M28 28h26v16H42l-6 5v-5h-8\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Escrever",
     "texto": "Digite e envie. Ele lê o histórico da conversa aberta, então pode continuar de onde parou sem repetir contexto.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 10
    },
    {
     "n": 2,
     "titulo": "Ele escolhe o modelo sozinho",
     "texto": "Pergunta curta vai no modelo rápido; pergunta longa ou técnica vai no modelo mais forte. Você não precisa decidir — mas pode, em \"+\" → Modelo de IA.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 14,
+    "dur": 14
    },
    {
     "n": 3,
     "titulo": "Trocar de conversa",
     "texto": "Menu → Conversas guarda as anteriores por assunto, com busca por palavra. Abrir uma continua ela, não começa outra.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 28,
+    "dur": 11
    },
    {
     "n": 4,
     "titulo": "Quando a resposta vier errada",
     "texto": "Diga o que está errado na mesma conversa. Ele corrige com o contexto já carregado — começar de novo joga fora o que ele já sabe.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 39,
+    "dur": 12
    }
   ]
  },
  "app-falar-por-voz": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 53,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M32 14v36\" stroke=\"currentColor\"/><path d=\"M22 22v20M42 22v20M12 29v6M52 29v6\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Tocar e falar",
     "texto": "Toque no urso e fale. Ele transcreve e responde. Não precisa segurar o botão.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 8
    },
    {
     "n": 2,
     "titulo": "Interromper",
     "texto": "Se ele estiver falando e você tocar de novo, ele para na hora para ouvir você. É de propósito: interromper é mais rápido que esperar.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 12,
+    "dur": 11
    },
    {
     "n": 3,
     "titulo": "Se não sair som",
     "texto": "O app avisa quando o aparelho não tem nenhuma voz instalada — comum em navegador recém-instalado e em WebView do Android. O texto continua na tela para ler.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 23,
+    "dur": 13
    },
    {
     "n": 4,
     "titulo": "Escolher outra voz",
     "texto": "Menu → Voz. A escolha fica salva no aparelho, não na conta: cada aparelho seu pode ter uma voz diferente.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 36,
+    "dur": 11
    }
   ]
  },
  "app-modo-continuo": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 48,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 32c0-7 5-11 11-11s11 4 11 11-5 11-11 11-11-4-11-11z\" stroke=\"currentColor\"/><path d=\"M42 32c0-7 4-11 9-11s9 4 9 11-4 11-9 11-9-4-9-11z\" stroke=\"currentColor\"/><path d=\"M14 24l-6 8 6 8\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Ligar",
     "texto": "Toque em \"Modo contínuo\". O microfone fica ligado sem você tocar toda vez.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 7
    },
    {
     "n": 2,
     "titulo": "A palavra de ativação",
     "texto": "Diga \"Polaris\" antes do pedido. Frase sem a palavra é ignorada de propósito — é o que evita ele responder a conversa do lado.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 11,
+    "dur": 11
    },
    {
     "n": 3,
     "titulo": "Desligar",
     "texto": "Toque em \"Contínuo: ON\". Ele para de escutar na hora.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 22,
+    "dur": 6
    },
    {
     "n": 4,
     "titulo": "Se parar sozinho",
     "texto": "O navegador encerra a sessão de voz por conta própria depois de um tempo de silêncio. O app religa sozinho; se não religar, ele avisa em vez de ficar mudo.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 28,
+    "dur": 14
    }
   ]
  },
  "app-escolher-voz": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 54,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 40V24\" stroke=\"currentColor\"/><path d=\"M32 46V18M46 36V28\" stroke=\"currentColor\"/><path d=\"M10 46h44\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "As três vozes",
     "texto": "Lairjose (padrão, tom médio), Yuri (mais grave) e Adriano (narrador). Toque em uma e ele fala uma frase de amostra na hora.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 11
    },
    {
     "n": 2,
     "titulo": "Voz premium e voz do navegador",
     "texto": "A voz boa vem da ElevenLabs. Se ela falhar ou a conta estourar o teto do dia, ele cai na voz do navegador sozinho — a resposta não se perde.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 15,
+    "dur": 13
    },
    {
     "n": 3,
     "titulo": "O teto de gasto",
     "texto": "A voz premium tem limite diário próprio, separado do limite de imagem e vídeo. Menu → Meu plano mostra quanto sobrou.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 28,
+    "dur": 10
    },
    {
     "n": 4,
     "titulo": "A escolha é do aparelho",
     "texto": "Fica salva no navegador, não na conta. Trocar de celular significa escolher de novo.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 38,
+    "dur": 10
    }
   ]
  },
  "app-chamada": {
-  "estimado": true,
-  "total": 54,
+  "estimado": false,
+  "total": 35,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"32\" cy=\"32\" r=\"8\" stroke=\"currentColor\"/><path d=\"M20 20a17 17 0 000 24M44 20a17 17 0 010 24\" stroke=\"currentColor\"/><path d=\"M13 13a27 27 0 000 38M51 13a27 27 0 010 38\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Abrir",
     "texto": "Toque em \"Chamada com o Polaris\". Tela cheia com o núcleo animado, para falar sem ficar lendo texto.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 9
    },
    {
     "n": 2,
     "titulo": "O botão de áudio",
     "texto": "Liga e desliga a fala dele. Desligado, ele continua respondendo — só não fala em voz alta.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 13,
+    "dur": 9
    },
    {
     "n": 3,
     "titulo": "Sair",
     "texto": "Voltar fecha a chamada e leva de volta ao chat. A conversa continua salva.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 22,
+    "dur": 7
    }
   ]
  },
  "app-historico-conversas": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 49,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 22l20-8 20 8-20 8z\" stroke=\"currentColor\"/><path d=\"M12 32l20 8 20-8\" stroke=\"currentColor\"/><path d=\"M12 42l20 8 20-8\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "O que fica guardado",
     "texto": "O que você contou sobre você e sobre o trabalho, entre sessões, criptografado (AES-256) no servidor.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 5,
+    "dur": 11
    },
    {
     "n": 2,
     "titulo": "Para que serve",
     "texto": "É por isso que ele não pergunta a mesma coisa toda vez. Sem memória, cada conversa começaria do zero.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 16,
+    "dur": 10
    },
    {
     "n": 3,
     "titulo": "Quem pode ver",
     "texto": "Só você. O histórico de outra pessoa é fechado mesmo para administradores — só o Master vê a lista de pessoas.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 26,
+    "dur": 10
    },
    {
     "n": 4,
     "titulo": "Apagar",
     "texto": "Menu → Memória → apagar. Some do servidor, não vai para lixeira nenhuma.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 36,
+    "dur": 7
    }
   ]
  },
  "app-conversas": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 42,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 22h16l4 5h24v23H10z\" stroke=\"currentColor\"/><path d=\"M16 34h32M16 42h22\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Onde ficam",
     "texto": "Menu → Conversas. Organizadas por assunto, a mais recente em cima.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 3,
+    "dur": 8
    },
    {
     "n": 2,
     "titulo": "Buscar",
     "texto": "A busca varre o texto das conversas, não só o título. Lembrar uma palavra que foi dita basta.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 11,
+    "dur": 8
    },
    {
     "n": 3,
     "titulo": "Renomear e apagar",
     "texto": "O título sai da primeira mensagem, mas pode ser trocado. Apagar é definitivo.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 19,
+    "dur": 9
    },
    {
     "n": 4,
     "titulo": "Continuar",
     "texto": "Abrir uma conversa antiga continua ela com todo o contexto — não começa uma nova.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 28,
+    "dur": 8
    }
   ]
  },
  "app-meu-perfil": {
-  "estimado": true,
-  "total": 54,
+  "estimado": false,
+  "total": 35,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"32\" cy=\"24\" r=\"10\" stroke=\"currentColor\"/><path d=\"M14 52c0-10 8-16 18-16s18 6 18 16\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Sua foto",
     "texto": "A foto do perfil aparece para as outras pessoas do ecossistema — inclusive no diretório de chamadas, onde antes só aparecia a inicial do seu nome.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 3,
+    "dur": 12
    },
    {
     "n": 2,
     "titulo": "Seu nome",
     "texto": "É como você aparece em presença, chamadas e menções.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 15,
+    "dur": 7
    },
    {
     "n": 3,
     "titulo": "Trocar",
     "texto": "Menu → Meu Perfil. A troca vale na hora, sem precisar sair e entrar.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 22,
+    "dur": 7
    }
   ]
  },
  "app-sobre-mim": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 55,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"12\" y=\"12\" width=\"40\" height=\"40\" rx=\"3\" stroke=\"currentColor\"/><path d=\"M20 26h24M20 34h24M20 42h14\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "É lido antes de toda resposta",
     "texto": "Não é um cadastro parado: esse texto entra no contexto de cada mensagem, em qualquer conversa e em qualquer modelo (Polaris, GPT ou Gemini).",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 3,
+    "dur": 13
    },
    {
     "n": 2,
     "titulo": "O que colocar",
     "texto": "O que você faz, como prefere receber resposta, e principalmente o que NÃO quer ouvir de novo. \"Não me explique o que é nota fiscal\" economiza parágrafo em toda conversa.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 16,
+    "dur": 14
    },
    {
     "n": 3,
     "titulo": "Diferente da memória",
     "texto": "Memória é o que ele aprendeu conversando com você. Sobre mim é o que você declarou de propósito — e vale mesmo numa conversa nova, do zero.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 30,
+    "dur": 13
    },
    {
     "n": 4,
     "titulo": "Onde muda",
     "texto": "Menu → Sobre mim. Vale na hora, sem sair e entrar.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 43,
+    "dur": 6
    }
   ]
  },
  "app-meu-plano": {
-  "estimado": true,
-  "total": 54,
+  "estimado": false,
+  "total": 37,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 44a22 22 0 0144 0\" stroke=\"currentColor\"/><path d=\"M32 44l14-12\" stroke=\"currentColor\"/><circle cx=\"32\" cy=\"44\" r=\"2\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "O que mostra",
     "texto": "Seu plano, quanto do dia já foi usado e quanto sobrou — de conversa, de voz, de imagem e de vídeo.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 3,
+    "dur": 9
    },
    {
     "n": 2,
     "titulo": "Os limites são por dia",
     "texto": "Viram à meia-noite. Estourar um não derruba os outros: o limite de voz é separado do de imagem.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 12,
+    "dur": 10
    },
    {
     "n": 3,
     "titulo": "Subir de plano",
     "texto": "O botão Upgrade abre o pagamento. O plano novo vale assim que o pagamento confirma.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 22,
+    "dur": 9
    }
   ]
  },
  "app-meus-arquivos": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 44,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M16 10h22l12 12v32H16z\" stroke=\"currentColor\"/><path d=\"M38 10v12h12\" stroke=\"currentColor\"/><path d=\"M24 34h16M24 42h16\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Onde fica agora",
     "texto": "No \"+\" do chat, logo abaixo de Câmera / Fotos — onde a mão já está quando você pensa em anexar.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 8
    },
    {
     "n": 2,
     "titulo": "O que pode subir",
     "texto": "Livros e vídeos que você já possui, comprou ou baixou legalmente. Até 20MB por arquivo.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 12,
+    "dur": 10
    },
    {
     "n": 3,
     "titulo": "Quem acessa",
     "texto": "Só você. Nem outras pessoas do ecossistema nem administradores veem seus arquivos.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 22,
+    "dur": 8
    },
    {
     "n": 4,
     "titulo": "Baixar de volta",
     "texto": "Cada arquivo tem o botão de baixar. O que subiu continua seu.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 30,
+    "dur": 8
    }
   ]
  },
  "app-enviar-foto": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 53,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"10\" y=\"16\" width=\"44\" height=\"32\" rx=\"3\" stroke=\"currentColor\"/><path d=\"M10 40l12-11 9 8 8-7 15 13\" stroke=\"currentColor\"/><circle cx=\"22\" cy=\"27\" r=\"3\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Ele enxerga, não só anexa",
     "texto": "A imagem vai junto com a sua pergunta e ele responde sobre o que está nela. Mandar foto de uma nota e perguntar o valor funciona.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 12
    },
    {
     "n": 2,
     "titulo": "De onde vem",
     "texto": "No celular, \"+\" → Câmera / Fotos abre a câmera ou a galeria. No computador, o seletor de arquivos.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 16,
+    "dur": 9
    },
    {
     "n": 3,
     "titulo": "Dá pra desistir antes de enviar",
     "texto": "A prévia aparece acima da caixa de texto com um ✕. Enquanto a prévia está lá, nada foi enviado.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 25,
+    "dur": 11
    },
    {
     "n": 4,
     "titulo": "Diferente de Meus arquivos",
     "texto": "Foto é anexo de conversa. Meus arquivos é o seu acervo particular, que ninguém mais acessa e você pode baixar depois.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 36,
+    "dur": 12
    }
   ]
  },
  "app-gerar-imagem": {
-  "estimado": true,
-  "total": 54,
+  "estimado": false,
+  "total": 35,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"10\" y=\"16\" width=\"36\" height=\"32\" rx=\"3\" stroke=\"currentColor\"/><path d=\"M10 40l10-9 8 7\" stroke=\"currentColor\"/><path d=\"M48 12l2 7 7 2-7 2-2 7-2-7-7-2 7-2z\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Pedir",
     "texto": "Descreva a imagem na conversa. Quanto mais concreto (o que, onde, que luz), mais perto sai.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 8
    },
    {
     "n": 2,
     "titulo": "O custo",
     "texto": "Cada imagem consome do seu limite diário de imagem, separado do de conversa.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 12,
+    "dur": 8
    },
    {
     "n": 3,
     "titulo": "Refazer",
     "texto": "Diga o que mudar na mesma conversa. Ele reaproveita o pedido anterior em vez de começar do zero.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 20,
+    "dur": 9
    }
   ]
  },
  "app-gerar-video": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 53,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"8\" y=\"18\" width=\"34\" height=\"28\" rx=\"3\" stroke=\"currentColor\"/><path d=\"M20 28l10 6-10 6z\" stroke=\"currentColor\"/><path d=\"M46 26l10-6v28l-10-6z\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Descreva a cena, não o objeto",
     "texto": "\"Urso polar caminhando na neve ao entardecer, câmera parada\" sai melhor que \"urso\". Vídeo tem tempo e movimento — dizer o que acontece importa mais que o que aparece.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 14
    },
    {
     "n": 2,
     "titulo": "Demora, e é normal",
     "texto": "Não é imediato como texto nem como imagem. A resposta chega quando ficar pronta; não precisa repetir o pedido.",
     "inicio": 18,
-    "dur": 18
+    "dur": 11
    },
    {
     "n": 3,
     "titulo": "O limite é separado",
     "texto": "Sai do teto diário de vídeo, que não é o mesmo da imagem nem o da voz. Estourar vídeo não derruba os outros dois.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 29,
+    "dur": 10
    },
    {
     "n": 4,
     "titulo": "Onde fica depois",
     "texto": "Na conversa e em Menu → Fotos e vídeos, que junta tudo que você gerou.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 39,
+    "dur": 8
    }
   ]
  },
  "app-meu-desempenho": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 53,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 52h44\" stroke=\"currentColor\"/><path d=\"M18 52V38M30 52V28M42 52V32\" stroke=\"currentColor\"/><path d=\"M14 24l14-10 12 8 12-10\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Dias seguidos é calculado, não guardado",
     "texto": "O Polaris olha os dias em que você teve conversa e conta pra trás a partir de hoje. Um dia sem usar quebra a sequência — e o número recomeça do 1, não do zero.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 14
    },
    {
     "n": 2,
     "titulo": "O dia de hoje ainda não conta contra você",
     "texto": "Se você não usou hoje, a contagem começa de ontem. Abrir o app de manhã não zera nada só porque você ainda não conversou.",
     "inicio": 18,
-    "dur": 18
+    "dur": 12
    },
    {
     "n": 3,
     "titulo": "Conversas é o total da sua conta",
     "texto": "Não é do mês nem da semana: é tudo desde que a conta existe.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 30,
+    "dur": 9
    },
    {
     "n": 4,
     "titulo": "Para que serve",
     "texto": "Dias seguidos é o número que puxa recompensa. Conversas é só histórico de uso.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 39,
+    "dur": 8
    }
   ]
  },
  "app-minha-tarefa": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 48,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"12\" y=\"12\" width=\"40\" height=\"40\" rx=\"3\" stroke=\"currentColor\"/><path d=\"M22 32l7 8 14-16\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "O que é",
     "texto": "A tarefa que um administrador criou pra você, com descrição e prazo. Aparece no seu menu, não no e-mail.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 3,
+    "dur": 9
    },
    {
     "n": 2,
     "titulo": "Concluir avisa sozinho",
     "texto": "O botão de concluir notifica quem passou a tarefa. Não precisa mandar mensagem separada dizendo que acabou.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 12,
+    "dur": 11
    },
    {
     "n": 3,
     "titulo": "Tela vazia não é erro",
     "texto": "Sem tarefa aberta, a tela fica vazia de propósito. Não significa que falhou o carregamento.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 23,
+    "dur": 10
    },
    {
     "n": 4,
     "titulo": "O administrador vê o conjunto",
     "texto": "Quem cria tarefas acompanha todas em Painel de tarefas, com quem está com o quê.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 33,
+    "dur": 9
    }
   ]
  },
  "app-meus-contatos": {
-  "estimado": true,
-  "total": 55,
+  "estimado": false,
+  "total": 42,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"24\" cy=\"24\" r=\"8\" stroke=\"currentColor\"/><path d=\"M8 48c0-8 7-13 16-13s16 5 16 13\" stroke=\"currentColor\"/><circle cx=\"45\" cy=\"27\" r=\"6\" stroke=\"currentColor\"/><path d=\"M37 46c2-6 7-9 13-9 6 0 11 3 12 9\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Quem aparece",
     "texto": "Todo mundo do ecossistema, com bolinha verde em quem está online agora e \"visto há X\" em quem não está. Admin aparece junto, com selo de equipe — assinante e sócio não se confundem.",
-    "inicio": 0,
-    "dur": 19
+    "inicio": 4,
+    "dur": 13
    },
    {
     "n": 2,
     "titulo": "Chamar",
     "texto": "O botão de chamada abre vídeo ou voz no navegador, sem instalar nada. A pessoa recebe o toque mesmo com a tela fechada.",
-    "inicio": 19,
-    "dur": 18
+    "inicio": 17,
+    "dur": 11
    },
    {
     "n": 3,
     "titulo": "A foto",
     "texto": "Quem tem foto de perfil aparece com a foto; quem não tem, com a inicial do nome.",
-    "inicio": 37,
-    "dur": 18
+    "inicio": 28,
+    "dur": 8
    }
   ]
  },
  "app-notificacoes": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 53,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 42V29a14 14 0 0128 0v13l5 6H13z\" stroke=\"currentColor\"/><path d=\"M27 54a5 5 0 0010 0\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Os tipos que chegam",
     "texto": "Aviso geral, urgente, mudança de plano, pedido de plano, cota de caracteres acabando, saldo de conta e resposta a uma avaliação sua.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 12
    },
    {
     "n": 2,
     "titulo": "Nem toda notificação é pra todo mundo",
     "texto": "Algumas nascem marcadas como só-Master — alerta de tentativa de invasão, por exemplo. Elas são filtradas antes de sair do servidor: quem não é Master nem sabe que existiram.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 16,
+    "dur": 16
    },
    {
     "n": 3,
     "titulo": "Marcar lida",
     "texto": "Abrir já marca. O contador no menu segue só o que ainda não foi aberto.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 32,
+    "dur": 7
    },
    {
     "n": 4,
     "titulo": "As antigas não somem",
     "texto": "Menu → Notificações guarda o histórico, não só as novas.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 39,
+    "dur": 8
    }
   ]
  },
  "app-falar-com-admin": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 51,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"8\" y=\"16\" width=\"38\" height=\"28\" rx=\"3\" stroke=\"currentColor\"/><path d=\"M8 18l19 14 19-14\" stroke=\"currentColor\"/><path d=\"M50 44l8-8-8-8M58 36H40\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Vai pra uma caixa, não pro vazio",
     "texto": "A mensagem entra na Caixa de feedback do administrador, que vê quantas estão pendentes direto no painel dele.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 11
    },
    {
     "n": 2,
     "titulo": "O que escrever",
     "texto": "O que aconteceu E o que você esperava que acontecesse. Só um dos dois obriga a perguntar de volta e atrasa.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 15,
+    "dur": 9
    },
    {
     "n": 3,
     "titulo": "A resposta volta pra cá",
     "texto": "Chega como notificação dentro do app, do tipo \"resposta à avaliação\". Não vai por e-mail.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 24,
+    "dur": 10
    },
    {
     "n": 4,
     "titulo": "Quando NÃO usar",
     "texto": "Problema técnico — tela que não abre, pagamento que não confirmou — é Suporte. Aqui é pedido, reclamação e sugestão.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 34,
+    "dur": 11
    }
   ]
  },
  "app-suporte": {
-  "estimado": true,
-  "total": 54,
+  "estimado": false,
+  "total": 35,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"32\" cy=\"32\" r=\"20\" stroke=\"currentColor\"/><circle cx=\"32\" cy=\"32\" r=\"8\" stroke=\"currentColor\"/><path d=\"M18 18l8 8M46 18l-8 8M18 46l8-8M46 46l-8-8\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Quando usar",
     "texto": "Problema técnico: tela que não abre, pagamento que não confirmou, acesso que sumiu.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 3,
+    "dur": 8
    },
    {
     "n": 2,
     "titulo": "Antes de abrir",
     "texto": "Menu → Diagnóstico costuma dizer o motivo, com o nome da coisa que está faltando.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 11,
+    "dur": 8
    },
    {
     "n": 3,
     "titulo": "O que mandar junto",
     "texto": "A versão que aparece no rodapé da tela de entrada. Ela diz exatamente que build você está usando.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 19,
+    "dur": 10
    }
   ]
  },
  "app-sugerir-livro": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 56,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M32 18v32\" stroke=\"currentColor\"/><path d=\"M32 18c-6-4-14-5-22-4v30c8-1 16 0 22 4M32 18c6-4 14-5 22-4v30c-8-1-16 0-22 4\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Título e motivo",
     "texto": "O motivo não é enfeite: é ele que o administrador lê pra decidir. \"Preciso pra estudar X\" aprova mais rápido que só o título. O título precisa ter ao menos 2 caracteres.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 14
    },
    {
     "n": 2,
     "titulo": "O pedido tem três estados",
     "texto": "Entra como pendente e vira aprovado ou rejeitado. Enquanto está pendente, ele aparece no painel do administrador com o seu nome ao lado.",
     "inicio": 18,
-    "dur": 18
+    "dur": 13
    },
    {
     "n": 3,
     "titulo": "Onde o administrador vê",
     "texto": "Menu → Pedidos de livros, com a lista do mais recente pro mais antigo e o nome de quem pediu — não o slug.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 31,
+    "dur": 9
    },
    {
     "n": 4,
     "titulo": "Depois",
     "texto": "A resposta chega como notificação dentro do app. Não precisa ficar voltando na tela pra conferir.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 40,
+    "dur": 10
    }
   ]
  },
  "app-versiculo-do-dia": {
-  "estimado": true,
-  "total": 74,
+  "estimado": false,
+  "total": 67,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M14 20c7-2 13-1 18 3v27c-5-4-11-5-18-3z\" stroke=\"currentColor\"/><path d=\"M50 20c-7-2-13-1-18 3v27c5-4 11-5 18-3z\" stroke=\"currentColor\"/><path d=\"M32 8l2 6 6 2-6 2-2 6-2-6-6-2 6-2z\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Não vem de API nenhuma",
     "texto": "O banco de devocionais mora dentro do próprio Polaris — 30 entradas, versículos em domínio público (Almeida Corrigida Fiel). Não depende de serviço de fora, então nunca aparece fora do ar.",
-    "inicio": 0,
-    "dur": 19
+    "inicio": 4,
+    "dur": 15
    },
    {
     "n": 2,
     "titulo": "Vem com reflexão, não só versículo",
     "texto": "Cada entrada tem um texto curto ligando o versículo ao trabalho: projeto, decisão, dia difícil, gente. É esse texto que faz a diferença entre um versículo solto e um devocional.",
     "inicio": 19,
-    "dur": 19
+    "dur": 17
    },
    {
     "n": 3,
     "titulo": "Por que é o mesmo pra todo mundo",
     "texto": "A escolha é pelo dia do ano, em ciclo sobre as 30 entradas. Todos que abrirem hoje veem o mesmo — dá pra comentar com alguém sem precisar explicar qual saiu.",
-    "inicio": 38,
-    "dur": 18
+    "inicio": 36,
+    "dur": 14
    },
    {
     "n": 4,
     "titulo": "Troca à meia-noite",
     "texto": "O resultado do dia fica guardado em cache. Abrir dez vezes no mesmo dia não sorteia dez versículos diferentes.",
-    "inicio": 56,
-    "dur": 18
+    "inicio": 50,
+    "dur": 11
    }
   ]
  },
  "app-aparencia": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 48,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"24\" cy=\"26\" r=\"12\" stroke=\"currentColor\"/><circle cx=\"40\" cy=\"26\" r=\"12\" stroke=\"currentColor\"/><path d=\"M16 48h32\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Sete temas",
     "texto": "Claro, Gelo Polar, Estelar Dourada, Aurora, Neon Synth, Holograma e Vermelho Ígneo.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 3,
+    "dur": 9
    },
    {
     "n": 2,
     "titulo": "Cada um tem dia e noite",
     "texto": "Sol e lua são variantes do mesmo tema, não temas diferentes. Catorze combinações no total.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 12,
+    "dur": 10
    },
    {
     "n": 3,
     "titulo": "A escolha é do aparelho",
     "texto": "Fica salva no navegador. Outro aparelho começa no padrão (Gelo Polar, modo lua).",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 22,
+    "dur": 9
    },
    {
     "n": 4,
     "titulo": "Conteúdo compartilhado não muda",
     "texto": "Guia, dashboard e link público saem sempre em Gelo Polar, seja qual for o seu tema — para quem recebe ver o que você viu.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 31,
+    "dur": 11
    }
   ]
  },
  "app-alternador-dia-noite": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 55,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"32\" cy=\"32\" r=\"14\" stroke=\"currentColor\"/><path d=\"M32 18a14 14 0 000 28z\" stroke=\"currentColor\"/><path d=\"M32 6v5M32 53v5M6 32h5M53 32h5M14 14l3 3M47 47l3 3M50 14l-3 3M17 47l-3 3\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Sol e lua não são dois temas",
     "texto": "São as duas variantes do MESMO tema. Se você está em Aurora, o sol te dá Aurora claro e a lua Aurora escuro — o tema escolhido não muda, só a luz.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 14
    },
    {
     "n": 2,
     "titulo": "Onde fica",
     "texto": "O botão de sol/lua no topo, ao lado da engrenagem. Um toque, sem submenu.",
     "inicio": 18,
-    "dur": 18
+    "dur": 8
    },
    {
     "n": 3,
     "titulo": "São catorze combinações",
     "texto": "Sete temas × duas luzes. O padrão de fábrica é Gelo Polar na lua.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 26,
+    "dur": 8
    },
    {
     "n": 4,
     "titulo": "Nos temas futuristas o claro é mais quieto",
     "texto": "Em Neon Synth e Holograma o brilho e a transparência perdem impacto no modo claro, de propósito: efeito de néon em fundo branco vira sujeira, não futuro.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 34,
+    "dur": 15
    }
   ]
  },
  "app-biometria": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 46,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M32 50c0-10 0-14 0-18a8 8 0 0116 0c0 6-1 10-3 14\" stroke=\"currentColor\"/><path d=\"M24 52c-2-6-3-12-3-20a11 11 0 0122 0\" stroke=\"currentColor\"/><path d=\"M14 40c-1-5-1-9-1-12a19 19 0 0138 0\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "O que muda",
     "texto": "Com biometria ativa a sessão dura 60 minutos e trava com digital ou rosto. Sem ela, dura 15 e desloga por inatividade.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 3,
+    "dur": 11
    },
    {
     "n": 2,
     "titulo": "Por que vale a pena",
     "texto": "Destravar com o dedo é mais rápido que digitar o token de novo a cada 15 minutos.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 14,
+    "dur": 9
    },
    {
     "n": 3,
     "titulo": "Ativar",
     "texto": "Menu → Biometria. Usa a digital ou o rosto que o aparelho já tem; nada de novo é cadastrado.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 23,
+    "dur": 8
    },
    {
     "n": 4,
     "titulo": "Se o aparelho não tiver",
     "texto": "A opção não aparece. Sem suporte no aparelho não há como ativar.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 31,
+    "dur": 9
    }
   ]
  },
  "app-seguranca": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 44,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M32 10l20 7v16c0 13-9 19-20 23-11-4-20-10-20-23V17z\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Seu token",
     "texto": "É a sua chave. Quem tem o token entra como você — trate como senha e não mande por mensagem.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 3,
+    "dur": 9
    },
    {
     "n": 2,
     "titulo": "Se vazar",
     "texto": "Fale com o administrador: um token novo é gerado e o antigo para de valer na hora.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 12,
+    "dur": 8
    },
    {
     "n": 3,
     "titulo": "Sessão",
     "texto": "Fecha sozinha por inatividade. Biometria estende de 15 para 60 minutos.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 20,
+    "dur": 8
    },
    {
     "n": 4,
     "titulo": "Onde ver",
     "texto": "Menu → Segurança. Mostra se a biometria está ativa, quanto tempo a sua sessão dura e quando foi o último acesso.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 28,
+    "dur": 10
    }
   ]
  },
  "app-polaris-shield": {
-  "estimado": true,
-  "total": 54,
+  "estimado": false,
+  "total": 36,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M32 10l20 7v16c0 13-9 19-20 23-11-4-20-10-20-23V17z\" stroke=\"currentColor\"/><path d=\"M22 32h20M32 24v16\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "O que é",
     "texto": "A camada que barra pedido perigoso antes de executar: apagar em massa, mandar para fora, mexer em dinheiro.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 8
    },
    {
     "n": 2,
     "titulo": "O que ele faz",
     "texto": "Pede confirmação em vez de obedecer direto. Ação de risco fica registrada com quem pediu e quando.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 12,
+    "dur": 10
    },
    {
     "n": 3,
     "titulo": "Não dá para desligar",
     "texto": "É de propósito. Uma proteção que se desliga sozinha não protege de nada.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 22,
+    "dur": 8
    }
   ]
  },
  "app-modelo-ia": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 46,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"32\" cy=\"32\" r=\"9\" stroke=\"currentColor\"/><circle cx=\"14\" cy=\"18\" r=\"5\" stroke=\"currentColor\"/><circle cx=\"50\" cy=\"18\" r=\"5\" stroke=\"currentColor\"/><circle cx=\"32\" cy=\"54\" r=\"5\" stroke=\"currentColor\"/><path d=\"M18 22l8 5M46 22l-8 5M32 41v8\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "O padrão é o Polaris",
     "texto": "É ele que carrega a memória, o método e as regras do ecossistema. Não precisa escolher nada para usar.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 3,
+    "dur": 10
    },
    {
     "n": 2,
     "titulo": "GPT e Gemini",
     "texto": "Para segunda opinião, quando você quer outro raciocínio sobre a mesma pergunta. Disponível em plano Premium e para administradores.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 13,
+    "dur": 12
    },
    {
     "n": 3,
     "titulo": "Onde troca",
     "texto": "\"+\" → Modelo de IA. A escolha vale da próxima mensagem em diante, na conversa aberta.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 25,
+    "dur": 8
    },
    {
     "n": 4,
     "titulo": "O que não muda",
     "texto": "A memória e o \"Sobre mim\" continuam valendo em qualquer um dos três.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 33,
+    "dur": 7
    }
   ]
  },
  "app-agente-senior": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 43,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"10\" y=\"22\" width=\"44\" height=\"28\" rx=\"3\" stroke=\"currentColor\"/><path d=\"M24 22v-6h16v6\" stroke=\"currentColor\"/><path d=\"M10 34h44\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "O que é",
     "texto": "Um jeito de fazer ele responder como um especialista da área: jurídico, financeiro, engenharia, vendas.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 9
    },
    {
     "n": 2,
     "titulo": "O que muda",
     "texto": "O tipo de pergunta que ele devolve e o que ele considera relevante — não o modelo por baixo.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 13,
+    "dur": 8
    },
    {
     "n": 3,
     "titulo": "Onde liga",
     "texto": "\"+\" → Agente sênior. O agente ativo aparece escrito ao lado do botão.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 21,
+    "dur": 7
    },
    {
     "n": 4,
     "titulo": "Desligar",
     "texto": "Escolher \"nenhum\" volta ao Polaris comum. O agente não fica grudado na conversa — some quando você tira.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 28,
+    "dur": 9
    }
   ]
  },
  "app-conectores-pessoais": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 44,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M26 26l-8 8a9 9 0 0013 13l8-8\" stroke=\"currentColor\"/><path d=\"M38 38l8-8a9 9 0 00-13-13l-8 8\" stroke=\"currentColor\"/><path d=\"M27 37l10-10\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "O que são",
     "texto": "Ligações com sistemas de fora — loja, estoque, WhatsApp, planilha — para ele responder com dado de verdade em vez de chute.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 10
    },
    {
     "n": 2,
     "titulo": "Ligar",
     "texto": "\"+\" → Conectores. Cada um pede o que precisa e diz na hora se conectou.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 14,
+    "dur": 7
    },
    {
     "n": 3,
     "titulo": "Conector de risco",
     "texto": "Os que mexem em dinheiro ou mandam mensagem para fora passam pelo Governed Executor: executam sob registro, não no escuro.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 21,
+    "dur": 11
    },
    {
     "n": 4,
     "titulo": "Se parar",
     "texto": "Menu → Diagnóstico diz qual conector caiu e por quê.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 32,
+    "dur": 6
    }
   ]
  },
  "app-guias-passo-a-passo": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 55,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 50h12V38h12V26h16\" stroke=\"currentColor\"/><path d=\"M12 26h8M12 34h8\" stroke=\"currentColor\"/><circle cx=\"52\" cy=\"26\" r=\"4\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "Uma página por área",
     "texto": "Cada guia explica uma parte do ecossistema — as telas do app e também Monitoramento, Bling, WooCommerce, Produção, Jogos e Central Master.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 12
    },
    {
     "n": 2,
     "titulo": "Dois jeitos de chegar",
     "texto": "O botão de guia dentro da própria tela, ou Ctrl+K buscando pelo assunto. A busca acha guia, tela e ação ao mesmo tempo.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 16,
+    "dur": 12
    },
    {
     "n": 3,
     "titulo": "Só abre pra quem tem acesso",
     "texto": "O guia confere o seu token e a permissão da área antes de mostrar o conteúdo. Abrir o endereço direto sem estar logado não mostra nada.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 28,
+    "dur": 12
    },
    {
     "n": 4,
     "titulo": "Se um guia não aparece",
     "texto": "É permissão da área, não falta de guia. Peça a liberação ao administrador.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 40,
+    "dur": 9
    }
   ]
  },
  "paleta-1-gelo-polar": {
-  "estimado": true,
-  "total": 54,
+  "estimado": false,
+  "total": 40,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"22\" cy=\"28\" r=\"10\" stroke=\"currentColor\"/><circle cx=\"38\" cy=\"28\" r=\"10\" stroke=\"currentColor\"/><path d=\"M14 48h36\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "O que é",
     "texto": "A paleta oficial do StarsPolaris: fundo escuro azulado, ouro da marca e turquesa de sistema.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 5,
+    "dur": 8
    },
    {
     "n": 2,
     "titulo": "Onde é obrigatória",
     "texto": "Em tudo que sai do app — guia, dashboard executivo, PDF, link público. Independe do tema pessoal de quem gerou.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 13,
+    "dur": 11
    },
    {
     "n": 3,
     "titulo": "Por quê",
     "texto": "Para quem recebe ver exatamente o que você viu. Documento que muda de cor conforme o tema de quem exportou não serve de registro.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 24,
+    "dur": 10
    }
   ]
  },
  "eco-monitoramento": {
-  "estimado": true,
-  "total": 94,
+  "estimado": false,
+  "total": 76,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 22h26v18H10z\" stroke=\"currentColor\"/><path d=\"M36 27l14-6v22l-14-6\" stroke=\"currentColor\"/><path d=\"M16 46v8M30 46v8M12 54h22\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "O que é",
     "texto": "O acompanhamento de uma instalação de câmeras do começo ao fim: 9 seções, 66 itens, do levantamento até o aceite do cliente.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 11
    },
    {
     "n": 2,
     "titulo": "As nove etapas",
     "texto": "1 Levantamento · 2 Instalação Física · 3 NVR/Servidor · 4 Rede e Acesso Remoto · 5 Usuários e Segurança · 6 Vistoria e Conformidade · 7 Titularidade · 8 Documentação · 9 Critério de Aceite.",
-    "inicio": 18,
-    "dur": 20
+    "inicio": 15,
+    "dur": 17
    },
    {
     "n": 3,
     "titulo": "Marcar item",
     "texto": "Qualquer administrador marca e desmarca. Cada marcação fica registrada com quem marcou e quando — é o que vira prova na hora do aceite.",
-    "inicio": 38,
-    "dur": 18
+    "inicio": 32,
+    "dur": 11
    },
    {
     "n": 4,
     "titulo": "Sincronizar",
     "texto": "O botão Sincronizar pergunta ao Stars-Polaris quantas câmeras estão ativas e marca sozinho os itens do Critério de Aceite. Se a integração não estiver configurada, ele diz isso em vez de falhar calado.",
-    "inicio": 56,
-    "dur": 20
+    "inicio": 43,
+    "dur": 16
    },
    {
     "n": 5,
     "titulo": "Por que o id não muda",
     "texto": "Cada item tem id fixo. O texto pode ser corrigido depois sem perder o progresso já marcado — é de propósito.",
-    "inicio": 76,
-    "dur": 18
+    "inicio": 59,
+    "dur": 11
    }
   ]
  },
  "eco-bling-erp": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 54,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M16 8h32v46l-5-4-5 4-6-4-6 4-5-4-5 4z\" stroke=\"currentColor\"/><path d=\"M24 22h16M24 30h16M24 38h10\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "O que é",
     "texto": "A ligação com o Bling ERP: pedido, estoque e nota fiscal. Um dos quatro conectores do stack real do negócio, junto com Mercado Pago, Z-API WhatsApp e WooCommerce.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 3,
+    "dur": 13
    },
    {
     "n": 2,
     "titulo": "Para que serve no Polaris",
     "texto": "Perguntar \"quanto tem em estoque\" ou \"o pedido X saiu\" e receber o dado de verdade, não uma resposta plausível.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 16,
+    "dur": 11
    },
    {
     "n": 3,
     "titulo": "Conectar",
     "texto": "\"+\" → Conectores → Bling ERP. Ele pede o que precisa e diz na hora se conectou.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 27,
+    "dur": 7
    },
    {
     "n": 4,
     "titulo": "É conector de risco",
     "texto": "Mexe em documento fiscal, então passa pelo Governed Executor: executa sob registro, com quem pediu e quando. Não é burocracia — é o que permite auditar depois.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 34,
+    "dur": 14
    }
   ]
  },
  "eco-woocommerce": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 51,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M8 12h8l7 26h24l6-18H19\" stroke=\"currentColor\"/><circle cx=\"26\" cy=\"50\" r=\"4\" stroke=\"currentColor\"/><circle cx=\"44\" cy=\"50\" r=\"4\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "O que é",
     "texto": "O Polaris fala com a sua loja pela API do WooCommerce e lê pedido, produto e cliente direto de lá — não uma cópia, não um relatório de ontem.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 4,
+    "dur": 10
    },
    {
     "n": 2,
     "titulo": "Para que serve no Polaris",
     "texto": "Responder sobre venda e pedido com o número real da loja, sem você abrir o painel do WooCommerce.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 14,
+    "dur": 10
    },
    {
     "n": 3,
     "titulo": "Conectar",
     "texto": "\"+\" → Conectores → WooCommerce. Precisa da URL da loja e das chaves de consumidor, que saem do painel da própria loja.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 24,
+    "dur": 10
    },
    {
     "n": 4,
     "titulo": "Quando a loja não responde",
     "texto": "A chamada tem tempo limite próprio. Estourando, ele avisa que a loja não respondeu em vez de inventar o número.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 34,
+    "dur": 11
    }
   ]
  },
  "eco-producao": {
-  "estimado": true,
-  "total": 72,
+  "estimado": false,
+  "total": 47,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"32\" cy=\"26\" r=\"9\" stroke=\"currentColor\"/><path d=\"M32 8v5M32 39v5M14 26h5M45 26h5M19 13l4 4M41 35l4 4M45 13l-4 4M23 35l-4 4\" stroke=\"currentColor\"/><path d=\"M8 52h48\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "O que é",
     "texto": "A área de produção do negócio — uma permissão separada, não uma tela solta.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 3,
+    "dur": 7
    },
    {
     "n": 2,
     "titulo": "Como funciona a permissão",
     "texto": "Cada pessoa tem uma lista de áreas liberadas. Quem não tem \"producao\" não vê os guias nem os comandos dessa área. Não ver um item é permissão, não defeito.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 10,
+    "dur": 13
    },
    {
     "n": 3,
     "titulo": "Quem libera",
     "texto": "Administrador, na ficha da pessoa. Vale na hora, sem a pessoa sair e entrar.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 23,
+    "dur": 9
    },
    {
     "n": 4,
     "titulo": "O que muda na prática",
     "texto": "Os guias e comandos de produção passam a aparecer na busca (Ctrl+K) de quem tem a área.",
-    "inicio": 54,
-    "dur": 18
+    "inicio": 32,
+    "dur": 9
    }
   ]
  },
  "eco-jogos": {
-  "estimado": true,
-  "total": 54,
+  "estimado": false,
+  "total": 41,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M16 22h32a10 10 0 010 20H16a10 10 0 010-20z\" stroke=\"currentColor\"/><path d=\"M24 28v8M20 32h8\" stroke=\"currentColor\"/><circle cx=\"42\" cy=\"29\" r=\"2\" stroke=\"currentColor\"/><circle cx=\"46\" cy=\"35\" r=\"2\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "É permissão, não plano",
     "texto": "Quem tem \"jogos\" na lista de áreas entra; quem não tem, nem vê. Pagar mais não libera — quem libera é administrador, pessoa por pessoa.",
-    "inicio": 0,
-    "dur": 18
+    "inicio": 3,
+    "dur": 12
    },
    {
     "n": 2,
     "titulo": "A porta confere duas coisas",
     "texto": "Token válido E área liberada, nessa ordem, antes de abrir. Ter token não basta.",
-    "inicio": 18,
-    "dur": 18
+    "inicio": 15,
+    "dur": 9
    },
    {
     "n": 3,
     "titulo": "Não ver o item é permissão",
     "texto": "Se alguém diz que tem Jogos e você não acha no menu, a área não está na sua lista — não é defeito da tela.",
-    "inicio": 36,
-    "dur": 18
+    "inicio": 24,
+    "dur": 11
    }
   ]
  },
  "eco-central-master": {
-  "estimado": true,
-  "total": 94,
+  "estimado": false,
+  "total": 78,
   "marca": "<svg class=\"marca-svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-hidden=\"true\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"8\" y=\"10\" width=\"20\" height=\"18\" rx=\"3\" stroke=\"currentColor\"/><rect x=\"36\" y=\"10\" width=\"20\" height=\"18\" rx=\"3\" stroke=\"currentColor\"/><rect x=\"8\" y=\"36\" width=\"20\" height=\"18\" rx=\"3\" stroke=\"currentColor\"/><rect x=\"36\" y=\"36\" width=\"20\" height=\"18\" rx=\"3\" stroke=\"currentColor\"/></svg>",
   "capitulos": [
    {
     "n": 1,
     "titulo": "O que é",
     "texto": "O console de quem governa o sistema. Entra por starspolaris.com/master, que é só um atalho: continua sendo o mesmo app e o mesmo backend, com master_admin confirmado contra o servidor antes de abrir.",
-    "inicio": 0,
-    "dur": 20
+    "inicio": 4,
+    "dur": 15
    },
    {
     "n": 2,
     "titulo": "As onze abas",
     "texto": "Diagnóstico · Dashboard Executivo · Gastos Contínuos · Saldos de API · Painel de Tarefas · Gestão de Admins · Reclassificar Ações · Controle do Sistema · Painel de Ações · Auditoria · Perfil Secreto.",
-    "inicio": 20,
-    "dur": 20
+    "inicio": 19,
+    "dur": 15
    },
    {
     "n": 3,
     "titulo": "Por onde começar",
     "texto": "Diagnóstico. Ele diz o que está ligado e o que não está, com o motivo — quase toda pergunta de \"por que não funciona\" se responde ali.",
-    "inicio": 40,
-    "dur": 18
+    "inicio": 34,
+    "dur": 11
    },
    {
     "n": 4,
     "titulo": "O visual não segue seu tema",
     "texto": "A Central Master é sempre Gelo Polar, qualquer que seja o tema pessoal. Console oficial tem cara fixa, para uma tela nunca significar duas coisas.",
-    "inicio": 58,
-    "dur": 18
+    "inicio": 45,
+    "dur": 14
    },
    {
     "n": 5,
     "titulo": "Kill switch",
     "texto": "Fica em Controle do Sistema. Ativo, a barra vermelha aparece em qualquer tela com o botão de desativar num clique — impossível de não achar numa emergência.",
-    "inicio": 76,
-    "dur": 18
+    "inicio": 59,
+    "dur": 13
    }
   ]
  }

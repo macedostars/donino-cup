@@ -35,12 +35,13 @@ Depois de gravar, abra `guias-capitulos.json`, corrija os campos
 `"estimado": true` por `false`. O gerador **preserva** o que está marcado
 como não-estimado: rodar ele de novo não apaga o seu trabalho.
 
-## Por que os quatro primeiros
+## O que já está aqui (19/11/2026)
 
-O "Comece por aqui" da tela tem quatro guias, e são cerca de 4 minutos de
-vídeo no total:
+Os 43 guias têm vídeo. São 38 minutos, com o urso da StarsPolaris apresentando cada passo, e os tempos dos capítulos
+em `guias-capitulos.json` são os reais (`"estimado": false`).
 
-    app-guia-completo · app-conversar · app-falar-por-voz · app-modo-continuo
+- **Como foram feitos:** `ferramentas/videos-guias/LEIA.md` explica como foram feitos e como refazer.
+- **Voz:** sintética, Letícia-F123 (RHVoice), CC BY-SA 4.0.
+- **Próximo passo de qualidade:** urso animado por IA (Veo) e originais dos ursos em alta resolução.
 
-Com esses quatro gravados a área já nasce útil. Os outros 39 continuam
-abrindo o guia escrito, que é o estado normal e não um defeito.
+Ao trocar um vídeo, mantenha o nome do arquivo e atualize os tempos daquele guia.
