@@ -95,7 +95,13 @@ Siga `growth-network/implantacao/LEIA.md` no Polaris-live-location. Em resumo:
    - `POLARIS_VISUAL_STUDIO_URL`, `_CHAVE` e `_MARCA`: ligam o Studio às missões do Growth Director (peça visual e
      distribuição).
    - `POLARIS_REVENUE_SEGREDO` só se o dono for usar a ponte do Bank.
-3. O Revenue Engine sobe em `RV_AMBIENTE=homologacao`. Produção só depois da liberação comercial (7 itens) e da
+3. **Botão no app (decidido em 19/11/2026):** são os cartões "Stars Polaris Studio" e "Revenue Engine" da seção
+   "Chegando ao ecossistema" do portal. Não há nada a fazer além das constantes do item 2.
+   - **Com as constantes:** o admin toca no cartão e entra já logado.
+   - **Conta comum:** continua vendo "Em homologação".
+   - **Sem as constantes:** o cartão avisa "não configurado".
+   - **Prova no navegador:** `tests/portal_entrada_ui.js`.
+4. O Revenue Engine sobe em `RV_AMBIENTE=homologacao`. Produção só depois da liberação comercial (7 itens) e da
    revisão jurídica.
 
 ## 5. Ligar os agentes (quando o dono quiser)
@@ -119,7 +125,6 @@ Siga `growth-network/implantacao/LEIA.md` no Polaris-live-location. Em resumo:
 - IPTV.
 - Licença das fotos de perfil.
 - Revisão jurídica dos termos do Polaris e dos rascunhos do Revenue Engine.
-- Onde fica o botão do Studio e do Revenue Engine no menu do app.
 - Chaves pagas:
   - Anthropic (Estrategista e rascunhos);
   - Google/Veo (clipe por IA);

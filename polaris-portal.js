@@ -43,11 +43,14 @@
   var MODULO_PI = { 'polaris-bank': 'bank', 'polaris-mart': 'mart', 'polaris-play': 'play', 'live-location': 'live-location', 'chamadas': 'chamadas' };
   var ITEM_PI = { 'Polaris Mart': 'mart', 'Extrato': 'bank' }; // itens DENTRO de grupos (Saldo) que pertencem a módulos bloqueados
   // Ecossistema que ainda não está no ar: aparece só como "Em breve" / "Em homologação" e não abre nada (decisão do dono, 03/11/2026).
-  // Exceção só local (liberada em 10/11/2026): com `local`, o cartão abre a tela na própria máquina, e só quando o portal roda em 127.0.0.1 ou localhost. No ar, nada abre.
+  // Exceção só local (liberada em 10/11/2026): com `local`, o cartão abre a tela na própria máquina, e só quando o portal roda em 127.0.0.1 ou localhost.
+  // Com `ficha` (19/11/2026): no ar, o cartão entra no serviço pela ficha assinada do backend (studio_ficha / revenue_ficha: 2 minutos,
+  // uso único, conta infantil recusada). Enquanto está em homologação, só admin abre; os outros continuam vendo "ainda não está no ar".
+  // Sem as constantes no config.php o backend responde "não configurado" e o cartão diz isso, sem quebrar nada.
   function portalLocal() { var h = window.location.hostname; return h === '127.0.0.1' || h === 'localhost'; }
   var EM_BREVE = [
-    { nome: 'Stars Polaris Studio', frase: 'Crie. Produza. Inspire.', estado: 'Em homologação', cor: '#2A78FF', local: 'http://127.0.0.1:8710/' },
-    { nome: 'Revenue Engine', frase: 'Monetização inteligente', estado: 'Em homologação', cor: '#F5B83D', local: 'http://127.0.0.1:8720/' },
+    { nome: 'Stars Polaris Studio', frase: 'Crie. Produza. Inspire.', estado: 'Em homologação', cor: '#2A78FF', local: 'http://127.0.0.1:8710/', ficha: 'studio_ficha' },
+    { nome: 'Revenue Engine', frase: 'Monetização inteligente', estado: 'Em homologação', cor: '#F5B83D', local: 'http://127.0.0.1:8720/', ficha: 'revenue_ficha' },
     { nome: 'Autonomous Commerce', frase: 'Comércio sem limites', estado: 'Em construção', cor: '#34E07A' },
     { nome: 'Tender Intelligence', frase: 'Licitações inteligentes', estado: 'Em breve', cor: '#9B6BFF' },
     { nome: 'Polaris Music', frase: 'Sua trilha sonora integrada', estado: 'Em breve', cor: '#c084fc' },
@@ -432,6 +435,7 @@
     return { t: nomes[p] || (p ? 'Plano ' + p : 'Assinante'), c: 'pp-n-assinante' };
   }
   function atualizarDados() {
+    revisarEmBreve();
     if (!rz) return;
     var u = dados.usuarios || {}, n = nivel(), nome = u.meu_nome || '';
     perfilEl.innerHTML = ''; var av = el('span', 'pp-avatar', { 'aria-hidden': 'true' }, (nome || '?').trim().charAt(0).toUpperCase());
@@ -520,20 +524,39 @@
   }
   var saldoVisivel = false;
 
+  function entraPorFicha(x) { return !portalLocal() && !!x.ficha && souAdmin(); }
+  function entrarPorFicha(x) {
+    // A aba abre já no clique (senão o navegador bloqueia como pop-up) e só recebe o endereço quando a ficha chega.
+    var w = window.open('', '_blank'); if (w) { try { w.opener = null; } catch (e) { } }
+    aviso('Entrando no ' + x.nome + '…');
+    pedir(x.ficha, {}).then(function (d) {
+      if (d && d.ok && d.url) { if (w) w.location.href = d.url; else window.location.href = d.url; return; }
+      if (w) w.close();
+      aviso((d && d.erro) ? d.erro : (x.nome + ' não respondeu. Tente de novo em instantes.'));
+    });
+  }
   function montarEmBreve() {
     emBreveEl.textContent = ''; if (!cfg.emBreve) { emBreveEl.hidden = true; return; }
     emBreveEl.appendChild(el('h3', null, null, 'Chegando ao ecossistema'));
     var l = el('ul'); EM_BREVE.forEach(function (x) {
       var destino = (portalLocal() && x.local) ? x.local : x.url;
-      var abre = !!destino;
+      var porFicha = entraPorFicha(x);
+      var abre = !!destino || porFicha;
       var li = el('li', 'pp-eb', { tabindex: '0', 'aria-label': x.nome + ': ' + x.estado.toLowerCase() + (abre ? '. Abrir agora.' : '. Ainda não está no ar.') }); li.style.setProperty('--cor', rgb(x.cor));
       li.appendChild(el('b', null, null, x.nome)); li.appendChild(el('span', null, null, x.frase)); li.appendChild(el('em', null, null, abre ? x.estado + ' · abrir' : x.estado));
-      li.addEventListener('click', function () { if (abre) { window.open(destino, '_blank', 'noopener'); return; } aviso(x.nome + ' ainda não está no ar (' + x.estado.toLowerCase() + ').'); });
+      li.addEventListener('click', function () {
+        if (destino) { window.open(destino, '_blank', 'noopener'); return; }
+        if (porFicha) { entrarPorFicha(x); return; }
+        aviso(x.nome + ' ainda não está no ar (' + x.estado.toLowerCase() + ').');
+      });
       if (abre) li.addEventListener('keydown', function (e) { if (e.key === 'Enter') li.click(); });
       l.appendChild(li);
     });
     emBreveEl.appendChild(l);
   }
+  // Quem é admin só se sabe depois que 'usuarios' chega; o cartão se redesenha quando isso muda.
+  var adminDesenhado = null;
+  function revisarEmBreve() { var a = souAdmin(); if (rz && a !== adminDesenhado) { adminDesenhado = a; montarEmBreve(); } }
 
   var tAviso = 0; function aviso(t) { if (!avisoEl) { construir(); } avisoEl.textContent = t; avisoEl.classList.add('pp-on'); clearTimeout(tAviso); tAviso = setTimeout(function () { avisoEl.classList.remove('pp-on'); }, 3600);
     if (!aberto) { var fl = doc.querySelector('.pp-aviso-solto') || doc.body.appendChild(el('div', 'pp-aviso pp-aviso-solto', { role: 'status' })); fl.textContent = t; fl.classList.add('pp-on'); setTimeout(function () { fl.classList.remove('pp-on'); }, 3600); } }

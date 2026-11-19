@@ -139,4 +139,14 @@ for c in VS_STUDIO_URL VS_STUDIO_CHAVE_PRIVADA POLARIS_REVENUE_URL POLARIS_REVEN
   check "$c documentada" "sim" "$(grep -q "$c" "$RAIZ/config-referencia-completo.php" && echo sim || echo nao)"
 done
 
+echo "=== O portal entra pela ficha (cartões do Studio e do Revenue Engine, 19/11/2026) ==="
+# A prova no navegador é tests/portal_entrada_ui.js (precisa de Playwright); aqui fica o que o CI enxerga.
+PORTAL="$RAIZ/polaris-portal.js"
+check "cartão do Studio usa studio_ficha"            "1" "$(grep -c "ficha: 'studio_ficha'" "$PORTAL")"
+check "cartão do Revenue Engine usa revenue_ficha"   "1" "$(grep -c "ficha: 'revenue_ficha'" "$PORTAL")"
+check "a ficha vem do backend, não da tela"          "1" "$(grep -c "pedir(x.ficha, {})" "$PORTAL")"
+check "em homologação só admin entra"                "1" "$(grep -c "!!x.ficha && souAdmin()" "$PORTAL")"
+check "no endereço local continua a tela local"      "1" "$(grep -c "return !portalLocal() && !!x.ficha" "$PORTAL")"
+check "a aba nova não fica com o app (opener)"       "1" "$(grep -c "w.opener = null" "$PORTAL")"
+
 resumo "Entrada no Studio e no Revenue Engine e ponte do Bank"
