@@ -84,3 +84,13 @@ agentes_registrar_execucao
 # Sem tela: quem dispara é o relógio. Para rodar um agente à mão há o botão
 # "Rodar agora" (agentes_executar), que tem tela.
 agentes_executar_vencidos
+# Polaris Bank (19/11/2026). O polaris.php passou a encaminhar estas ações ao BankController.
+#     carteira, pix_saque -> chamadas pela tela do Bank do index.html (front oficial). Esta varredura
+#                            lê o index-integrado.html, que não tem a tela do Bank.
+#     pix_deposito        -> sem tela: o botão "Depositar" está desligado na própria tela
+#                            (DEPOSITO_PIX_ATIVO = false); o depósito vai por API (BANK_PIX_MERCADOPAGO.md).
+#     pix_saque_conciliar -> admin e cron (ferramentas/conciliar-saques.php); sem tela de propósito.
+carteira
+pix_deposito
+pix_saque
+pix_saque_conciliar

@@ -305,6 +305,29 @@ final class LedgerService
         return $st->rowCount() === 1;
     }
 
+    /**
+     * Guarda a referência do provedor de um saque aceito e ainda em processamento (só a primeira vez).
+     * É por ela que a conciliação pergunta ao provedor se o Pix foi pago.
+     */
+    public function setWithdrawalPspRef(int $id, string $pspRef): bool
+    {
+        $st = $this->db->prepare(
+            "UPDATE polaris_withdrawals SET psp_ref = ? WHERE id = ? AND status = 'processing' AND (psp_ref IS NULL OR psp_ref = '')"
+        );
+        $st->execute([$this->cut($pspRef, 120), $id]);
+        return $st->rowCount() === 1;
+    }
+
+    /** Saques que ainda não chegaram a um fim (para a conciliação com o provedor), mais antigos primeiro. */
+    public function listOpenWithdrawals(int $limit = 50): array
+    {
+        $st = $this->db->prepare(
+            "SELECT * FROM polaris_withdrawals WHERE status IN ('requested','processing') ORDER BY id ASC LIMIT " . max(1, min(500, $limit))
+        );
+        $st->execute();
+        return $st->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     /** Baixa do saque pago: saques pendentes -> PSP. Idempotente. */
     public function markWithdrawalPaid(int $id, string $pspRef): array
     {

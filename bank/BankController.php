@@ -23,7 +23,7 @@ class BankController
     private RbacService $rbacService;
     private ?PDO $db;
     private ?LedgerService $moneyLedger = null;
-    private PayoutGatewayInterface $payout;
+    private ?PayoutGatewayInterface $payout;
 
     public function __construct(
         ?WalletService $walletService = null,
@@ -43,7 +43,38 @@ class BankController
         $this->db = $db ?? $this->resolveDb();
         // Dinheiro em BRL só passa pelo ledger. Sem banco de dados: falha fechada (503), sem fallback em arquivo.
         $this->moneyLedger = $moneyLedger ?? ($this->db ? new LedgerService($this->db) : null);
-        $this->payout = $payout ?? new NullPayoutGateway();
+        // Sem provedor injetado, o do config.php é montado só quando um saque precisa dele.
+        $this->payout = $payout;
+    }
+
+    /** Provedor do saque: Mercado Pago quando configurado; senão o vazio (o saque fica reservado). */
+    private function payout(): PayoutGatewayInterface
+    {
+        if ($this->payout === null) {
+            $url = self::carregarConectores() && function_exists('polaris_mp_notification_url') && function_exists('polaris_mp_host_publico')
+                ? polaris_mp_notification_url(polaris_mp_host_publico()) . '?polaris_payout=1'
+                : null;
+            $this->payout = MercadoPagoPayoutGateway::fromConfig($url) ?? new NullPayoutGateway();
+        }
+        return $this->payout;
+    }
+
+    /** As funções do Mercado Pago que já existem (cobrança Pix, URL de notificação). */
+    private static function carregarConectores(): bool
+    {
+        if (function_exists('polaris_mp_criar_cobranca_pix')) {
+            return true;
+        }
+        if (!defined('POLARIS_CONECTORES_SO_FUNCOES')) {
+            define('POLARIS_CONECTORES_SO_FUNCOES', true);
+        }
+        foreach ([__DIR__ . '/../conectores.php', __DIR__ . '/../api/conectores.php'] as $arq) {
+            if (is_file($arq)) {
+                require_once $arq;
+                break;
+            }
+        }
+        return function_exists('polaris_mp_criar_cobranca_pix');
     }
 
     private function resolveDb(): ?PDO
@@ -100,41 +131,44 @@ class BankController
 
             case 'pix_deposito':
             case 'depositar_pix':
-                // DESLIGADO por padrão: este fluxo gera um BRCode estático para uma chave Pix fixa e
-                // não há como conciliar o pagamento com o cliente (o cliente paga e não é creditado).
-                // Só ligar (POLARIS_BANK_PIX_ATIVO=true) depois de trocar por cobrança Pix do PSP + webhook assinado.
+                // DESLIGADO por padrão (POLARIS_BANK_PIX_ATIVO). Desde 19/11/2026 é cobrança Pix do Mercado Pago
+                // com o dono na referência, creditada só pela confirmação consultada na API (webhook/conciliação).
+                // Antes era um BRCode estático para uma chave fixa, sem como saber quem pagou.
                 if (!(defined('POLARIS_BANK_PIX_ATIVO') && POLARIS_BANK_PIX_ATIVO === true)) {
                     polaris_json_response(['ok' => false, 'error' => 'Depósito via Pix indisponível no momento.'], 503);
                 }
-                $valor = (float)($params['valor'] ?? $params['amount'] ?? 0.0);
-                if ($valor < 1.00) {
+                // Cobrança Pix do Mercado Pago com o dono na referência; quem credita é a confirmação do
+                // pagamento (webhook ou conciliação), consultada na API do Mercado Pago. Nada sobe aqui.
+                try {
+                    $cents = LedgerService::toCents($params['valor'] ?? $params['amount'] ?? '');
+                } catch (\Throwable $e) {
+                    polaris_json_response(['ok' => false, 'error' => 'Valor inválido.'], 400);
+                }
+                if ($cents < 100) {
                     polaris_json_response(['ok' => false, 'error' => 'O valor mínimo para depósito via PIX é R$ 1,00.'], 400);
                 }
-
-                $wallet = $this->getWalletRecord($userSlug, $userEmail);
-                $txId = 'PIX-MP-' . strtoupper(substr(md5(uniqid((string)mt_rand(), true)), 0, 10));
-                $pixKey = 'contatostarspolaris@gmail.com';
-
-                // Gera código PIX Copia e Cola (padrão EMV BRCode do Banco Central)
-                $pixCopiaCola = $this->generatePixBrcode($pixKey, 'STARS POLARIS MASTER', 'SAO PAULO', $valor, $txId);
-                $qrCodeUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=10&data=' . urlencode($pixCopiaCola);
-
-                // Registra transação pendente no extrato vivo
-                $this->recordTransaction($userSlug, 'deposito_pix', $valor, "Depósito PIX em processamento ({$txId})", 'pendente', $txId, [
-                    'pix_copia_cola' => $pixCopiaCola,
-                    'chave_pix' => $pixKey,
-                    'expira_em' => date('c', time() + 7200)
-                ]);
-
+                $teto = defined('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO') && MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO > 0
+                    ? (float) MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO : 500.0;
+                if ($cents > (int) round($teto * 100)) {
+                    polaris_json_response(['ok' => false, 'error' => 'Depósito acima do limite automático (R$ ' . number_format($teto, 2, ',', '.') . ').'], 400);
+                }
+                if (!self::carregarConectores() || !function_exists('polaris_conector_configurado')
+                    || !polaris_conector_configurado('MERCADOPAGO_ACCESS_TOKEN')) {
+                    polaris_json_response(['ok' => false, 'error' => 'Depósito via Pix indisponível: Mercado Pago não configurado.'], 503);
+                }
+                $ref = DepositoPixMercadoPago::referencia($userSlug);
+                $cob = polaris_mp_criar_cobranca_pix($ref, $cents / 100, 'Deposito no Polaris Bank', $userEmail);
+                if (empty($cob['ok'])) {
+                    polaris_json_response(['ok' => false, 'error' => $cob['erro'] ?? 'Não consegui gerar a cobrança Pix agora.'], 502);
+                }
                 polaris_json_response([
                     'ok' => true,
-                    'tx_id' => $txId,
-                    'valor' => $valor,
-                    'chave_pix' => $pixKey,
-                    'pix_copia_cola' => $pixCopiaCola,
-                    'qr_code_url' => $qrCodeUrl,
-                    'expira_em' => '2 horas (Sessão Segura)',
-                    'mensagem' => 'QR Code PIX dinâmico gerado com sucesso. Efetue o pagamento no seu banco.'
+                    'tx_id' => (string)($cob['payment_id'] ?? ''),
+                    'valor' => round($cents / 100, 2),
+                    'pix_copia_cola' => $cob['qr_code_copia_cola'] ?? null,
+                    'qr_code_base64' => $cob['qr_code_base64'] ?? null,
+                    'expira_em' => $cob['expira_em'] ?? null,
+                    'mensagem' => 'Cobrança Pix gerada. O saldo sobe quando o Mercado Pago confirmar o pagamento.'
                 ]);
                 break;
 
@@ -145,6 +179,19 @@ class BankController
                     polaris_json_response(['ok' => false, 'error' => 'Saque Pix desligado nesta instalação.', 'motivo' => 'bank_desligado'], 503);
                 }
                 $this->acaoSaque($userSlug, $params);
+                break;
+
+            case 'pix_saque_conciliar':
+                // Leva os saques em aberto ao fim, perguntando ao provedor. Só admin; também roda pelo
+                // cron (ferramentas/conciliar-saques.php) e a cada notificação do Mercado Pago.
+                $this->rbacService->requireAdmin($user);
+                $ledger = $this->requireLedger();
+                try {
+                    $resumo = SaquesPix::conciliarTodos($ledger, $this->payout(), (int)($params['limite'] ?? 50));
+                } catch (\Throwable $e) {
+                    $this->ledgerFail($e);
+                }
+                polaris_json_response(['ok' => true, 'provedor_configurado' => $this->payout()->isConfigured(), 'resumo' => $resumo]);
                 break;
 
             case 'pix_liquidar':
@@ -442,33 +489,7 @@ class BankController
      */
     private function dispatchWithdrawal(LedgerService $ledger, int $id, string $status): string
     {
-        if (!$this->payout->isConfigured()) {
-            return $status;
-        }
-        try {
-            if (!$ledger->claimWithdrawal($id)) {
-                return 'processing'; // outro processo já pegou
-            }
-            $w = $ledger->getWithdrawal($id);
-            try {
-                $res = $this->payout->send($w ?? []);
-            } catch (\Throwable $e) {
-                $res = ['status' => 'indeterminate'];
-            }
-            switch ((string)($res['status'] ?? '')) {
-                case 'paid':
-                    $ledger->markWithdrawalPaid($id, (string)($res['psp_ref'] ?? ''));
-                    return 'paid';
-                case 'failed':
-                    $ledger->failWithdrawal($id, (string)($res['message'] ?? 'Recusado pelo provedor'));
-                    return 'failed';
-                default: // 'accepted' ou 'indeterminate'
-                    return 'processing';
-            }
-        } catch (\Throwable $e) {
-            error_log('[polaris-bank] falha ao despachar saque ' . $id . ': ' . $e->getMessage());
-            return 'processing';
-        }
+        return SaquesPix::despachar($ledger, $this->payout(), $id, $status);
     }
 
     private function getWalletRecord(string $userSlug, string $email): array
