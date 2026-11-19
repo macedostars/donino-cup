@@ -23,7 +23,7 @@ namespace Polaris\Bank;
  * CONFIG (config.php):
  *   MERCADOPAGO_ACCESS_TOKEN          o mesmo das cobranças (de produção, para dinheiro real)
  *   MERCADOPAGO_PAYOUT_CHAVE_PRIVADA  Ed25519 em Base64 (32 bytes de semente ou 64 da chave secreta)
- *                                     ou em PEM ("-----BEGIN PRIVATE KEY-----")
+ *                                     ou em PEM (o arquivo .pem que o openssl gera)
  *   MERCADOPAGO_PAYOUT_TESTE          true = ambiente de teste do Mercado Pago (X-test-token), sem assinatura
  */
 final class MercadoPagoPayoutGateway implements PayoutGatewayInterface
