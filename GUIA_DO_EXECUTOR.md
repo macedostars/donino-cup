@@ -23,6 +23,7 @@ seguinte. O que mudou e por quê está em `REVENUE_ECOSYSTEM_1_3.md`.
 | 1 | Polaris-backend-v2 | `correcoes-seguranca-margem-2026-11` | `main` |
 | 2 | Polaris-live-location | `organiza-studio-revenue-2026-11` | `main` |
 | 3 | Polaris-live-location | `ccr-24545f95-086dq3` (recorrência, e-mail, vídeos) | `main` |
+| 4 | Polaris-backend-v2 | PR #44, `ccr-24545f95-086dq3` (dropshipping, 22/11/2026) | `main` |
 
 **Commits do backend:**
 
@@ -53,8 +54,9 @@ Backend (precisa de MariaDB descartável na 3307 com `schema.sql`, como a rede s
 
 ```sh
 npm run build                         # gera build/index.html, que o teste do painel compara
-bash tests/run_all.sh                 # esperado: 122 suítes, 122 passam
+bash tests/run_all.sh                 # esperado: 123 suítes, 123 passam (122 sem o PR #44)
 bash tests/comercio_autonomo_test.sh  # esperado: 58 ok + 35 ok, PASS
+bash tests/dropshipping_test.sh       # esperado: 100 ok, 0 falhas, PASS (PR #44)
 ```
 
 Qualquer falha: pare. ("Versão e data de build" e "Contraste dos temas" foram decididas em 18/11/2026: o front
@@ -76,7 +78,9 @@ cd ../revenue-engine && npm run e2e                      # 15/15 etapas no naveg
    não deve ser trocado.
 3. **Banco de produção.**
    - Antes, confira se as tabelas do Growth já existem: `SHOW TABLES LIKE 'cg_%'`.
-   - Se faltar alguma, aplique `growth/migracoes/001` a `007`, em ordem. Todas usam `CREATE TABLE IF NOT EXISTS`.
+   - Se faltar alguma, aplique `growth/migracoes/001` a `008`, em ordem. Todas usam `CREATE TABLE IF NOT EXISTS`.
+   - A `008_dropshipping.sql` (PR #44) é nova: aplique mesmo que as outras já existam. Confira depois com
+     `SHOW TABLES LIKE 'drop_%'` (5 tabelas) e `SHOW TABLES LIKE 'cg_pedido_entrega'` (1).
    - **Nunca** rode `900_desfazer.sql` em produção.
 4. Confira no ar:
    - o login funciona;
@@ -125,9 +129,53 @@ valores mínimos.
 
 **Não ligue `POLARIS_PERMITIR_SIMULACAO` junto.** Ela credita saldo sem pagamento.
 
+## 5c. Dropshipping do Mart pela CJ (22/11/2026, PR #44)
+
+Passo a passo completo e explicação em `DROPSHIPPING.md`. O que o executor faz:
+
+1. **Banco**: aplique `growth/migracoes/008_dropshipping.sql` (seção 3, item 3). Só cria tabelas.
+2. **Site**: suba o pacote como sempre. Ele já traz `ferramentas/sincronizar-dropshipping.php` (pela web responde
+   403; só roda por linha de comando).
+3. **config.php de produção**: acrescente **exatamente** isto. A chave quem entrega é o dono; se ele ainda não
+   entregou, pare aqui e deixe o resto para quando ela vier.
+
+   ```php
+   define('DROP_CJ_API_KEY', 'CHAVE_QUE_O_DONO_ENTREGAR');
+   define('DROP_CJ_SANDBOX', true);
+   define('DROP_CJ_PAGAR_COM_SALDO', false);
+   define('DROP_ENVIO_AUTOMATICO', false);
+   define('DROP_MARGEM_MINIMA', 2.2);
+   ```
+
+4. **Cron** (cPanel → Tarefas Cron), apontando para a cópia do site principal (`public_html`):
+
+   ```
+   */10 * * * *  php ~/public_html/ferramentas/sincronizar-dropshipping.php fila
+   17 */6 * * *  php ~/public_html/ferramentas/sincronizar-dropshipping.php catalogo
+   ```
+
+5. **Conferir** (com o admin logado na Community):
+   - rode uma vez à mão: `php ~/public_html/ferramentas/sincronizar-dropshipping.php catalogo`. Esperado: um JSON com
+     `"CJdropshipping"` e `"_mart"`. A saída "Migração 008_dropshipping.sql não aplicada" significa que o item 1
+     não foi feito;
+   - o menu **Fornecedores** aparece e o topo diz "CJ ligada em SANDBOX";
+   - a lista "Produtos com estoque no Brasil" tem itens com o selo "Estoque Brasil";
+   - **não** importe nem publique produto: escolher o que vender é do dono.
+6. **Teste ponta a ponta no sandbox** (só quando o dono pedir): ele importa e publica um produto, faz um pedido com
+   endereço, o pagamento é confirmado, ele clica em **Aprovar envio**. Esperado: a fila mostra "Com o fornecedor"
+   e um número `CJ…`. No sandbox nada é cobrado nem enviado.
+
+**Sem a chave da CJ** tudo isso fica inerte: a tela diz "CJ sem chave no config.php" e nada é buscado nem enviado.
+
 ## 6. Decisões que são do dono (não execute sem a ordem dele)
 
 - Ligar qualquer trava de dinheiro real.
+- Dropshipping:
+  - entregar a chave da CJ;
+  - trocar `DROP_CJ_SANDBOX` para `false` (produção);
+  - ligar `DROP_ENVIO_AUTOMATICO` ou `DROP_CJ_PAGAR_COM_SALDO`;
+  - mudar a margem mínima;
+  - escolher, importar e publicar produtos.
 - Frases da tela do Bank (cartão VISA, patrimônio auditado, saque Pix).
 - IPTV.
 - Licença das fotos de perfil.
@@ -145,4 +193,9 @@ valores mínimos.
 - **Pedidos da Community:** a mesma trava do `produtos.json` é usada pelo Mart e pela Community. Não separe; é o que
   impede vender a mesma unidade duas vezes.
 - **Arrependimento:** é reembolso integral e não passa pela alçada do SuperAdmin. Não coloque aprovação no meio.
+- **Dropshipping:**
+  - o pedido vai à CJ com o número `polaris-<pedido>` de propósito: é o que impede pedido duplo. Não troque por um
+    número aleatório;
+  - a fila entra na mesma transação do pagamento. Não mova para depois do commit;
+  - a compra rápida do Mart (`mart_comprar`) recusa produto de dropshipping de propósito: ela não pede endereço.
 - **Reembolso ao saldo e estorno da ponte do Bank:** funcionam com a trava desligada. Não amarre à trava.

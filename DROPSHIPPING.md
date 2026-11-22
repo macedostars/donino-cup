@@ -26,11 +26,11 @@ cliente compra (com endereço) ─▶ pedido PAGO ─▶ fila ─▶ você aprov
 
    As outras opções estão em `config-referencia-completo.php` (palavras buscadas, estoque mínimo, nota mínima).
    A chave fica **só** no config.php: o banco guarda o nome da constante, nunca a chave.
-4. **Cron** (cPanel → Tarefas Cron), com o caminho da sua instalação:
+4. **Cron** (cPanel → Tarefas Cron). O pacote do site já traz o arquivo em `ferramentas/`:
 
    ```
-   */10 * * * *  php /caminho/ferramentas/sincronizar-dropshipping.php fila
-   17 */6 * * *  php /caminho/ferramentas/sincronizar-dropshipping.php catalogo
+   */10 * * * *  php ~/public_html/ferramentas/sincronizar-dropshipping.php fila
+   17 */6 * * *  php ~/public_html/ferramentas/sincronizar-dropshipping.php catalogo
    ```
 
    `fila` envia o que você aprovou, busca rastreio e apaga endereços vencidos. `catalogo` atualiza o hub, os

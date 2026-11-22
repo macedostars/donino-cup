@@ -25,8 +25,8 @@ FIX="$(mktemp -d)"
 trap '[ -n "${PID:-}" ] && kill "$PID" 2>/dev/null; [ -n "${PID_CJ:-}" ] && kill "$PID_CJ" 2>/dev/null; rm -rf "$FIX"' EXIT
 node "$RAIZ/ferramentas/montar-pacote.js" teste "$FIX/pac" > "$FIX/pacote.log" 2>&1 || { echo "FALHA: o pacote não montou"; tail -5 "$FIX/pacote.log"; exit 1; }
 [ -f "$FIX/pac/pacote/api/growth/dropshipping.php" ] || { echo "FALHA: growth/dropshipping.php não entrou no pacote"; exit 1; }
-mkdir -p "$FIX/pac/polaris-secrets" "$FIX/pac/pacote/ferramentas" "$FIX/cj"
-cp "$RAIZ/ferramentas/sincronizar-dropshipping.php" "$FIX/pac/pacote/ferramentas/"
+mkdir -p "$FIX/pac/polaris-secrets" "$FIX/cj"
+[ -f "$FIX/pac/pacote/ferramentas/sincronizar-dropshipping.php" ] || { echo "FALHA: o cron do dropshipping não entrou no pacote"; exit 1; }
 cat > "$FIX/pac/polaris-secrets/config.php" <<PHPC
 <?php
 define('ANTHROPIC_API_KEY', 'chave-de-teste-nunca-usada');

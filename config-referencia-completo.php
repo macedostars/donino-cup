@@ -547,6 +547,10 @@ define('MERCADOPAGO_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
 // define('DROP_SINC_LIMITE', 40);
 // define('DROP_ESTOQUE_MINIMO', 20);
 // define('DROP_NOTA_MINIMA', 4.0);
+// define('DROP_CJ_API_BASE', 'https://developers.cjdropshipping.com/api2.0/v1');
+// define('DROP_SINC_LIMITE_TELA', 8);
+// define('DROP_PRECO_MAXIMO_USD', 200);
+// define('DROP_CJ_INTERVALO_MS', 1100);  // a CJ aceita 1 chamada por segundo; não diminua em produção
 
 // MERCADOPAGO_PUBLIC_KEY: mesma tela das credenciais, campo "Public Key".
 // É a única das três que PODE aparecer no navegador — a MercadoPago a
