@@ -161,7 +161,7 @@
   function moldura(conteudo, lateral) {
     app.textContent = '';
     var rota = location.hash || '#/';
-    var links = NAV.concat([['#/pedidos', 'Meus pedidos', 'sacola'], ['#/prova', 'Meu local', 'pin']]).concat(estado.admin ? [['#/pedidos/admin', 'Pedidos (admin)', 'sacola'], ['#/moderacao', 'Moderação', 'escudo'], ['#/revisao-prova', 'Revisar local', 'pin']] : []).map(function (n) {
+    var links = NAV.concat([['#/pedidos', 'Meus pedidos', 'sacola'], ['#/prova', 'Meu local', 'pin']]).concat(estado.admin ? [['#/pedidos/admin', 'Pedidos (admin)', 'sacola'], ['#/dropshipping', 'Fornecedores', 'sacola'], ['#/moderacao', 'Moderação', 'escudo'], ['#/revisao-prova', 'Revisar local', 'pin']] : []).map(function (n) {
       var ativo = n[0] === '#/' ? rota === '#/' || rota === '' : n[0] === '#/pedidos' ? rota === '#/pedidos' || rota.indexOf('#/pedido/') === 0 : rota.indexOf(n[0]) === 0;
       var a = el('a', { href: n[0], class: ativo ? 'ativo' : '', 'aria-current': ativo ? 'page' : null }, [icone(n[2]), el('span', { text: n[1] })]);
       if (n[2] === 'sino' && estado.naoLidas) a.appendChild(el('b', { class: 'contagem', text: String(Math.min(99, estado.naoLidas)) }));
@@ -660,6 +660,7 @@
       var qtd = el('input', { id: 'cp-qtd', type: 'number', min: '1', max: '10', value: '1', inputmode: 'numeric' });
       var total = el('strong', { class: 'preco', 'aria-live': 'polite' }), disp = el('span', { id: 'cp-disp', class: 'fraco' });
       var botao = el('button', { class: 'primario', type: 'submit', text: 'Fazer pedido' });
+      var endereco = pr.precisa_endereco ? formEndereco() : null;
       function atualizar() {
         var v = temVar ? pr.variacoes.filter(function (x) { return x.id === sel.value; })[0] : null, n = Math.max(1, Math.min(10, parseInt(qtd.value, 10) || 1));
         var unit = pr.preco_dolar + (v ? Number(v.preco_adicional_usd || 0) : 0), livre = drop ? null : (temVar ? (v ? livres[v.id] || 0 : null) : (livres[''] || 0));
@@ -669,7 +670,7 @@
       }
       var form = el('form', { class: 'vidro compra', onsubmit: function (ev) {
         ev.preventDefault(); botao.disabled = true; botao.textContent = 'Enviando…';
-        api('cg_pedido_criar', { produto_id: id, variacao_id: temVar ? sel.value : undefined, quantidade: parseInt(qtd.value, 10) || 1, chave: chavePedido() })
+        api('cg_pedido_criar', { produto_id: id, variacao_id: temVar ? sel.value : undefined, quantidade: parseInt(qtd.value, 10) || 1, chave: chavePedido(), entrega: endereco ? endereco.valor() : undefined })
           .then(function (d) { location.hash = '#/pedido/' + d.pedido.pedido_id; })
           .catch(function (e) { falhou(e); botao.textContent = 'Fazer pedido'; atualizar(); });
       } }, [
@@ -678,7 +679,8 @@
         el('p', { class: 'preco', text: usd(pr.preco_dolar) + (temVar ? ' (base)' : '') }),
         temVar ? el('label', { for: 'cp-var', text: 'Variação' }) : null, sel,
         el('label', { for: 'cp-qtd', text: 'Quantidade' }), qtd, disp, total,
-        el('p', { class: 'fraco', text: 'O pedido reserva as unidades para você. Depois você paga com o saldo do Polaris Bank, quando disponível, ou a equipe confirma o pagamento.' }),
+        endereco ? endereco.nodo : null,
+        el('p', { class: 'fraco', text: endereco ? 'O fornecedor envia direto para este endereço depois que o pagamento for confirmado. O endereço serve só para esta entrega e é apagado depois.' : 'O pedido reserva as unidades para você. Depois você paga com o saldo do Polaris Bank, quando disponível, ou a equipe confirma o pagamento.' }),
         botao
       ]);
       if (sel) sel.addEventListener('change', atualizar); qtd.addEventListener('input', atualizar); atualizar();
@@ -693,7 +695,8 @@
         el('p', { text: pe.quantidade + ' × ' + (pe.produto_nome || pe.produto_id) + (pe.variacao_id ? ' (' + pe.variacao_id + ')' : '') }),
         el('p', { class: 'preco', text: usd(pe.valor_usd) }),
         el('p', { class: 'fraco', text: 'Feito ' + quando(pe.criado_em) + (pe.pago_com === 'saldo' ? ' · pago com o saldo do Polaris Bank' : pe.pago_com ? ' · pagamento confirmado pela equipe' : '') }),
-        pe.motivo ? el('p', { class: 'fraco', text: 'Motivo: ' + pe.motivo }) : null
+        pe.motivo ? el('p', { class: 'fraco', text: 'Motivo: ' + pe.motivo }) : null,
+        pe.envio ? blocoEnvio(pe) : null
       ]);
       var acoes = el('div', { class: 'linha' });
       if (pe.pode_pagar_saldo) {
@@ -759,6 +762,166 @@
     }).catch(falhou);
   }
 
+  /* ---------- dropshipping: endereço, envio e painel de fornecedores (Growth fase 6b) ---------- */
+  var UFS = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ');
+  var ESTADO_ENVIO = { sem_endereco: 'Falta o endereço', aguardando_aprovacao: 'Aguardando aprovação', pronto: 'Indo ao fornecedor', enviado_ao_fornecedor: 'Com o fornecedor',
+    em_transito: 'A caminho', entregue: 'Entregue', falhou: 'Falhou', cancelado: 'Cancelado', cancelamento_pendente: 'Cancelar no fornecedor' };
+
+  function formEndereco() {
+    var campos = {}, linhas = [['nome', 'Nome de quem recebe', 'name', 80], ['cpf', 'CPF', 'off', 14], ['telefone', 'Telefone com DDD', 'tel', 15], ['cep', 'CEP', 'postal-code', 9],
+      ['logradouro', 'Rua', 'address-line1', 120], ['numero', 'Número', 'off', 20], ['complemento', 'Complemento (opcional)', 'address-line2', 80],
+      ['bairro', 'Bairro', 'off', 80], ['cidade', 'Cidade', 'address-level2', 80]];
+    var nodo = el('fieldset', { class: 'endereco' }, [el('legend', { text: 'Endereço de entrega' })]);
+    linhas.forEach(function (l) {
+      campos[l[0]] = el('input', { id: 'en-' + l[0], name: l[0], autocomplete: l[2], maxlength: String(l[3]), required: l[0] !== 'complemento' ? 'required' : null, inputmode: /cpf|cep|telefone/.test(l[0]) ? 'numeric' : null });
+      nodo.appendChild(el('label', { for: 'en-' + l[0], text: l[1] })); nodo.appendChild(campos[l[0]]);
+    });
+    campos.uf = el('select', { id: 'en-uf', name: 'uf', autocomplete: 'address-level1', required: 'required' }, [el('option', { value: '', text: 'Escolha…' })].concat(UFS.map(function (u) { return el('option', { value: u, text: u }); })));
+    nodo.appendChild(el('label', { for: 'en-uf', text: 'Estado' })); nodo.appendChild(campos.uf);
+    return { nodo: nodo, valor: function () { var v = {}; Object.keys(campos).forEach(function (k) { v[k] = campos[k].value.trim(); }); return v; } };
+  }
+
+  function blocoEnvio(pe) {
+    var e = pe.envio, box = el('div', { class: 'envio' }, [el('h2', { text: 'Entrega' })]);
+    if (e.estado) box.appendChild(el('p', null, [el('span', { class: 'selo', text: ESTADO_ENVIO[e.estado] || e.estado })]));
+    if (e.destino) box.appendChild(el('p', { class: 'fraco', text: 'Para ' + e.destino }));
+    if (e.rastreio) box.appendChild(el('p', { text: 'Rastreio: ' + e.rastreio + (e.transportadora ? ' (' + e.transportadora + ')' : '') }));
+    var meu = estado.eu && pe.comprador.slug === estado.eu.slug;
+    if (meu && ['aguardando_pagamento', 'pago'].indexOf(pe.estado) !== -1 && (!e.estado || ['sem_endereco', 'aguardando_aprovacao', 'pronto'].indexOf(e.estado) !== -1)) {
+      var f = formEndereco(), aberto = !!e.precisa_endereco;
+      var form = el('form', { class: 'compra', hidden: !aberto, onsubmit: function (ev) {
+        ev.preventDefault();
+        api('cg_pedido_entrega_salvar', { pedido_id: pe.pedido_id, entrega: f.valor() }).then(function () { aviso('Endereço salvo.'); telaPedido(pe.pedido_id); }).catch(falhou);
+      } }, [f.nodo, el('button', { class: 'primario', type: 'submit', text: 'Salvar endereço' })]);
+      if (!aberto) box.appendChild(el('button', { class: 'chip', type: 'button', text: 'Mudar endereço', onclick: function () { form.hidden = false; this.remove(); } }));
+      box.appendChild(form);
+    }
+    return box;
+  }
+
+  function telaDropshipping() {
+    if (!estado.admin) { location.hash = '#/'; return; }
+    var cont = el('div', null, [el('h1', { class: 'titulo', text: 'Fornecedores / Dropshipping' })]);
+    var topo = el('div', { class: 'vidro drop-topo' }), fila = el('div'), vitrine = el('div', { class: 'drop-grade' });
+    var busca = el('input', { type: 'search', placeholder: 'Buscar no hub (ex.: pet, cozinha)', 'aria-label': 'Buscar produtos do fornecedor' });
+    var ordem = el('select', { 'aria-label': 'Ordenar' }, [['trend', 'Melhores para vender'], ['lucro', 'Maior lucro'], ['margem', 'Maior margem'], ['preco', 'Menor preço']].map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+    var pagina = 1, mais = el('button', { class: 'secundario', type: 'button', text: 'Ver mais', hidden: true, onclick: function () { pagina++; carregarHub(false); } });
+    cont.appendChild(topo);
+    cont.appendChild(el('h2', { text: 'Fila de envio ao fornecedor' })); cont.appendChild(fila);
+    cont.appendChild(el('h2', { text: 'Produtos com estoque no Brasil' }));
+    cont.appendChild(el('form', { class: 'linha drop-filtro', role: 'search', onsubmit: function (ev) { ev.preventDefault(); pagina = 1; carregarHub(true); } }, [busca, ordem, el('button', { class: 'chip', type: 'submit', text: 'Filtrar' })]));
+    ordem.addEventListener('change', function () { pagina = 1; carregarHub(true); });
+    cont.appendChild(vitrine); cont.appendChild(mais);
+    moldura(cont);
+
+    function carregarStatus() {
+      api('cg_drop_status', {}).then(function (d) {
+        topo.textContent = '';
+        var travas = [d.cj_configurada ? (d.cj_sandbox ? 'CJ ligada em SANDBOX (nada é cobrado nem enviado)' : 'CJ ligada') : 'CJ sem chave no config.php',
+          d.envio_automatico ? 'envio automático LIGADO' : 'cada envio espera sua aprovação', d.pagar_com_saldo_cj ? 'paga a CJ com o saldo de lá' : 'pedido criado na CJ; você paga no painel dela',
+          'margem mínima ' + String(d.margem_minima).replace('.', ',') + '×'];
+        topo.appendChild(el('p', { class: 'fraco', text: travas.join(' · ') }));
+        d.fornecedores.forEach(function (s) { topo.appendChild(el('p', { text: s.nome + ' (' + s.tipo.replace('_', ' ') + ', ' + s.status + ') · ' + (s.ultima_sincronizacao ? 'última sincronização ' + quando(s.ultima_sincronizacao) + ': ' + (s.ultimo_resultado || '') : 'ainda não sincronizado') })); });
+        var sinc = el('button', { class: 'primario', type: 'button', text: 'Sincronizar agora', onclick: function () {
+          sinc.disabled = true; sinc.textContent = 'Buscando produtos…';
+          api('cg_drop_sincronizar', {}).then(function () { aviso('Sincronização concluída.'); carregarStatus(); pagina = 1; carregarHub(true); }).catch(function (e) { falhou(e); sinc.disabled = false; sinc.textContent = 'Sincronizar agora'; });
+        } });
+        var novo = el('button', { class: 'secundario', type: 'button', text: 'Adicionar fornecedor nacional (feed)', onclick: function () { formFeed.hidden = !formFeed.hidden; } });
+        var formFeed = formFornecedor();
+        topo.appendChild(el('div', { class: 'linha' }, [sinc, novo])); topo.appendChild(formFeed);
+      }).catch(falhou);
+    }
+
+    function formFornecedor() {
+      var nome = el('input', { id: 'ff-nome', maxlength: '80', required: 'required' }), url = el('input', { id: 'ff-url', type: 'url', placeholder: 'https://…', required: 'required' });
+      var tipo = el('select', { id: 'ff-tipo' }, [el('option', { value: 'xml_feed', text: 'XML (padrão Google Merchant)' }), el('option', { value: 'json_feed', text: 'JSON' })]);
+      var frete = el('input', { id: 'ff-frete', type: 'number', min: '0', max: '100', step: '0.01', value: '3' }), prazo = el('input', { id: 'ff-prazo', type: 'number', min: '1', max: '60', value: '7' });
+      return el('form', { class: 'compra', hidden: true, onsubmit: function (ev) {
+        ev.preventDefault();
+        api('cg_drop_fornecedor_salvar', { nome: nome.value.trim(), url: url.value.trim(), tipo: tipo.value, frete_padrao_usd: parseFloat(frete.value) || 0, prazo_dias: parseInt(prazo.value, 10) || 7 })
+          .then(function () { aviso('Fornecedor salvo. Clique em Sincronizar agora.'); carregarStatus(); }).catch(falhou);
+      } }, [el('label', { for: 'ff-nome', text: 'Nome' }), nome, el('label', { for: 'ff-url', text: 'Endereço do feed' }), url, el('label', { for: 'ff-tipo', text: 'Formato' }), tipo,
+        el('label', { for: 'ff-frete', text: 'Frete médio por unidade (US$)' }), frete, el('label', { for: 'ff-prazo', text: 'Prazo de entrega (dias)' }), prazo, el('button', { class: 'primario', type: 'submit', text: 'Salvar fornecedor' })]);
+    }
+
+    function carregarFila() {
+      api('cg_drop_fila_listar', {}).then(function (d) {
+        fila.textContent = '';
+        if (!d.fila.length) { fila.appendChild(el('p', { class: 'vazio', text: 'Nenhum pedido de dropshipping pago ainda.' })); return; }
+        d.fila.forEach(function (f) {
+          var acoes = el('div', { class: 'linha' });
+          if (f.estado === 'aguardando_aprovacao' || f.estado === 'falhou') acoes.appendChild(el('button', { class: 'chip', type: 'button', text: f.estado === 'falhou' ? 'Tentar de novo' : 'Aprovar envio', onclick: function () {
+            this.disabled = true;
+            api('cg_drop_fila_aprovar', { id: f.id }).then(function (r) { aviso(r.ordem.estado === 'enviado_ao_fornecedor' ? 'Pedido enviado ao fornecedor.' : 'Aprovado. ' + (r.ordem.ultimo_erro || 'Vai na próxima rodada.')); carregarFila(); }).catch(falhou);
+          } }));
+          if (f.estado === 'pronto' || (f.estado === 'enviado_ao_fornecedor' && !f.rastreio)) acoes.appendChild(el('button', { class: 'chip', type: 'button', text: 'Informar pedido e rastreio', onclick: function () {
+            var n = prompt('Número do pedido no fornecedor:', f.external_order_id || ''); if (!n) return;
+            var t = prompt('Código de rastreio (deixe vazio se ainda não tem):', '') || '';
+            api('cg_drop_fila_marcar_enviado', { id: f.id, numero_pedido_fornecedor: n, rastreio: t || undefined }).then(function () { aviso('Envio registrado.'); carregarFila(); }).catch(falhou);
+          } }));
+          fila.appendChild(el('div', { class: 'vidro linha-item pedido' }, [
+            el('div', { class: 'quem' }, [el('a', { href: '#/pedido/' + f.pedido_id, class: 'nome', text: f.quantidade + ' × ' + (f.produto || '') }),
+              el('span', { class: 'meta', text: [f.fornecedor, f.valor_usd !== null ? 'venda ' + usd(f.valor_usd) : null, f.custo_real_usd !== null ? 'custo ' + usd(f.custo_real_usd) : null, f.destino, f.rastreio ? 'rastreio ' + f.rastreio : null, f.ultimo_erro].filter(Boolean).join(' · ') })]),
+            el('span', { class: 'selo', text: ESTADO_ENVIO[f.estado] || f.estado }), acoes]));
+        });
+      }).catch(falhou);
+    }
+
+    function carregarHub(limpar) {
+      api('cg_drop_hub_listar', { ordem: ordem.value, busca: busca.value.trim() || undefined, pagina: pagina }).then(function (d) {
+        if (limpar) vitrine.textContent = '';
+        if (!d.itens.length && pagina === 1) vitrine.appendChild(el('p', { class: 'vazio', text: 'Nenhum produto no hub ainda. Coloque a chave da CJ no config.php e clique em Sincronizar agora.' }));
+        d.itens.forEach(function (h) { vitrine.appendChild(cartaoHub(h, d.margem_minima)); });
+        mais.hidden = d.itens.length < 30;
+      }).catch(falhou);
+    }
+
+    function cartaoHub(h, margemMin) {
+      var c = el('article', { class: 'vidro drop-item' });
+      function montar() {
+        c.textContent = '';
+        if (h.imagem) c.appendChild(el('img', { src: h.imagem, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }));
+        c.appendChild(el('span', { class: 'selo selo-br', text: h.selo }));
+        c.appendChild(el('h3', { text: h.titulo }));
+        c.appendChild(el('dl', { class: 'drop-numeros' }, [
+          el('dt', { text: 'Custo + frete' }), el('dd', { text: usd(h.custo_usd + h.frete_usd) }),
+          el('dt', { text: 'Preço sugerido' }), el('dd', { class: 'preco', text: usd(h.preco_sugerido_usd) }),
+          el('dt', { text: 'Lucro estimado' }), el('dd', { class: 'lucro', text: usd(h.lucro_estimado_usd) + (h.margem_x ? ' (' + String(h.margem_x).replace('.', ',') + '×)' : '') })]));
+        c.appendChild(el('p', { class: 'fraco', text: [h.estoque + ' em estoque', h.prazo_dias ? 'entrega ' + h.prazo_dias + ' dias' : null, h.nota !== null ? '★ ' + String(h.nota).replace('.', ',') + ' (' + h.avaliacoes + ')' : null, h.categoria].filter(Boolean).join(' · ') }));
+        if (!h.importado_como) {
+          c.appendChild(el('button', { class: 'primario', type: 'button', text: 'Importar para meu Mart', onclick: function () {
+            this.disabled = true; this.textContent = 'Importando…';
+            api('cg_drop_importar', { hub_product_id: h.id }).then(function (d) { h.importado_como = d.produto_id; h.preco_minimo_usd = d.preco_minimo_usd; aviso('Importado como rascunho. Ajuste o preço e publique.'); montar(); editor(); }).catch(function (e) { falhou(e); montar(); });
+          } }));
+        } else {
+          c.appendChild(el('p', { class: 'fraco', text: h.publicado ? 'À venda no seu Mart' : 'Rascunho no seu Mart' }));
+          c.appendChild(el('button', { class: 'chip', type: 'button', text: h.publicado ? 'Mudar preço ou tirar da venda' : 'Ajustar preço e publicar', onclick: editor }));
+        }
+      }
+      function editor() {
+        var minimo = h.preco_minimo_usd || Math.ceil((h.custo_usd + h.frete_usd) * margemMin * 100) / 100;
+        var preco = el('input', { type: 'number', step: '0.01', min: String(minimo), value: String(h.preco_sugerido_usd), 'aria-label': 'Preço de venda em dólar' });
+        var lucro = el('p', { class: 'lucro', 'aria-live': 'polite' });
+        function calc() { var v = parseFloat(preco.value) || 0; lucro.textContent = 'Lucro por unidade: ' + usd(v - h.custo_usd - h.frete_usd) + (v < minimo ? ' · abaixo do mínimo (' + usd(minimo) + ')' : ''); }
+        preco.addEventListener('input', calc); calc();
+        var box = el('div', { class: 'drop-editor' }, [el('label', { text: 'Preço de venda (US$)' }), preco, lucro,
+          el('div', { class: 'linha' }, [
+            el('button', { class: 'primario', type: 'button', text: h.publicado ? 'Salvar preço' : 'Publicar no Mart', onclick: function () {
+              api('cg_drop_publicar', { produto_id: h.importado_como, preco_usd: parseFloat(preco.value), publicar: true }).then(function (d) { h.publicado = true; h.preco_sugerido_usd = d.preco_usd; aviso('Publicado por ' + usd(d.preco_usd) + '.'); montar(); }).catch(falhou);
+            } }),
+            h.publicado ? el('button', { class: 'secundario', type: 'button', text: 'Tirar da venda', onclick: function () {
+              api('cg_drop_publicar', { produto_id: h.importado_como, publicar: false }).then(function () { h.publicado = false; aviso('Fora da venda.'); montar(); }).catch(falhou);
+            } }) : null])]);
+        var antigo = c.querySelector('.drop-editor'); if (antigo) antigo.remove();
+        c.appendChild(box); preco.focus();
+      }
+      montar();
+      return c;
+    }
+
+    carregarStatus(); carregarFila(); carregarHub(true);
+  }
+
   /* ---------- rotas ---------- */
   function rotear() {
     var h = location.hash || '#/', m;
@@ -776,6 +939,7 @@
     if ((m = h.match(/^#\/comprar\/(.+)$/))) return telaComprar(decodeURIComponent(m[1]));
     if ((m = h.match(/^#\/pedido\/(.+)$/))) return telaPedido(decodeURIComponent(m[1]));
     if (h === '#/pedidos/admin') return telaPedidosAdmin();
+    if (h === '#/dropshipping') return telaDropshipping();
     if (h === '#/pedidos') return telaPedidos();
     return telaFeed();
   }

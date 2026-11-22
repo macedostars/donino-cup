@@ -2591,6 +2591,19 @@ function polaris_mart_comprar_com_saldo($slug, $produtoId, $qtd = 1, $idempotenc
         ];
     }
 
+    // 0a) DROPSHIPPING. O fornecedor envia direto ao comprador e precisa do endereço, que esta compra rápida não
+    // pede. Produto em dropshipping é comprado pela tela de pedido da Community (que pede o endereço).
+    $arqExt = (defined('POLARIS_SECRETS_DIR') ? POLARIS_SECRETS_DIR : sys_get_temp_dir()) . '/growth-mart-extensao.json';
+    $extMart = is_file($arqExt) ? (json_decode((string) @file_get_contents($arqExt), true) ?: []) : [];
+    if (($extMart[$produtoId]['modelo_entrega'] ?? '') === 'dropshipping') {
+        return [
+            'ok' => false,
+            'motivo' => 'precisa_endereco',
+            'erro' => 'Este item é enviado pelo fornecedor direto para você. Finalize pela tela do pedido, que pede o endereço de entrega.',
+            'produto' => $fichaProduto['nome'] ?? $produtoId,
+        ];
+    }
+
     // 0b) A TRAVA DO DINHEIRO REAL. Antes do estoque e antes do saldo: com a
     // trava desligada não reserva unidade e não toca em saldo. Usa defined()
     // para que, sem a constante, a resposta seja recusa e não erro fatal.

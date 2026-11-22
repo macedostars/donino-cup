@@ -75,7 +75,8 @@ function cg_pedido_saida(array $p, CgPessoa $viewer): array
         'pode_cancelar' => $p['estado'] === 'aguardando_pagamento' && ($viewer->admin || $viewer->slug === $p['comprador_slug']),
         'pode_reembolsar' => $viewer->admin && in_array($p['estado'], ['pago', 'enviado', 'concluido'], true),
         'pago_com' => str_starts_with((string)$p['pagamento_ref'], 'saldo:') ? 'saldo' : (!empty($p['pagamento_ref']) ? 'confirmacao_admin' : null),
-        'pode_pagar_saldo' => $p['estado'] === 'aguardando_pagamento' && $viewer->slug === $p['comprador_slug'] && cg_pagar_saldo_ligado()];
+        'pode_pagar_saldo' => $p['estado'] === 'aguardando_pagamento' && $viewer->slug === $p['comprador_slug'] && cg_pagar_saldo_ligado(),
+        'envio' => ($p['modelo_entrega'] === 'dropshipping' && function_exists('cg_drop_envio_do_pedido')) ? cg_drop_envio_do_pedido(cg_db(), (string)$p['pedido_id']) : null];
 }
 
 function cg_pedido_ver_interno(string $id): ?array
@@ -112,6 +113,15 @@ function cg_acao_pedido_criar(CgPessoa $p, array $b): array
         $preco += (float)$achou['preco_adicional_usd'];
     }
     if ($modelo === 'dropshipping' && empty($ext['fornecedor']['ativo'])) throw new CgErro('Fornecedor indisponível para este produto.', 'sem_fornecedor', 409);
+    // produto do hub de fornecedores (dropshipping.php): o fornecedor envia direto, então o endereço vem já no pedido
+    // e o estoque conferido é o do fornecedor no Brasil (sincronizado)
+    $entrega = null;
+    if ($modelo === 'dropshipping' && function_exists('cg_drop_vinculo') && ($vinc = cg_drop_vinculo(cg_db(), $produto, $variacao))) {
+        $entrega = cg_drop_validar_entrega($b['entrega'] ?? null);
+        $est = cg_db()->prepare("SELECT stock_quantity FROM drop_hub_variants WHERE hub_product_id = ? AND external_sku_id = ?");
+        $est->execute([$vinc['hub_product_id'], $vinc['external_sku_id']]);
+        if ((int)$est->fetchColumn() < $qtd) throw new CgErro('O fornecedor está sem estoque suficiente deste item agora.', 'sem_estoque', 409);
+    }
     $valor = round($preco * (int)$qtd, 2);
 
     // a linha de trava é criada em autocommit, fora da transação: assim o FOR UPDATE não disputa lock de inserção
@@ -138,6 +148,7 @@ function cg_acao_pedido_criar(CgPessoa $p, array $b): array
             }
             $db->prepare("INSERT INTO cg_pedidos (pedido_id, chave, comprador_slug, produto_id, variacao_id, quantidade, valor_usd, modelo_entrega) VALUES (?,?,?,?,?,?,?,?)")
                ->execute([$id, $chave, $p->slug, $produto, $variacao, (int)$qtd, $valor, $modelo]);
+            if ($entrega !== null) cg_drop_gravar_entrega($db, $id, $entrega);
             $db->commit();
             break;
         } catch (CgErro $e) { throw $e; }
@@ -187,6 +198,8 @@ function cg_acao_pedido_cancelar(CgPessoa $p, array $b): array
     $st = cg_db()->prepare("UPDATE cg_pedidos SET estado = 'cancelado', motivo = ? WHERE pedido_id = ? AND estado = 'aguardando_pagamento'");
     $st->execute([cg_texto($b['motivo'] ?? 'Cancelado pelo comprador', 300, false, 'motivo') ?? 'Cancelado', $pe['pedido_id']]);
     if ($st->rowCount() === 0) throw new CgErro('Só dá para cancelar um pedido que ainda não foi pago.', 'estado_invalido', 409);
+    // pedido não pago e cancelado: o endereço não tem mais uso
+    if (function_exists('cg_drop_instalado') && cg_drop_instalado(cg_db())) cg_db()->prepare("DELETE FROM cg_pedido_entrega WHERE pedido_id = ?")->execute([$pe['pedido_id']]);
     cg_auditar($p->slug, 'pedido_cancelar', 'pedido', $pe['pedido_id']);
     return ['ok' => true, 'pedido' => cg_pedido_saida(cg_pedido_ver_interno($pe['pedido_id']), $p)];
 }
@@ -209,6 +222,8 @@ function cg_acao_pedido_confirmar_pagamento(CgPessoa $p, array $b): array
         cg_evento('commerce.order.paid', $p->slug, 'pedido', $pe['pedido_id'], ['valor_usd' => (float)$pe['valor_usd'], 'referencia' => $ref], "order.paid:{$pe['pedido_id']}", 1, 'commerce');
         // venda própria do Mart: receita 100% da plataforma (sem lojista terceiro no catálogo)
         cg_receita_apurar('mart_pedido', $pe['pedido_id'], 'plataforma', (float)$pe['valor_usd'], $p->slug, false);
+        // dropshipping do hub: entra na fila de envio ao fornecedor na MESMA transação (pago e enfileirado juntos)
+        if (function_exists('cg_drop_enfileirar')) cg_drop_enfileirar($db, $pe);
         $db->commit();
     } catch (\Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
@@ -259,12 +274,13 @@ function cg_acao_pedido_reembolsar(CgPessoa $p, array $b): array
         // pago com saldo: o dinheiro volta sozinho para a carteira de quem comprou (antes do commit: se não voltar,
         // o pedido continua pago e o admin tenta de novo). Devolver nunca depende da trava de dinheiro real.
         $devolvido = str_starts_with((string)$pe['pagamento_ref'], 'saldo:') ? cg_devolver_saldo($pe) : 0.0;
+        $avisoFornecedor = (function_exists('cg_drop_instalado') && cg_drop_instalado($db)) ? cg_drop_cancelar_fila($db, (string)$pe['pedido_id']) : null;
         $db->commit();
     } catch (\Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
     }
-    return ['ok' => true, 'pedido' => cg_pedido_saida(cg_pedido_ver_interno($pe['pedido_id']), $p), 'devolvido_saldo_usd' => $devolvido];
+    return ['ok' => true, 'pedido' => cg_pedido_saida(cg_pedido_ver_interno($pe['pedido_id']), $p), 'devolvido_saldo_usd' => $devolvido, 'aviso_fornecedor' => $avisoFornecedor];
 }
 
 /* ===================== PAGAR COM O SALDO DO POLARIS BANK ===================== */
@@ -322,6 +338,7 @@ function cg_acao_pedido_pagar_saldo(CgPessoa $p, array $b): array
         cg_auditar($p->slug, 'pedido_pago_saldo', 'pedido', $id, ['valor_usd' => $valor]);
         cg_evento('commerce.order.paid', $p->slug, 'pedido', $id, ['valor_usd' => $valor, 'referencia' => "saldo:cg-pedido:$id"], "order.paid:$id", 1, 'commerce');
         cg_receita_apurar('mart_pedido', $id, 'plataforma', $valor, $p->slug, false);
+        if (function_exists('cg_drop_enfileirar')) cg_drop_enfileirar($db, $pe);
         $db->commit();
     } catch (\Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();

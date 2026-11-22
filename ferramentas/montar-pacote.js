@@ -86,6 +86,7 @@ const CONTEUDO = [
   ['growth/creators.php', 'api/growth/creators.php', 'raiz E 3.0'],
   ['growth/diretor.php', 'api/growth/diretor.php', 'raiz E 3.0'],
   ['growth/distribuicao.php', 'api/growth/distribuicao.php', 'raiz E 3.0'],
+  ['growth/dropshipping.php', 'api/growth/dropshipping.php', 'raiz E 3.0'],
   ['growth/eventos.php', 'api/growth/eventos.php', 'raiz E 3.0'],
   ['growth/inteligencia.php', 'api/growth/inteligencia.php', 'raiz E 3.0'],
   ['growth/mart_ext.php', 'api/growth/mart_ext.php', 'raiz E 3.0'],
@@ -120,6 +121,9 @@ const CONTEUDO = [
   // diagnóstico reportaria 'existe: false' pra sempre. Resolve o config nas
   // duas profundidades — conferido, e coberto por profundidade_config_test.
   ['fases.php',                        'api/fases.php',                    'raiz E 3.0'],
+  // Cron do dropshipping (22/11/2026). Fica em ferramentas/ do pacote, ao lado de api/, e acha o api/bootstrap.php
+  // e o polaris-secrets sozinho. Pela web responde 403: só roda por linha de comando.
+  ['ferramentas/sincronizar-dropshipping.php', 'ferramentas/sincronizar-dropshipping.php', 'raiz E 3.0'],
   // Os guias entram logo abaixo, VARRIDOS DA PASTA — ver GUIAS_DA_PASTA.
   // O atalho /master. O código cita master/index.html em três lugares e o
   // arquivo não existia nesta linha do projeto — /master dava 404. Veio da

@@ -350,6 +350,25 @@ define('MERCADOPAGO_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
 // MERCADOPAGO_PAYOUT_TESTE: true = ambiente de teste do Mercado Pago (sem assinatura, sem dinheiro real).
 // define('MERCADOPAGO_PAYOUT_CHAVE_PRIVADA', 'COLE_QUANDO_TIVER');
 // define('MERCADOPAGO_PAYOUT_TESTE', false);
+
+// --- Dropshipping do Mart (CJdropshipping) — 22/11/2026 --- passo a passo: DROPSHIPPING.md
+// DROP_CJ_API_KEY: chave da API da CJ (SÓ aqui). DROP_CJ_SANDBOX true = nada é cobrado nem enviado.
+// DROP_ENVIO_AUTOMATICO false (padrão) = cada envio espera aprovação. DROP_MARGEM_MINIMA padrão 2.2.
+// define('DROP_CJ_API_KEY', 'COLE_QUANDO_TIVER');
+// define('DROP_CJ_SANDBOX', true);
+// define('DROP_CJ_PAGAR_COM_SALDO', false);
+// define('DROP_ENVIO_AUTOMATICO', false);
+// define('DROP_MARGEM_MINIMA', 2.2);
+// Ajuste fino (opcional; o padrão está ao lado):
+// define('DROP_CJ_API_BASE', 'https://developers.cjdropshipping.com/api2.0/v1');
+// define('DROP_CJ_PALAVRAS', ['', 'pet', 'kitchen gadget', 'phone holder', 'led light', 'organizer']); // '' = tendência
+// define('DROP_SINC_LIMITE', 40);        // produtos conferidos por rodada do cron
+// define('DROP_SINC_LIMITE_TELA', 8);    // pelo botão "Sincronizar agora"
+// define('DROP_ESTOQUE_MINIMO', 20);     // estoque mínimo no Brasil
+// define('DROP_NOTA_MINIMA', 4.0);       // com 5+ avaliações
+// define('DROP_PRECO_MAXIMO_USD', 200);  // teto do preço sugerido
+// define('DROP_CJ_INTERVALO_MS', 1100);  // pausa entre chamadas (a CJ aceita 1 por segundo); não diminua
+// COTACAO_USD_BRL (já usada pelo Mart) converte o preço dos feeds em reais.
 // Limite de sanidade do webhook: pagamento aprovado com valor ACIMA
 // disso não credita sozinho — fica retido em
 // pagamentos-pendentes-revisao.json e vira notificação urgente pro

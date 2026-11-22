@@ -523,6 +523,35 @@ define('MERCADOPAGO_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
 // define('MERCADOPAGO_PAYOUT_CHAVE_PRIVADA', 'COLE_QUANDO_TIVER');
 // define('MERCADOPAGO_PAYOUT_TESTE', false);
 
+// --- Dropshipping do Mart (CJdropshipping + feeds nacionais) — [ESPECÍFICA] — 22/11/2026 ---
+// Passo a passo completo: DROPSHIPPING.md. Aplique growth/migracoes/008_dropshipping.sql antes.
+// DROP_CJ_API_KEY: chave da API da CJ (painel da CJ > Authorization > API). Fica SÓ aqui; o banco guarda
+//   apenas o nome desta constante. Sem ela, o hub da CJ fica desligado.
+// DROP_CJ_SANDBOX: true = pedidos vão ao sandbox da CJ (nada é cobrado nem enviado). Comece com true.
+// DROP_CJ_PAGAR_COM_SALDO: true = o pedido na CJ é pago com o saldo da sua conta CJ (payType 2).
+//   false (padrão) = o pedido é criado e você paga no painel da CJ.
+// DROP_ENVIO_AUTOMATICO: true = pedido pago vai ao fornecedor sozinho. false (padrão) = espera você aprovar
+//   no painel Fornecedores da Community.
+// DROP_MARGEM_MINIMA: preço mínimo = margem × (custo + frete). Padrão 2.2 (nunca abaixo de 1.5).
+// DROP_CJ_PALAVRAS: palavras buscadas na CJ ('' = lista de tendência). DROP_SINC_LIMITE: produtos
+//   conferidos por rodada do cron (padrão 40; a CJ aceita 1 chamada por segundo).
+// DROP_ESTOQUE_MINIMO: estoque mínimo no Brasil para entrar na busca (padrão 20).
+// DROP_NOTA_MINIMA: nota média mínima com 5+ avaliações (padrão 4.0). DROP_PRECO_MAXIMO_USD: teto do
+//   preço sugerido (padrão 200). COTACAO_USD_BRL converte o preço dos feeds em reais.
+// define('DROP_CJ_API_KEY', 'COLE_QUANDO_TIVER');
+// define('DROP_CJ_SANDBOX', true);
+// define('DROP_CJ_PAGAR_COM_SALDO', false);
+// define('DROP_ENVIO_AUTOMATICO', false);
+// define('DROP_MARGEM_MINIMA', 2.2);
+// define('DROP_CJ_PALAVRAS', ['', 'pet', 'kitchen gadget', 'phone holder', 'led light', 'organizer']);
+// define('DROP_SINC_LIMITE', 40);
+// define('DROP_ESTOQUE_MINIMO', 20);
+// define('DROP_NOTA_MINIMA', 4.0);
+// define('DROP_CJ_API_BASE', 'https://developers.cjdropshipping.com/api2.0/v1');
+// define('DROP_SINC_LIMITE_TELA', 8);
+// define('DROP_PRECO_MAXIMO_USD', 200);
+// define('DROP_CJ_INTERVALO_MS', 1100);  // a CJ aceita 1 chamada por segundo; não diminua em produção
+
 // MERCADOPAGO_PUBLIC_KEY: mesma tela das credenciais, campo "Public Key".
 // É a única das três que PODE aparecer no navegador — a MercadoPago a
 // publica no HTML de quem usa o SDK dela, e ela não cobra nada sozinha.

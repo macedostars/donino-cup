@@ -96,7 +96,7 @@ jobs:
         run: |
           mysql -h 127.0.0.1 -P 3307 -u polaris_teste -psenha-de-teste polaris_teste < schema.sql
           mysql -h 127.0.0.1 -P 3307 -u polaris_teste -psenha-de-teste polaris_teste < sql_polaris_bank/play_database.sql
-          for f in growth/migracoes/001_community_core.sql growth/migracoes/002_diretor.sql growth/migracoes/003_inteligencia.sql growth/migracoes/004_distribuicao.sql growth/migracoes/005_comercio.sql growth/migracoes/006_criadores.sql growth/migracoes/007_receita.sql; do
+          for f in growth/migracoes/001_community_core.sql growth/migracoes/002_diretor.sql growth/migracoes/003_inteligencia.sql growth/migracoes/004_distribuicao.sql growth/migracoes/005_comercio.sql growth/migracoes/006_criadores.sql growth/migracoes/007_receita.sql growth/migracoes/008_dropshipping.sql; do
             mysql -h 127.0.0.1 -P 3307 -u polaris_teste -psenha-de-teste polaris_teste < "$f"
           done
           # O 04_policies.sql cria os gatilhos que tornam a auditoria do executor imutável. No MySQL 8 com log binário,
