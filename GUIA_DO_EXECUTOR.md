@@ -54,7 +54,7 @@ Backend (precisa de MariaDB descartável na 3307 com `schema.sql`, como a rede s
 
 ```sh
 npm run build                         # gera build/index.html, que o teste do painel compara
-bash tests/run_all.sh                 # esperado: 123 suítes, 123 passam (122 sem o PR #44)
+bash tests/run_all.sh                 # esperado: 124 suítes, 124 passam (123 sem o PR #44)
 bash tests/comercio_autonomo_test.sh  # esperado: 58 ok + 35 ok, PASS
 bash tests/dropshipping_test.sh       # esperado: 100 ok, 0 falhas, PASS (PR #44)
 ```
