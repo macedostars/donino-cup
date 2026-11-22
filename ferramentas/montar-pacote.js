@@ -86,6 +86,7 @@ const CONTEUDO = [
   ['growth/creators.php', 'api/growth/creators.php', 'raiz E 3.0'],
   ['growth/diretor.php', 'api/growth/diretor.php', 'raiz E 3.0'],
   ['growth/distribuicao.php', 'api/growth/distribuicao.php', 'raiz E 3.0'],
+  ['growth/dropshipping.php', 'api/growth/dropshipping.php', 'raiz E 3.0'],
   ['growth/eventos.php', 'api/growth/eventos.php', 'raiz E 3.0'],
   ['growth/inteligencia.php', 'api/growth/inteligencia.php', 'raiz E 3.0'],
   ['growth/mart_ext.php', 'api/growth/mart_ext.php', 'raiz E 3.0'],

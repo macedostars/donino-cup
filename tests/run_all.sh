@@ -142,6 +142,7 @@ rodar "Recompensas"                      tests/recompensas_test.sh
 rodar "Grupos do menu"                    tests/menu_grupos_test.sh
 rodar "Rede social: Feed/Stories, Amigos e Chat privado" tests/rede_social_test.sh
 rodar "Comércio autônomo: pedidos, prateleira única com o Mart, pagar com saldo" tests/comercio_autonomo_test.sh
+rodar "Dropshipping: hub só Brasil, importação em 1 clique, fila de envio à CJ" tests/dropshipping_test.sh
 rodar "Moderação da rede social" tests/moderacao_social_test.sh
 rodar "Moderação: um cartão por alvo" tests/moderacao_agrupar_test.sh
 rodar "Central Master no celular" tests/central_responsiva_test.sh

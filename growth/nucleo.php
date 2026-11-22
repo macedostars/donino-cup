@@ -179,7 +179,7 @@ function cg_bloqueados_com(string $slug): array
 const CG_LIMITES = [
     'publicar' => [10, 60], 'comentar' => [20, 60], 'curtir' => [60, 60], 'seguir' => [30, 60], 'compartilhar' => [10, 60],
     'denunciar' => [10, 3600], 'pagina_criar' => [5, 86400], 'grupo_criar' => [10, 86400], 'buscar' => [60, 60],
-    'diretor_missao' => [20, 86400], 'diretor_avancar' => [30, 60], 'interesse' => [20, 3600], 'distribuir' => [20, 3600], 'mart_ext' => [30, 60], 'pedido' => [60, 60], 'criador' => [30, 60], 'assinatura' => [20, 60], 'gorjeta' => [20, 60],
+    'diretor_missao' => [20, 86400], 'diretor_avancar' => [30, 60], 'interesse' => [20, 3600], 'distribuir' => [20, 3600], 'mart_ext' => [30, 60], 'pedido' => [60, 60], 'criador' => [30, 60], 'assinatura' => [20, 60], 'gorjeta' => [20, 60], 'drop' => [60, 60], 'drop_sinc' => [6, 3600],
     'geral' => [180, 60],   // qualquer ação cg_ (o limite original de 20/min do polaris.legacy.php não alcança este módulo)
 ];
 

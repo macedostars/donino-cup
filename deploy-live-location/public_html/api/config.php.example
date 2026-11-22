@@ -350,6 +350,15 @@ define('MERCADOPAGO_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
 // MERCADOPAGO_PAYOUT_TESTE: true = ambiente de teste do Mercado Pago (sem assinatura, sem dinheiro real).
 // define('MERCADOPAGO_PAYOUT_CHAVE_PRIVADA', 'COLE_QUANDO_TIVER');
 // define('MERCADOPAGO_PAYOUT_TESTE', false);
+
+// --- Dropshipping do Mart (CJdropshipping) — 22/11/2026 --- passo a passo: DROPSHIPPING.md
+// DROP_CJ_API_KEY: chave da API da CJ (SÓ aqui). DROP_CJ_SANDBOX true = nada é cobrado nem enviado.
+// DROP_ENVIO_AUTOMATICO false (padrão) = cada envio espera aprovação. DROP_MARGEM_MINIMA padrão 2.2.
+// define('DROP_CJ_API_KEY', 'COLE_QUANDO_TIVER');
+// define('DROP_CJ_SANDBOX', true);
+// define('DROP_CJ_PAGAR_COM_SALDO', false);
+// define('DROP_ENVIO_AUTOMATICO', false);
+// define('DROP_MARGEM_MINIMA', 2.2);
 // Limite de sanidade do webhook: pagamento aprovado com valor ACIMA
 // disso não credita sozinho — fica retido em
 // pagamentos-pendentes-revisao.json e vira notificação urgente pro

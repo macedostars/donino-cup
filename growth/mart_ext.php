@@ -165,6 +165,8 @@ function cg_acao_mart_ext_ver(CgPessoa $p, array $b): array
 {
     $id = (string)($b['produto_id'] ?? '');
     $c = cg_mart_completo($id); if (!$c) throw new CgErro('Produto não encontrado.', 'nao_encontrado', 404);
+    // produto do hub de fornecedores: o pedido pede o endereço (o fornecedor envia direto ao comprador)
+    $c['precisa_endereco'] = function_exists('cg_drop_instalado') && cg_drop_instalado(cg_db()) && cg_drop_produto_vinculado(cg_db(), $id);
     return ['ok' => true, 'produto' => $c];
 }
 
