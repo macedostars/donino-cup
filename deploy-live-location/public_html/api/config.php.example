@@ -338,6 +338,8 @@ define('MERCADOPAGO_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
 // por true apenas nessa decisão.
 // POLARIS_MART_DINHEIRO_REAL: compra no Mart com saldo (polaris.php e Bank).
 // define('POLARIS_MART_DINHEIRO_REAL', false);
+// POLARIS_MART_PIX_ATIVO: pedido do Mart pago com Pix do Mercado Pago, em reais (migração 009). Desligado por padrão.
+// define('POLARIS_MART_PIX_ATIVO', false);
 // POLARIS_BANK_DINHEIRO_REAL: transferência e saque Pix do Bank.
 // define('POLARIS_BANK_DINHEIRO_REAL', false);
 // POLARIS_BANK_PIX_ATIVO: depósito Pix do Bank por cobrança do Mercado Pago (crédito só com o

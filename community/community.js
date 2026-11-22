@@ -648,6 +648,7 @@
   /* ---------- comércio: comprar, pedidos, admin (Growth fase 6) ---------- */
   var ESTADO_PEDIDO = { aguardando_pagamento: 'Aguardando pagamento', pago: 'Pago', enviado: 'Enviado', concluido: 'Entregue', cancelado: 'Cancelado', reembolsado: 'Reembolsado' };
   function usd(v) { return 'US$ ' + Number(v).toFixed(2).replace('.', ','); }
+  function brl(v) { return 'R$ ' + Number(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
   function chavePedido() { var a = new Uint8Array(12); (window.crypto || window.msCrypto).getRandomValues(a); return 'web-' + Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
   function seloEstado(e) { return el('span', { class: 'selo estado-' + e, text: ESTADO_PEDIDO[e] || e }); }
 
@@ -656,15 +657,15 @@
       var pr = r[0].produto, livres = {}; r[1].livre.forEach(function (x) { livres[x.variacao_id || ''] = x.livre; });
       var temVar = pr.variacoes && pr.variacoes.length, drop = pr.modelo_entrega === 'dropshipping';
       var sel = temVar ? el('select', { id: 'cp-var', 'aria-describedby': 'cp-disp' }, [el('option', { value: '', text: 'Escolha…' })].concat(pr.variacoes.map(function (v) {
-        return el('option', { value: v.id, text: v.nome + (v.preco_adicional_usd ? ' (+' + usd(v.preco_adicional_usd) + ')' : '') + ' · ' + (livres[v.id] || 0) + ' disponível(is)' }); }))) : null;
+        return el('option', { value: v.id, text: v.nome + (v.preco_adicional_usd ? ' (+' + brl(v.preco_adicional_usd * (Number(pr.cotacao) || 5.1)) + ')' : '') + ' · ' + (livres[v.id] || 0) + ' disponível(is)' }); }))) : null;
       var qtd = el('input', { id: 'cp-qtd', type: 'number', min: '1', max: '10', value: '1', inputmode: 'numeric' });
       var total = el('strong', { class: 'preco', 'aria-live': 'polite' }), disp = el('span', { id: 'cp-disp', class: 'fraco' });
       var botao = el('button', { class: 'primario', type: 'submit', text: 'Fazer pedido' });
-      var endereco = pr.precisa_endereco ? formEndereco() : null;
+      var endereco = pr.precisa_endereco ? formEndereco() : null, cot = Number(pr.cotacao) || 5.1;
       function atualizar() {
         var v = temVar ? pr.variacoes.filter(function (x) { return x.id === sel.value; })[0] : null, n = Math.max(1, Math.min(10, parseInt(qtd.value, 10) || 1));
         var unit = pr.preco_dolar + (v ? Number(v.preco_adicional_usd || 0) : 0), livre = drop ? null : (temVar ? (v ? livres[v.id] || 0 : null) : (livres[''] || 0));
-        total.textContent = 'Total: ' + usd(unit * n);
+        total.textContent = 'Total: ' + brl(unit * n * cot) + ' (' + usd(unit * n) + ')';
         disp.textContent = drop ? 'Enviado pelo fornecedor' + (pr.fornecedor ? ' em até ' + pr.fornecedor.prazo_dias + ' dias' : '') : livre === null ? 'Escolha uma variação' : livre > 0 ? livre + ' disponível(is)' : 'Sem estoque agora';
         botao.disabled = (temVar && !v) || (!drop && livre !== null && livre < n);
       }
@@ -676,11 +677,12 @@
       } }, [
         el('h1', { class: 'titulo', text: pr.nome }),
         pr.descricao ? el('p', { text: pr.descricao }) : null,
-        el('p', { class: 'preco', text: usd(pr.preco_dolar) + (temVar ? ' (base)' : '') }),
+        el('p', { class: 'preco', text: brl(pr.preco_dolar * cot) + (temVar ? ' (base)' : '') }),
         temVar ? el('label', { for: 'cp-var', text: 'Variação' }) : null, sel,
         el('label', { for: 'cp-qtd', text: 'Quantidade' }), qtd, disp, total,
         endereco ? endereco.nodo : null,
-        el('p', { class: 'fraco', text: endereco ? 'O fornecedor envia direto para este endereço depois que o pagamento for confirmado. O endereço serve só para esta entrega e é apagado depois.' : 'O pedido reserva as unidades para você. Depois você paga com o saldo do Polaris Bank, quando disponível, ou a equipe confirma o pagamento.' }),
+        el('p', { class: 'fraco', text: (endereco ? 'O fornecedor envia direto para este endereço depois que o pagamento for confirmado. O endereço serve só para esta entrega e é apagado depois. ' : 'O pedido reserva as unidades para você. ')
+          + (pr.pix_ligado ? 'Na próxima tela você paga com Pix.' : 'Depois você paga com o saldo do Polaris Bank, quando disponível, ou a equipe confirma o pagamento.') }),
         botao
       ]);
       if (sel) sel.addEventListener('change', atualizar); qtd.addEventListener('input', atualizar); atualizar();
@@ -693,20 +695,21 @@
       var pe = d.pedido, cont = el('div', { class: 'vidro compra' }, [
         el('h1', { class: 'titulo', text: 'Pedido' }), seloEstado(pe.estado),
         el('p', { text: pe.quantidade + ' × ' + (pe.produto_nome || pe.produto_id) + (pe.variacao_id ? ' (' + pe.variacao_id + ')' : '') }),
-        el('p', { class: 'preco', text: usd(pe.valor_usd) }),
-        el('p', { class: 'fraco', text: 'Feito ' + quando(pe.criado_em) + (pe.pago_com === 'saldo' ? ' · pago com o saldo do Polaris Bank' : pe.pago_com ? ' · pagamento confirmado pela equipe' : '') }),
+        el('p', { class: 'preco', text: brl(pe.valor_brl) }),
+        el('p', { class: 'fraco', text: 'Feito ' + quando(pe.criado_em) + (pe.pago_com === 'saldo' ? ' · pago com o saldo do Polaris Bank' : pe.pago_com === 'pix' ? ' · pago com Pix' : pe.pago_com ? ' · pagamento confirmado pela equipe' : '') }),
         pe.motivo ? el('p', { class: 'fraco', text: 'Motivo: ' + pe.motivo }) : null,
         pe.envio ? blocoEnvio(pe) : null
       ]);
       var acoes = el('div', { class: 'linha' });
+      if (pe.pode_pagar_pix || (pe.pix && pe.pix.estado === 'pendente' && pe.estado === 'aguardando_pagamento')) cont.appendChild(blocoPix(pe));
       if (pe.pode_pagar_saldo) {
-        var pagar = el('button', { class: 'primario', type: 'button', text: 'Pagar ' + usd(pe.valor_usd) + ' com o saldo do Polaris Bank', onclick: function () {
+        var pagar = el('button', { class: pe.pode_pagar_pix ? 'secundario' : 'primario', type: 'button', text: 'Pagar com o saldo do Polaris Bank (' + usd(pe.valor_usd) + ')', onclick: function () {
           pagar.disabled = true; pagar.textContent = 'Pagando…';
           api('cg_pedido_pagar_saldo', { pedido_id: id }).then(function () { aviso('Pagamento feito com o seu saldo.'); telaPedido(id); }).catch(function (e) { falhou(e); telaPedido(id); });
         } });
         acoes.appendChild(pagar);
         api('mart_catalogo', {}).then(function (m) { cont.insertBefore(el('p', { class: 'fraco', text: 'Seu saldo: ' + usd(m.saldo_usd || 0) }), acoes); }).catch(function () {});
-      } else if (pe.estado === 'aguardando_pagamento') {
+      } else if (pe.estado === 'aguardando_pagamento' && !pe.pode_pagar_pix) {
         cont.appendChild(el('p', { text: 'As unidades estão reservadas. A equipe confirma o pagamento e você recebe o aviso aqui.' }));
       }
       if (pe.pode_cancelar) acoes.appendChild(el('button', { class: 'secundario', type: 'button', text: 'Cancelar pedido', onclick: function () {
@@ -724,7 +727,7 @@
     var acoes = admin ? acoesAdminPedido(pe) : null;
     return el('div', { class: 'vidro linha-item pedido' }, [
       el('div', { class: 'quem' }, [el('a', { href: '#/pedido/' + pe.pedido_id, class: 'nome', text: pe.quantidade + ' × ' + (pe.produto_nome || pe.produto_id) + (pe.variacao_id ? ' (' + pe.variacao_id + ')' : '') }),
-        el('span', { class: 'meta', text: usd(pe.valor_usd) + ' · ' + quando(pe.criado_em) + (admin ? ' · ' + pe.comprador.nome : '') })]),
+        el('span', { class: 'meta', text: brl(pe.valor_brl) + ' · ' + quando(pe.criado_em) + (admin ? ' · ' + pe.comprador.nome : '') + (pe.pago_com === 'pix' ? ' · Pix' : '') })]),
       seloEstado(pe.estado), acoes]);
   }
   function telaPedidos() {
@@ -752,6 +755,20 @@
     if (!estado.admin) { location.hash = '#/pedidos'; return; }
     api('cg_pedidos_listar', { todos: true }).then(function (d) {
       var cont = el('div', null, [el('h1', { class: 'titulo', text: 'Pedidos (admin)' })]);
+      var revisao = el('div'); cont.appendChild(revisao);
+      api('cg_pedido_pix_revisao', {}).then(function (r) {
+        if (!r.itens || !r.itens.length) return;
+        revisao.appendChild(el('h2', { text: 'Pix para devolver (' + r.itens.length + ')' }));
+        r.itens.forEach(function (x) {
+          revisao.appendChild(el('div', { class: 'vidro linha-item pedido' }, [
+            el('div', { class: 'quem' }, [el('a', { href: '#/pedido/' + x.pedido_id, class: 'nome', text: brl(x.valor_brl) + ' · pagamento ' + x.payment_id }),
+              el('span', { class: 'meta', text: x.motivo + ' · devolva pelo painel do Mercado Pago' })]),
+            el('button', { class: 'chip', type: 'button', text: 'Já devolvi', onclick: function () {
+              if (!confirm('Confirma que este Pix já foi devolvido pelo Mercado Pago?')) return;
+              api('cg_pedido_pix_revisao', { resolver_id: x.id }).then(function () { aviso('Marcado como devolvido.'); telaPedidosAdmin(); }).catch(falhou);
+            } })]));
+        });
+      }).catch(function () {});
       var grupos = [['Aguardando pagamento', ['aguardando_pagamento']], ['A enviar', ['pago']], ['Enviados', ['enviado']], ['Encerrados', ['concluido', 'cancelado', 'reembolsado']]];
       grupos.forEach(function (g) {
         var lista = d.pedidos.filter(function (pe) { return g[1].indexOf(pe.estado) !== -1; });
@@ -779,6 +796,42 @@
     campos.uf = el('select', { id: 'en-uf', name: 'uf', autocomplete: 'address-level1', required: 'required' }, [el('option', { value: '', text: 'Escolha…' })].concat(UFS.map(function (u) { return el('option', { value: u, text: u }); })));
     nodo.appendChild(el('label', { for: 'en-uf', text: 'Estado' })); nodo.appendChild(campos.uf);
     return { nodo: nodo, valor: function () { var v = {}; Object.keys(campos).forEach(function (k) { v[k] = campos[k].value.trim(); }); return v; } };
+  }
+
+  function blocoPix(pe) {
+    var box = el('div', { class: 'pix' }, [el('h2', { text: 'Pagar com Pix' })]), parar = false, vezes = 0;
+    function mostrar(px) {
+      box.textContent = ''; box.appendChild(el('h2', { text: 'Pagar com Pix' }));
+      box.appendChild(el('p', { class: 'preco', text: brl(px.valor_brl) }));
+      if (px.qr_base64) box.appendChild(el('img', { class: 'pix-qr', src: 'data:image/png;base64,' + px.qr_base64, alt: 'QR code do Pix de ' + brl(px.valor_brl), width: '220', height: '220' }));
+      var campo = el('input', { class: 'pix-codigo', readonly: 'readonly', value: px.copia_e_cola || '', 'aria-label': 'Pix copia e cola' });
+      box.appendChild(campo);
+      box.appendChild(el('button', { class: 'primario', type: 'button', text: 'Copiar código Pix', onclick: function () {
+        var b = this; campo.select();
+        (navigator.clipboard ? navigator.clipboard.writeText(campo.value) : Promise.reject()).then(function () { b.textContent = 'Copiado'; }, function () { document.execCommand('copy'); b.textContent = 'Copiado'; });
+      } }));
+      var st = el('p', { class: 'fraco', 'aria-live': 'polite', text: 'Abra o app do seu banco, pague e espere aqui: a confirmação chega sozinha.' });
+      box.appendChild(st);
+      function conferir() {
+        if (parar || !document.body.contains(box)) return;
+        api('cg_pedido_pix_status', { pedido_id: pe.pedido_id }).then(function (d) {
+          if (d.estado_pedido === 'pago' || (d.pix && d.pix.estado === 'pago')) { parar = true; aviso('Pagamento recebido!'); telaPedido(pe.pedido_id); return; }
+          if (d.pix && d.pix.estado !== 'pendente') { parar = true; st.textContent = 'Este Pix não vale mais. Gere outro.'; return; }
+          if (++vezes < 120) setTimeout(conferir, 5000);
+        }).catch(function () { if (++vezes < 120) setTimeout(conferir, 8000); });
+      }
+      setTimeout(conferir, 4000);
+    }
+    if (pe.pix && pe.pix.estado === 'pendente') mostrar(pe.pix);
+    else {
+      box.appendChild(el('p', { class: 'fraco', text: 'Valor em reais pela cotação de hoje. O QR vale por 24 horas.' }));
+      var gerar = el('button', { class: 'primario', type: 'button', text: 'Pagar ' + brl(pe.valor_brl) + ' com Pix', onclick: function () {
+        gerar.disabled = true; gerar.textContent = 'Gerando o Pix…';
+        api('cg_pedido_pix', { pedido_id: pe.pedido_id }).then(function (d) { mostrar(d.pix); }).catch(function (e) { falhou(e); gerar.disabled = false; gerar.textContent = 'Pagar ' + brl(pe.valor_brl) + ' com Pix'; });
+      } });
+      box.appendChild(gerar);
+    }
+    return box;
   }
 
   function blocoEnvio(pe) {
@@ -885,7 +938,7 @@
         c.appendChild(el('h3', { text: h.titulo }));
         c.appendChild(el('dl', { class: 'drop-numeros' }, [
           el('dt', { text: 'Custo + frete' }), el('dd', { text: usd(h.custo_usd + h.frete_usd) }),
-          el('dt', { text: 'Preço sugerido' }), el('dd', { class: 'preco', text: usd(h.preco_sugerido_usd) }),
+          el('dt', { text: 'Preço sugerido' }), el('dd', { class: 'preco', text: usd(h.preco_sugerido_usd) + (h.preco_sugerido_brl ? ' · ' + brl(h.preco_sugerido_brl) : '') }),
           el('dt', { text: 'Lucro estimado' }), el('dd', { class: 'lucro', text: usd(h.lucro_estimado_usd) + (h.margem_x ? ' (' + String(h.margem_x).replace('.', ',') + '×)' : '') })]));
         c.appendChild(el('p', { class: 'fraco', text: [h.estoque + ' em estoque', h.prazo_dias ? 'entrega ' + h.prazo_dias + ' dias' : null, h.nota !== null ? '★ ' + String(h.nota).replace('.', ',') + ' (' + h.avaliacoes + ')' : null, h.categoria].filter(Boolean).join(' · ') }));
         if (!h.importado_como) {
@@ -902,7 +955,7 @@
         var minimo = h.preco_minimo_usd || Math.ceil((h.custo_usd + h.frete_usd) * margemMin * 100) / 100;
         var preco = el('input', { type: 'number', step: '0.01', min: String(minimo), value: String(h.preco_sugerido_usd), 'aria-label': 'Preço de venda em dólar' });
         var lucro = el('p', { class: 'lucro', 'aria-live': 'polite' });
-        function calc() { var v = parseFloat(preco.value) || 0; lucro.textContent = 'Lucro por unidade: ' + usd(v - h.custo_usd - h.frete_usd) + (v < minimo ? ' · abaixo do mínimo (' + usd(minimo) + ')' : ''); }
+        function calc() { var v = parseFloat(preco.value) || 0; lucro.textContent = 'O cliente paga ' + brl(v * (h.cotacao || 5.1)) + ' · lucro por unidade: ' + usd(v - h.custo_usd - h.frete_usd) + (v < minimo ? ' · abaixo do mínimo (' + usd(minimo) + ')' : ''); }
         preco.addEventListener('input', calc); calc();
         var box = el('div', { class: 'drop-editor' }, [el('label', { text: 'Preço de venda (US$)' }), preco, lucro,
           el('div', { class: 'linha' }, [

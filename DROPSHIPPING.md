@@ -79,6 +79,13 @@ beleza. Evite eletrônicos com bateria grande, cosméticos (ANVISA) e réplicas 
 - Para ir a produção: `DROP_CJ_SANDBOX` → `false` depois de um pedido de teste completo no sandbox. Mantenha
   `DROP_ENVIO_AUTOMATICO` desligado até confiar no fluxo.
 
+## 4b. Pagamento por Pix, em reais
+
+Com `POLARIS_MART_PIX_ATIVO` ligado, a tela do pedido mostra **Pagar R$ … com Pix**: QR e copia e cola do Mercado
+Pago, no valor em reais pela `COTACAO_USD_BRL`, congelado na cobrança. A tela confirma sozinha quando o banco aprova
+(e o webhook e o cron também). Pedido de fornecedor pago por Pix entra direto na fila de envio. Tudo em reais na
+Community; o pedido continua registrado em dólar por dentro, como o resto do Mart.
+
 ## 5. Endereço e LGPD
 
 O endereço (nome, CPF, telefone, CEP, rua, número, bairro, cidade, UF) é pedido **só** para produtos do hub, vai

@@ -146,6 +146,18 @@ foreach ($pagamentos as $p) {
     $id = (string) ($p['id'] ?? '');
     if ($id === '') continue;
 
+    // Pix de pedido do Mart ("cgped:..."): paga o pedido da Community, com a mesma regra do webhook.
+    if (strncmp((string) ($p['external_reference'] ?? ''), 'cgped:', 6) === 0) {
+        if (!$aplicar) { $faltando++; conciliar_log("  PEDIDO {$id}: Pix de pedido aprovado (ensaio: nada aplicado)"); continue; }
+        $px = function_exists('polaris_pedido_pix_confirmar') ? polaris_pedido_pix_confirmar($p) : null;
+        if ($px === null) { conciliar_log("  PARADO {$id}: Pix de pedido sem acesso ao modulo ou ao banco. Tento na proxima rodada."); continue; }
+        if ($px['acao'] === 'pago') { $creditados++; $faltando++; }
+        elseif ($px['acao'] === 'duplicado') { $jaOk++; }
+        elseif ($px['acao'] === 'revisao') { $revisao++; }
+        conciliar_log("  PEDIDO {$id}: Pix de pedido " . $px['acao'] . (isset($px['motivo']) ? ' (' . $px['motivo'] . ')' : ''));
+        continue;
+    }
+
     // Deposito do Polaris Bank ("pbank:..."): vai para o ledger em reais, com a mesma regra do webhook.
     // O credito e idempotente pelo id do pagamento, entao rodar junto com o webhook nao duplica.
     if (strncmp((string) ($p['external_reference'] ?? ''), 'pbank:', 6) === 0) {

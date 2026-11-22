@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/nucleo.php';
 require_once __DIR__ . '/core.php';
-foreach (['inteligencia.php', 'distribuicao.php', 'comercio.php', 'mart_ext.php', 'creators.php', 'receita.php', 'comando.php', 'eventos.php', 'dropshipping.php'] as $extra) {
+foreach (['inteligencia.php', 'distribuicao.php', 'comercio.php', 'mart_ext.php', 'creators.php', 'receita.php', 'comando.php', 'eventos.php', 'dropshipping.php', 'pagamento_pix.php'] as $extra) {
     if (is_file(__DIR__ . '/' . $extra)) require_once __DIR__ . '/' . $extra;   // fases seguintes, quando existirem
 }
 

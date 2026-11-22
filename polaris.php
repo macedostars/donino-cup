@@ -7296,8 +7296,18 @@ if (($body['acao'] ?? '') === 'mart_catalogo') {
     $incluirOcultosMart = $currentUserIsAdmin && !empty($body['incluir_inativos']);
     $cat = polaris_mart_catalogo($incluirOcultosMart);
     $reservasCommunity = polaris_mart_reservas_community() ?? [];
+    // Dropshipping (extensão do Mart na Community): o estoque é o do fornecedor, e a compra vai para a tela de
+    // pedido da Community, que pede o endereço e cobra por Pix. Sem a extensão, nada muda.
+    $arqExtMart = (defined('POLARIS_SECRETS_DIR') ? POLARIS_SECRETS_DIR : sys_get_temp_dir()) . '/growth-mart-extensao.json';
+    $extMartCat = is_file($arqExtMart) ? (json_decode((string) @file_get_contents($arqExtMart), true) ?: []) : [];
     $itens = [];
     foreach ($cat as $id => $p) {
+        $extP = $extMartCat[$id] ?? null;
+        $drop = is_array($extP) && ($extP['modelo_entrega'] ?? '') === 'dropshipping';
+        if ($drop) {
+            $estDrop = !empty($extP['variacoes']) ? array_sum(array_map(function ($v) { return (int) ($v['estoque'] ?? 0); }, $extP['variacoes'])) : (int) ($extP['fornecedor']['estoque'] ?? 0);
+            if (empty($extP['fornecedor']['ativo'])) $estDrop = 0;
+        }
         $itens[] = [
             'id' => $id, 'nome' => $p['nome'],
             // O tipo decide o caminho da compra (saldo ou link do parceiro).
@@ -7311,8 +7321,10 @@ if (($body['acao'] ?? '') === 'mart_catalogo') {
             // duas cópias de uma regra de dinheiro divergem.
             'preco_brl' => round(((float) $p['preco_dolar']) * COTACAO_USD_BRL, 2),
             // o que os pedidos da Community já reservaram não aparece como disponível
-            'estoque' => max(0, (int) $p['estoque'] - ($reservasCommunity[$id] ?? 0)),
+            'estoque' => $drop ? max(0, $estDrop) : max(0, (int) $p['estoque'] - ($reservasCommunity[$id] ?? 0)),
             'descricao' => $p['descricao'] ?? '',
+            'entrega_fornecedor' => $drop,
+            'link_pedido' => $drop ? 'community/index.html#/comprar/' . rawurlencode((string) $id) : '',
         ];
     }
     $saldoMart = (float) polaris_saldo_extra_de($currentUserSlug);

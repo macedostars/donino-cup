@@ -1114,6 +1114,18 @@ function polaris_mp_buscar_pagamento($paymentId) {
     return json_decode($resposta, true);
 }
 
+// Pix de pedido do Mart (webhook, conciliação): carrega o módulo do Growth e confirma o pagamento JÁ consultado.
+// null = não deu (sem módulo, sem banco, erro): quem chama responde 500 / tenta na próxima rodada.
+function polaris_pedido_pix_confirmar($pagamento) {
+    foreach ([__DIR__ . '/bootstrap.php', __DIR__ . '/../bootstrap.php'] as $_pxBoot) {
+        if (is_file($_pxBoot)) { require_once $_pxBoot; break; }
+    }
+    $rot = __DIR__ . '/growth/roteador.php';
+    if (!is_file($rot)) return null;
+    require_once $rot;
+    return function_exists('cg_pix_confirmar_de_fora') ? cg_pix_confirmar_de_fora($pagamento) : null;
+}
+
 // O ledger do Polaris Bank para quem chega por aqui (webhook, conciliação). null = sem banco: falha fechada.
 function polaris_bank_ledger_mp() {
     foreach ([__DIR__ . '/bootstrap.php', __DIR__ . '/../bootstrap.php'] as $_bankBoot) {
@@ -1540,6 +1552,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mpTopic === 'payment') {
     // resolver — devolver erro só faria a MercadoPago insistir à toa).
     if (!$pagamento || empty($pagamento['id'])) {
         polaris_registrar_auditoria('webhook-mercadopago', 'mp_pagamento_nao_encontrado', "data_id={$mpDataId} — API da MercadoPago não devolveu o pagamento. NÃO creditado.", 'webhook');
+        echo json_encode(['ok' => true]);
+        exit;
+    }
+
+    // Pix de pedido do Mart ("cgped:..."): paga o pedido da Community (growth/pagamento_pix.php), em reais, só
+    // quando o pagamento consultado bate com a cobrança gerada. Idempotente pelo id do pagamento.
+    if (strncmp((string) ($pagamento['external_reference'] ?? ''), 'cgped:', 6) === 0) {
+        $pxR = polaris_pedido_pix_confirmar($pagamento);
+        if ($pxR === null) { http_response_code(500); echo json_encode(['ok' => false]); exit; }   // o Mercado Pago tenta de novo
+        polaris_webhook_log_append('MP Pix de pedido ' . $pagamento['id'] . ' | ' . $pxR['acao']);
         echo json_encode(['ok' => true]);
         exit;
     }

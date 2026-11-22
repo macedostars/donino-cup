@@ -23,7 +23,8 @@ seguinte. O que mudou e por quê está em `REVENUE_ECOSYSTEM_1_3.md`.
 | 1 | Polaris-backend-v2 | `correcoes-seguranca-margem-2026-11` | `main` |
 | 2 | Polaris-live-location | `organiza-studio-revenue-2026-11` | `main` |
 | 3 | Polaris-live-location | `ccr-24545f95-086dq3` (recorrência, e-mail, vídeos) | `main` |
-| 4 | Polaris-backend-v2 | PR #44, `ccr-24545f95-086dq3` (dropshipping, 22/11/2026) | `main` |
+| 4 | Polaris-backend-v2 | PR #44, `ccr-24545f95-086dq3` (dropshipping, 22/11/2026) | `main` (já juntado) |
+| 5 | Polaris-backend-v2 | PR do Pix do pedido, `ccr-24545f95-086dq3` (22/11/2026) | `main` |
 
 **Commits do backend:**
 
@@ -56,7 +57,7 @@ Backend (precisa de MariaDB descartável na 3307 com `schema.sql`, como a rede s
 npm run build                         # gera build/index.html, que o teste do painel compara
 bash tests/run_all.sh                 # esperado: 124 suítes, 124 passam (123 sem o PR #44)
 bash tests/comercio_autonomo_test.sh  # esperado: 58 ok + 35 ok, PASS
-bash tests/dropshipping_test.sh       # esperado: 100 ok, 0 falhas, PASS (PR #44)
+bash tests/dropshipping_test.sh       # esperado: 100 ok e depois 43 ok (Pix do pedido), 0 falhas, PASS
 ```
 
 Qualquer falha: pare. ("Versão e data de build" e "Contraste dos temas" foram decididas em 18/11/2026: o front
@@ -78,7 +79,9 @@ cd ../revenue-engine && npm run e2e                      # 15/15 etapas no naveg
    não deve ser trocado.
 3. **Banco de produção.**
    - Antes, confira se as tabelas do Growth já existem: `SHOW TABLES LIKE 'cg_%'`.
-   - Se faltar alguma, aplique `growth/migracoes/001` a `008`, em ordem. Todas usam `CREATE TABLE IF NOT EXISTS`.
+   - Se faltar alguma, aplique `growth/migracoes/001` a `009`, em ordem. Todas usam `CREATE TABLE IF NOT EXISTS`.
+   - A `009_pedido_pix.sql` (Pix do pedido) é nova: aplique mesmo que as outras já existam. Confira com
+     `SHOW TABLES LIKE 'cg_pedido_pix'` (1).
    - A `008_dropshipping.sql` (PR #44) é nova: aplique mesmo que as outras já existam. Confira depois com
      `SHOW TABLES LIKE 'drop_%'` (5 tabelas) e `SHOW TABLES LIKE 'cg_pedido_entrega'` (1).
    - **Nunca** rode `900_desfazer.sql` em produção.
@@ -167,6 +170,24 @@ Passo a passo completo e explicação em `DROPSHIPPING.md`. O que o executor faz
 
 **Sem a chave da CJ** tudo isso fica inerte: a tela diz "CJ sem chave no config.php" e nada é buscado nem enviado.
 
+## 5d. Pix do pedido do Mart, em reais (22/11/2026)
+
+O comprador paga o pedido da Community com Pix do Mercado Pago, em reais pela `COTACAO_USD_BRL`. Usa o mesmo
+`MERCADOPAGO_ACCESS_TOKEN`, o mesmo webhook assinado e o mesmo cron de conciliação do Bank: não há segredo novo.
+
+1. **Banco**: aplique `growth/migracoes/009_pedido_pix.sql` (seção 3, item 3).
+2. **Site**: suba o pacote. Nada a configurar além disso.
+3. **Não ligue `POLARIS_MART_PIX_ATIVO`.** É decisão do dono (seção 6). Desligado, o pedido continua como hoje
+   ("a equipe confirma o pagamento") e o preço já aparece em reais.
+4. **Cron**: o mesmo `conciliar-mercadopago.php --aplicar` da seção 5b passa a pagar também o pedido cujo aviso se
+   perdeu. Sem `--aplicar` ele só mostra (ensaio).
+5. **Conferir**: na Community, a tela de compra mostra o preço em R$ e "Meus pedidos" lista o valor em R$. No app
+   principal, o botão do produto de fornecedor abre a tela de pedido da Community.
+
+Se aparecer **"Pix para devolver"** em Pedidos (admin): um Pix chegou para um pedido que já não esperava pagamento,
+ou com valor diferente. O pedido não muda. Quem devolve é o dono, pelo painel do Mercado Pago; depois clica em
+"Já devolvi".
+
 ## 6. Decisões que são do dono (não execute sem a ordem dele)
 
 - Ligar qualquer trava de dinheiro real.
@@ -176,6 +197,7 @@ Passo a passo completo e explicação em `DROPSHIPPING.md`. O que o executor faz
   - ligar `DROP_ENVIO_AUTOMATICO` ou `DROP_CJ_PAGAR_COM_SALDO`;
   - mudar a margem mínima;
   - escolher, importar e publicar produtos.
+- Ligar o Pix do pedido (`POLARIS_MART_PIX_ATIVO`) e devolver os Pix que caírem em revisão.
 - Frases da tela do Bank (cartão VISA, patrimônio auditado, saque Pix).
 - IPTV.
 - Licença das fotos de perfil.
@@ -198,4 +220,8 @@ Passo a passo completo e explicação em `DROPSHIPPING.md`. O que o executor faz
     número aleatório;
   - a fila entra na mesma transação do pagamento. Não mova para depois do commit;
   - a compra rápida do Mart (`mart_comprar`) recusa produto de dropshipping de propósito: ela não pede endereço.
+- **Pix do pedido:**
+  - o pedido só vira pago com o pagamento CONSULTADO no Mercado Pago e no valor exato da cobrança. Não aceite o
+    valor do aviso nem "arredonde" diferença: valor diferente vai para revisão de propósito;
+  - pagamento de pedido cancelado não reabre o pedido: vai para revisão e é devolvido.
 - **Reembolso ao saldo e estorno da ponte do Bank:** funcionam com a trava desligada. Não amarre à trava.

@@ -7,6 +7,7 @@
 //   GET  /v1/payouts/{p}/transactions/{t} status da transação, controlado por estado.tx[t]
 //   POST /v1/payments                     cria a cobrança Pix (pendente)
 //   GET  /v1/payments/{id}                devolve o pagamento como está em estado.pagamentos
+//   GET  /v1/payments/search              os aprovados (para a conciliação)
 $dir = getenv('MP_FALSO_DIR') ?: __DIR__;
 $arq = $dir . '/estado.json';
 $fp = fopen($arq, 'c+');
@@ -61,6 +62,10 @@ if ($metodo === 'POST' && $caminho === '/v1/payments') {
         'currency_id' => 'BRL', 'external_reference' => (string) $d['external_reference']];
     $resp(201, ['id' => (int) $id, 'status' => 'pending', 'date_of_expiration' => '2026-11-20T00:00:00-03:00',
         'point_of_interaction' => ['transaction_data' => ['qr_code' => '00020126PIXFALSO' . $id, 'qr_code_base64' => base64_encode('qr' . $id)]]]);
+}
+if ($metodo === 'GET' && $caminho === '/v1/payments/search') {   // a conciliação: só os aprovados
+    $ap = array_values(array_filter($est['pagamentos'], fn($x) => ($x['status'] ?? '') === 'approved'));
+    $resp(200, ['results' => $ap, 'paging' => ['total' => count($ap), 'limit' => 50, 'offset' => 0]]);
 }
 if ($metodo === 'GET' && preg_match('#^/v1/payments/(\d+)$#', $caminho, $m)) {
     $p = $est['pagamentos'][$m[1]] ?? null;

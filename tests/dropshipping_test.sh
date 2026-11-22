@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Dropshipping (Growth fase 6b) contra o PACOTE REAL do site, um MariaDB de verdade e uma CJ de mentira.
+# Dropshipping (Growth fase 6b) e Pix do pedido (6c) contra o PACOTE REAL do site, um MariaDB de verdade, uma CJ de
+# mentira e um Mercado Pago de mentira (tests/mp_falso_bank.php, o mesmo do Bank).
 #
 # Monta o pacote com ferramentas/montar-pacote.js, sobe o PHP, sobe a CJ falsa (tests/cj_falsa.php) e roda
 # tests/growth/teste_dropshipping.py: sincronização só com estoque no Brasil, importação em 1 clique, margem mínima,
 # endereço obrigatório, fila de envio (aprovação, resposta perdida, rastreio, reembolso), token vencido, LGPD.
 # O cron (ferramentas/sincronizar-dropshipping.php) roda de dentro do pacote, como na hospedagem.
+# Depois, tests/growth/teste_pedido_pix.py: Pix do pedido em reais, webhook assinado, tela perguntando, conciliação,
+# valor diferente e pagamento depois de cancelar (revisão), app principal levando o dropshipping à tela de pedido.
 #
 # Banco: o mesmo MariaDB descartável das outras suítes (3307, polaris_teste). Aplica as migrações do Growth (todas
 # usam CREATE TABLE IF NOT EXISTS).
@@ -20,12 +23,14 @@ fi
 for m in "$RAIZ"/growth/migracoes/00*.sql; do banco < "$m" 2>/dev/null || { echo "FALHA: migração $(basename "$m")" >&2; exit 1; }; done
 
 porta_livre() { php -r '$s=stream_socket_server("tcp://127.0.0.1:0");$n=stream_socket_get_name($s,false);fclose($s);echo substr($n,strrpos($n,":")+1);'; }
-PORTA="$(porta_livre)"; PORTA_CJ="$(porta_livre)"
+PORTA="$(porta_livre)"; PORTA_CJ="$(porta_livre)"; PORTA_MP="$(porta_livre)"
 FIX="$(mktemp -d)"
-trap '[ -n "${PID:-}" ] && kill "$PID" 2>/dev/null; [ -n "${PID_CJ:-}" ] && kill "$PID_CJ" 2>/dev/null; rm -rf "$FIX"' EXIT
+trap '[ -n "${PID:-}" ] && kill "$PID" 2>/dev/null; [ -n "${PID_CJ:-}" ] && kill "$PID_CJ" 2>/dev/null; [ -n "${PID_MP:-}" ] && kill "$PID_MP" 2>/dev/null; rm -rf "$FIX"' EXIT
 node "$RAIZ/ferramentas/montar-pacote.js" teste "$FIX/pac" > "$FIX/pacote.log" 2>&1 || { echo "FALHA: o pacote não montou"; tail -5 "$FIX/pacote.log"; exit 1; }
-[ -f "$FIX/pac/pacote/api/growth/dropshipping.php" ] || { echo "FALHA: growth/dropshipping.php não entrou no pacote"; exit 1; }
-mkdir -p "$FIX/pac/polaris-secrets" "$FIX/cj"
+for g in dropshipping pagamento_pix; do [ -f "$FIX/pac/pacote/api/growth/$g.php" ] || { echo "FALHA: growth/$g.php não entrou no pacote"; exit 1; }; done
+mkdir -p "$FIX/pac/polaris-secrets" "$FIX/cj" "$FIX/mp" "$FIX/pac/pacote/api/ferramentas"
+# a conciliação do Mercado Pago roda do lado do api/, como no cron da hospedagem
+cp "$RAIZ/ferramentas/conciliar-mercadopago.php" "$FIX/pac/pacote/api/ferramentas/"
 [ -f "$FIX/pac/pacote/ferramentas/sincronizar-dropshipping.php" ] || { echo "FALHA: o cron do dropshipping não entrou no pacote"; exit 1; }
 cat > "$FIX/pac/polaris-secrets/config.php" <<PHPC
 <?php
@@ -43,6 +48,13 @@ define('DROP_CJ_API_BASE', 'http://127.0.0.1:${PORTA_CJ}/api2.0/v1');
 define('DROP_CJ_SANDBOX', true);
 define('DROP_CJ_INTERVALO_MS', 0);
 define('DROP_CJ_PALAVRAS', ['', 'pet']);
+define('POLARIS_SECRETS_DIR', '${FIX}/pac/polaris-secrets');
+define('COTACAO_USD_BRL', 5.0);
+define('POLARIS_MART_PIX_ATIVO', true);
+define('MERCADOPAGO_ACCESS_TOKEN', 'APP_USR-teste-falso');
+define('MERCADOPAGO_WEBHOOK_SECRET', 'segredo-do-webhook-de-teste');
+define('MERCADOPAGO_API_BASE', 'http://127.0.0.1:${PORTA_MP}');
+define('POLARIS_HOST_PUBLICO', 'polaris.exemplo.test');
 define('POLARIS_USERS', [
   'tok-master' => ['slug' => 'sergio', 'nome' => 'Sérgio', 'admin' => true, 'master_admin' => true],
   'tok-admin'  => ['slug' => 'gestora', 'nome' => 'Gestora', 'admin' => true],
@@ -53,16 +65,20 @@ define('POLARIS_USERS', [
 ]);
 PHPC
 rm -f "$FIX/pac/polaris-secrets/drop-cj-token.json"
+echo '{"seq":7000}' > "$FIX/mp/estado.json"
+MP_FALSO_DIR="$FIX/mp" php -S "127.0.0.1:${PORTA_MP}" "$RAIZ/tests/mp_falso_bank.php" > "$FIX/mp.log" 2>&1 &
+PID_MP=$!
 CJ_FALSA_DIR="$FIX/cj" php -S "127.0.0.1:${PORTA_CJ}" "$RAIZ/tests/cj_falsa.php" > "$FIX/cj.log" 2>&1 &
 PID_CJ=$!
 (cd "$FIX/pac/pacote" && PHP_CLI_SERVER_WORKERS=4 exec php -S "127.0.0.1:${PORTA}" -d opcache.enable=0 -t . > "$FIX/servidor.log" 2>&1) &
 PID=$!
-for _ in $(seq 1 40); do curl -s -o /dev/null --max-time 1 "http://127.0.0.1:${PORTA}/" && curl -s -o /dev/null --max-time 1 "http://127.0.0.1:${PORTA_CJ}/" && break; sleep 0.25; done
+for _ in $(seq 1 40); do curl -s -o /dev/null --max-time 1 "http://127.0.0.1:${PORTA}/" && curl -s -o /dev/null --max-time 1 "http://127.0.0.1:${PORTA_CJ}/" && curl -s -o /dev/null --max-time 1 "http://127.0.0.1:${PORTA_MP}/" && break; sleep 0.25; done
 
 export GROWTH_API="http://127.0.0.1:${PORTA}/api/polaris.php" GROWTH_SEC="$FIX/pac/polaris-secrets" CJ_FALSA_DIR="$FIX/cj"
+export MP_FALSO_DIR="$FIX/mp" GROWTH_BASE="http://127.0.0.1:${PORTA}" CONCILIAR="$FIX/pac/pacote/api/ferramentas/conciliar-mercadopago.php"
 export DROP_CRON="$FIX/pac/pacote/ferramentas/sincronizar-dropshipping.php" DROP_PHP_UNIT="$RAIZ/tests/drop_funcoes_puras.php" DROP_RAIZ="$RAIZ"
-if python3 "$RAIZ/tests/growth/teste_dropshipping.py"; then
-  echo "PASS - Dropshipping (hub só Brasil, importação, margem, endereço, fila de envio, rastreio, reembolso)"
+if python3 "$RAIZ/tests/growth/teste_dropshipping.py" && python3 "$RAIZ/tests/growth/teste_pedido_pix.py"; then
+  echo "PASS - Dropshipping e Pix do pedido (hub só Brasil, importação, margem, endereço, fila, rastreio, reembolso, Pix em reais)"
 else
   echo "--- servidor (fim) ---"; tail -20 "$FIX/servidor.log"; grep -h "dropshipping\|community-growth" "$FIX/servidor.log" | tail -10
   echo "FALHOU - Dropshipping"; exit 1

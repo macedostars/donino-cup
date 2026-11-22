@@ -506,6 +506,11 @@ define('MERCADOPAGO_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
 // por true apenas nessa decisão.
 // POLARIS_MART_DINHEIRO_REAL: compra no Mart com saldo (polaris.php e Bank).
 // define('POLARIS_MART_DINHEIRO_REAL', false);
+// POLARIS_MART_PIX_ATIVO: o comprador paga o PEDIDO do Mart com Pix do Mercado Pago, em reais pela COTACAO_USD_BRL
+//   (growth/pagamento_pix.php, 22/11/2026). Usa o mesmo MERCADOPAGO_ACCESS_TOKEN e o mesmo webhook assinado.
+//   O pedido só vira pago com o pagamento consultado e no valor exato; o resto vai para revisão do admin.
+//   Independe de POLARIS_MART_DINHEIRO_REAL (que liga pagar com o saldo). Aplique growth/migracoes/009 antes.
+// define('POLARIS_MART_PIX_ATIVO', false);
 // POLARIS_BANK_DINHEIRO_REAL: transferência e saque Pix do Bank.
 // define('POLARIS_BANK_DINHEIRO_REAL', false);
 // POLARIS_BANK_PIX_ATIVO: depósito Pix do Bank por cobrança do Mercado Pago (19/11/2026). O saldo só

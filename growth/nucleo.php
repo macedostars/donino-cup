@@ -89,12 +89,13 @@ function cg_exigir_sistema_ligado(): void
 
 final class CgPessoa
 {
-    public string $slug; public string $nome; public bool $admin; public bool $master; public bool $crianca; public string $plano;
+    public string $slug; public string $nome; public bool $admin; public bool $master; public bool $crianca; public string $plano; public string $email = '';
     public function __construct(array $u)
     {
         $this->slug = (string)$u['slug']; $this->nome = (string)($u['nome'] ?? $u['slug']);
         $this->admin = !empty($u['admin']) || !empty($u['master_admin']); $this->master = !empty($u['master_admin']);
         $this->crianca = !empty($u['crianca']); $this->plano = (string)($u['plano'] ?? 'free');
+        $this->email = (string)($u['email'] ?? '');
     }
 }
 
