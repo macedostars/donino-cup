@@ -91,6 +91,7 @@ const CONTEUDO = [
   ['growth/inteligencia.php', 'api/growth/inteligencia.php', 'raiz E 3.0'],
   ['growth/mart_ext.php', 'api/growth/mart_ext.php', 'raiz E 3.0'],
   ['growth/nucleo.php', 'api/growth/nucleo.php', 'raiz E 3.0'],
+  ['growth/pagamento_pix.php', 'api/growth/pagamento_pix.php', 'raiz E 3.0'],
   ['growth/receita.php', 'api/growth/receita.php', 'raiz E 3.0'],
   ['growth/roteador.php', 'api/growth/roteador.php', 'raiz E 3.0'],
   ['estado.php',                       'api/estado.php',                   'raiz E 3.0'],

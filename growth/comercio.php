@@ -74,9 +74,20 @@ function cg_pedido_saida(array $p, CgPessoa $viewer): array
         'motivo' => $p['motivo'], 'criado_em' => $p['criado_em'], 'atualizado_em' => $p['atualizado_em'],
         'pode_cancelar' => $p['estado'] === 'aguardando_pagamento' && ($viewer->admin || $viewer->slug === $p['comprador_slug']),
         'pode_reembolsar' => $viewer->admin && in_array($p['estado'], ['pago', 'enviado', 'concluido'], true),
-        'pago_com' => str_starts_with((string)$p['pagamento_ref'], 'saldo:') ? 'saldo' : (!empty($p['pagamento_ref']) ? 'confirmacao_admin' : null),
+        'pago_com' => str_starts_with((string)$p['pagamento_ref'], 'saldo:') ? 'saldo' : (str_starts_with((string)$p['pagamento_ref'], 'pix:') ? 'pix' : (!empty($p['pagamento_ref']) ? 'confirmacao_admin' : null)),
         'pode_pagar_saldo' => $p['estado'] === 'aguardando_pagamento' && $viewer->slug === $p['comprador_slug'] && cg_pagar_saldo_ligado(),
+        // em reais: o valor da cobrança Pix quando existe (congelado), senão a conversão pela cotação de agora
+        'valor_brl' => cg_pedido_valor_brl($p),
+        'pode_pagar_pix' => $p['estado'] === 'aguardando_pagamento' && $viewer->slug === $p['comprador_slug'] && function_exists('cg_pix_ligado') && cg_pix_ligado() && cg_pix_instalado(cg_db()),
+        'pix' => (function_exists('cg_pix_do_pedido') && ($px = cg_pix_do_pedido(cg_db(), (string)$p['pedido_id'])) && ($viewer->slug === $p['comprador_slug'] || $viewer->admin)) ? cg_pix_saida($px) : null,
         'envio' => ($p['modelo_entrega'] === 'dropshipping' && function_exists('cg_drop_envio_do_pedido')) ? cg_drop_envio_do_pedido(cg_db(), (string)$p['pedido_id']) : null];
+}
+
+function cg_pedido_valor_brl(array $p): float
+{
+    if (function_exists('cg_pix_do_pedido') && ($px = cg_pix_do_pedido(cg_db(), (string)$p['pedido_id'])) && in_array($px['estado'], ['pendente', 'pago'], true)) return (int)$px['valor_centavos_brl'] / 100;
+    $cot = function_exists('cg_cotacao') ? cg_cotacao() : (defined('COTACAO_USD_BRL') ? (float)COTACAO_USD_BRL : 5.10);
+    return round((float)$p['valor_usd'] * $cot, 2);
 }
 
 function cg_pedido_ver_interno(string $id): ?array
@@ -200,6 +211,8 @@ function cg_acao_pedido_cancelar(CgPessoa $p, array $b): array
     if ($st->rowCount() === 0) throw new CgErro('Só dá para cancelar um pedido que ainda não foi pago.', 'estado_invalido', 409);
     // pedido não pago e cancelado: o endereço não tem mais uso
     if (function_exists('cg_drop_instalado') && cg_drop_instalado(cg_db())) cg_db()->prepare("DELETE FROM cg_pedido_entrega WHERE pedido_id = ?")->execute([$pe['pedido_id']]);
+    // Pix em aberto deixa de valer; se ainda for pago, vai para revisão (o admin devolve pelo Mercado Pago)
+    if (function_exists('cg_pix_instalado') && cg_pix_instalado(cg_db())) cg_db()->prepare("UPDATE cg_pedido_pix SET estado = 'cancelado' WHERE pedido_id = ? AND estado = 'pendente'")->execute([$pe['pedido_id']]);
     cg_auditar($p->slug, 'pedido_cancelar', 'pedido', $pe['pedido_id']);
     return ['ok' => true, 'pedido' => cg_pedido_saida(cg_pedido_ver_interno($pe['pedido_id']), $p)];
 }

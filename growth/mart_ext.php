@@ -167,6 +167,9 @@ function cg_acao_mart_ext_ver(CgPessoa $p, array $b): array
     $c = cg_mart_completo($id); if (!$c) throw new CgErro('Produto não encontrado.', 'nao_encontrado', 404);
     // produto do hub de fornecedores: o pedido pede o endereço (o fornecedor envia direto ao comprador)
     $c['precisa_endereco'] = function_exists('cg_drop_instalado') && cg_drop_instalado(cg_db()) && cg_drop_produto_vinculado(cg_db(), $id);
+    // a tela mostra em reais (a cobrança Pix é em reais); o pedido continua registrado em dólar
+    $c['cotacao'] = function_exists('cg_cotacao') ? cg_cotacao() : (defined('COTACAO_USD_BRL') ? (float)COTACAO_USD_BRL : 5.10);
+    $c['pix_ligado'] = function_exists('cg_pix_ligado') && cg_pix_ligado();
     return ['ok' => true, 'produto' => $c];
 }
 

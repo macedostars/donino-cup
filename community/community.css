@@ -425,3 +425,9 @@ h1 .selo-ok { width: 22px; height: 22px; font-size: 13px; }
 .drop-numeros .preco { color: var(--sp-gold); }
 .drop-item .lucro, .drop-editor .lucro { color: #4ade80; font-weight: 700; }
 .drop-editor { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 8px; }
+
+/* ---------- Pix do pedido (Growth fase 6c) ---------- */
+.pix { border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.pix h2 { font-size: 16px; margin: 0; }
+.pix-qr { background: #fff; border-radius: 12px; padding: 8px; width: 220px; height: 220px; }
+.pix-codigo { width: 100%; font-family: ui-monospace, monospace; font-size: 12px; }

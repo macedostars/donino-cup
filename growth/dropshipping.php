@@ -510,6 +510,8 @@ function cg_drop_propagar(PDO $db): array
                 $minimo = (int) ceil(round(((int) $l['custo_centavos'] + (int) $l['frete_centavos']) * cg_drop_margem_min(), 4));
                 if ($l['custo_centavos'] !== null && $precoVar < $minimo) { $ok = false; $motivo = 'custo do fornecedor subiu: margem abaixo do mínimo'; }
             }
+            // estoque do fornecedor para o produto sem variações (a vitrine do Mart mostra este número)
+            $dados[$pid]['fornecedor']['estoque'] = max(0, min(array_map(fn($l) => (int) $l['stock_quantity'], $ls)));
             $antes = !empty($dados[$pid]['fornecedor']['ativo']);
             $dados[$pid]['fornecedor']['ativo'] = $ok;
             $dados[$pid]['fornecedor']['motivo_pausa'] = $ok ? null : $motivo;
@@ -721,7 +723,8 @@ function cg_drop_hub_saida(array $h, ?string $produtoId, bool $publicado): array
     return ['id' => (int) $h['id'], 'titulo' => $h['titulo'], 'imagem' => $imgs[0] ?? null, 'origem' => $h['shipping_origin'],
             'selo' => $h['shipping_origin'] === 'BR' ? 'Estoque Brasil' : 'Internacional', 'categoria' => $h['categoria'],
             'custo_usd' => $custo / 100, 'frete_usd' => $frete / 100, 'preco_sugerido_usd' => $sug / 100,
-            'lucro_estimado_usd' => round(($sug - $custo - $frete) / 100, 2), 'margem_x' => ($custo + $frete) > 0 ? round($sug / ($custo + $frete), 2) : null,
+            'lucro_estimado_usd' => round(($sug - $custo - $frete) / 100, 2),
+            'preco_sugerido_brl' => function_exists('cg_brl_centavos') ? cg_brl_centavos($sug / 100) / 100 : null, 'cotacao' => function_exists('cg_cotacao') ? cg_cotacao() : null, 'margem_x' => ($custo + $frete) > 0 ? round($sug / ($custo + $frete), 2) : null,
             'estoque' => (int) $h['estoque_total'], 'prazo_dias' => $h['prazo_dias'] !== null ? (int) $h['prazo_dias'] : null,
             'nota' => $h['nota_media'] !== null ? (float) $h['nota_media'] : null, 'avaliacoes' => (int) $h['avaliacoes'], 'trend_score' => (float) $h['trend_score'],
             'ativo' => (bool) $h['ativo'], 'motivo_inativo' => $h['motivo_inativo'], 'fornecedor' => $h['fornecedor'] ?? null,
@@ -794,9 +797,9 @@ function cg_acao_drop_importar(CgPessoa $p, array $b): array
                 'ativo' => false, 'origem' => 'dropshipping', 'atualizado_em' => gmdate('c')];
             return [$cat, true];
         });
-        cg_mart_ext_gravar(function (array $dados) use ($produtoId, $imgs, $variacoes, $h, $p) {
+        cg_mart_ext_gravar(function (array $dados) use ($produtoId, $imgs, $variacoes, $h, $p, $vars) {
             $dados[$produtoId] = ['modelo_entrega' => 'dropshipping', 'galeria' => $imgs, 'variacoes' => $variacoes,
-                'fornecedor' => ['nome' => (string) $h['fornecedor'], 'prazo_dias' => max(1, min(60, (int) ($h['prazo_dias'] ?? $h['prazo_fornecedor'] ?? 7))), 'site' => null, 'ativo' => true],
+                'fornecedor' => ['nome' => (string) $h['fornecedor'], 'prazo_dias' => max(1, min(60, (int) ($h['prazo_dias'] ?? $h['prazo_fornecedor'] ?? 7))), 'site' => null, 'ativo' => true, 'estoque' => (int) $vars[0]['stock_quantity']],
                 'atualizado_por' => $p->slug, 'atualizado_em' => cg_agora()];
             return $dados;
         });
