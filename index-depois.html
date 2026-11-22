@@ -19278,6 +19278,8 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
                     }, "Link do parceiro indisponível"))
                 : /*#__PURE__*/React.createElement("button", {
                     onClick: () => {
+                      // Enviado pelo fornecedor (dropshipping): o pedido precisa do endereço e é pago por Pix na tela de pedido.
+                      if (p.entrega_fornecedor && p.link_pedido) { window.location.href = p.link_pedido; return; }
                       checkoutKeyRef.current = "mart-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
                       setProdutoCheckout(p);
                       setQuantidade(1);
