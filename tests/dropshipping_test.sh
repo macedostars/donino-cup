@@ -20,6 +20,7 @@ banco() { "$CLIENTE_BANCO" --no-defaults -h "$GROWTH_DB_HOST" -P "$GROWTH_DB_POR
 if ! banco -e "SELECT 1" >/dev/null 2>&1; then
   echo "FALHA: não consegui falar com o MySQL de teste em ${GROWTH_DB_HOST}:${GROWTH_DB_PORT}/${GROWTH_DB_NAME}" >&2; exit 1
 fi
+for m in "$RAIZ"/sql_polaris_bank/0[123]_*.sql; do banco < "$m" 2>/dev/null || { echo "FALHA: SQL do Bank $(basename "$m")" >&2; exit 1; }; done
 for m in "$RAIZ"/growth/migracoes/00*.sql; do banco < "$m" 2>/dev/null || { echo "FALHA: migração $(basename "$m")" >&2; exit 1; }; done
 
 porta_livre() { php -r '$s=stream_socket_server("tcp://127.0.0.1:0");$n=stream_socket_get_name($s,false);fclose($s);echo substr($n,strrpos($n,":")+1);'; }
@@ -51,6 +52,7 @@ define('DROP_CJ_PALAVRAS', ['', 'pet']);
 define('POLARIS_SECRETS_DIR', '${FIX}/pac/polaris-secrets');
 define('COTACAO_USD_BRL', 5.0);
 define('POLARIS_MART_PIX_ATIVO', true);
+define('POLARIS_BANK_PIX_ATIVO', true);
 define('MERCADOPAGO_ACCESS_TOKEN', 'APP_USR-teste-falso');
 define('MERCADOPAGO_WEBHOOK_SECRET', 'segredo-do-webhook-de-teste');
 define('MERCADOPAGO_API_BASE', 'http://127.0.0.1:${PORTA_MP}');
@@ -65,7 +67,9 @@ define('POLARIS_USERS', [
 ]);
 PHPC
 rm -f "$FIX/pac/polaris-secrets/drop-cj-token.json"
-echo '{"seq":7000}' > "$FIX/mp/estado.json"
+# numeração de pagamento única por rodada: o ledger do Bank não credita duas vezes o mesmo id, e o banco de teste guarda
+# as rodadas anteriores (mesma solução do tests/saque_pix_mp_test.sh)
+echo "{\"seq\":$(( ($(date +%s) % 1000000) * 1000 ))}" > "$FIX/mp/estado.json"
 MP_FALSO_DIR="$FIX/mp" php -S "127.0.0.1:${PORTA_MP}" "$RAIZ/tests/mp_falso_bank.php" > "$FIX/mp.log" 2>&1 &
 PID_MP=$!
 CJ_FALSA_DIR="$FIX/cj" php -S "127.0.0.1:${PORTA_CJ}" "$RAIZ/tests/cj_falsa.php" > "$FIX/cj.log" 2>&1 &
@@ -77,7 +81,12 @@ for _ in $(seq 1 40); do curl -s -o /dev/null --max-time 1 "http://127.0.0.1:${P
 export GROWTH_API="http://127.0.0.1:${PORTA}/api/polaris.php" GROWTH_SEC="$FIX/pac/polaris-secrets" CJ_FALSA_DIR="$FIX/cj"
 export MP_FALSO_DIR="$FIX/mp" GROWTH_BASE="http://127.0.0.1:${PORTA}" CONCILIAR="$FIX/pac/pacote/api/ferramentas/conciliar-mercadopago.php"
 export DROP_CRON="$FIX/pac/pacote/ferramentas/sincronizar-dropshipping.php" DROP_PHP_UNIT="$RAIZ/tests/drop_funcoes_puras.php" DROP_RAIZ="$RAIZ"
-if python3 "$RAIZ/tests/growth/teste_dropshipping.py" && python3 "$RAIZ/tests/growth/teste_pedido_pix.py"; then
+# A tela do Bank no navegador (Depositar com Pix) só roda onde o Playwright existe (bancada); o CI fica com o resto.
+tela_bank() {
+  if ! node -e "require('playwright')" 2>/dev/null; then echo "  (tela do Bank no navegador: Playwright ausente, pulada)"; return 0; fi
+  BANK_BASE="http://127.0.0.1:${PORTA}" node "$RAIZ/tests/bank_deposito_ui.js"
+}
+if python3 "$RAIZ/tests/growth/teste_dropshipping.py" && python3 "$RAIZ/tests/growth/teste_pedido_pix.py" && tela_bank; then
   echo "PASS - Dropshipping e Pix do pedido (hub só Brasil, importação, margem, endereço, fila, rastreio, reembolso, Pix em reais)"
 else
   echo "--- servidor (fim) ---"; tail -20 "$FIX/servidor.log"; grep -h "dropshipping\|community-growth" "$FIX/servidor.log" | tail -10

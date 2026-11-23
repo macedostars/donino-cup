@@ -233,3 +233,9 @@
   .pt-btn,.pt-voltar,.pt-app-btn,.pt-bloco,.pt-hero::after,.pt-bloco::after{transition:none}
   .pt-hero:hover::after,.pt-bloco:hover::after{opacity:0}
 }
+
+/* Depósito com Pix no Bank (23/11/2026) */
+.pt-pix{display:flex;flex-direction:column;gap:10px;align-items:flex-start;margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08)}
+.pt-pix-valor{margin:0;font-size:1.4rem;font-weight:800}
+.pt-pix-qr{background:#fff;border-radius:12px;padding:8px;width:200px;height:200px}
+.pt-pix-codigo{width:100%;font-family:ui-monospace,monospace;font-size:.75rem}
