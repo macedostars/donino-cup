@@ -18034,9 +18034,12 @@ function PolarisBankWalletView({ T, token, souAdmin, abaInicial = "saldo" }) {
 
   // Depósito / QR Code PIX
   const [copiadoPix, setCopiadoPix] = useState(false);
-  const CHAVE_PIX_OFICIAL = "00020101021126580014BR.GOV.BCB.PIX0136d9e97e47-e17d-4f16-";
-  const QR_CODE_IMG_PATH = "assets/img/pix-qrcode.jpg";
-  const DEPOSITO_PIX_ATIVO = false; // QR/código estático pausado por segurança até liberação do PSP dinâmico
+  // Depósito por cobrança Pix do Mercado Pago (acao pix_deposito, 19/11/2026): cada depósito tem o dono na referência
+  // e o saldo só sobe quando o Mercado Pago confirma. O QR estático antigo (chave fixa, sem saber quem pagou) saiu.
+  const [depValor, setDepValor] = useState("");
+  const [depGerando, setDepGerando] = useState(false);
+  const [depPix, setDepPix] = useState(null); // { copia, qr, valor, saldoAntes, inicio, recebido }
+  const [depCopiado, setDepCopiado] = useState(false);
 
   // Saque / Transferência PIX
   const [saqueValor, setSaqueValor] = useState("");
@@ -18196,6 +18199,48 @@ function PolarisBankWalletView({ T, token, souAdmin, abaInicial = "saldo" }) {
       setTimeout(() => setMsgSucesso(""), 12000);
     }
   };
+
+  const gerarDeposito = async () => {
+    const v = parseFloat((depValor || "").replace(/\./g, "").replace(",", "."));
+    if (isNaN(v) || v < 1) { setErro("Informe um valor a partir de R$ 1,00 para depositar."); return; }
+    setDepGerando(true);
+    setErro("");
+    try {
+      const resp = await polarisFetchComTimeout(POLARIS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Polaris-Token": token },
+        body: JSON.stringify({ acao: "pix_deposito", valor: v.toFixed(2) })
+      }, 20000);
+      const res = await polarisJson(resp);
+      if (res && res.ok && res.pix_copia_cola) {
+        setDepPix({ copia: res.pix_copia_cola, qr: res.qr_code_base64 || null, valor: Number(res.valor) || v,
+          saldoAntes: carteira?.balance_brl ?? 0, inicio: Date.now(), recebido: false });
+      } else {
+        setErro(res?.error || res?.erro || "Não consegui gerar o Pix agora. Tente de novo em instantes.");
+      }
+    } catch (e) {
+      setErro(e.message || "Falha de comunicação ao gerar o Pix.");
+    } finally {
+      setDepGerando(false);
+    }
+  };
+
+  // Enquanto o Pix gerado espera pagamento, a tela confere a carteira a cada 5 s (por até 15 min).
+  useEffect(() => {
+    if (!depPix || depPix.recebido) return undefined;
+    const t = setInterval(() => {
+      if (Date.now() - depPix.inicio > 15 * 60 * 1000) { clearInterval(t); return; }
+      carregarCarteira(true);
+    }, 5000);
+    return () => clearInterval(t);
+  }, [depPix, carregarCarteira]);
+  useEffect(() => {
+    if (depPix && !depPix.recebido && (carteira?.balance_brl ?? 0) > depPix.saldoAntes + 0.004) {
+      setDepPix(p => p ? { ...p, recebido: true } : p);
+      setMsgSucesso("✅ Depósito recebido! O saldo já está na sua carteira.");
+      setTimeout(() => setMsgSucesso(""), 12000);
+    }
+  }, [carteira, depPix]);
 
   // Funções Auxiliares de Formatação
   const formatoBrl = v => {
@@ -18803,87 +18848,81 @@ function PolarisBankWalletView({ T, token, souAdmin, abaInicial = "saldo" }) {
     abaAtiva === "deposito" && /*#__PURE__*/React.createElement("div", {
       style: { animation: "pbTabSlide 0.3s ease both" }
     },
-      !DEPOSITO_PIX_ATIVO ? (
-        /*#__PURE__*/React.createElement("div", {
-          className: "pb-glass-card",
-          style: {
-            padding: "28px",
-            border: "1px solid rgba(251, 191, 36, 0.45)",
-            background: "rgba(251, 191, 36, 0.05)"
-          }
-        },
-          /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 12, marginBottom: 12 } },
-            /*#__PURE__*/React.createElement("span", { style: { fontSize: "1.8rem" } }, "🛡️"),
-            /*#__PURE__*/React.createElement("div", null,
-              /*#__PURE__*/React.createElement("div", { style: { fontSize: "1.1rem", fontWeight: 800, color: "#fbbf24" } }, "Aviso de Segurança Bancária"),
-              /*#__PURE__*/React.createElement("div", { style: { fontSize: "0.82rem", color: "#94a3b8" } }, "Proteção do Ledger Imutável Stars Polaris")
-            )
-          ),
-          /*#__PURE__*/React.createElement("p", {
-            style: { color: "#fde68a", fontSize: "0.88rem", lineHeight: 1.6, margin: "0 0 16px" }
-          }, "A recarga via chave PIX estática permanece desativada para segurança da conciliação automática. Para adquirir planos ou créditos via Mercado Pago (Pix / Cartão), utilize o checkout oficial:"),
-          /*#__PURE__*/React.createElement("a", {
-            href: "planos.html",
+      /*#__PURE__*/React.createElement("div", {
+        className: "pb-glass-card",
+        style: { padding: "28px", maxWidth: 620, margin: "0 auto" }
+      },
+        /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 12, marginBottom: 16 } },
+          /*#__PURE__*/React.createElement("span", { style: { fontSize: "1.6rem" } }, "📥"),
+          /*#__PURE__*/React.createElement("div", null,
+            /*#__PURE__*/React.createElement("h4", { style: { fontSize: "1.15rem", color: "#fff", margin: 0 } }, "Depositar com Pix"),
+            /*#__PURE__*/React.createElement("p", { style: { fontSize: "0.78rem", color: "#94a3b8", margin: "4px 0 0" } },
+              "Cobrança do Mercado Pago no seu nome. O saldo sobe quando o pagamento for confirmado.")
+          )
+        ),
+        !depPix ? /*#__PURE__*/React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 14 } },
+          /*#__PURE__*/React.createElement("label", {
+            htmlFor: "pb-dep-valor",
+            className: "polaris-mono",
+            style: { fontSize: "0.72rem", color: "#38bdf8", fontWeight: 700, textTransform: "uppercase" }
+          }, "Valor do depósito (R$):"),
+          /*#__PURE__*/React.createElement("input", {
+            id: "pb-dep-valor",
+            type: "text",
+            inputMode: "decimal",
+            placeholder: "Ex.: 50,00",
+            value: depValor,
+            onChange: e => setDepValor(e.target.value),
+            className: "pb-input"
+          }),
+          /*#__PURE__*/React.createElement("button", {
+            onClick: gerarDeposito,
+            disabled: depGerando,
             className: "pb-btn-primary",
-            style: { display: "inline-flex", alignItems: "center", gap: 8, textDecoration: "none" }
-          }, "💳 Abrir Planos & Checkout Mercado Pago →")
-        )
-      ) : (
-        /*#__PURE__*/React.createElement("div", {
-          className: "pb-glass-card",
-          style: { padding: "28px" }
+            style: { justifyContent: "center" }
+          }, depGerando ? "Gerando o Pix…" : "Gerar Pix para depositar")
+        ) : /*#__PURE__*/React.createElement("div", {
+          style: { display: "flex", gap: 24, flexWrap: "wrap", alignItems: "center" }
         },
-          /*#__PURE__*/React.createElement("div", {
-            style: { display: "flex", gap: 28, flexWrap: "wrap", alignItems: "center" }
+          depPix.qr && !depPix.recebido ? /*#__PURE__*/React.createElement("div", {
+            style: { background: "#fff", padding: "14px", borderRadius: 16, boxShadow: "0 0 30px rgba(0, 242, 254, 0.25)", display: "inline-block" }
           },
-            // QR Code Container
-            /*#__PURE__*/React.createElement("div", {
-              style: {
-                background: "#fff",
-                padding: "16px",
-                borderRadius: 16,
-                boxShadow: "0 0 30px rgba(0, 242, 254, 0.25)",
-                display: "inline-block"
-              }
-            },
-              /*#__PURE__*/React.createElement("img", {
-                src: QR_CODE_IMG_PATH,
-                alt: "QR Code PIX",
-                style: { width: 180, height: 180, display: "block" }
-              })
-            ),
-            /*#__PURE__*/React.createElement("div", { style: { flex: 1, minWidth: 260 } },
-              /*#__PURE__*/React.createElement("h4", { style: { fontSize: "1.1rem", color: "#fff", margin: "0 0 8px" } }, "Recarga Instantânea via PIX"),
-              /*#__PURE__*/React.createElement("p", { style: { fontSize: "0.82rem", color: "#94a3b8", lineHeight: 1.5, marginBottom: 16 } },
-                "Escaneie o QR Code no seu aplicativo bancário ou utilize a chave PIX copia e cola. A liquidação é creditada em até 5 segundos."
-              ),
-              /*#__PURE__*/React.createElement("div", {
-                style: {
-                  background: "rgba(0,0,0,0.5)",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  borderRadius: 12,
-                  padding: "12px 14px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 10
-                }
-              },
-                /*#__PURE__*/React.createElement("span", {
-                  className: "polaris-mono",
-                  style: { fontSize: "0.78rem", color: "#e2e8f0", wordBreak: "break-all" }
-                }, CHAVE_PIX_OFICIAL),
-                /*#__PURE__*/React.createElement("button", {
-                  onClick: () => {
-                    navigator.clipboard.writeText(CHAVE_PIX_OFICIAL);
-                    setCopiadoPix(true);
-                    setTimeout(() => setCopiadoPix(false), 2500);
+            /*#__PURE__*/React.createElement("img", {
+              src: "data:image/png;base64," + depPix.qr,
+              alt: "QR code do Pix de " + formatoBrl(depPix.valor),
+              style: { width: 190, height: 190, display: "block" }
+            })
+          ) : null,
+          /*#__PURE__*/React.createElement("div", { style: { flex: 1, minWidth: 240, display: "flex", flexDirection: "column", gap: 12 } },
+            /*#__PURE__*/React.createElement("div", { style: { fontSize: "1.5rem", fontWeight: 800, color: "#fff" } }, formatoBrl(depPix.valor)),
+            depPix.recebido
+              ? /*#__PURE__*/React.createElement("div", { role: "status", style: { color: "#10b981", fontWeight: 700 } }, "✅ Pagamento recebido. O saldo já está na carteira.")
+              : /*#__PURE__*/React.createElement(React.Fragment, null,
+                  /*#__PURE__*/React.createElement("div", {
+                    style: { background: "rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, padding: "10px 12px" }
                   },
-                  className: "pb-btn-primary",
-                  style: { padding: "8px 16px", fontSize: "0.78rem", flexShrink: 0 }
-                }, copiadoPix ? "Copiado!" : "Copiar")
-              )
-            )
+                    /*#__PURE__*/React.createElement("span", {
+                      className: "polaris-mono",
+                      style: { fontSize: "0.72rem", color: "#e2e8f0", wordBreak: "break-all" }
+                    }, depPix.copia)
+                  ),
+                  /*#__PURE__*/React.createElement("button", {
+                    onClick: () => {
+                      try { navigator.clipboard.writeText(depPix.copia); } catch (e) {}
+                      setDepCopiado(true);
+                      setTimeout(() => setDepCopiado(false), 2500);
+                    },
+                    className: "pb-btn-primary",
+                    style: { justifyContent: "center" }
+                  }, depCopiado ? "Copiado!" : "Copiar código Pix"),
+                  /*#__PURE__*/React.createElement("p", { role: "status", style: { fontSize: "0.8rem", color: "#94a3b8", margin: 0 } },
+                    "Pague no app do seu banco e fique nesta tela: o saldo aparece sozinho quando o Mercado Pago confirmar.")
+                ),
+            /*#__PURE__*/React.createElement("button", {
+              onClick: () => { setDepPix(null); setDepValor(""); },
+              className: "pb-quick-action",
+              style: { justifyContent: "center" }
+            }, depPix.recebido ? "Fazer outro depósito" : "Gerar outro valor")
           )
         )
       )

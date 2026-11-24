@@ -39,6 +39,15 @@
         { k: 'memo', lbl: 'Descrição (opcional)', ph: 'Pagamento, presente...' }
       ]
     },
+    // Depósito no Polaris Bank (acao pix_deposito): cobrança Pix do Mercado Pago com o dono na referência; o saldo só
+    // sobe quando o Mercado Pago confirma (webhook ou conciliação). Serve qualquer cliente, não só o admin.
+    pix_deposito: {
+      titulo: 'Depositar com Pix',
+      btn: 'Gerar Pix para depositar',
+      campos: [
+        { k: 'valor', lbl: 'Valor do depósito (R$)', tipo: 'number', step: '0.01', req: true, ph: '50.00' }
+      ]
+    },
     mp_criar_pagamento_pix: {
       titulo: 'Gerar Pix (Mercado Pago)',
       btn: 'Gerar código Pix',
@@ -254,7 +263,8 @@
       blocos: [
         { id: 'Polaris Bank — Carteira', titulo: 'Carteira & Saldo Extra', detalhe: 'Saldo extra em dólares/reais e recarga rápida.', acoes: ['meu_saldo_extra', 'meu_plano'], form: 'comprar_saldo_extra', abrirApp: true, item: 'Polaris Bank — Carteira' },
         { id: 'Transferir / Sacar', titulo: 'Transferir PLC', detalhe: 'Envie Polaris Coin para outro usuário com revisão.', form: 'transferir', item: 'Transferir / Sacar' },
-        { id: 'Depositar via Pix', titulo: 'Depositar & Pagamentos (Mercado Pago)', detalhe: 'Gere Pix na hora, checkout único, cartão ou link de pagamento.', acoes: ['mp_chave_publica', 'mp_criar_checkout_unico', 'mp_criar_pagamento_cartao', 'mp_diagnosticar_link', 'checkout_self_service'], form: 'mp_criar_pagamento_pix', extraForms: ['mp_criar_link_pagamento'] },
+        { id: 'Depositar via Pix', titulo: 'Depositar com Pix (Mercado Pago)', detalhe: 'Cobrança Pix no seu nome. O saldo sobe quando o Mercado Pago confirmar o pagamento.', form: 'pix_deposito' },
+        { id: 'Cobranças Mercado Pago', titulo: 'Cobranças & Links (Mercado Pago)', detalhe: 'Checkout único, cartão, link de pagamento e Pix avulso.', acoes: ['mp_chave_publica', 'mp_criar_checkout_unico', 'mp_criar_pagamento_cartao', 'mp_diagnosticar_link', 'checkout_self_service'], form: 'mp_criar_pagamento_pix', extraForms: ['mp_criar_link_pagamento'], admin: true },
         { id: 'Extrato Bancário', titulo: 'Extrato Bancário', detalhe: 'Entradas, saídas e saldo após cada lançamento.', acoes: ['meu_extrato'], abrirApp: true, item: 'Extrato Bancário' }
       ]
     },
@@ -598,12 +608,17 @@
         payload.idempotency_key = 'mart-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
       }
       btn.disabled = true; btn.textContent = 'Enviando…'; msg.textContent = ''; msg.className = 'pt-msg';
-      chamar(formKey, payload).then(function (j) {
+      // depósito: o saldo de antes é lido ANTES de gerar o Pix (um pagamento rápido não pode entrar na leitura de "antes")
+      var antesDeposito = formKey === 'pix_deposito'
+        ? chamar('carteira').then(function (c) { return c && c.ok !== false ? Number(c.balance_brl) : NaN; })
+        : Promise.resolve(NaN);
+      antesDeposito.then(function (saldoAntes) { return chamar(formKey, payload).then(function (j) { j.__saldoAntes = saldoAntes; return j; }); }).then(function (j) {
         btn.disabled = false; btn.textContent = spec.btn || 'Enviar';
         if (j && j.ok !== false) {
           msg.className = 'pt-msg pt-msg-ok';
           msg.textContent = j.mensagem || 'Concluído com sucesso!';
           toast(spec.titulo + ' concluído');
+          if (formKey === 'pix_deposito' && j.pix_copia_cola) { msg.textContent = ''; mostrarPixDeposito(f, j, j.__saldoAntes); }
           if (onDone) onDone(formKey, j);
         } else {
           msg.className = 'pt-msg pt-msg-erro';
@@ -612,6 +627,54 @@
       });
     });
     return f;
+  }
+
+  // Mostra o Pix gerado (QR e copia e cola) e confere a carteira a cada 5 s, por até 15 min, até o saldo subir.
+  function mostrarPixDeposito(form, j, saldoAntes) {
+    var velho = form.parentNode && form.parentNode.querySelector('.pt-pix'); if (velho) velho.remove();
+    var box = el('div', 'pt-pix');
+    var valor = Number(j.valor) || 0;
+    box.appendChild(el('p', 'pt-pix-valor', 'R$ ' + valor.toFixed(2).replace('.', ',')));
+    if (j.qr_code_base64) {
+      var img = document.createElement('img');
+      img.className = 'pt-pix-qr'; img.alt = 'QR code do Pix de R$ ' + valor.toFixed(2).replace('.', ',');
+      img.src = 'data:image/png;base64,' + j.qr_code_base64; img.width = 200; img.height = 200;
+      box.appendChild(img);
+    }
+    var codigo = document.createElement('input');
+    codigo.readOnly = true; codigo.className = 'pt-pix-codigo'; codigo.value = j.pix_copia_cola; codigo.setAttribute('aria-label', 'Pix copia e cola');
+    box.appendChild(codigo);
+    var copiar = el('button', 'pt-btn', 'Copiar código Pix'); copiar.type = 'button';
+    copiar.addEventListener('click', function () {
+      codigo.select();
+      var ok = function () { copiar.textContent = 'Copiado!'; setTimeout(function () { copiar.textContent = 'Copiar código Pix'; }, 2500); };
+      if (navigator.clipboard) navigator.clipboard.writeText(codigo.value).then(ok, function () { try { document.execCommand('copy'); } catch (e) {} ok(); });
+      else { try { document.execCommand('copy'); } catch (e) {} ok(); }
+    });
+    box.appendChild(copiar);
+    var st = el('p', 'pt-msg', 'Pague no app do seu banco e fique nesta tela: o saldo aparece sozinho quando o Mercado Pago confirmar.');
+    st.setAttribute('role', 'status');
+    box.appendChild(st);
+    form.parentNode.insertBefore(box, form.nextSibling);
+    var antes = isNaN(saldoAntes) ? null : saldoAntes, inicio = Date.now();
+    var saldo = function (c) { return c && c.ok !== false ? Number(c.balance_brl) : NaN; };
+    (function conferir() {
+      if (!document.body.contains(box)) return;
+      if (Date.now() - inicio > 15 * 60 * 1000) { st.textContent = 'Ainda não chegou. Se você já pagou, o saldo aparece em alguns minutos no extrato.'; return; }
+      setTimeout(function () {
+        chamar('carteira').then(function (c) {
+          var agora = saldo(c);
+          if (antes !== null && !isNaN(agora) && !isNaN(antes) && agora > antes + 0.004) {
+            st.className = 'pt-msg pt-msg-ok'; st.textContent = '✅ Pagamento recebido. O saldo já está na carteira.';
+            codigo.remove(); copiar.remove(); var q = box.querySelector('.pt-pix-qr'); if (q) q.remove();
+            toast('Depósito recebido');
+            return;
+          }
+          if (antes === null && !isNaN(agora)) antes = agora;
+          conferir();
+        });
+      }, 5000);
+    })();
   }
 
   function urlAbrir(modelo) {

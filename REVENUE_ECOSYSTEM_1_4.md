@@ -12,12 +12,12 @@ mesma regra da 1.3: **sobe de letra só com evidência de código e teste**, e A
   - depósito e saque Pix do Bank;
   - Pix do pedido do Mart;
   - dropshipping com fornecedor brasileiro.
-- **Classificação 1.4:** A 0 · B 14 · C 16 · D 1 · E 2 (33 itens; a 1.3 tinha 32). Quatro mudanças:
+- **Classificação 1.4:** A 0 · B 15 · C 15 · D 1 · E 2 (33 itens; a 1.3 tinha 32). Quatro mudanças:
 
 | Produto | 1.3 | 1.4 | Motivo |
 |---|---|---|---|
 | **Autonomous Commerce** | C | **B** | A etapa manual que o deixava em C acabou: o pedido é pago por Pix e confirmado sozinho, consultando o Mercado Pago (webhook, tela e conciliação). Falta só ligar `POLARIS_MART_PIX_ATIVO` e aplicar a migração 009 |
-| **Polaris Bank** | D | **C** | Ganhou provedor de pagamento: depósito e saque Pix pelo Mercado Pago, saque assinado e conciliação. Fica em C porque o botão "Depositar" da tela ainda leva ao checkout de Planos (o depósito real hoje é por comando) e a tela ainda promete cartão VISA e "patrimônio auditado" |
+| **Polaris Bank** | D | **B** | Ganhou provedor de pagamento: depósito e saque Pix pelo Mercado Pago, saque assinado e conciliação. Desde 23/11 o "Depositar" das duas telas do Bank gera a cobrança Pix e avisa quando o saldo sobe (provado no navegador). Falta só ligar as travas. A tela ainda promete cartão VISA e "patrimônio auditado" (risco, seção 3) |
 | **Governed Executor** | C | **B** | A 1.3 dizia "volta a B quando a branch entrar no `main`". Entrou: kernel fora do pacote do site |
 | **Dropshipping (novo item)** | — | **B** | Hub da CJ só com estoque no Brasil, importação em 1 clique, margem mínima 2,2×, endereço com LGPD, fila de envio e rastreio. Falta a chave da CJ e o primeiro pedido no sandbox: **a integração real com a CJ ainda não foi provada** |
 
@@ -85,7 +85,7 @@ mesma regra da 1.3: **sobe de letra só com evidência de código e teste**, e A
    comprovada e para o primeiro A.
 2. Pedido de teste no sandbox da CJ, depois em produção.
 3. Confirmar no painel do Mercado Pago os pagamentos de planos já aprovados (pendência desde a 1.0).
-4. Ligar o botão "Depositar" da tela do Bank à cobrança Pix (hoje só por comando). Com isso, o Bank sobe para B.
+4. ~~Ligar o botão "Depositar" da tela do Bank à cobrança Pix~~ — feito em 23/11 (o Bank subiu para B).
 
 ## 5. O que não foi verificado
 

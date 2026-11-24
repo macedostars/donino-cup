@@ -46,8 +46,10 @@ Opcional: teste antes no ambiente de teste do Mercado Pago. Use `define('MERCADO
 
 ## Roteiro do teste real (valores mínimos)
 
-O botão "Depositar" da tela do Bank ainda está desligado na própria tela e manda para o checkout de Planos, que credita o
-saldo do app e não o Bank. Para o primeiro teste, o depósito é feito por comando. Troque `SEU_TOKEN` pelo seu token de acesso.
+**Pela tela (desde 23/11/2026):** Bank → "Depositar com Pix" (telas do portal) ou "📥 Depositar" (tela do app). Digite o
+valor, gere o Pix, pague no seu banco e fique na tela: ela avisa sozinha quando o saldo sobe. O QR estático antigo saiu.
+
+**Por comando** (se preferir conferir a resposta crua). Troque `SEU_TOKEN` pelo seu token de acesso.
 
 ```sh
 # 1) Depósito de R$ 5,00: gera o Pix copia e cola
