@@ -138,9 +138,10 @@
     if (!m) return;
     if (m.travado) { aviso('Este módulo não está disponível para contas de criança.'); return; }
     if (m.tipo === 'url') { location.href = m.url; return; }
-    var grupo = m.tipo === 'item' ? m.grupo : m.nome;
+    var telaAlvo = (m.tipo === 'item' && window.PolarisTelas && window.PolarisTelas.tem(m.nome)) ? m.nome : (m.tipo === 'item' ? m.grupo : m.nome);
     // Telas novas do portal: se o cartão já tem a sua tela, abre a tela nova (polaris-telas.js).
-    if (window.PolarisTelas && window.PolarisTelas.tem(grupo)) { window.PolarisTelas.abrir(grupo, m.tipo === 'item' ? m.item : null); return; }
+    if (window.PolarisTelas && window.PolarisTelas.tem(telaAlvo)) { window.PolarisTelas.abrir(telaAlvo, m.tipo === 'item' ? m.item : null); return; }
+    var grupo = m.tipo === 'item' ? m.grupo : m.nome;
     var b = null; botoesGrupo().some(function (x) { if (x.nome === grupo) { b = x.botao; return true; } return false; });
     if (!b) { aviso('Este módulo não está disponível agora.'); return; }
     fechar(true);
@@ -621,6 +622,6 @@
     doc.addEventListener('click', function (e) { var o = e.target && e.target.closest && e.target.closest('.pp-cartao.pp-frente .pp-c-ind'); if (o && /Saldo/.test(o.textContent)) { e.stopPropagation(); e.preventDefault(); saldoVisivel = !saldoVisivel; atualizarIndicadoresCartoes(); } }, true);
   }
 
-  window.PolarisPortal = { abrir: abrir, fechar: function () { fechar(); }, modulos: function () { return modulos().map(function (m) { return { nome: m.nome, travado: !!m.travado, tipo: m.tipo }; }); }, estado: function () { return { aberto: aberto, modo: modo, crianca: souCrianca(), pi: pi() }; }, versao: '1.0' };
+  window.PolarisPortal = { abrir: abrir, fechar: function (semFoco) { fechar(semFoco); }, modulos: function () { return modulos().map(function (m) { return { nome: m.nome, travado: !!m.travado, tipo: m.tipo }; }); }, estado: function () { return { aberto: aberto, modo: modo, crianca: souCrianca(), pi: pi() }; }, versao: '1.0' };
   if (doc.body) iniciar(); else doc.addEventListener('DOMContentLoaded', iniciar);
 })();

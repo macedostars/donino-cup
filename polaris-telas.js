@@ -383,6 +383,7 @@
         { id: 'Dashboard Executivo', titulo: 'Dashboard Executivo & Financeiro', detalhe: 'KPIs, roadmap, leads e vendas por plataforma.', acoes: ['dashboard_executivo', 'ver_dashboard_dados', 'salvar_dashboard_dados', 'ver_vendas_plataforma', 'ver_leads'], admin: true, item: 'Dashboard Executivo' },
         { id: 'Cobranças (Mercado Pago)', titulo: 'Cobranças (Mercado Pago)', detalhe: 'Links gerados, status de uso e criação de novas cobranças.', acoes: ['ver_status_uso', 'mp_listar_links_pagamento', 'mp_diagnosticar_link'], form: 'mp_criar_link_pagamento', admin: true, item: 'Cobranças (Mercado Pago)' },
         { id: 'Publicar nas redes sociais', titulo: 'Redes Sociais & Blog', detalhe: 'Publique nas redes sociais e gerencie posts do blog oficial.', acoes: ['listar_posts_blog_admin', 'editar_post_blog', 'excluir_post_blog'], form: 'postar_rede_social', extraForms: ['publicar_post_blog'], admin: true, item: 'Publicar nas redes sociais' },
+        { id: 'Central de Monitoramento', titulo: 'Central de Monitoramento (Security)', detalhe: 'Checklist CFTV, câmeras, NVR, rede, vistoria e aceite.', acoes: ['monitoramento_status'], admin: true, abrirApp: true, item: 'Central de Monitoramento' },
         { id: 'Conectores de risco (Governed Executor)', titulo: 'Governed Executor & Monitoramento', detalhe: 'Kill Switch de governança, fila de aprovações, conectores de risco e monitoramento.', acoes: ['ge_kill_switch_status', 'ge_kill_switch_alterar', 'ge_aprovacoes_listar', 'ge_aprovacao_decidir', 'executar_conector_risco', 'monitoramento_status'], admin: true, item: 'Conectores de risco (Governed Executor)' }
       ]
     },
@@ -688,11 +689,53 @@
       .replace('{api}', encodeURIComponent(api));
     return new URL(url, window.location.href).href;
   }
+  var DESTINOS_SEM_SUBITEM = {
+    'Painel': 1,
+    'Polaris Bank': 1,
+    'Polaris Mart': 1,
+    'Polaris Play': 1,
+    'Radar Stars Polaris': 1,
+    'Área de Jogos': 1,
+    'Live Location': 1,
+    'Chamadas': 1,
+    'Polaris Community': 1
+  };
+  var REMAP_DESTINOS = {
+    'Polaris Security|Alertas & Auditoria': { grupo: 'Sistema', item: 'Auditoria' },
+    'Polaris Security|*': { grupo: 'Negócio', item: 'Central de Monitoramento' },
+    'Polaris Play|Acervo & Biblioteca': { grupo: 'Guias', item: 'Acervo em domínio público' },
+    'Polaris Play|Acervo em domínio público': { grupo: 'Guias', item: 'Acervo em domínio público' },
+    'Polaris Play|Guias em vídeo': { grupo: 'Guias', item: 'Guias em vídeo' },
+    'Polaris Bank|Extrato Bancário': { grupo: 'Saldo', item: 'Extrato' },
+    'Ajuda|Suporte & Falar com o Admin': { grupo: 'Ajuda', item: 'Suporte' },
+    'Ajustes|Aparência & Temas': { grupo: 'Ajustes', item: 'Aparência' },
+    'Ajustes|Biometria & Segurança': { grupo: 'Ajustes', item: 'Biometria' },
+    'Negócio|Central de Monitoramento (Security)': { grupo: 'Negócio', item: 'Central de Monitoramento' },
+    'Núcleo|Busca na web': { grupo: 'Núcleo', item: null },
+    'Núcleo|Busca na web & Visão': { grupo: 'Núcleo', item: null }
+  };
+  function gavetaMenu() {
+    return document.querySelector('[role="dialog"][aria-label="Menu"]') || document.querySelector('[aria-label="Menu"]');
+  }
+  function acharGrupoNaGaveta(grupo) {
+    var gav = gavetaMenu();
+    if (!gav) return null;
+    var botoes = Array.prototype.slice.call(gav.querySelectorAll('button'));
+    return botoes.filter(function (b) {
+      if (!b.querySelector('svg')) return false;
+      var caixa = Array.prototype.filter.call(b.children, function (c) { return c.tagName === 'DIV' && c.children.length >= 2; })[0];
+      var titulo = caixa && caixa.children[0] ? (caixa.children[0].textContent || '').trim() : '';
+      return titulo === grupo;
+    })[0] || botoes.filter(function (b) {
+      return (b.innerText || '').trim().indexOf(grupo) === 0;
+    })[0] || null;
+  }
   function clicarItemDoMenu(item) {
+    var escopo = document.querySelector('.polaris-folha') || document.getElementById('root') || document.body;
     var alvo = null;
-    [].some.call(document.querySelectorAll('body div'), function (d) {
+    [].some.call(escopo.querySelectorAll('div'), function (d) {
       if (d.children.length > 2 || !d.firstChild || d.firstChild.nodeType !== 3) return false;
-      if (d.closest && d.closest('.pt-tela')) return false;
+      if (d.closest && (d.closest('.pt-tela') || d.closest('.pp-raiz'))) return false;
       if ((d.firstChild.textContent || '').trim() !== item) return false;
       var pai = d.parentElement; var b = pai && pai.querySelector('button');
       if (b) { alvo = b; return true; }
@@ -701,19 +744,92 @@
     if (alvo) { alvo.click(); return true; }
     return false;
   }
+  function abrirConfigPessoalVoz() {
+    var eng = document.querySelector('[aria-label="Configurações pessoais"], [title="Configurações pessoais"]');
+    if (!eng) { toast('Configurações pessoais indisponíveis nesta tela.'); return; }
+    eng.click();
+    setTimeout(function () {
+      var btn = Array.prototype.slice.call(document.querySelectorAll('#root button')).filter(function (b) {
+        return (b.textContent || '').trim() === 'Voz';
+      })[0];
+      if (btn) btn.click();
+    }, 120);
+  }
+  function abrirViaPaleta(item) {
+    var fecharFolha = document.querySelector('.polaris-folha button[title="Fechar"], .polaris-folha button[aria-label="Fechar"]');
+    if (fecharFolha) fecharFolha.click();
+    setTimeout(function () {
+      try {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, bubbles: true, cancelable: true }));
+      } catch (e) {
+        toast('Abra a busca (Ctrl+K) para acessar ' + item + '.');
+        return;
+      }
+      setTimeout(function () {
+        var inp = document.querySelector('[data-testid="campo-paleta"]');
+        if (!inp) { toast('Item indisponível nesta conta: ' + item + '.'); return; }
+        var proto = window.HTMLInputElement && window.HTMLInputElement.prototype;
+        var desc = proto && Object.getOwnPropertyDescriptor(proto, 'value');
+        if (desc && desc.set) desc.set.call(inp, item); else inp.value = item;
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        setTimeout(function () {
+          var dlg = document.querySelector('[role="dialog"][aria-label="Buscar no Polaris"]');
+          var rows = dlg ? dlg.querySelectorAll('[data-cursor]') : [];
+          var row = Array.prototype.filter.call(rows, function (r) {
+            var tit = r.querySelector('div > div');
+            return tit && (tit.textContent || '').trim() === item;
+          })[0] || rows[0];
+          if (row) row.click();
+          else toast('Recurso indisponível para a sua conta: ' + item + '.');
+        }, 80);
+      }, 120);
+    }, fecharFolha ? 100 : 20);
+  }
   function abrirTelaAtual(grupo, item) {
     fechar();
-    var menu = document.querySelector('[aria-label="Abrir menu"]');
-    if (menu) menu.click();
+    if (window.PolarisPortal && window.PolarisPortal.fechar) window.PolarisPortal.fechar(true);
+    if (window.PolarisCarrossel && window.PolarisCarrossel.fechar) window.PolarisCarrossel.fechar(true);
+    var rootEl = document.getElementById('root');
+    if (rootEl) rootEl.removeAttribute('inert');
+
+    if (grupo === 'Central Master') {
+      window.location.href = (window.location.pathname || 'index.html') + '?master=1';
+      return;
+    }
+    if (grupo === 'Núcleo' && (item === 'Voz' || item === 'Voz & Síntese')) {
+      setTimeout(abrirConfigPessoalVoz, 80);
+      return;
+    }
+    if (grupo === 'Núcleo' && (item === 'Memória' || item === 'Conversas' || item === 'Sobre mim' || item === 'Versículo do dia')) {
+      setTimeout(function () { abrirViaPaleta(item); }, 80);
+      return;
+    }
+
+    var remap = (item && REMAP_DESTINOS[grupo + '|' + item]) || REMAP_DESTINOS[grupo + '|*'];
+    var grupoAlvo = remap ? remap.grupo : grupo;
+    var itemAlvo = remap ? remap.item : (DESTINOS_SEM_SUBITEM[grupoAlvo] ? null : item);
+    if (grupoAlvo === 'Núcleo') itemAlvo = null;
+
     setTimeout(function () {
-      var cartao = Array.prototype.slice.call(document.querySelectorAll('button')).filter(function (x) {
-        return !(x.closest && x.closest('.pt-tela')) && (x.innerText || '').trim().indexOf(grupo) === 0;
-      })[0];
-      if (cartao) cartao.click();
-      if (!item) return;
-      var n = 0;
-      (function tenta() { if (clicarItemDoMenu(item)) return; if (++n < 12) setTimeout(tenta, 200); })();
-    }, 320);
+      var gav = gavetaMenu();
+      var aberta = gav && gav.getAttribute('aria-hidden') === 'false';
+      if (!aberta) {
+        var menu = document.querySelector('[aria-label="Abrir menu"]');
+        if (menu) menu.click();
+      }
+      setTimeout(function () {
+        var cartao = acharGrupoNaGaveta(grupoAlvo);
+        if (!cartao) { toast('Este módulo não está disponível no menu para a sua conta.'); return; }
+        cartao.click();
+        if (!itemAlvo) return;
+        var n = 0;
+        (function tenta() {
+          if (clicarItemDoMenu(itemAlvo)) return;
+          if (++n < 12) setTimeout(tenta, 180);
+          else toast('Recurso "' + itemAlvo + '" não disponível nesta conta.');
+        })();
+      }, aberta ? 40 : 280);
+    }, 70);
   }
 
   function montarBloco(mod, b) {

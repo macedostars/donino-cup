@@ -92,7 +92,7 @@ class IptvImporterService
                 CURLOPT_RESOLVE        => [$fixo],
                 CURLOPT_TIMEOUT        => 60,
                 CURLOPT_CONNECTTIMEOUT => 15,
-                CURLOPT_MAXFILESIZE    => 5 * 1024 * 1024,
+                CURLOPT_MAXFILESIZE    => 15 * 1024 * 1024,
                 CURLOPT_SSL_VERIFYPEER => true,
                 CURLOPT_SSL_VERIFYHOST => 2,
                 CURLOPT_ENCODING       => '', // Aceita gzip/deflate automaticamente
@@ -156,8 +156,8 @@ class IptvImporterService
      */
     public function importFromContent(string $m3uContent, ?string $affiliateLink = null): array
     {
-        if (strlen($m3uContent) > 5 * 1024 * 1024) {
-            return ['ok' => false, 'error' => 'Conteúdo da lista M3U excede o limite de 5 MB.'];
+        if (strlen($m3uContent) > 15 * 1024 * 1024) {
+            return ['ok' => false, 'error' => 'Conteúdo da lista M3U excede o limite de 15 MB.'];
         }
 
         $affLink = trim((string)($affiliateLink ?? ''));
@@ -235,8 +235,8 @@ class IptvImporterService
             }
         }
 
-        if (count($items) > 5000) {
-            $items = array_slice($items, 0, 5000);
+        if (count($items) > 15000) {
+            $items = array_slice($items, 0, 15000);
         }
 
         if (!$this->db) {
@@ -252,51 +252,91 @@ class IptvImporterService
             (new MovieSeederService($this->db))->ensureVideosTable($this->db);
         }
 
-        // 5. Salva os itens no MySQL na tabela canônica polaris_videos
+        // 5. Salva os itens no MySQL na tabela canônica polaris_videos (em lotes rápidos de 200 linhas)
         $savedCount = 0;
         $errorCount = 0;
         $lastError = null;
         $categoriesMap = [];
+        $affVal = $affLink !== '' ? $affLink : null;
+        $affTag = '⚡ Recomendação Master • STARS POLARIS 3.0';
+        $affTit = 'Acesso Exclusivo Polaris VIP • Cashback PLC';
+        $affCta = 'Garantir Acesso ↗';
 
-        $sql = "INSERT INTO polaris_videos (
-            slug, titulo, tipo, categoria, thumbnail, manifesto_url,
-            link_afiliado_contextual, afiliado_tag, afiliado_titulo, afiliado_cta, status, duracao_segundos
-        ) VALUES (
-            :slug, :titulo, :tipo, :categoria, :thumbnail, :manifesto_url,
-            :link_afiliado, :afiliado_tag, :afiliado_titulo, :afiliado_cta, 'ready', :duracao
-        ) ON DUPLICATE KEY UPDATE
+        $onDup = " ON DUPLICATE KEY UPDATE
             titulo                   = VALUES(titulo),
             tipo                     = VALUES(tipo),
             categoria                = VALUES(categoria),
+            pais                     = VALUES(pais),
             thumbnail                = VALUES(thumbnail),
             manifesto_url            = VALUES(manifesto_url),
             link_afiliado_contextual = VALUES(link_afiliado_contextual),
+            status                   = 'ready',
+            duracao_segundos         = VALUES(duracao_segundos),
             updated_at               = CURRENT_TIMESTAMP";
 
         try {
-            $stmt = $this->db->prepare($sql);
             $this->db->beginTransaction();
 
-            foreach ($items as $item) {
+            foreach (array_chunk($items, 200) as $chunk) {
+                $placeholders = [];
+                $bindValues = [];
+                foreach ($chunk as $item) {
+                    $placeholders[] = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?)";
+                    $bindValues[] = $item['slug'];
+                    $bindValues[] = $this->substrSafe((string)$item['titulo'], 0, 255);
+                    $bindValues[] = $item['is_live'] ? 'canal' : 'filme';
+                    $bindValues[] = $this->substrSafe((string)$item['categoria'], 0, 80);
+                    $bindValues[] = $this->substrSafe((string)($item['pais'] ?? 'Brasil'), 0, 60);
+                    $bindValues[] = $this->substrSafe((string)$item['logo'], 0, 255);
+                    $bindValues[] = $this->substrSafe((string)$item['stream_url'], 0, 500);
+                    $bindValues[] = $affVal;
+                    $bindValues[] = $affTag;
+                    $bindValues[] = $affTit;
+                    $bindValues[] = $affCta;
+                    $bindValues[] = $item['is_live'] ? 0 : 7200;
+                }
+                $batchSql = "INSERT INTO polaris_videos (
+                    slug, titulo, tipo, categoria, pais, thumbnail, manifesto_url,
+                    link_afiliado_contextual, afiliado_tag, afiliado_titulo, afiliado_cta, status, duracao_segundos
+                ) VALUES " . implode(', ', $placeholders) . $onDup;
+
                 try {
-                    $stmt->execute([
-                        ':slug'           => $item['slug'],
-                        ':titulo'         => $this->substrSafe((string)$item['titulo'], 0, 255),
-                        ':tipo'           => $item['is_live'] ? 'canal' : 'filme',
-                        ':categoria'      => $this->substrSafe((string)$item['categoria'], 0, 80),
-                        ':thumbnail'      => $this->substrSafe((string)$item['logo'], 0, 255),
-                        ':manifesto_url'  => $this->substrSafe((string)$item['stream_url'], 0, 500),
-                        ':link_afiliado'  => $affLink !== '' ? $affLink : null,
-                        ':afiliado_tag'   => '⚡ Recomendação Master • STARS POLARIS 3.0',
-                        ':afiliado_titulo'=> 'Acesso Exclusivo Polaris VIP • Cashback PLC',
-                        ':afiliado_cta'   => 'Garantir Acesso ↗',
-                        ':duracao'        => $item['is_live'] ? 0 : 7200,
-                    ]);
-                    $savedCount++;
-                    $categoriesMap[$item['categoria']] = ($categoriesMap[$item['categoria']] ?? 0) + 1;
-                } catch (Exception $e) {
-                    $errorCount++;
-                    $lastError = $e->getMessage();
+                    $stmtBatch = $this->db->prepare($batchSql);
+                    $stmtBatch->execute($bindValues);
+                    foreach ($chunk as $item) {
+                        $savedCount++;
+                        $categoriesMap[$item['categoria']] = ($categoriesMap[$item['categoria']] ?? 0) + 1;
+                    }
+                } catch (Exception $batchEx) {
+                    // Fallback linha a linha se algum item do lote falhar
+                    $singleSql = "INSERT INTO polaris_videos (
+                        slug, titulo, tipo, categoria, pais, thumbnail, manifesto_url,
+                        link_afiliado_contextual, afiliado_tag, afiliado_titulo, afiliado_cta, status, duracao_segundos
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?)" . $onDup;
+                    $stmtSingle = $this->db->prepare($singleSql);
+                    foreach ($chunk as $item) {
+                        try {
+                            $stmtSingle->execute([
+                                $item['slug'],
+                                $this->substrSafe((string)$item['titulo'], 0, 255),
+                                $item['is_live'] ? 'canal' : 'filme',
+                                $this->substrSafe((string)$item['categoria'], 0, 80),
+                                $this->substrSafe((string)($item['pais'] ?? 'Brasil'), 0, 60),
+                                $this->substrSafe((string)$item['logo'], 0, 255),
+                                $this->substrSafe((string)$item['stream_url'], 0, 500),
+                                $affVal,
+                                $affTag,
+                                $affTit,
+                                $affCta,
+                                $item['is_live'] ? 0 : 7200,
+                            ]);
+                            $savedCount++;
+                            $categoriesMap[$item['categoria']] = ($categoriesMap[$item['categoria']] ?? 0) + 1;
+                        } catch (Exception $e) {
+                            $errorCount++;
+                            $lastError = $e->getMessage();
+                        }
+                    }
                 }
             }
 
@@ -327,12 +367,13 @@ class IptvImporterService
         }
 
         return [
-            'ok'             => true,
-            'total_parsed'   => count($items),
-            'total_imported' => $savedCount,
-            'erros'          => $errorCount,
-            'categorias'     => $categoriesMap,
-            'amostra'        => array_slice($items, 0, 5),
+            'ok'              => true,
+            'total_parsed'    => count($items),
+            'total_imported'  => $savedCount,
+            'erros'           => $errorCount,
+            'categorias'      => $categoriesMap,
+            'slugs_importados'=> array_values(array_map(static fn(array $it): string => (string)$it['slug'], $items)),
+            'amostra'         => array_slice($items, 0, 5),
         ];
     }
 
@@ -374,22 +415,56 @@ class IptvImporterService
         $categoria = 'Canais Ao Vivo';
         $isLive    = true;
 
+        // Classifica canais IPTV por grupo editorial sem confundir sufixos 1080p/4K com filmes VOD.
         if (
+            str_contains($normGroup, 'anima') || str_contains($normGroup, 'anime') ||
+            str_contains($normTitle, 'anime')
+        ) {
+            $categoria = 'Animação';
+        } elseif (
             str_contains($normGroup, 'filme') || str_contains($normGroup, 'movie') ||
             str_contains($normGroup, 'vod') || str_contains($normGroup, 'cinema') ||
             str_contains($normGroup, 'lançamento') || str_contains($normGroup, 'lancamento') ||
-            str_contains($normTitle, 'filme') || str_contains($normTitle, '1080p') || str_contains($normTitle, '4k')
+            str_contains($normTitle, 'pluto tv cine') || str_contains($normTitle, 'cine terror') ||
+            str_contains($normTitle, 'filmes suspense') || str_contains($normTitle, 'adrenalina pura')
         ) {
-            $categoria = 'Filmes Lançamentos';
-            $isLive    = false;
+            $categoria = 'Filmes';
         } elseif (
             str_contains($normGroup, 'série') || str_contains($normGroup, 'serie') ||
             str_contains($normGroup, 'temporada') || str_contains($normGroup, 'season') ||
-            str_contains($normTitle, 's0') || str_contains($normTitle, 's1') || str_contains($normTitle, 'e0')
+            preg_match('/\bS\d{1,2}E\d{1,2}\b/i', $title)
         ) {
-            $categoria = 'Séries';
-            $isLive    = false;
-        } elseif ($group !== '') {
+            $categoria = 'Programas de TV';
+        } elseif (str_contains($normGroup, 'sport') || str_contains($normGroup, 'esport')) {
+            $categoria = 'Esportes';
+        } elseif (str_contains($normGroup, 'news') || str_contains($normGroup, 'notíc') || str_contains($normGroup, 'notic') || str_contains($normGroup, 'weather')) {
+            $categoria = 'Notícias';
+        } elseif (str_contains($normGroup, 'kids') || str_contains($normGroup, 'infantil')) {
+            $categoria = 'Infantil';
+        } elseif (str_contains($normGroup, 'music') || str_contains($normGroup, 'músic')) {
+            $categoria = 'Música';
+        } elseif (str_contains($normGroup, 'docum')) {
+            $categoria = 'Documentários';
+        } elseif (str_contains($normGroup, 'educa') || str_contains($normGroup, 'cultur') || str_contains($normGroup, 'scien')) {
+            $categoria = 'Educação & Cultura';
+        } elseif (str_contains($normGroup, 'comed') || str_contains($normGroup, 'humo')) {
+            $categoria = 'Comédia';
+        } elseif (str_contains($normGroup, 'entertain') || str_contains($normGroup, 'entreten') || str_contains($normGroup, 'relax')) {
+            $categoria = 'Entretenimento';
+        } elseif (str_contains($normGroup, 'relig')) {
+            $categoria = 'Religioso';
+        } elseif (str_contains($normGroup, 'legisl') || str_contains($normGroup, 'public')) {
+            $categoria = 'Público & Legislativo';
+        } elseif (
+            $group === '' || $normGroup === 'undefined' ||
+            str_contains($normGroup, 'general') || str_contains($normGroup, 'classic') ||
+            str_contains($normGroup, 'family') || str_contains($normGroup, 'lifestyle') ||
+            str_contains($normGroup, 'shop') || str_contains($normGroup, 'travel') ||
+            str_contains($normGroup, 'outdoor') || str_contains($normGroup, 'cooking') ||
+            str_contains($normGroup, 'business') || str_contains($normGroup, 'auto')
+        ) {
+            $categoria = 'Canais Ao Vivo';
+        } else {
             $categoria = $group;
         }
 
@@ -401,6 +476,39 @@ class IptvImporterService
             $logo = '/icone-512.png';
         }
 
+        // Detecta país pelo código ISO em tvg-id="Canal.XX@..."
+        $pais = 'Brasil';
+        if (preg_match('/tvg-id="([^"]*)"/i', $raw, $mId)) {
+            $tvgIdCore = explode('@', trim($mId[1]))[0];
+            if (preg_match('/\.([a-z]{2})$/i', $tvgIdCore, $mCc)) {
+                $cc = strtolower($mCc[1]);
+                $mapaPaises = [
+                    'br' => 'Brasil',
+                    'pt' => 'Portugal',
+                    'us' => 'EUA',
+                    'es' => 'Espanha',
+                    'uk' => 'Reino Unido',
+                    'gb' => 'Reino Unido',
+                    'ar' => 'Argentina',
+                    'mx' => 'México',
+                    'fr' => 'França',
+                    'it' => 'Itália',
+                    'de' => 'Alemanha',
+                    'ca' => 'Canadá',
+                    'cl' => 'Chile',
+                    'co' => 'Colômbia',
+                    'pe' => 'Peru',
+                    'uy' => 'Uruguai',
+                    'py' => 'Paraguai',
+                    'jp' => 'Japão',
+                    'kr' => 'Coreia do Sul',
+                    'au' => 'Austrália',
+                    'nl' => 'Holanda',
+                ];
+                $pais = $mapaPaises[$cc] ?? 'Internacional';
+            }
+        }
+
         // Gera slug único e sanitizado
         $cleanTitle = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $title) ?: $title;
         $slugBase   = preg_replace('/[^a-z0-9\-]+/i', '-', $this->lowerSafe((string)$cleanTitle));
@@ -410,9 +518,39 @@ class IptvImporterService
             'slug'      => $slug,
             'titulo'    => $title,
             'categoria' => $categoria,
+            'pais'      => $pais,
             'logo'      => $logo,
             'is_live'   => $isLive,
         ];
+    }
+
+    /**
+     * Marca como pendentes canais IPTV antigos que saíram da grade ao atualizar a lista oficial.
+     */
+    public function deactivateStaleIptv(array $activeSlugs): int
+    {
+        if (!$this->db || count($activeSlugs) < 20) {
+            return 0;
+        }
+
+        $cleanSlugs = array_values(array_unique(array_filter(array_map(
+            static fn($s): string => substr(trim((string)$s), 0, 120),
+            $activeSlugs
+        ), static fn(string $s): bool => $s !== '')));
+
+        if (count($cleanSlugs) < 20) {
+            return 0;
+        }
+
+        $placeholders = implode(', ', array_fill(0, count($cleanSlugs), '?'));
+        $sql = "UPDATE polaris_videos SET status = 'pending', updated_at = CURRENT_TIMESTAMP WHERE slug LIKE 'iptv-%' AND status = 'ready' AND slug NOT IN ({$placeholders})";
+        try {
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute($cleanSlugs);
+            return (int)$stmt->rowCount();
+        } catch (Exception $e) {
+            return 0;
+        }
     }
 
     private function lowerSafe(string $texto): string

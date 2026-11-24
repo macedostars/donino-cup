@@ -65,17 +65,40 @@ class PlayController
                 $busca = !empty($params['busca']) ? (string)$params['busca'] : null;
                 $catalogo = array_map(static function (array $item): array {
                     $espelhosPublicos = [];
+                    $temRelay = false;
                     if (!empty($item['espelhos']) && is_array($item['espelhos'])) {
                         foreach ($item['espelhos'] as $esp) {
                             if (is_array($esp) && !empty($esp['nome'])) {
-                                $espelhosPublicos[] = ['nome' => (string)$esp['nome']];
+                                $nomeEsp = (string)$esp['nome'];
+                                if (stripos($nomeEsp, 'relay') !== false) {
+                                    $temRelay = true;
+                                }
+                                $espelhosPublicos[] = ['nome' => $nomeEsp];
                             }
                         }
                     }
                     if ($espelhosPublicos === []) {
                         $espelhosPublicos[] = ['nome' => 'Stream Principal'];
                     }
-                    unset($item['manifesto_url'], $item['espelhos_json']);
+                    $manifestoRaw = trim((string)($item['manifesto_url'] ?? ''));
+                    $ehHlsExterno = str_starts_with($manifestoRaw, 'http') && !preg_match('/\.(mp4|webm|ogg)(?:\?|$)/i', $manifestoRaw);
+                    if ($ehHlsExterno && !$temRelay) {
+                        $espelhosPublicos[] = ['nome' => 'Relay Polaris (Anti-CORS)'];
+                    }
+                    unset(
+                        $item['manifesto_url'],
+                        $item['espelhos_json'],
+                        $item['id'],
+                        $item['status'],
+                        $item['created_at'],
+                        $item['updated_at']
+                    );
+                    if (empty($item['link_afiliado_contextual'])) {
+                        unset($item['afiliado_tag'], $item['afiliado_titulo'], $item['afiliado_cta'], $item['link_afiliado_contextual']);
+                    }
+                    if (($item['thumbnail'] ?? '') === '/icone-512.png' || ($item['thumbnail'] ?? '') === 'icone-512.png') {
+                        $item['thumbnail'] = '';
+                    }
                     $item['espelhos'] = $espelhosPublicos;
                     $item['tem_stream'] = true;
                     return $item;
@@ -117,8 +140,12 @@ class PlayController
                 $preset = trim((string)($params['preset'] ?? ''));
                 $affLink = trim((string)($params['link_afiliado'] ?? ''));
 
+                $replace = !empty($params['replace']);
+
                 if ($url === '' && $preset === 'br') {
                     $url = 'https://iptv-org.github.io/iptv/countries/br.m3u';
+                } elseif ($url === '' && $preset === 'global') {
+                    $url = 'https://iptv-org.github.io/iptv/index.m3u';
                 }
 
                 if ($url !== '') {
@@ -128,6 +155,11 @@ class PlayController
                 } else {
                     polaris_json_response(['ok' => false, 'error' => 'Informe a URL da lista M3U/M3U8 ou o conteúdo em texto.'], 400);
                 }
+
+                if (!empty($res['ok']) && $replace && !empty($res['slugs_importados']) && is_array($res['slugs_importados'])) {
+                    $res['stale_deactivated'] = $this->iptvImporter->deactivateStaleIptv($res['slugs_importados']);
+                }
+                unset($res['slugs_importados']);
 
                 polaris_json_response($res, !empty($res['ok']) ? 200 : 400);
                 break;
@@ -157,10 +189,13 @@ class PlayController
 
                 $manifesto = trim((string)($videoInfo['manifesto_url'] ?? ''));
                 $espelhoSolicitado = trim((string)($params['espelho'] ?? $params['espelho_nome'] ?? ''));
-                if ($espelhoSolicitado !== '' && !empty($videoInfo['espelhos']) && is_array($videoInfo['espelhos'])) {
-                    foreach ($videoInfo['espelhos'] as $esp) {
+                $mirrorIndex = -1;
+                $preferRelay = stripos($espelhoSolicitado, 'relay') !== false;
+                if ($espelhoSolicitado !== '' && !$preferRelay && !empty($videoInfo['espelhos']) && is_array($videoInfo['espelhos'])) {
+                    foreach ($videoInfo['espelhos'] as $idxEsp => $esp) {
                         if (is_array($esp) && (string)($esp['nome'] ?? '') === $espelhoSolicitado && !empty($esp['url'])) {
                             $manifesto = trim((string)$esp['url']);
+                            $mirrorIndex = (int)$idxEsp;
                             break;
                         }
                     }
@@ -170,6 +205,8 @@ class PlayController
                     polaris_json_response(['ok' => false, 'error' => 'Este título não possui stream configurado.'], 404);
                 }
 
+                $relayUrl = null;
+                $relayFullUrl = null;
                 if (str_starts_with($manifesto, 'http://') || str_starts_with($manifesto, 'https://')) {
                     $ehHttpDev = str_starts_with($manifesto, 'http://') && function_exists('polaris_ambiente_dev') && polaris_ambiente_dev();
                     if (str_starts_with($manifesto, 'http://') && !$ehHttpDev) {
@@ -177,6 +214,23 @@ class PlayController
                     }
                     $streamUrl = $manifesto;
                     $protocol  = (str_ends_with($manifesto, '.mp4') || str_contains($manifesto, '.mp4?')) ? 'MP4' : 'HLS';
+                    if ($protocol === 'HLS') {
+                        try {
+                            $sc = $this->streamController();
+                            $relayUrl = $sc->generateSignedRemoteStreamUrl($videoId, $userSlug, $mirrorIndex, false);
+                            $relayFullUrl = $sc->generateSignedRemoteStreamUrl($videoId, $userSlug, $mirrorIndex, true);
+                        } catch (\Throwable $eSig) {
+                            $relayUrl = null;
+                            $relayFullUrl = null;
+                        }
+                        $hostLower = strtolower((string)(parse_url($manifesto, PHP_URL_HOST) ?? ''));
+                        $hostRequerRelay = ($hostLower === 'jmp2.uk' || $hostLower === 'pluto.tv' || str_ends_with($hostLower, '.pluto.tv') || str_ends_with($hostLower, '.plutotv.net'));
+                        if ($preferRelay && $relayFullUrl) {
+                            $streamUrl = $relayFullUrl;
+                        } elseif ($hostRequerRelay && $relayUrl) {
+                            $streamUrl = $relayUrl;
+                        }
+                    }
                 } elseif (preg_match('/\.mp4(?:\?|$)/i', $manifesto)) {
                     // Arquivo MP4 local verificado no servidor (compatível com raiz e /3.0/)
                     $streamUrl = ltrim($manifesto, '/');
@@ -202,6 +256,7 @@ class PlayController
                     'categoria'   => $videoInfo['categoria'] ?? 'Filmes',
                     'thumbnail'   => $videoInfo['thumbnail'] ?? '',
                     'stream_url'  => $streamUrl,
+                    'relay_url'   => ($relayFullUrl && $streamUrl !== $relayFullUrl) ? $relayFullUrl : null,
                     'protocol'    => $protocol,
                     'ttl_seconds' => 7200,
                     'afiliado'    => [

@@ -36,12 +36,27 @@ $videoId   = trim((string)($_GET['v'] ?? ''));
 $userSlug  = trim((string)($_GET['u'] ?? ''));
 $expires   = (int)($_GET['expires'] ?? 0);
 $signature = trim((string)($_GET['sig'] ?? ''));
+$mode      = trim((string)($_GET['m'] ?? ''));
+$remoteRef = trim((string)($_GET['r'] ?? ''));
 $file      = basename(trim((string)($_GET['file'] ?? 'playlist.m3u8')));
 
 if ($videoId === '' || $userSlug === '' || $expires <= 0 || $signature === '') {
     http_response_code(400);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(['error' => 'Parâmetros de assinatura HLS ausentes.']);
+    exit;
+}
+
+if ($mode !== '' || $remoteRef !== '') {
+    try {
+        $stream = new StreamController();
+        $stream->serveRemoteMedia($videoId, $userSlug, $expires, $signature, $mode !== '' ? $mode : 'pl', $remoteRef);
+    } catch (\Throwable $e) {
+        http_response_code(500);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['error' => 'Serviço de streaming indisponível.']);
+        exit;
+    }
     exit;
 }
 
