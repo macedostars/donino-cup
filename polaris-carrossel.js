@@ -244,7 +244,10 @@
   function ativar(i) { // aciona o MESMO botão do menu do app
     var m = mods[i]; if (!m) return; var b = acharBotao(m.nome);
     if (!b) { avisoEl.textContent = 'Este m\u00f3dulo n\u00e3o est\u00e1 dispon\u00edvel agora.'; vozEl.textContent = avisoEl.textContent; return; }
-    fechar(true); b.click();
+    fechar(true);
+    if (window.PolarisPortal && window.PolarisPortal.fechar) window.PolarisPortal.fechar(true);
+    var rootEl = doc.getElementById('root'); if (rootEl) rootEl.removeAttribute('inert');
+    b.click();
   }
 
   /* ---------- 7) aba de abertura (borda da tela) ---------- */
@@ -260,6 +263,6 @@
     doc.addEventListener('keydown', teclas, true);
     doc.addEventListener('visibilitychange', function () { if (doc.hidden) { arrasta = false; } });
   }
-  window.PolarisCarrossel = { qualidade: function () { return leve ? 'leve' : 'alta'; }, abrir: abrir, fechar: function () { fechar(); }, ir: ir, modulos: function () { return lerModulos().map(function (m) { return { nome: m.nome, descricao: m.desc }; }); }, versao: '1.0' };
+  window.PolarisCarrossel = { qualidade: function () { return leve ? 'leve' : 'alta'; }, abrir: abrir, fechar: function (semFoco) { fechar(semFoco); }, ir: ir, modulos: function () { return lerModulos().map(function (m) { return { nome: m.nome, descricao: m.desc }; }); }, versao: '1.0' };
   if (doc.body) iniciar(); else doc.addEventListener('DOMContentLoaded', iniciar);
 })();

@@ -461,12 +461,12 @@
   }
 </style>
 <!-- SP-PORTAL:INICIO -->
-<link rel="stylesheet" href="polaris-carrossel.css?v=2026-11-18">
-<script src="polaris-carrossel.js?v=2026-11-18"></script>
-<link rel="stylesheet" href="polaris-portal.css?v=2026-11-18">
-<link rel="stylesheet" href="polaris-telas.css?v=2026-11-18">
-<script src="polaris-portal.js?v=2026-11-18"></script>
-<script src="polaris-telas.js?v=2026-11-18"></script>
+<link rel="stylesheet" href="polaris-carrossel.css?v=2026-11-21">
+<script src="polaris-carrossel.js?v=2026-11-21"></script>
+<link rel="stylesheet" href="polaris-portal.css?v=2026-11-21">
+<link rel="stylesheet" href="polaris-telas.css?v=2026-11-21">
+<script src="polaris-portal.js?v=2026-11-21"></script>
+<script src="polaris-telas.js?v=2026-11-21"></script>
 <!-- SP-PORTAL:FIM -->
 <link rel="stylesheet" href="/cookies.css" />
 <script src="/cookies.js" defer></script>
@@ -14141,7 +14141,7 @@ function PolarisPlayView({
   onFechar
 }) {
   const [catalogo, setCatalogo] = useState([]);
-  const [categoriaAtiva, setCategoriaAtiva] = useState("Lar");
+  const [categoriaAtiva, setCategoriaAtiva] = useState("Início");
   const [busca, setBusca] = useState("");
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState(null);
@@ -14162,14 +14162,113 @@ function PolarisPlayView({
   const [importandoIptv, setImportandoIptv] = useState(false);
   const [urlM3uAdmin, setUrlM3uAdmin] = useState("https://iptv-org.github.io/iptv/countries/br.m3u");
   const [avisoPlayAdmin, setAvisoPlayAdmin] = useState("");
+  const [adminAberto, setAdminAberto] = useState(false);
+  const [subFiltroIptv, setSubFiltroIptv] = useState("Todos");
+  const [filtroPais, setFiltroPais] = useState("Todos");
+  const [limiteGrid, setLimiteGrid] = useState(48);
+  const [imgErroMap, setImgErroMap] = useState({});
 
   const refPlayerContainer = useRef(null);
   const refVideoTag = useRef(null);
   const refBuscaInput = useRef(null);
   const refBannerTimer = useRef(null);
 
-  // Categorias estilo VidBox
-  const filtros = ["Lar", "TV Brasil (IPTV)", "Canais Ao Vivo", "Filmes", "Programas de TV", "Animação"];
+  const obterThumbValida = useCallback(item => {
+    const raw = String(item?.thumbnail || "").trim();
+    if (!raw || /(?:^|\/)icone-(?:192|512)\.png$/i.test(raw) || raw.includes("unsplash")) return "";
+    return raw;
+  }, []);
+
+  const obterArteVisualPadrao = useCallback(item => {
+    const slug = String(item?.slug || item?.titulo || "polaris");
+    const cat = String(item?.categoria || item?.tipo || "").toLowerCase();
+    const artes = [
+      "polaris-portal/polaris-play.webp",
+      "polaris-portal/area-de-jogos.webp",
+      "polaris-portal/chamadas.webp",
+      "polaris-portal/nucleo.webp",
+      "polaris-portal/radar-stars-polaris.webp",
+      "polaris-portal/live-location.webp",
+      "polaris-portal/guias.webp",
+      "polaris-portal/operacao.webp",
+      "polaris-portal/polaris-community.webp"
+    ];
+    if (cat.includes("filme") || cat.includes("movie")) return artes[0];
+    if (cat.includes("serie") || cat.includes("série") || cat.includes("programa")) return artes[5];
+    if (cat.includes("anima")) return artes[2];
+    if (cat.includes("esport") || cat.includes("sport")) return artes[1];
+    if (cat.includes("notic") || cat.includes("notíc") || cat.includes("news")) return artes[4];
+    if (cat.includes("músic") || cat.includes("music")) return artes[6];
+    if (cat.includes("infantil") || cat.includes("kids")) return artes[8];
+    if (cat.includes("docum") || cat.includes("educa") || cat.includes("cultur")) return artes[7];
+    let h = 0;
+    for (let i = 0; i < slug.length; i++) h = ((h << 5) - h + slug.charCodeAt(i)) | 0;
+    return artes[Math.abs(h) % artes.length];
+  }, []);
+
+  const limparTituloPublico = useCallback(raw => {
+    const t = String(raw || "").trim();
+    if (!t) return "Polaris Play";
+    const limpo = t
+      .replace(/\[(?:Not\s*24\/7|Geo-?blocked|Geo|HD|SD|BR)\]/gi, "")
+      .replace(/\((?:\d{3,4}p|4K|UHD|FHD|HD|SD)\)/gi, "")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+    return limpo || t;
+  }, []);
+
+  const limparCategoriaPublica = useCallback((cat, tipo) => {
+    const c = String(cat || tipo || "").trim();
+    if (!c || /^canais ao vivo$/i.test(c) || /^tv brasil/i.test(c) || /^canal$/i.test(c)) return "TV Ao Vivo";
+    if (/^programas de tv$/i.test(c) || /^serie$/i.test(c)) return "Séries";
+    if (/^filme$/i.test(c)) return "Filmes";
+    if (/^animacao$/i.test(c)) return "Animação";
+    return c;
+  }, []);
+
+  const limparSinopsePublica = useCallback(item => {
+    const s = String(item?.sinopse || "").trim();
+    const tituloLimpo = limparTituloPublico(item?.titulo);
+    if (!s || /rede Polaris IPTV Brasil/i.test(s) || /^Transmissão Ao Vivo:/i.test(s)) {
+      const catLimpa = limparCategoriaPublica(item?.categoria, item?.tipo);
+      const pais = String(item?.pais || "Brasil").trim();
+      return catLimpa === "TV Ao Vivo"
+        ? ("Transmissão ao vivo do canal " + tituloLimpo + " (" + pais + ") no Polaris Play.")
+        : ("Catálogo Polaris Play · " + tituloLimpo + " · " + catLimpa + " (" + pais + ").");
+    }
+    return s;
+  }, [limparTituloPublico, limparCategoriaPublica]);
+
+  const nomeSinalPublico = useCallback((nome, idx = 0) => {
+    const n = String(nome || "").trim();
+    if (!n) return "Sinal " + (idx + 1);
+    if (/relay|anti-cors|proxy/i.test(n)) return "Sinal Estável";
+    if (/principal|direto|mp4/i.test(n)) return "Sinal Principal";
+    if (/mux|unified|cdn|alternativo/i.test(n)) return idx === 0 ? "Sinal Principal" : ("Sinal " + (idx + 1));
+    return n;
+  }, []);
+
+  const marcarImgErro = useCallback(slug => {
+    if (!slug) return;
+    setImgErroMap(prev => (prev[slug] ? prev : { ...prev, [slug]: true }));
+  }, []);
+
+  const numeroEpisodio = useCallback((ep, idx = 0) => {
+    const n = Number(ep?.episodio);
+    if (Number.isFinite(n) && n > 0) return n;
+    const m = String(ep?.slug || "").match(/(?:ep|episodio)[-_]?(\d+)/i);
+    if (m) return Number(m[1]);
+    return idx + 1;
+  }, []);
+
+  useEffect(() => {
+    setSubFiltroIptv("Todos");
+    setFiltroPais("Todos");
+    setLimiteGrid(48);
+  }, [categoriaAtiva, busca]);
+
+  // Abas estilo Netflix organizadas com Catálogo de Filmes em destaque
+  const filtros = ["Início", "Filmes", "Séries", "Animação", "TV Brasil", "TV Mundial"];
 
   // Helper de requisição autenticada com timeout explícito
   const chamarApi = async corpo => {
@@ -14180,7 +14279,7 @@ function PolarisPlayView({
         "X-Polaris-Token": token
       },
       body: JSON.stringify(corpo)
-    }, 15000);
+    }, 60000);
     const json = await polarisJson(resp);
     if (!resp.ok) {
       throw new Error((json && (json.erro || json.error)) || ("Falha HTTP " + resp.status));
@@ -14193,7 +14292,13 @@ function PolarisPlayView({
     setCarregando(true);
     setErro(null);
     try {
-      const catParam = (categoriaAtiva === "Lar" || categoriaAtiva === "Procurar") ? null : categoriaAtiva;
+      let catParam = null;
+      if (categoriaAtiva === "Filmes") catParam = "Filmes";
+      else if (categoriaAtiva === "Séries") catParam = "Programas de TV";
+      else if (categoriaAtiva === "Animação") catParam = "Animação";
+      else if (categoriaAtiva === "TV Brasil") catParam = "TV Brasil";
+      else if (categoriaAtiva === "TV Mundial" || categoriaAtiva === "TV Ao Vivo") catParam = "TV Brasil (IPTV)";
+
       const res = await chamarApi({
         acao: "play_catalogo",
         categoria: catParam,
@@ -14238,22 +14343,29 @@ function PolarisPlayView({
     }
   };
 
-  // Banner rotation — pick a random item with thumbnail every 8s
-  useEffect(() => {
-    if (!catalogo.length) return;
-    const withThumb = catalogo.filter(c => c.thumbnail && !c.thumbnail.includes("unsplash"));
-    const pool = withThumb.length > 0 ? withThumb : catalogo;
-    setBannerItem(pool[Math.floor(Math.random() * pool.length)]);
+  // Lista de destaques estilo Netflix (prioriza filmes, séries e animações com arte widescreen)
+  const destaquesHero = useMemo(() => {
+    if (!catalogo.length) return [];
+    const cinema = catalogo.filter(c => !String(c.slug || "").startsWith("iptv-"));
+    if (cinema.length >= 3) return cinema.slice(0, 8);
+    const comLogo = catalogo.filter(c => obterThumbValida(c));
+    return (comLogo.length > 0 ? comLogo : catalogo).slice(0, 8);
+  }, [catalogo, obterThumbValida]);
 
+  useEffect(() => {
+    if (!destaquesHero.length) return;
+    setBannerItem(destaquesHero[0]);
+    let idx = 0;
     refBannerTimer.current = setInterval(() => {
+      idx = (idx + 1) % destaquesHero.length;
       setBannerFade(0);
       setTimeout(() => {
-        setBannerItem(pool[Math.floor(Math.random() * pool.length)]);
+        setBannerItem(destaquesHero[idx]);
         setBannerFade(1);
-      }, 600);
-    }, 8000);
+      }, 350);
+    }, 9000);
     return () => clearInterval(refBannerTimer.current);
-  }, [catalogo]);
+  }, [destaquesHero]);
 
   // Seleciona e obtém URL assinada via servidor ('obter_stream', sem nunca enviar user_email do cliente)
   const reproduzirVideo = async (item, espelhoManual = null) => {
@@ -14267,7 +14379,7 @@ function PolarisPlayView({
       ? item.espelhos
       : [{ nome: "Stream Principal" }];
     const nomeEspelho = espelhoManual?.nome || espelhos[0]?.nome || "Stream Principal";
-    setEspelhoAtual({ nome: nomeEspelho, url: "" });
+    setEspelhoAtual({ nome: nomeEspelho, url: "", relayUrl: "" });
 
     if (refPlayerContainer.current) {
       refPlayerContainer.current.scrollIntoView({ behavior: "smooth" });
@@ -14284,7 +14396,11 @@ function PolarisPlayView({
         setErro((res && (res.erro || res.error)) || "Stream indisponível no momento.");
         return;
       }
-      setEspelhoAtual({ nome: nomeEspelho, url: String(res.stream_url) });
+      setEspelhoAtual({
+        nome: nomeEspelho,
+        url: String(res.stream_url),
+        relayUrl: res.relay_url ? String(res.relay_url) : ""
+      });
     } catch (e) {
       setStatusPlayer("erro");
       setErro(e.message || "Falha ao autorizar transmissão de streaming.");
@@ -14296,17 +14412,22 @@ function PolarisPlayView({
     if (!espelhoAtual || !espelhoAtual.url || !refVideoTag.current) return;
     const video = refVideoTag.current;
     const rawUrl = String(espelhoAtual.url || "").trim();
+    const relayRawUrl = String(espelhoAtual.relayUrl || "").trim();
     const ehLocalhost = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
-    let urlPermitida = false;
-    try {
-      const parsed = new URL(rawUrl, window.location.href);
-      const mesmaOrigem = parsed.origin === window.location.origin;
-      urlPermitida = parsed.protocol === "https:" ||
-        (mesmaOrigem && (parsed.protocol === "https:" || parsed.protocol === window.location.protocol)) ||
-        (ehLocalhost && parsed.protocol === "http:");
-    } catch (e) {
-      urlPermitida = false;
-    }
+    const isSafeUrl = candidate => {
+      if (!candidate) return false;
+      try {
+        const parsed = new URL(candidate, window.location.href);
+        const mesmaOrigem = parsed.origin === window.location.origin;
+        return parsed.protocol === "https:" ||
+          (mesmaOrigem && (parsed.protocol === "https:" || parsed.protocol === window.location.protocol)) ||
+          (ehLocalhost && parsed.protocol === "http:");
+      } catch (e) {
+        return false;
+      }
+    };
+    const urlPermitida = isSafeUrl(rawUrl);
+    const relayPermitida = Boolean(relayRawUrl && relayRawUrl !== rawUrl && isSafeUrl(relayRawUrl));
 
     if (!urlPermitida) {
       setStatusPlayer("erro");
@@ -14332,15 +14453,16 @@ function PolarisPlayView({
     }
 
     let tentativasRecuperacao = 0;
+    let relayTentado = false;
     const startHls = urlToLoad => {
       if (window.Hls && window.Hls.isSupported()) {
         const hls = new window.Hls({
           enableWorker: true,
           lowLatencyMode: true,
           manifestLoadingTimeOut: 14000,
-          manifestLoadingMaxRetry: 2,
+          manifestLoadingMaxRetry: 1,
           levelLoadingTimeOut: 14000,
-          levelLoadingMaxRetry: 2,
+          levelLoadingMaxRetry: 1,
         });
         hls.loadSource(urlToLoad);
         hls.attachMedia(video);
@@ -14351,7 +14473,17 @@ function PolarisPlayView({
         hls.on(window.Hls.Events.ERROR, (event, data) => {
           if (data && data.fatal) {
             console.warn("Polaris HLS Error:", data.type, data.details);
-            if (tentativasRecuperacao < 2 && data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+            const httpCode = Number(data?.response?.code || 0);
+            if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && relayPermitida && !relayTentado && urlToLoad !== relayRawUrl) {
+              relayTentado = true;
+              tentativasRecuperacao = 0;
+              try { hls.destroy(); } catch (e) {}
+              startHls(relayRawUrl);
+            } else if (httpCode >= 400 && (urlToLoad === relayRawUrl || !relayPermitida)) {
+              setStatusPlayer("erro");
+              setErro("Transmissão indisponível no momento (HTTP " + httpCode + "). Tente outro canal ou abra diretamente.");
+              try { hls.destroy(); } catch (e) {}
+            } else if (tentativasRecuperacao < 2 && data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
               tentativasRecuperacao += 1;
               hls.startLoad();
             } else if (tentativasRecuperacao < 2 && data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
@@ -14366,7 +14498,14 @@ function PolarisPlayView({
         video.hlsInstance = hls;
       } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
         video.src = urlToLoad;
-        video.play().then(() => setStatusPlayer("reproduzindo")).catch(() => setStatusPlayer("erro"));
+        video.play().then(() => setStatusPlayer("reproduzindo")).catch(() => {
+          if (relayPermitida && urlToLoad !== relayRawUrl) {
+            video.src = relayRawUrl;
+            video.play().then(() => setStatusPlayer("reproduzindo")).catch(() => setStatusPlayer("erro"));
+          } else {
+            setStatusPlayer("erro");
+          }
+        });
       } else {
         setStatusPlayer("erro");
         setErro("Navegador sem suporte a reprodução HLS.");
@@ -14403,285 +14542,740 @@ function PolarisPlayView({
     return catalogo.filter(c => c.tipo === "serie" && (c.temporada || 1) === temporadaAtiva);
   }, [catalogo, videoAtual, temporadaAtiva]);
 
-  // Agrupa catálogo por categoria para exibição estilo carrossel
-  const categorizado = useMemo(() => {
-    if (categoriaAtiva !== "Lar" || catalogo.length === 0) return null;
-    const grupos = {};
-    catalogo.forEach(item => {
-      const cat = item.categoria || item.tipo || "Outros";
-      if (!grupos[cat]) grupos[cat] = [];
-      grupos[cat].push(item);
+  const temporadasDisponiveis = useMemo(() => {
+    const setT = new Set();
+    catalogo.forEach(c => {
+      if (c.tipo === "serie") setT.add(Number(c.temporada || 1));
     });
-    return Object.entries(grupos).filter(([, v]) => v.length > 0);
+    return setT.size > 0 ? Array.from(setT).sort((a, b) => a - b) : [1];
+  }, [catalogo]);
+
+  // Top 10 Filmes & Séries estilo Netflix (prioriza catálogo VOD/Cinema com imagens reais)
+  const top10FilmesSeries = useMemo(() => {
+    if (!catalogo.length) return [];
+    const vod = catalogo.filter(c => !String(c.slug || "").startsWith("iptv-"));
+    const cineCanais = catalogo.filter(c => String(c.slug || "").startsWith("iptv-") && (limparCategoriaPublica(c.categoria, c.tipo) === "Filmes" || limparCategoriaPublica(c.categoria, c.tipo) === "Séries"));
+    return [...vod, ...cineCanais].slice(0, 10);
+  }, [catalogo, limparCategoriaPublica]);
+
+  // Filtro por País (disponível quando há canais internacionais na aba atual)
+  const paisesDisponiveis = useMemo(() => {
+    if (!catalogo.length || categoriaAtiva === "Início" || categoriaAtiva === "TV Brasil") return [];
+    const counts = {};
+    catalogo.forEach(item => {
+      const p = String(item.pais || "Brasil").trim() || "Brasil";
+      counts[p] = (counts[p] || 0) + 1;
+    });
+    const entries = Object.entries(counts).sort((a, b) => {
+      if (a[0] === "Brasil") return -1;
+      if (b[0] === "Brasil") return 1;
+      return b[1] - a[1];
+    });
+    if (entries.length <= 1) return [];
+    return [
+      { nome: "Todos", total: catalogo.length },
+      ...entries.slice(0, 14).map(([nome, total]) => ({ nome, total }))
+    ];
   }, [catalogo, categoriaAtiva]);
 
-  // ────────── CINEMATIC CSS INJECTION ──────────
+  // Sub-filtros de gênero / formato dentro das abas
+  const ehAbaCanais = categoriaAtiva === "TV Brasil" || categoriaAtiva === "TV Mundial" || categoriaAtiva === "TV Ao Vivo";
+  const ehAbaCinemaOuSeries = categoriaAtiva === "Filmes" || categoriaAtiva === "Séries" || categoriaAtiva === "Animação";
+
+  const subFiltrosDisponiveis = useMemo(() => {
+    if (!catalogo.length) return [];
+    const base = filtroPais === "Todos" ? catalogo : catalogo.filter(it => (String(it.pais || "Brasil").trim() || "Brasil") === filtroPais);
+    if (ehAbaCinemaOuSeries) {
+      const vodCount = base.filter(it => !String(it.slug || "").startsWith("iptv-")).length;
+      const canaisBrCount = base.filter(it => String(it.slug || "").startsWith("iptv-") && String(it.pais || "Brasil") === "Brasil").length;
+      const canaisIntCount = base.filter(it => String(it.slug || "").startsWith("iptv-") && String(it.pais || "Brasil") !== "Brasil").length;
+      const chips = [{ nome: "Todos", total: base.length }];
+      if (vodCount > 0) chips.push({ nome: "Catálogo Sob Demanda", total: vodCount });
+      if (canaisBrCount > 0) chips.push({ nome: "Canais 24h · Brasil", total: canaisBrCount });
+      if (canaisIntCount > 0) chips.push({ nome: "Canais 24h · Internacional", total: canaisIntCount });
+      return chips.length > 2 ? chips : [];
+    }
+    if (!ehAbaCanais) return [];
+    const counts = {};
+    base.forEach(item => {
+      const cat = limparCategoriaPublica(item.categoria, item.tipo);
+      counts[cat] = (counts[cat] || 0) + 1;
+    });
+    return [
+      { nome: "Todos", total: base.length },
+      ...Object.entries(counts)
+        .sort((a, b) => b[1] - a[1])
+        .map(([nome, total]) => ({ nome, total }))
+    ];
+  }, [ehAbaCanais, ehAbaCinemaOuSeries, catalogo, filtroPais, limparCategoriaPublica]);
+
+  const catalogoVisivel = useMemo(() => {
+    let list = catalogo;
+    if (filtroPais !== "Todos") {
+      list = list.filter(item => (String(item.pais || "Brasil").trim() || "Brasil") === filtroPais);
+    }
+    if (subFiltroIptv === "Todos") return list;
+    if (ehAbaCinemaOuSeries) {
+      if (subFiltroIptv === "Catálogo Sob Demanda") return list.filter(it => !String(it.slug || "").startsWith("iptv-"));
+      if (subFiltroIptv === "Canais 24h · Brasil") return list.filter(it => String(it.slug || "").startsWith("iptv-") && String(it.pais || "Brasil") === "Brasil");
+      if (subFiltroIptv === "Canais 24h · Internacional") return list.filter(it => String(it.slug || "").startsWith("iptv-") && String(it.pais || "Brasil") !== "Brasil");
+    }
+    return list.filter(item => limparCategoriaPublica(item.categoria, item.tipo) === subFiltroIptv);
+  }, [ehAbaCinemaOuSeries, subFiltroIptv, filtroPais, catalogo, limparCategoriaPublica]);
+
+  // Agrupa catálogo em fileiras temáticas estilo Netflix na aba Início
+  const categorizado = useMemo(() => {
+    if ((categoriaAtiva !== "Início" && categoriaAtiva !== "Lar") || catalogo.length === 0) return null;
+    const filmesVodECanais = [];
+    const seriesVodECanais = [];
+    const animacaoTodos = [];
+    const canaisBrasil = [];
+    const gruposExtras = {};
+
+    catalogo.forEach(item => {
+      const cat = limparCategoriaPublica(item.categoria, item.tipo);
+      const ehVod = !String(item.slug || "").startsWith("iptv-");
+      const ehBr = String(item.pais || "Brasil") === "Brasil";
+      if (cat === "Filmes") {
+        filmesVodECanais.push(item);
+      } else if (cat === "Séries") {
+        seriesVodECanais.push(item);
+      } else if (cat === "Animação") {
+        animacaoTodos.push(item);
+      } else {
+        if (!gruposExtras[cat]) gruposExtras[cat] = [];
+        gruposExtras[cat].push(item);
+      }
+      if (!ehVod && ehBr) {
+        canaisBrasil.push(item);
+      }
+    });
+
+    const linhas = [];
+    if (filmesVodECanais.length > 0) linhas.push(["🎬 Catálogo de Filmes & Cinema", filmesVodECanais, "Filmes"]);
+    if (seriesVodECanais.length > 0) linhas.push(["📺 Séries & Episódios", seriesVodECanais, "Séries"]);
+    if (animacaoTodos.length > 0) linhas.push(["✨ Animação & Estúdios 3D", animacaoTodos, "Animação"]);
+    if (canaisBrasil.length > 0) linhas.push(["🇧🇷 Canais do Brasil Ao Vivo", canaisBrasil, "TV Brasil"]);
+
+    const mapaTitulos = {
+      "Esportes": "⚽ Esportes Ao Vivo",
+      "Música": "🎵 Música & Shows",
+      "Notícias": "📰 Notícias & Jornalismo",
+      "Infantil": "🧸 Infantil & Família",
+      "Documentários": "🌍 Documentários & Ciência",
+      "Educação & Cultura": "🎓 Educação & Cultura",
+      "Entretenimento": "🎭 Entretenimento & Variedades",
+      "Comédia": "😂 Comédia & Humor",
+      "Religioso": "🕊️ Fé & Espiritualidade",
+      "Público & Legislativo": "🏛️ Cidadania & TV Pública",
+      "TV Ao Vivo": "📡 TV Mundial Ao Vivo"
+    };
+    const ordemExtras = ["Esportes", "Música", "Notícias", "Infantil", "Documentários", "Educação & Cultura", "Entretenimento", "Comédia", "Religioso", "Público & Legislativo", "TV Ao Vivo"];
+    ordemExtras.forEach(c => {
+      if (gruposExtras[c] && gruposExtras[c].length > 0) {
+        linhas.push([mapaTitulos[c] || c, gruposExtras[c], c]);
+      }
+    });
+    return linhas;
+  }, [catalogo, categoriaAtiva, limparCategoriaPublica]);
+
+  // ────────── POLARIS GLASS (GLASSORA + MODO ESPELHO + .POLARIS-VIDRO) CSS ──────────
   useEffect(() => {
     const styleId = "polaris-play-cinematic-css";
-    if (document.getElementById(styleId)) return;
-    const style = document.createElement("style");
-    style.id = styleId;
+    let style = document.getElementById(styleId);
+    if (!style) {
+      style = document.createElement("style");
+      style.id = styleId;
+      document.head.appendChild(style);
+    }
     style.textContent = `
-      @keyframes ppGlow { 0%,100%{box-shadow:0 0 18px rgba(0,242,254,0.08)} 50%{box-shadow:0 0 38px rgba(0,242,254,0.22)} }
-      @keyframes ppPulse { 0%,100%{opacity:0.5} 50%{opacity:1} }
-      @keyframes ppShimmer { 0%{background-position:-200% 0} 100%{background-position:200% 0} }
-      @keyframes ppFadeUp { 0%{opacity:0;transform:translateY(24px)} 100%{opacity:1;transform:translateY(0)} }
-      @keyframes ppSlideIn { 0%{opacity:0;transform:translateX(-30px)} 100%{opacity:1;transform:translateX(0)} }
-      @keyframes ppBannerBreath { 0%,100%{transform:scale(1)} 50%{transform:scale(1.015)} }
+      @keyframes ppGlow { 0%,100%{box-shadow:inset 0 1px 0 rgba(255,255,255,0.28),0 0 18px rgba(103,212,236,0.18)} 50%{box-shadow:inset 0 1px 0 rgba(255,255,255,0.38),0 0 34px rgba(103,212,236,0.38)} }
+      @keyframes ppPulse { 0%,100%{opacity:0.55} 50%{opacity:1} }
+      @keyframes ppFadeUp { 0%{opacity:0;transform:translateY(14px)} 100%{opacity:1;transform:translateY(0)} }
+      @keyframes ppSpin { 0%{transform:rotate(0deg)} 100%{transform:rotate(360deg)} }
 
-      .pp-card {
-        position:relative;
-        overflow:hidden;
-        border-radius:14px;
-        cursor:pointer;
-        transition:transform 0.35s cubic-bezier(.22,1,.36,1),box-shadow 0.35s ease,border-color 0.35s ease;
-        border:1.5px solid rgba(255,255,255,0.06);
-        background:rgba(12,18,30,0.85);
-        will-change:transform;
+      .pp-shell {
+        position:fixed;inset:0;z-index:100;isolation:isolate;
+        background:
+          radial-gradient(38% 34% at 14% 12%,rgba(79,195,247,0.30),transparent 70%),
+          radial-gradient(34% 30% at 88% 16%,rgba(131,84,232,0.26),transparent 70%),
+          radial-gradient(40% 34% at 74% 92%,rgba(95,211,168,0.18),transparent 72%),
+          radial-gradient(34% 28% at 10% 88%,rgba(245,197,91,0.12),transparent 70%),
+          #050811;
+        display:flex;flex-direction:column;overflow:hidden;
+        font-family:'Inter',system-ui,-apple-system,sans-serif;
+        color:#eef4ff;
       }
-      .pp-card::before {
-        content:'';
-        position:absolute;
-        inset:-2px;
-        border-radius:16px;
-        background:linear-gradient(135deg,transparent 30%,rgba(0,242,254,0.0) 50%,transparent 70%);
-        transition:background 0.4s ease;
-        z-index:0;
-        pointer-events:none;
+
+      .pp-navbar {
+        position:sticky;top:0;z-index:25;
+        background:rgba(12,20,34,0.92);
+        border-bottom:1px solid rgba(103,212,236,0.24);
+        box-shadow:inset 0 1px 0 rgba(255,255,255,0.18),0 16px 38px -16px rgba(0,0,0,0.82);
+        padding:12px 24px 10px 60px;
+        display:flex;flex-direction:column;gap:10px;
+        flex-shrink:0;
       }
-      .pp-card:hover,.pp-card:focus-visible {
-        transform:translateY(-8px) scale(1.03);
-        box-shadow:0 18px 60px rgba(0,0,0,0.7),0 0 28px rgba(0,242,254,0.15);
-        border-color:rgba(0,242,254,0.45);
-        z-index:5;
+      @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+        .pp-navbar {
+          background:linear-gradient(145deg,rgba(255,255,255,0.10),rgba(255,255,255,0.03) 62%),rgba(10,17,30,0.58);
+          -webkit-backdrop-filter:blur(22px) saturate(165%);
+          backdrop-filter:blur(22px) saturate(165%);
+        }
       }
-      .pp-card:hover::before {
-        background:linear-gradient(135deg,rgba(0,242,254,0.12) 0%,rgba(139,92,246,0.08) 50%,rgba(0,242,254,0.12) 100%);
+      .pp-nav-top {
+        display:flex;align-items:center;justify-content:space-between;gap:12px;
       }
-      .pp-card:active { transform:translateY(-4px) scale(1.01); }
-      .pp-card-img { transition:transform 0.5s cubic-bezier(.22,1,.36,1),filter 0.4s ease; }
-      .pp-card:hover .pp-card-img { transform:scale(1.08); filter:brightness(1.1) contrast(1.05); }
-      .pp-card .pp-play-overlay {
-        position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-        opacity:0;transition:opacity 0.3s ease;background:rgba(0,0,0,0.35);z-index:2;
+      .pp-brand-wrap {
+        display:flex;align-items:center;gap:12px;min-width:0;
       }
-      .pp-card:hover .pp-play-overlay { opacity:1; }
+      .pp-brand-pill {
+        font-size:1.08rem;font-weight:900;letter-spacing:1.2px;white-space:nowrap;
+        display:flex;align-items:center;gap:9px;
+      }
+      .pp-brand-sub {
+        font-size:0.65rem;font-weight:700;letter-spacing:1.1px;text-transform:uppercase;
+        color:#bae6fd;padding:4px 10px;border-radius:999px;
+        border:1px solid rgba(103,212,236,0.26);
+        background:linear-gradient(145deg,rgba(255,255,255,0.08),rgba(103,212,236,0.05));
+        box-shadow:inset 0 1px 0 rgba(255,255,255,0.16);
+        white-space:nowrap;
+      }
+      .pp-nav-actions {
+        display:flex;align-items:center;gap:8px;flex-shrink:0;
+      }
+      .pp-search-wrap {
+        position:relative;display:flex;align-items:center;
+      }
+      .pp-search-input {
+        background:linear-gradient(145deg,rgba(255,255,255,0.08),rgba(12,20,34,0.72));
+        border:1px solid rgba(103,212,236,0.28);
+        box-shadow:inset 0 1px 0 rgba(255,255,255,0.16);
+        color:#eef4ff;padding:8px 34px 8px 34px;border-radius:12px;
+        font-size:0.8rem;outline:none;width:230px;
+        transition:width 0.25s ease,border-color 0.25s ease,box-shadow 0.25s ease;
+      }
+      .pp-search-input::placeholder { color:#7c93b2; }
+      .pp-search-input:focus {
+        width:280px;border-color:#67d4ec;
+        box-shadow:inset 0 1px 0 rgba(255,255,255,0.24),0 0 0 3px rgba(103,212,236,0.16);
+      }
+      .pp-tabs-rail {
+        display:flex;align-items:center;gap:7px;overflow-x:auto;
+        scrollbar-width:none;-ms-overflow-style:none;padding-bottom:2px;
+      }
+      .pp-tabs-rail::-webkit-scrollbar { display:none; }
 
       .pp-cat-btn {
         position:relative;
-        background:transparent;
-        border:1.5px solid transparent;
-        color:#7c8ba3;
-        padding:8px 18px;
-        border-radius:10px;
-        font-size:0.82rem;
-        font-weight:700;
-        cursor:pointer;
-        transition:all 0.3s cubic-bezier(.22,1,.36,1);
-        letter-spacing:0.3px;
-        white-space:nowrap;
+        background:linear-gradient(145deg,rgba(255,255,255,0.08),rgba(255,255,255,0.02));
+        border:1px solid rgba(255,255,255,0.14);
+        box-shadow:inset 0 1px 0 rgba(255,255,255,0.16);
+        color:#cbd5e1;
+        padding:7px 16px;border-radius:999px;font-size:0.78rem;font-weight:700;
+        cursor:pointer;transition:all 0.2s ease;white-space:nowrap;flex-shrink:0;
       }
-      .pp-cat-btn:hover { color:#c4d5e8; background:rgba(255,255,255,0.04); }
+      .pp-cat-btn:hover {
+        color:#ffffff;
+        background:linear-gradient(145deg,rgba(255,255,255,0.14),rgba(103,212,236,0.08));
+        border-color:rgba(103,212,236,0.42);
+      }
       .pp-cat-btn.pp-cat-active {
-        color:#00f2fe;
-        background:rgba(0,242,254,0.10);
-        border-color:rgba(0,242,254,0.40);
-        box-shadow:0 0 16px rgba(0,242,254,0.12);
-      }
-      .pp-cat-btn.pp-cat-active::after {
-        content:'';position:absolute;bottom:-2px;left:25%;right:25%;height:2px;
-        background:linear-gradient(90deg,transparent,#00f2fe,transparent);border-radius:2px;
+        color:#04101d;
+        background:linear-gradient(135deg,#67d4ec 0%,#38bdf8 55%,#a5f3fc 100%);
+        border-color:rgba(255,255,255,0.45);
+        box-shadow:inset 0 1px 0 rgba(255,255,255,0.55),0 6px 20px rgba(103,212,236,0.32);
       }
 
-      .pp-search-box {
-        background:rgba(0,0,0,0.55);
-        border:1.5px solid rgba(0,242,254,0.25);
-        color:#e2e8f0;padding:9px 16px 9px 38px;border-radius:12px;
-        font-size:0.84rem;outline:none;width:0;opacity:0;
-        transition:width 0.4s cubic-bezier(.22,1,.36,1),opacity 0.3s,border-color 0.3s;
+      .pp-subchip {
+        background:linear-gradient(145deg,rgba(255,255,255,0.07),rgba(15,24,40,0.65));
+        border:1px solid rgba(255,255,255,0.14);
+        box-shadow:inset 0 1px 0 rgba(255,255,255,0.14);
+        color:#cbd5e1;padding:6px 13px;border-radius:999px;font-size:0.73rem;font-weight:700;
+        cursor:pointer;transition:all 0.2s ease;white-space:nowrap;flex-shrink:0;
       }
-      .pp-search-box.pp-search-open { width:280px;opacity:1; }
-      .pp-search-box:focus { border-color:#00f2fe;box-shadow:0 0 20px rgba(0,242,254,0.15); }
-
-      .pp-banner-gradient {
-        position:absolute;inset:0;
-        background:linear-gradient(0deg,#060a10 0%,rgba(6,10,16,0.92) 25%,rgba(6,10,16,0.45) 55%,rgba(6,10,16,0.2) 100%);
-        pointer-events:none;z-index:1;
+      .pp-subchip:hover { color:#fff;border-color:rgba(103,212,236,0.45); }
+      .pp-subchip.pp-subchip-active {
+        background:linear-gradient(145deg,rgba(103,212,236,0.24),rgba(56,189,248,0.12));
+        border-color:rgba(103,212,236,0.62);color:#e0f2fe;
+        box-shadow:inset 0 1px 0 rgba(255,255,255,0.28),0 4px 16px rgba(103,212,236,0.22);
       }
 
-      .pp-row-title {
-        font-size:1.05rem;font-weight:800;color:#e6edf3;margin:0 0 14px 0;
-        display:flex;align-items:center;gap:10px;
-        animation:ppSlideIn 0.5s ease both;
-      }
-      .pp-row-title::before {
-        content:'';display:inline-block;width:4px;height:20px;
-        background:linear-gradient(180deg,#00f2fe,#8b5cf6);border-radius:3px;
+      .pp-main-wrap {
+        padding:18px 26px 64px 60px;max-width:1600px;margin:0 auto;width:100%;box-sizing:border-box;
       }
 
-      .pp-scroll-row {
-        display:flex;gap:16px;overflow-x:auto;overflow-y:hidden;
-        padding:4px 0 18px;scroll-behavior:smooth;-webkit-overflow-scrolling:touch;
-        scrollbar-width:thin;scrollbar-color:rgba(0,242,254,0.2) transparent;
+      .pp-hero-card {
+        position:relative;border-radius:24px;overflow:hidden;
+        background:rgba(15,24,40,0.92);
+        border:1px solid rgba(103,212,236,0.30);
+        box-shadow:inset 0 1px 0 rgba(255,255,255,0.26),inset 0 -1px 0 rgba(103,212,236,0.20),0 28px 60px -22px rgba(0,0,0,0.85);
+        margin-bottom:26px;
+        transition:opacity 0.45s ease,border-color 0.28s ease;
       }
-      .pp-scroll-row::-webkit-scrollbar { height:5px; }
-      .pp-scroll-row::-webkit-scrollbar-thumb { background:rgba(0,242,254,0.25);border-radius:4px; }
-      .pp-scroll-row::-webkit-scrollbar-track { background:transparent; }
+      @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+        .pp-hero-card {
+          background:linear-gradient(155deg,rgba(255,255,255,0.12) 0%,rgba(14,22,38,0.62) 48%,rgba(103,212,236,0.07) 100%);
+          -webkit-backdrop-filter:blur(22px) saturate(165%);
+          backdrop-filter:blur(22px) saturate(165%);
+        }
+      }
+      .pp-hero-card::before {
+        content:"";position:absolute;top:-55%;left:-60%;width:72%;height:210%;pointer-events:none;z-index:1;
+        background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,0.11) 48%,rgba(255,255,255,0.02) 56%,transparent 70%);
+        transform:rotate(14deg) translateX(-18%);transition:transform 0.65s ease,opacity 0.3s ease;opacity:0.55;
+      }
+      .pp-hero-card:hover::before { transform:rotate(14deg) translateX(70%);opacity:0.88; }
+      .pp-hero-inner {
+        position:relative;z-index:2;
+        display:grid;grid-template-columns:minmax(0,1.35fr) minmax(240px,0.72fr);
+        gap:28px;align-items:center;padding:clamp(20px,3.2vw,36px);
+      }
+      .pp-hero-media {
+        aspect-ratio:16/10;border-radius:18px;overflow:hidden;
+        border:1px solid rgba(255,255,255,0.20);
+        box-shadow:inset 0 1px 0 rgba(255,255,255,0.28),0 18px 44px rgba(0,0,0,0.62);
+        position:relative;
+      }
 
-      .pp-loading-shimmer {
-        background:linear-gradient(90deg,rgba(15,23,42,0.6) 25%,rgba(30,41,59,0.6) 50%,rgba(15,23,42,0.6) 75%);
-        background-size:200% 100%;
-        animation:ppShimmer 1.8s ease infinite;
-        border-radius:14px;
+      .pp-player-stage {
+        background:linear-gradient(155deg,rgba(255,255,255,0.08) 0%,rgba(10,16,28,0.78) 55%,rgba(103,212,236,0.05) 100%);
+        border-bottom:1px solid rgba(103,212,236,0.24);
+        box-shadow:inset 0 1px 0 rgba(255,255,255,0.18);
+        padding:20px 26px 26px 60px;animation:ppFadeUp 0.3s ease both;
       }
+
+      .pp-card {
+        position:relative;overflow:hidden;border-radius:18px;cursor:pointer;
+        transition:transform 0.25s cubic-bezier(.22,1,.36,1),box-shadow 0.25s ease,border-color 0.25s ease;
+        background:rgba(16,26,40,0.92);
+        border:1px solid rgba(255,255,255,0.13);
+        box-shadow:inset 0 1px 0 rgba(255,255,255,0.20),inset 0 0 0 1px rgba(255,255,255,0.02),0 16px 36px -14px rgba(0,0,0,0.75);
+        display:flex;flex-direction:column;
+      }
+      @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+        .pp-card {
+          background:linear-gradient(150deg,rgba(255,255,255,0.11) 0%,rgba(14,22,36,0.52) 58%,rgba(103,212,236,0.05) 100%);
+          -webkit-backdrop-filter:blur(18px) saturate(155%);
+          backdrop-filter:blur(18px) saturate(155%);
+        }
+      }
+      .pp-card-row { flex:0 0 224px;width:224px;scroll-snap-align:start; }
+      .pp-top10-item { display:flex;align-items:stretch;flex-shrink:0;position:relative;box-sizing:border-box;width:258px;flex:0 0 258px;padding-left:34px;scroll-snap-align:start; }
+      .pp-top10-item-10 { width:274px;flex:0 0 274px;padding-left:50px; }
+      .pp-top10-card-wrap { position:relative;z-index:2;width:224px;flex:0 0 224px;display:flex; }
+      .pp-top10-rank { position:absolute;left:0;bottom:10px;z-index:1;font-size:5rem;font-weight:900;line-height:0.85;font-family:'Inter',system-ui,sans-serif;letter-spacing:-0.06em;color:rgba(7,12,24,0.94);-webkit-text-stroke:2.5px rgba(103,212,236,0.82);text-shadow:0 10px 26px rgba(0,0,0,0.85),0 0 22px rgba(103,212,236,0.32);pointer-events:none;user-select:none; }
+      .pp-top10-item-10 .pp-top10-rank { font-size:4.1rem; }
+      .pp-card:hover,.pp-card:focus-visible {
+        transform:translateY(-5px);
+        box-shadow:inset 0 1px 0 rgba(255,255,255,0.34),inset 0 -1px 0 rgba(103,212,236,0.24),0 20px 42px -12px rgba(0,0,0,0.82),0 0 24px rgba(103,212,236,0.20);
+        border-color:rgba(103,212,236,0.52);z-index:4;outline:none;
+      }
+      .pp-card-img { transition:transform 0.35s ease,filter 0.3s ease; }
+      .pp-card:hover .pp-card-img { transform:scale(1.05);filter:brightness(1.08); }
+      .pp-card .pp-play-overlay {
+        position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+        opacity:0;transition:opacity 0.22s ease;background:rgba(6,11,22,0.44);z-index:2;
+      }
+      .pp-card:hover .pp-play-overlay,.pp-card:focus-visible .pp-play-overlay { opacity:1; }
 
       .pp-badge {
         display:inline-flex;align-items:center;gap:4px;
-        padding:3px 9px;border-radius:6px;font-size:0.62rem;font-weight:800;
-        text-transform:uppercase;letter-spacing:0.6px;
-        backdrop-filter:blur(8px);
+        padding:3px 9px;border-radius:999px;font-size:0.62rem;font-weight:800;
+        text-transform:uppercase;letter-spacing:0.45px;white-space:nowrap;
+        box-shadow:inset 0 1px 0 rgba(255,255,255,0.18);
+      }
+
+      .pp-row-header {
+        display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;
+      }
+      .pp-row-title {
+        font-size:1.05rem;font-weight:800;color:#f8fafc;margin:0;
+        display:flex;align-items:center;gap:10px;
+      }
+      .pp-row-title::before {
+        content:'';display:inline-block;width:4px;height:18px;
+        background:linear-gradient(180deg,#67d4ec,#8b5cf6);border-radius:3px;
+        box-shadow:0 0 10px rgba(103,212,236,0.45);
+      }
+      .pp-scroll-btn {
+        width:32px;height:32px;border-radius:10px;
+        border:1px solid rgba(255,255,255,0.16);
+        background:linear-gradient(145deg,rgba(255,255,255,0.09),rgba(15,23,42,0.65));
+        box-shadow:inset 0 1px 0 rgba(255,255,255,0.18);
+        color:#e2e8f0;font-size:1rem;font-weight:700;
+        cursor:pointer;display:inline-flex;align-items:center;justify-content:center;
+        transition:all 0.2s;
+      }
+      .pp-scroll-btn:hover { background:rgba(103,212,236,0.20);border-color:rgba(103,212,236,0.55);color:#fff; }
+
+      .pp-scroll-row {
+        display:flex;gap:14px;overflow-x:auto;overflow-y:hidden;
+        padding:4px 0 14px;scroll-behavior:smooth;scroll-snap-type:x proximity;
+        scrollbar-width:thin;scrollbar-color:rgba(103,212,236,0.26) transparent;
+      }
+      .pp-scroll-row::-webkit-scrollbar { height:5px; }
+      .pp-scroll-row::-webkit-scrollbar-thumb { background:rgba(103,212,236,0.26);border-radius:4px; }
+
+      .pp-grid {
+        display:grid;grid-template-columns:repeat(auto-fill,minmax(212px,1fr));gap:16px;
       }
 
       .pp-detail-overlay {
-        position:fixed;inset:0;z-index:200;
-        background:rgba(4,8,16,0.92);
-        backdrop-filter:blur(24px) saturate(1.3);
-        display:flex;align-items:center;justify-content:center;
-        animation:ppFadeUp 0.35s ease both;
+        position:fixed;inset:0;z-index:200;background:rgba(4,8,16,0.82);
+        backdrop-filter:blur(20px) saturate(1.4);
+        display:flex;align-items:center;justify-content:center;padding:12px;
+        animation:ppFadeUp 0.25s ease both;
       }
 
-      @media (prefers-reduced-motion: reduce) {
-        .pp-card,.pp-card:hover,.pp-card-img,.pp-cat-btn,.pp-search-box,.pp-banner-gradient { transition:none !important; animation:none !important; }
-        .pp-card:hover { transform:none; }
-        .pp-card:hover .pp-card-img { transform:none; }
+      .pp-loading-shimmer {
+        background:linear-gradient(145deg,rgba(255,255,255,0.08),rgba(15,23,42,0.55));
+        border:1px solid rgba(255,255,255,0.10);
+        animation:ppFadeUp 0.4s ease both;border-radius:18px;
       }
 
-      @media (max-width:768px) {
-        .pp-cat-btn { padding:6px 12px; font-size:0.72rem; }
-        .pp-search-box.pp-search-open { width:180px; }
-        .pp-card:hover { transform:translateY(-4px) scale(1.01); }
+      @media (max-width:860px) {
+        .pp-brand-sub { display:none; }
+        .pp-hero-inner { grid-template-columns:1fr;gap:16px; }
+        .pp-hero-media { display:none; }
+        .pp-search-input { width:170px; }
+        .pp-search-input:focus { width:205px; }
+      }
+
+      @media (max-width:639px) {
+        .pp-navbar { padding:10px 12px 10px 36px;gap:8px; }
+        .pp-nav-top { flex-wrap:wrap;gap:8px; }
+        .pp-brand-pill { font-size:0.96rem;letter-spacing:0.8px; }
+        .pp-search-wrap { order:3;width:100%; }
+        .pp-nav-actions { flex-wrap:wrap;width:100%;justify-content:flex-end; }
+        .pp-nav-top .pp-brand-wrap { flex:1; }
+        .pp-search-input,.pp-search-input:focus { width:100%; }
+        .pp-main-wrap { padding:12px 12px 52px; }
+        .pp-player-stage { padding:12px 12px 18px; }
+        .pp-card-row { flex:0 0 168px;width:168px; }
+        .pp-top10-item { width:194px;flex:0 0 194px;padding-left:26px; }
+        .pp-top10-item-10 { width:206px;flex:0 0 206px;padding-left:38px; }
+        .pp-top10-card-wrap { width:168px;flex:0 0 168px; }
+        .pp-top10-rank { font-size:3.6rem;bottom:8px;-webkit-text-stroke:2px rgba(103,212,236,0.82); }
+        .pp-top10-item-10 .pp-top10-rank { font-size:3rem; }
+        .pp-hero-card { border-radius:16px;margin-bottom:18px; }
+        .pp-hero-inner { padding:16px 14px; }
+        .pp-row-title { font-size:0.92rem; }
+        .pp-grid { grid-template-columns:repeat(2,minmax(0,1fr));gap:10px; }
+        .pp-cat-btn { padding:6px 12px;font-size:0.74rem; }
+        .pp-scroll-btn { display:none; }
+      }
+
+      @media (prefers-reduced-motion:reduce) {
+        .pp-card,.pp-card-img,.pp-cat-btn,.pp-hero-card { transition:none !important;animation:none !important; }
+        .pp-card:hover,.pp-card:hover .pp-card-img { transform:none; }
       }
     `;
-    document.head.appendChild(style);
   }, []);
 
-  // ────────── RENDER ──────────
-  const accentColor = "#00f2fe";
-  const gradientAccent = "linear-gradient(135deg, #00f2fe 0%, #8b5cf6 100%)";
+  // ────────── RENDER HELPERS (VIDRO + SEM PALAVRAS GENÉRICAS) ──────────
+  const accentColor = "#67d4ec";
+  const gradientAccent = "linear-gradient(135deg, #67d4ec 0%, #38bdf8 52%, #8b5cf6 100%)";
 
-  return /*#__PURE__*/React.createElement("div", {
-    style: {
-      position: "fixed",
-      inset: 0,
-      zIndex: 100,
-      background: "#060A10",
-      display: "flex",
-      flexDirection: "column",
-      overflow: "hidden",
-      fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
+  const renderMidiaCapa = (item, isShowcase = false, eagerLoad = false) => {
+    const thumb = obterThumbValida(item);
+    const temImg = Boolean(thumb && !imgErroMap[item?.slug]);
+    const ehCanal = item?.tipo === "canal";
+    const tituloLimpo = limparTituloPublico(item?.titulo);
+    const palavras = tituloLimpo.replace(/[^a-zA-ZÀ-ÿ0-9\s]/g, " ").trim().split(/\s+/).filter(Boolean);
+    const monograma = palavras.length >= 2
+      ? (palavras[0][0] + palavras[1][0]).toUpperCase()
+      : tituloLimpo.slice(0, 2).toUpperCase();
+
+    const artePadrao = obterArteVisualPadrao(item);
+    const stageBg = ehCanal
+      ? "linear-gradient(180deg, rgba(8,14,26,0.54) 0%, rgba(12,22,40,0.72) 52%, rgba(6,11,22,0.88) 100%), url(" + artePadrao + ")"
+      : "radial-gradient(circle at 78% 22%, rgba(139,92,246,0.26) 0%, rgba(103,212,236,0.14) 45%, rgba(9,15,28,0.94) 100%)";
+
+    if (temImg) {
+      return /*#__PURE__*/React.createElement("div", {
+        style: {
+          width: "100%", height: "100%",
+          background: stageBg,
+          backgroundSize: "cover", backgroundPosition: "center",
+          display: "flex", alignItems: "center", justifyContent: "center"
+        }
+      },
+        /*#__PURE__*/React.createElement("img", {
+          className: isShowcase ? undefined : "pp-card-img",
+          src: thumb,
+          alt: tituloLimpo,
+          referrerPolicy: "no-referrer",
+          loading: (isShowcase || eagerLoad) ? "eager" : "lazy",
+          onError: () => marcarImgErro(item.slug),
+          style: {
+            width: "100%",
+            height: "100%",
+            objectFit: ehCanal ? "contain" : "cover",
+            objectPosition: ehCanal ? "center" : "center 22%",
+            padding: ehCanal ? (isShowcase ? "18px 24px" : "14px 18px") : 0,
+            filter: ehCanal ? "drop-shadow(0 4px 12px rgba(0,0,0,0.85))" : undefined,
+            display: "block"
+          }
+        })
+      );
     }
-  },
 
-    // ── 1. TOP NAVBAR ──────────────────────────────────────────────────────────
-    /*#__PURE__*/React.createElement("nav", {
+    return /*#__PURE__*/React.createElement("div", {
       style: {
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        padding: "10px 28px",
-        background: "linear-gradient(180deg, rgba(6,10,16,0.98) 0%, rgba(6,10,16,0.85) 100%)",
-        backdropFilter: "blur(32px) saturate(1.4)",
-        borderBottom: "1px solid rgba(0,242,254,0.12)",
-        flexShrink: 0,
-        zIndex: 20
+        position: "relative", width: "100%", height: "100%", background: stageBg,
+        overflow: "hidden"
       }
     },
-      // Logo
+      /*#__PURE__*/React.createElement("img", {
+        className: isShowcase ? undefined : "pp-card-img",
+        src: artePadrao,
+        alt: tituloLimpo,
+        loading: (isShowcase || eagerLoad) ? "eager" : "lazy",
+        style: {
+          width: "100%", height: "100%", objectFit: "cover",
+          objectPosition: "center",
+          filter: "brightness(0.72) saturate(1.18)",
+          display: "block"
+        }
+      }),
       /*#__PURE__*/React.createElement("div", {
-        style: { display: "flex", alignItems: "center", gap: 18 }
+        style: {
+          position: "absolute", inset: 0,
+          background: "linear-gradient(180deg, rgba(5,10,20,0.16) 0%, rgba(5,10,20,0.48) 52%, rgba(4,8,18,0.90) 100%)",
+          display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end",
+          padding: isShowcase ? "18px 22px" : "12px 12px 11px", textAlign: "center",
+          boxSizing: "border-box"
+        }
       },
         /*#__PURE__*/React.createElement("div", {
           style: {
-            fontSize: "1.15rem",
-            fontWeight: 900,
-            background: gradientAccent,
-            WebkitBackgroundClip: "text",
-            WebkitTextFillColor: "transparent",
-            letterSpacing: 1.5,
-            display: "flex",
-            alignItems: "center",
-            gap: 8
+            width: isShowcase ? 44 : 34, height: isShowcase ? 44 : 34, borderRadius: 11,
+            background: "linear-gradient(145deg, rgba(12,20,38,0.82), rgba(103,212,236,0.24))",
+            border: "1px solid rgba(103,212,236,0.48)",
+            boxShadow: "inset 0 1px 0 rgba(255,255,255,0.35), 0 6px 16px rgba(0,0,0,0.5)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            fontSize: isShowcase ? "0.92rem" : "0.76rem", fontWeight: 900,
+            letterSpacing: "0.06em", color: "#e0f2fe", marginBottom: 5
+          }
+        }, monograma),
+        /*#__PURE__*/React.createElement("span", {
+          style: {
+            fontSize: isShowcase ? "0.84rem" : "0.70rem", fontWeight: 800,
+            letterSpacing: "0.02em", color: "#f8fafc",
+            textShadow: "0 2px 8px rgba(0,0,0,0.92)",
+            maxWidth: "94%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"
+          }
+        }, tituloLimpo)
+      )
+    );
+  };
+
+  const renderMidiaCard = (item, i, isRowCard = false) => {
+    const isPlaying = videoAtual?.slug === item.slug;
+    const ehCanal = item.tipo === "canal";
+    const tituloLimpo = limparTituloPublico(item.titulo);
+    const catLimpa = limparCategoriaPublica(item.categoria, item.tipo);
+    const temHd = /\b(?:1080p|720p|4K|HD)\b/i.test(String(item.titulo || ""));
+    return /*#__PURE__*/React.createElement("div", {
+      key: item.slug,
+      role: "button",
+      tabIndex: 0,
+      className: "pp-card" + (isRowCard ? " pp-card-row" : ""),
+      onClick: () => reproduzirVideo(item),
+      onKeyDown: e => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          reproduzirVideo(item);
+        }
+      },
+      onMouseEnter: () => setHoveredSlug(item.slug),
+      onMouseLeave: () => setHoveredSlug(null),
+      style: {
+        borderColor: isPlaying ? "rgba(103,212,236,0.68)" : undefined,
+        animation: isPlaying ? "ppGlow 3s ease infinite" : (!isRowCard && i < 16 ? "ppFadeUp 0.35s ease " + (i * 0.02) + "s both" : undefined)
+      }
+    },
+      /*#__PURE__*/React.createElement("div", {
+        style: { position: "relative", width: "100%", aspectRatio: "16/10", overflow: "hidden" }
+      },
+        renderMidiaCapa(item, false, i < 12),
+        /*#__PURE__*/React.createElement("div", { className: "pp-play-overlay" },
+          /*#__PURE__*/React.createElement("div", {
+            style: {
+              width: 44, height: 44, borderRadius: "50%",
+              background: "linear-gradient(135deg, #67d4ec, #38bdf8)",
+              border: "1px solid rgba(255,255,255,0.45)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              fontSize: "1.1rem", color: "#04101d", fontWeight: 900,
+              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.5), 0 6px 22px rgba(103,212,236,0.45)"
+            }
+          }, "▶")
+        ),
+        /*#__PURE__*/React.createElement("div", {
+          style: {
+            position: "absolute", top: 8, left: 8, right: 8,
+            display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6,
+            pointerEvents: "none", zIndex: 3
           }
         },
           /*#__PURE__*/React.createElement("span", {
+            className: "pp-badge",
             style: {
-              width: 28, height: 28, borderRadius: 8,
-              background: gradientAccent,
-              display: "flex", alignItems: "center", justifyContent: "center",
-              fontSize: "0.9rem", color: "#fff",
-              WebkitTextFillColor: "#fff",
-              boxShadow: "0 0 16px rgba(0,242,254,0.25)"
+              background: "rgba(8,15,28,0.78)", border: "1px solid rgba(103,212,236,0.28)",
+              color: "#bae6fd", maxWidth: "65%", overflow: "hidden", textOverflow: "ellipsis"
             }
-          }, "▶"),
-          "POLARIS PLAY"
+          }, catLimpa),
+          /*#__PURE__*/React.createElement("span", {
+            className: "pp-badge",
+            style: ehCanal
+              ? { background: "rgba(6,78,59,0.82)", border: "1px solid rgba(52,211,153,0.45)", color: "#6ee7b7" }
+              : { background: "rgba(8,15,28,0.78)", border: "1px solid rgba(255,255,255,0.18)", color: "#e2e8f0" }
+          }, ehCanal ? "● AO VIVO" : (item.ano || "HD"))
+        )
+      ),
+      /*#__PURE__*/React.createElement("div", {
+        style: { padding: "11px 13px 13px", display: "flex", flexDirection: "column", justifyContent: "space-between", flex: 1, gap: 8 }
+      },
+        /*#__PURE__*/React.createElement("div", {
+          style: {
+            fontSize: "0.85rem", fontWeight: 700,
+            color: isPlaying ? accentColor : "#f8fafc",
+            lineHeight: 1.32,
+            display: "-webkit-box", WebkitLineClamp: 2,
+            WebkitBoxOrient: "vertical", overflow: "hidden"
+          }
+        }, tituloLimpo),
+        /*#__PURE__*/React.createElement("div", {
+          style: { fontSize: "0.71rem", color: "#94a3b8", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }
+        },
+          /*#__PURE__*/React.createElement("span", {
+            style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }
+          }, temHd ? "HD · Brasil" : (String(item.pais || "Brasil").replace(/\s*\/\s*(?:Global|Open Movie|Animação 3D)/gi, ""))),
+          /*#__PURE__*/React.createElement("span", {
+            style: { color: isPlaying ? accentColor : "#67d4ec", fontWeight: 800, whiteSpace: "nowrap", flexShrink: 0 }
+          }, isPlaying ? "● NO AR" : "▶ Assistir")
+        )
+      )
+    );
+  };
+
+  const renderTop10Card = (item, rankIdx) => {
+    const rank = rankIdx + 1;
+    return /*#__PURE__*/React.createElement("div", {
+      key: "top10-" + item.slug,
+      className: "pp-top10-item" + (rank >= 10 ? " pp-top10-item-10" : "")
+    },
+      /*#__PURE__*/React.createElement("span", {
+        className: "pp-top10-rank"
+      }, String(rank)),
+      /*#__PURE__*/React.createElement("div", {
+        className: "pp-top10-card-wrap"
+      }, renderMidiaCard(item, rankIdx, true))
+    );
+  };
+
+  const irParaCategoria = catNome => {
+    setDetalhesItem(null);
+    if (filtros.includes(catNome)) {
+      setCategoriaAtiva(catNome);
+      return;
+    }
+    setCategoriaAtiva("TV Mundial");
+    setTimeout(() => setSubFiltroIptv(catNome), 30);
+  };
+
+  const thumbBanner = bannerItem ? (obterThumbValida(bannerItem) || obterArteVisualPadrao(bannerItem)) : "";
+
+  return /*#__PURE__*/React.createElement("div", { className: "pp-shell" },
+
+    // ── 1. TOP RESPONSIVE NAVBAR ──────────────────────────────────────────────
+    /*#__PURE__*/React.createElement("nav", { className: "pp-navbar" },
+      /*#__PURE__*/React.createElement("div", { className: "pp-nav-top" },
+        /*#__PURE__*/React.createElement("div", { className: "pp-brand-wrap" },
+          /*#__PURE__*/React.createElement("div", {
+            className: "pp-brand-pill",
+            style: {
+              background: gradientAccent,
+              WebkitBackgroundClip: "text",
+              WebkitTextFillColor: "transparent"
+            }
+          },
+            /*#__PURE__*/React.createElement("span", {
+              style: {
+                width: 28, height: 28, borderRadius: 8,
+                background: gradientAccent,
+                display: "inline-flex", alignItems: "center", justifyContent: "center",
+                fontSize: "0.85rem", color: "#fff", WebkitTextFillColor: "#fff",
+                boxShadow: "0 0 16px rgba(0,242,254,0.28)", flexShrink: 0
+              }
+            }, "▶"),
+            "POLARIS PLAY"
+          ),
+          /*#__PURE__*/React.createElement("span", { className: "pp-brand-sub" }, "TV AO VIVO · FILMES · SÉRIES")
         ),
 
-        // Category Tabs
-        /*#__PURE__*/React.createElement("div", {
-          style: { display: "flex", gap: 4, marginLeft: 8, overflowX: "auto", flexShrink: 1 }
-        },
-          filtros.map(f => /*#__PURE__*/React.createElement("button", {
-            key: f,
-            className: "pp-cat-btn" + (categoriaAtiva === f ? " pp-cat-active" : ""),
-            onClick: () => { setCategoriaAtiva(f); setDetalhesItem(null); }
-          }, f))
+        /*#__PURE__*/React.createElement("div", { className: "pp-nav-actions" },
+          /*#__PURE__*/React.createElement("div", { className: "pp-search-wrap" },
+            /*#__PURE__*/React.createElement("span", {
+              onClick: () => { if (refBuscaInput.current) refBuscaInput.current.focus(); },
+              style: {
+                position: "absolute", left: 11, zIndex: 2,
+                fontSize: "0.82rem", cursor: "pointer", color: "#67d4ec", pointerEvents: "none"
+              }
+            }, "🔍"),
+            /*#__PURE__*/React.createElement("input", {
+              ref: refBuscaInput,
+              type: "text",
+              value: busca,
+              onChange: e => setBusca(e.target.value),
+              placeholder: "Buscar canal, filme ou série...",
+              className: "pp-search-input"
+            }),
+            busca && /*#__PURE__*/React.createElement("button", {
+              type: "button",
+              onClick: () => setBusca(""),
+              title: "Limpar busca",
+              style: {
+                position: "absolute", right: 8, background: "transparent", border: "none",
+                color: "#94a3b8", cursor: "pointer", fontSize: "0.8rem", padding: 4
+              }
+            }, "✕")
+          ),
+          souMasterAdmin && /*#__PURE__*/React.createElement("button", {
+            type: "button",
+            onClick: () => setAdminAberto(v => !v),
+            style: {
+              background: adminAberto ? "rgba(0,242,254,0.16)" : "rgba(255,255,255,0.05)",
+              border: adminAberto ? "1px solid rgba(0,242,254,0.45)" : "1px solid rgba(255,255,255,0.12)",
+              color: adminAberto ? accentColor : "#cbd5e1",
+              padding: "7px 13px", borderRadius: 10, fontSize: "0.75rem",
+              fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap"
+            }
+          }, adminAberto ? "✕ Admin" : "⚙ Admin"),
+          /*#__PURE__*/React.createElement("button", {
+            type: "button",
+            onClick: onFechar,
+            title: "Voltar ao Núcleo Stars Polaris",
+            style: {
+              background: "rgba(239,68,68,0.10)",
+              border: "1px solid rgba(239,68,68,0.28)",
+              color: "#fca5a5",
+              padding: "7px 14px", borderRadius: 10, fontSize: "0.76rem",
+              fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap", transition: "all 0.2s"
+            }
+          }, "✕ Sair")
         )
       ),
 
-      // Right: Search + Close
-      /*#__PURE__*/React.createElement("div", {
-        style: { display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }
-      },
-        /*#__PURE__*/React.createElement("div", {
-          style: { position: "relative", display: "flex", alignItems: "center" }
-        },
-          /*#__PURE__*/React.createElement("span", {
-            onClick: () => { setBuscaAberta(!buscaAberta); if (!buscaAberta && refBuscaInput.current) setTimeout(() => refBuscaInput.current.focus(), 100); },
-            style: {
-              position: "absolute", left: 12, zIndex: 2,
-              fontSize: "0.9rem", cursor: "pointer", color: "#7c8ba3",
-              transition: "color 0.2s"
-            }
-          }, "🔍"),
-          /*#__PURE__*/React.createElement("input", {
-            ref: refBuscaInput,
-            type: "text",
-            value: busca,
-            onChange: e => setBusca(e.target.value),
-            onBlur: () => { if (!busca) setBuscaAberta(false); },
-            placeholder: "Buscar filmes, séries...",
-            className: "pp-search-box" + (buscaAberta || busca ? " pp-search-open" : "")
-          })
-        ),
-
-        /*#__PURE__*/React.createElement("button", {
-          onClick: onFechar,
-          title: "Voltar ao Núcleo Stars Polaris",
-          style: {
-            background: "rgba(255,255,255,0.04)",
-            border: "1px solid rgba(255,255,255,0.10)",
-            color: "#94a3b8",
-            padding: "8px 16px",
-            borderRadius: 10,
-            fontSize: "0.78rem",
-            fontWeight: 700,
-            cursor: "pointer",
-            transition: "all 0.25s",
-            letterSpacing: 0.3
-          },
-          onMouseEnter: e => { e.currentTarget.style.background = "rgba(239,68,68,0.12)"; e.currentTarget.style.color = "#fca5a5"; e.currentTarget.style.borderColor = "rgba(239,68,68,0.4)"; },
-          onMouseLeave: e => { e.currentTarget.style.background = "rgba(255,255,255,0.04)"; e.currentTarget.style.color = "#94a3b8"; e.currentTarget.style.borderColor = "rgba(255,255,255,0.10)"; }
-        }, "✕ Sair")
+      // Category Tabs Bar (no ugly scrollbars)
+      /*#__PURE__*/React.createElement("div", { className: "pp-tabs-rail" },
+        filtros.map(f => /*#__PURE__*/React.createElement("button", {
+          key: f,
+          type: "button",
+          className: "pp-cat-btn" + (categoriaAtiva === f ? " pp-cat-active" : ""),
+          onClick: () => { setCategoriaAtiva(f); setDetalhesItem(null); }
+        }, f))
       )
     ),
 
@@ -14691,133 +15285,18 @@ function PolarisPlayView({
       style: { flex: 1, overflowY: "auto", overflowX: "hidden" }
     },
 
-      // 2.0 ── HERO BANNER ──────────────────────────────────────────────────────
-      !videoAtual && bannerItem && /*#__PURE__*/React.createElement("div", {
-        style: {
-          position: "relative",
-          width: "100%",
-          height: "min(480px, 55vh)",
-          overflow: "hidden",
-          marginBottom: 10,
-          opacity: bannerFade,
-          transition: "opacity 0.6s ease"
-        }
-      },
-        /*#__PURE__*/React.createElement("div", {
-          style: {
-            position: "absolute", inset: 0,
-            backgroundImage: "url(" + (bannerItem.thumbnail || "") + ")",
-            backgroundSize: "cover",
-            backgroundPosition: "center 20%",
-            filter: "brightness(0.55) contrast(1.1)",
-            animation: "ppBannerBreath 12s ease-in-out infinite"
-          }
-        }),
-        /*#__PURE__*/React.createElement("div", { className: "pp-banner-gradient" }),
-        /*#__PURE__*/React.createElement("div", {
-          style: {
-            position: "relative", zIndex: 2,
-            height: "100%", display: "flex", flexDirection: "column",
-            justifyContent: "flex-end",
-            padding: "0 40px 40px",
-            animation: "ppFadeUp 0.8s ease both"
-          }
-        },
-          /*#__PURE__*/React.createElement("div", {
-            className: "pp-badge",
-            style: { background: "rgba(0,242,254,0.15)", color: accentColor, marginBottom: 12, alignSelf: "flex-start" }
-          }, "⭐ ", bannerItem.categoria || bannerItem.tipo || "Destaque"),
-          /*#__PURE__*/React.createElement("h1", {
-            style: {
-              fontSize: "clamp(1.6rem, 4vw, 2.8rem)",
-              fontWeight: 900,
-              color: "#fff",
-              margin: "0 0 10px",
-              lineHeight: 1.1,
-              textShadow: "0 4px 24px rgba(0,0,0,0.6)",
-              maxWidth: 700
-            }
-          }, bannerItem.titulo),
-          bannerItem.sinopse && /*#__PURE__*/React.createElement("p", {
-            style: {
-              fontSize: "0.9rem",
-              color: "rgba(226,232,240,0.85)",
-              lineHeight: 1.6,
-              maxWidth: 560,
-              margin: "0 0 20px",
-              display: "-webkit-box",
-              WebkitLineClamp: 3,
-              WebkitBoxOrient: "vertical",
-              overflow: "hidden"
-            }
-          }, bannerItem.sinopse),
-          /*#__PURE__*/React.createElement("div", {
-            style: { display: "flex", gap: 12, flexWrap: "wrap" }
-          },
-            /*#__PURE__*/React.createElement("button", {
-              onClick: () => reproduzirVideo(bannerItem),
-              style: {
-                background: gradientAccent,
-                border: "none",
-                color: "#fff",
-                padding: "12px 32px",
-                borderRadius: 12,
-                fontSize: "0.92rem",
-                fontWeight: 800,
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                boxShadow: "0 8px 32px rgba(0,242,254,0.25)",
-                transition: "transform 0.2s, box-shadow 0.2s",
-                letterSpacing: 0.5
-              },
-              onMouseEnter: e => { e.currentTarget.style.transform = "scale(1.05)"; e.currentTarget.style.boxShadow = "0 12px 40px rgba(0,242,254,0.35)"; },
-              onMouseLeave: e => { e.currentTarget.style.transform = "scale(1)"; e.currentTarget.style.boxShadow = "0 8px 32px rgba(0,242,254,0.25)"; }
-            }, "▶  Assistir Agora"),
-            /*#__PURE__*/React.createElement("button", {
-              onClick: () => setDetalhesItem(bannerItem),
-              style: {
-                background: "rgba(255,255,255,0.08)",
-                border: "1px solid rgba(255,255,255,0.15)",
-                color: "#e2e8f0",
-                padding: "12px 28px",
-                borderRadius: 12,
-                fontSize: "0.88rem",
-                fontWeight: 700,
-                cursor: "pointer",
-                backdropFilter: "blur(8px)",
-                transition: "all 0.25s"
-              },
-              onMouseEnter: e => { e.currentTarget.style.background = "rgba(255,255,255,0.14)"; e.currentTarget.style.borderColor = "rgba(255,255,255,0.3)"; },
-              onMouseLeave: e => { e.currentTarget.style.background = "rgba(255,255,255,0.08)"; e.currentTarget.style.borderColor = "rgba(255,255,255,0.15)"; }
-            }, "ℹ  Mais Informações")
-          )
-        )
-      ),
-
-      // 2.1 ── PLAYER ───────────────────────────────────────────────────────────
+      // 2.1 ── THEATER PLAYER STAGE ───────────────────────────────────────────
       videoAtual && /*#__PURE__*/React.createElement("div", {
         ref: refPlayerContainer,
-        style: {
-          background: "rgba(6,10,16,0.95)",
-          borderBottom: "1px solid rgba(0,242,254,0.12)",
-          padding: "24px 32px",
-          animation: "ppFadeUp 0.4s ease both"
-        }
+        className: "pp-player-stage"
       },
         /*#__PURE__*/React.createElement("div", {
           style: {
-            position: "relative",
-            width: "100%",
-            maxWidth: 1200,
-            margin: "0 auto",
-            aspectRatio: "16/9",
-            maxHeight: "68vh",
-            background: "#000",
-            borderRadius: 14,
-            overflow: "hidden",
-            boxShadow: "0 20px 60px rgba(0,0,0,0.7)"
+            position: "relative", width: "100%", maxWidth: 1220, margin: "0 auto",
+            aspectRatio: "16/9", maxHeight: "66vh", background: "#03060c",
+            borderRadius: 16, overflow: "hidden",
+            border: "1px solid rgba(0,242,254,0.2)",
+            boxShadow: "0 24px 64px rgba(0,0,0,0.75)"
           }
         },
           /*#__PURE__*/React.createElement("video", {
@@ -14829,190 +15308,175 @@ function PolarisPlayView({
           }),
           statusPlayer === "carregando" && /*#__PURE__*/React.createElement("div", {
             style: {
-              position: "absolute",
-              inset: 0,
-              background: "rgba(0,0,0,0.7)",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 12,
-              pointerEvents: "none"
+              position: "absolute", inset: 0, background: "rgba(4,8,16,0.78)",
+              display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
+              gap: 12, pointerEvents: "none"
             }
           },
             /*#__PURE__*/React.createElement("div", {
               style: {
-                width: 48, height: 48, borderRadius: "50%",
-                border: "3px solid rgba(0,242,254,0.2)",
-                borderTopColor: accentColor,
-                animation: "spin 0.8s linear infinite"
+                width: 46, height: 46, borderRadius: "50%",
+                border: "3px solid rgba(0,242,254,0.2)", borderTopColor: accentColor,
+                animation: "ppSpin 0.8s linear infinite"
               }
             }),
             /*#__PURE__*/React.createElement("span", {
-              style: { color: accentColor, fontSize: "0.85rem", fontWeight: 700, animation: "ppPulse 1.5s ease infinite" }
+              style: { color: accentColor, fontSize: "0.84rem", fontWeight: 700, animation: "ppPulse 1.5s ease infinite" }
             }, "Sintonizando transmissão...")
           ),
           statusPlayer === "erro" && /*#__PURE__*/React.createElement("div", {
             style: {
-              position: "absolute", inset: 0,
-              background: "rgba(6,10,16,0.95)",
-              display: "flex", flexDirection: "column",
-              alignItems: "center", justifyContent: "center",
-              gap: 12, padding: 24, textAlign: "center"
+              position: "absolute", inset: 0, background: "rgba(6,10,18,0.95)",
+              display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
+              gap: 12, padding: 20, textAlign: "center"
             }
           },
-            /*#__PURE__*/React.createElement("div", { style: { fontSize: "2.2rem" } }, "📡"),
-            /*#__PURE__*/React.createElement("div", { style: { color: "#fca5a5", fontSize: "0.92rem", fontWeight: 700 } }, erro || "Sinal instável ou bloqueado pelo transmissor"),
-            /*#__PURE__*/React.createElement("div", { style: { color: "#94a3b8", fontSize: "0.78rem", maxWidth: 460 } }, "Algumas emissoras bloqueiam player embutido por CORS. Tente outro espelho, outro canal ou abra a transmissão direta."),
-            espelhoAtual?.url && /^https?:\/\//i.test(espelhoAtual.url) && /*#__PURE__*/React.createElement("a", {
-              href: espelhoAtual.url,
-              target: "_blank",
-              rel: "noopener noreferrer",
-              style: {
-                marginTop: 4,
-                background: "rgba(0,242,254,0.14)",
-                border: "1px solid rgba(0,242,254,0.45)",
-                color: "#67d4ec",
-                padding: "8px 16px",
-                borderRadius: 10,
-                fontSize: "0.78rem",
-                fontWeight: 700,
-                textDecoration: "none"
-              }
-            }, "↗ Abrir stream diretamente")
+            /*#__PURE__*/React.createElement("div", { style: { fontSize: "2rem" } }, "📡"),
+            /*#__PURE__*/React.createElement("div", { style: { color: "#fca5a5", fontSize: "0.92rem", fontWeight: 700, maxWidth: 500 } }, erro || "Sinal indisponível no momento"),
+            /*#__PURE__*/React.createElement("div", { style: { color: "#94a3b8", fontSize: "0.78rem", maxWidth: 460 } }, "Tente alternar a opção de sinal abaixo ou escolha outro canal."),
+            /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center", marginTop: 4 } },
+              espelhoAtual?.relayUrl && /*#__PURE__*/React.createElement("button", {
+                type: "button",
+                onClick: () => reproduzirVideo(videoAtual, { nome: "Relay Polaris (Anti-CORS)" }),
+                style: {
+                  background: gradientAccent, border: "none", color: "#fff",
+                  padding: "8px 16px", borderRadius: 10, fontSize: "0.78rem", fontWeight: 700, cursor: "pointer"
+                }
+              }, "🔄 Tentar Sinal Estável"),
+              espelhoAtual?.url && /^https?:\/\//i.test(espelhoAtual.url) && /*#__PURE__*/React.createElement("a", {
+                href: espelhoAtual.url, target: "_blank", rel: "noopener noreferrer",
+                style: {
+                  background: "rgba(103,212,236,0.14)", border: "1px solid rgba(103,212,236,0.45)",
+                  color: "#67d4ec", padding: "8px 16px", borderRadius: 10,
+                  fontSize: "0.78rem", fontWeight: 700, textDecoration: "none"
+                }
+              }, "↗ Abrir transmissão externa")
+            )
           )
         ),
 
-        // Info bar below player
+        // Info & controls bar below player
         /*#__PURE__*/React.createElement("div", {
           style: {
-            maxWidth: 1200, margin: "16px auto 0",
-            display: "flex", justifyContent: "space-between",
-            alignItems: "flex-start", flexWrap: "wrap", gap: 16
+            maxWidth: 1220, margin: "16px auto 0",
+            display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14
           }
         },
-          /*#__PURE__*/React.createElement("div", { style: { flex: 1, minWidth: 200 } },
-            /*#__PURE__*/React.createElement("h2", {
-              style: { fontSize: "1.4rem", fontWeight: 800, color: "#fff", margin: 0, lineHeight: 1.2 }
-            }, videoAtual.titulo),
-            /*#__PURE__*/React.createElement("div", {
-              style: { fontSize: "0.82rem", color: "#7c8ba3", marginTop: 6, display: "flex", gap: 12, flexWrap: "wrap" }
-            },
-              /*#__PURE__*/React.createElement("span", null, videoAtual.categoria || "Geral"),
-              /*#__PURE__*/React.createElement("span", null, "•"),
-              /*#__PURE__*/React.createElement("span", null, videoAtual.ano || "2026"),
-              /*#__PURE__*/React.createElement("span", null, "•"),
-              /*#__PURE__*/React.createElement("span", null, videoAtual.pais || "Global")
+          /*#__PURE__*/React.createElement("div", { style: { flex: 1, minWidth: 240 } },
+            /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 } },
+              /*#__PURE__*/React.createElement("span", {
+                className: "pp-badge",
+                style: { background: "rgba(103,212,236,0.14)", border: "1px solid rgba(103,212,236,0.35)", color: accentColor }
+              }, videoAtual.tipo === "canal" ? "● AO VIVO" : "▶ EM EXIBIÇÃO"),
+              /*#__PURE__*/React.createElement("span", { style: { fontSize: "0.78rem", color: "#94a3b8" } },
+                limparCategoriaPublica(videoAtual.categoria, videoAtual.tipo) + " · " + (videoAtual.ano || "2026") + " · " + String(videoAtual.pais || "Brasil").replace(/\s*\/\s*(?:Global|Open Movie|Animação 3D)/gi, "")
+              )
             ),
-            videoAtual.sinopse && /*#__PURE__*/React.createElement("p", {
-              style: { fontSize: "0.84rem", color: "#94a3b8", lineHeight: 1.6, marginTop: 10, maxWidth: 700 }
-            }, videoAtual.sinopse)
+            /*#__PURE__*/React.createElement("h2", {
+              style: { fontSize: "clamp(1.1rem, 2.2vw, 1.45rem)", fontWeight: 800, color: "#fff", margin: 0, lineHeight: 1.25 }
+            }, limparTituloPublico(videoAtual.titulo)),
+            /*#__PURE__*/React.createElement("p", {
+              style: { fontSize: "0.84rem", color: "#94a3b8", lineHeight: 1.55, marginTop: 8, maxWidth: 720 }
+            }, limparSinopsePublica(videoAtual))
           ),
 
           /*#__PURE__*/React.createElement("div", {
             style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }
           },
-            // Close player
             /*#__PURE__*/React.createElement("button", {
+              type: "button",
               onClick: () => {
                 if (refVideoTag.current && refVideoTag.current.hlsInstance) {
-                  try { refVideoTag.current.hlsInstance.destroy(); } catch(e) {}
+                  try { refVideoTag.current.hlsInstance.destroy(); } catch (e) {}
                 }
                 if (refVideoTag.current) refVideoTag.current.pause();
                 setVideoAtual(null);
               },
               style: {
-                background: "rgba(239,68,68,0.12)",
-                border: "1px solid rgba(239,68,68,0.3)",
-                borderRadius: 10, color: "#fca5a5",
-                fontSize: "0.78rem", fontWeight: 700,
-                padding: "8px 14px", cursor: "pointer",
-                transition: "all 0.2s"
+                background: "rgba(239,68,68,0.14)", border: "1px solid rgba(239,68,68,0.34)",
+                borderRadius: 10, color: "#fca5a5", fontSize: "0.76rem", fontWeight: 700,
+                padding: "8px 14px", cursor: "pointer", whiteSpace: "nowrap"
               }
             }, "✕ Fechar Player"),
-            // Mirrors
             /*#__PURE__*/React.createElement("span", {
-              style: { fontSize: "0.7rem", color: "#4b5563", fontWeight: 700, letterSpacing: 0.5 }
-            }, "ESPELHO:"),
-            (videoAtual.espelhos || [{ nome: "Stream Principal" }]).map(esp => /*#__PURE__*/React.createElement("button", {
+              style: { fontSize: "0.68rem", color: "#64748b", fontWeight: 800, letterSpacing: 0.6 }
+            }, "SINAL:"),
+            (videoAtual.espelhos || [{ nome: "Sinal Principal" }]).map((esp, espIdx) => /*#__PURE__*/React.createElement("button", {
               key: esp.nome,
+              type: "button",
               onClick: () => reproduzirVideo(videoAtual, esp),
               style: {
-                background: espelhoAtual?.nome === esp.nome ? "rgba(0,242,254,0.18)" : "rgba(255,255,255,0.04)",
-                border: espelhoAtual?.nome === esp.nome ? "1px solid rgba(0,242,254,0.5)" : "1px solid rgba(255,255,255,0.08)",
-                color: espelhoAtual?.nome === esp.nome ? accentColor : "#94a3b8",
-                padding: "7px 14px", borderRadius: 8,
-                fontSize: "0.75rem", fontWeight: 700,
-                cursor: "pointer", transition: "all 0.2s"
+                background: espelhoAtual?.nome === esp.nome ? "rgba(103,212,236,0.18)" : "rgba(255,255,255,0.05)",
+                border: espelhoAtual?.nome === esp.nome ? "1px solid rgba(103,212,236,0.55)" : "1px solid rgba(255,255,255,0.12)",
+                color: espelhoAtual?.nome === esp.nome ? accentColor : "#cbd5e1",
+                padding: "7px 13px", borderRadius: 8, fontSize: "0.74rem", fontWeight: 700,
+                cursor: "pointer", whiteSpace: "nowrap", transition: "all 0.2s"
               }
-            }, esp.nome)),
-            // Prev/Next for series
+            }, nomeSinalPublico(esp.nome, espIdx))),
             videoAtual.tipo === "serie" && /*#__PURE__*/React.createElement(React.Fragment, null,
               /*#__PURE__*/React.createElement("button", {
+                type: "button",
                 onClick: () => navegarEpisodio(-1),
                 style: {
-                  background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)",
-                  color: "#e2e8f0", padding: "8px 14px", borderRadius: 8,
-                  fontSize: "0.78rem", cursor: "pointer", fontWeight: 600
+                  background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.14)",
+                  color: "#e2e8f0", padding: "7px 13px", borderRadius: 8, fontSize: "0.76rem", cursor: "pointer", fontWeight: 600
                 }
               }, "‹ Anterior"),
               /*#__PURE__*/React.createElement("button", {
+                type: "button",
                 onClick: () => navegarEpisodio(1),
                 style: {
-                  background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)",
-                  color: "#e2e8f0", padding: "8px 14px", borderRadius: 8,
-                  fontSize: "0.78rem", cursor: "pointer", fontWeight: 600
+                  background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.14)",
+                  color: "#e2e8f0", padding: "7px 13px", borderRadius: 8, fontSize: "0.76rem", cursor: "pointer", fontWeight: 600
                 }
               }, "Próximo ›")
             )
           )
         ),
 
-        // Season tabs for series
+        // Series seasons & episodes strip
         videoAtual.tipo === "serie" && /*#__PURE__*/React.createElement("div", {
-          style: { maxWidth: 1200, margin: "20px auto 0" }
+          style: { maxWidth: 1220, margin: "18px auto 0" }
         },
-          /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 8, marginBottom: 14 } },
-            [1, 2, 3].map(t => /*#__PURE__*/React.createElement("button", {
+          /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" } },
+            temporadasDisponiveis.map(t => /*#__PURE__*/React.createElement("button", {
               key: t,
-              className: "pp-cat-btn" + (temporadaAtiva === t ? " pp-cat-active" : ""),
+              type: "button",
+              className: "pp-subchip" + (temporadaAtiva === t ? " pp-subchip-active" : ""),
               onClick: () => setTemporadaAtiva(t)
             }, "Temporada " + t))
           ),
           /*#__PURE__*/React.createElement("div", {
-            style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }
+            style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 10 }
           },
-            episodiosSerie.map(ep => /*#__PURE__*/React.createElement("div", {
+            episodiosSerie.map((ep, epIdx) => /*#__PURE__*/React.createElement("div", {
               key: ep.slug,
               onClick: () => reproduzirVideo(ep),
               className: "pp-card",
               style: {
-                borderColor: videoAtual.slug === ep.slug ? "rgba(0,242,254,0.5)" : undefined,
-                padding: 12
+                borderColor: videoAtual.slug === ep.slug ? "rgba(0,242,254,0.55)" : undefined,
+                padding: "11px 14px"
               }
             },
               /*#__PURE__*/React.createElement("div", {
-                style: { fontSize: "0.82rem", fontWeight: 700, color: videoAtual.slug === ep.slug ? accentColor : "#e2e8f0" }
-              }, "Ep. " + (ep.episodio || 1) + " — " + ep.titulo)
+                style: { fontSize: "0.8rem", fontWeight: 700, color: videoAtual.slug === ep.slug ? accentColor : "#e2e8f0" }
+              }, "Ep. " + numeroEpisodio(ep, epIdx) + " — " + ep.titulo)
             ))
           )
         )
       ),
 
-      // 2.2 ── CATALOG ──────────────────────────────────────────────────────────
-      /*#__PURE__*/React.createElement("div", {
-        style: { padding: "24px 32px 60px" }
-      },
-        souMasterAdmin && /*#__PURE__*/React.createElement("div", {
+      // 2.2 ── MAIN CATALOG AREA ───────────────────────────────────────────────
+      /*#__PURE__*/React.createElement("div", { className: "pp-main-wrap" },
+
+        // Collapsible Master Admin Drawer (clean view by default; opens via ⚙ Admin or active status notice)
+        souMasterAdmin && (adminAberto || Boolean(avisoPlayAdmin)) && /*#__PURE__*/React.createElement("div", {
           style: {
-            background: "rgba(14,22,38,0.82)",
-            border: "1px solid rgba(0,242,254,0.22)",
-            borderRadius: 14,
-            padding: "14px 18px",
-            marginBottom: 22,
-            display: "flex",
-            flexDirection: "column",
-            gap: 10
+            background: "rgba(12,20,36,0.92)",
+            border: "1px solid rgba(0,242,254,0.24)",
+            borderRadius: 16, padding: "14px 18px", marginBottom: 20,
+            display: "flex", flexDirection: "column", gap: 10,
+            boxShadow: "0 12px 32px rgba(0,0,0,0.35)"
           }
         },
           /*#__PURE__*/React.createElement("div", {
@@ -15020,7 +15484,7 @@ function PolarisPlayView({
           },
             /*#__PURE__*/React.createElement("span", {
               className: "polaris-mono",
-              style: { fontSize: "0.74rem", fontWeight: 800, color: accentColor, letterSpacing: "0.08em" }
+              style: { fontSize: "0.72rem", fontWeight: 800, color: accentColor, letterSpacing: "0.08em" }
             }, "PAINEL ADMIN · CANAIS IPTV & CATÁLOGO POLARIS PLAY"),
             /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
               /*#__PURE__*/React.createElement("button", {
@@ -15029,28 +15493,28 @@ function PolarisPlayView({
                 onClick: () => executarAcaoPlayAdmin({ acao: "importar_iptv", preset: "br" }),
                 style: {
                   background: "linear-gradient(135deg, #00f2fe 0%, #3b82f6 100%)",
-                  border: "none",
-                  color: "#04101d",
-                  padding: "7px 14px",
-                  borderRadius: 9,
-                  fontSize: "0.76rem",
-                  fontWeight: 800,
-                  cursor: importandoIptv ? "wait" : "pointer"
+                  border: "none", color: "#04101d", padding: "7px 14px", borderRadius: 9,
+                  fontSize: "0.75rem", fontWeight: 800, cursor: importandoIptv ? "wait" : "pointer"
                 }
-              }, importandoIptv ? "Importando…" : "📡 Carregar Canais TV Brasil (IPTV)"),
+              }, importandoIptv ? "Importando…" : "🇧🇷 Canais TV Brasil (301)"),
+              /*#__PURE__*/React.createElement("button", {
+                type: "button",
+                disabled: importandoIptv,
+                onClick: () => executarAcaoPlayAdmin({ acao: "importar_iptv", preset: "global" }),
+                style: {
+                  background: "linear-gradient(135deg, #67d4ec 0%, #8b5cf6 100%)",
+                  border: "none", color: "#fff", padding: "7px 14px", borderRadius: 9,
+                  fontSize: "0.75rem", fontWeight: 800, cursor: importandoIptv ? "wait" : "pointer"
+                }
+              }, importandoIptv ? "Importando…" : "🌍 Grade Global (9.131 Canais)"),
               /*#__PURE__*/React.createElement("button", {
                 type: "button",
                 disabled: importandoIptv,
                 onClick: () => executarAcaoPlayAdmin({ acao: "play_seeder" }),
                 style: {
-                  background: "rgba(255,255,255,0.07)",
-                  border: "1px solid rgba(255,255,255,0.16)",
-                  color: "#e2e8f0",
-                  padding: "7px 14px",
-                  borderRadius: 9,
-                  fontSize: "0.76rem",
-                  fontWeight: 700,
-                  cursor: importandoIptv ? "wait" : "pointer"
+                  background: "rgba(255,255,255,0.07)", border: "1px solid rgba(255,255,255,0.16)",
+                  color: "#e2e8f0", padding: "7px 14px", borderRadius: 9,
+                  fontSize: "0.75rem", fontWeight: 700, cursor: importandoIptv ? "wait" : "pointer"
                 }
               }, "🎬 Inicializar Tabela / Catálogo")
             )
@@ -15062,15 +15526,9 @@ function PolarisPlayView({
               onChange: e => setUrlM3uAdmin(e.target.value),
               placeholder: "Cole URL de lista .m3u ou .m3u8 HTTPS",
               style: {
-                flex: 1,
-                minWidth: 220,
-                background: "rgba(4,9,20,0.8)",
-                border: "1px solid rgba(103,212,236,0.25)",
-                borderRadius: 9,
-                padding: "8px 12px",
-                color: "#eef4ff",
-                fontSize: "0.78rem",
-                outline: "none"
+                flex: 1, minWidth: 200, background: "rgba(4,9,20,0.85)",
+                border: "1px solid rgba(103,212,236,0.25)", borderRadius: 9,
+                padding: "8px 12px", color: "#eef4ff", fontSize: "0.78rem", outline: "none"
               }
             }),
             /*#__PURE__*/React.createElement("button", {
@@ -15078,40 +15536,172 @@ function PolarisPlayView({
               disabled: importandoIptv || !urlM3uAdmin.trim(),
               onClick: () => executarAcaoPlayAdmin({ acao: "importar_iptv", url: urlM3uAdmin.trim() }),
               style: {
-                background: "rgba(0,242,254,0.12)",
-                border: "1px solid rgba(0,242,254,0.35)",
-                color: "#67d4ec",
-                padding: "8px 14px",
-                borderRadius: 9,
-                fontSize: "0.76rem",
-                fontWeight: 700,
-                cursor: importandoIptv ? "wait" : "pointer"
+                background: "rgba(0,242,254,0.12)", border: "1px solid rgba(0,242,254,0.35)",
+                color: "#67d4ec", padding: "8px 14px", borderRadius: 9,
+                fontSize: "0.75rem", fontWeight: 700, cursor: importandoIptv ? "wait" : "pointer"
               }
             }, "Importar Lista M3U")
           ),
           avisoPlayAdmin && /*#__PURE__*/React.createElement("div", {
-            style: { fontSize: "0.78rem", color: avisoPlayAdmin.startsWith("⚠️") ? "#fca5a5" : "#6ee7b7", fontWeight: 600 }
-          }, avisoPlayAdmin)
+            style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, fontSize: "0.78rem", color: avisoPlayAdmin.startsWith("⚠️") ? "#fca5a5" : "#6ee7b7", fontWeight: 600 }
+          },
+            /*#__PURE__*/React.createElement("span", null, avisoPlayAdmin),
+            /*#__PURE__*/React.createElement("button", {
+              type: "button",
+              onClick: () => setAvisoPlayAdmin(""),
+              style: { background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer", fontSize: "0.75rem" }
+            }, "✕")
+          )
+        ),
+
+        // 2.0 ── SPLIT CINEMA HERO SHOWCASE (NETFLIX BILLBOARD) ─────────────────
+        !videoAtual && bannerItem && !busca.trim() && /*#__PURE__*/React.createElement("div", {
+          className: "pp-hero-card",
+          style: { opacity: bannerFade }
+        },
+          thumbBanner && /*#__PURE__*/React.createElement("img", {
+            src: thumbBanner,
+            alt: "",
+            referrerPolicy: "no-referrer",
+            style: {
+              position: "absolute", inset: 0, width: "100%", height: "100%",
+              objectFit: "cover", objectPosition: "center",
+              filter: "blur(30px) saturate(1.4) brightness(0.28)",
+              transform: "scale(1.25)", pointerEvents: "none", zIndex: 0
+            }
+          }),
+          /*#__PURE__*/React.createElement("div", {
+            style: {
+              position: "absolute", inset: 0,
+              background: "linear-gradient(95deg, rgba(6,10,18,0.96) 0%, rgba(8,13,24,0.88) 55%, rgba(6,10,18,0.68) 100%)",
+              pointerEvents: "none", zIndex: 1
+            }
+          }),
+          /*#__PURE__*/React.createElement("div", { className: "pp-hero-inner" },
+            /*#__PURE__*/React.createElement("div", { style: { minWidth: 0 } },
+              /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 } },
+                /*#__PURE__*/React.createElement("span", {
+                  className: "pp-badge",
+                  style: bannerItem.tipo === "canal"
+                    ? { background: "rgba(16,185,129,0.20)", border: "1px solid rgba(52,211,153,0.45)", color: "#6ee7b7" }
+                    : { background: "rgba(103,212,236,0.18)", border: "1px solid rgba(103,212,236,0.45)", color: "#bae6fd" }
+                }, bannerItem.tipo === "canal" ? "● TRANSMISSÃO AO VIVO" : "★ CATÁLOGO EM DESTAQUE"),
+                /*#__PURE__*/React.createElement("span", {
+                  style: { fontSize: "0.75rem", color: "#94a3b8", fontWeight: 600 }
+                }, limparCategoriaPublica(bannerItem.categoria, bannerItem.tipo) + " · " + (bannerItem.ano || "2026") + " · " + String(bannerItem.pais || "Brasil").replace(/\s*\/\s*(?:Global|Open Movie|Animação 3D)/gi, ""))
+              ),
+              /*#__PURE__*/React.createElement("h1", {
+                style: {
+                  fontSize: "clamp(1.35rem, 3vw, 2.35rem)", fontWeight: 900, color: "#fff",
+                  margin: "0 0 10px", lineHeight: 1.15, letterSpacing: "-0.02em"
+                }
+              }, limparTituloPublico(bannerItem.titulo)),
+              /*#__PURE__*/React.createElement("p", {
+                style: {
+                  fontSize: "0.88rem", color: "#cbd5e1", lineHeight: 1.55, maxWidth: 560,
+                  margin: "0 0 18px", display: "-webkit-box", WebkitLineClamp: 3,
+                  WebkitBoxOrient: "vertical", overflow: "hidden"
+                }
+              }, limparSinopsePublica(bannerItem)),
+              /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" } },
+                /*#__PURE__*/React.createElement("button", {
+                  type: "button",
+                  onClick: () => reproduzirVideo(bannerItem),
+                  style: {
+                    background: gradientAccent, border: "1px solid rgba(255,255,255,0.35)", color: "#04101d",
+                    padding: "11px 24px", borderRadius: 12, fontSize: "0.86rem", fontWeight: 800,
+                    cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 8,
+                    boxShadow: "inset 0 1px 0 rgba(255,255,255,0.5), 0 8px 26px rgba(103,212,236,0.30)", transition: "transform 0.2s"
+                  }
+                }, "▶  Assistir Agora"),
+                /*#__PURE__*/React.createElement("button", {
+                  type: "button",
+                  onClick: () => setDetalhesItem(bannerItem),
+                  style: {
+                    background: "linear-gradient(145deg, rgba(255,255,255,0.10), rgba(255,255,255,0.03))",
+                    border: "1px solid rgba(255,255,255,0.20)",
+                    boxShadow: "inset 0 1px 0 rgba(255,255,255,0.20)",
+                    color: "#f1f5f9", padding: "11px 20px", borderRadius: 12, fontSize: "0.84rem",
+                    fontWeight: 700, cursor: "pointer"
+                  }
+                }, "ℹ  Sinopse"),
+                destaquesHero.length > 1 && /*#__PURE__*/React.createElement("button", {
+                  type: "button",
+                  onClick: () => {
+                    const idx = destaquesHero.findIndex(c => c.slug === bannerItem.slug);
+                    setBannerItem(destaquesHero[(idx + 1) % destaquesHero.length]);
+                  },
+                  title: "Próximo destaque",
+                  style: {
+                    background: "linear-gradient(145deg, rgba(255,255,255,0.08), rgba(255,255,255,0.02))",
+                    border: "1px solid rgba(255,255,255,0.16)",
+                    boxShadow: "inset 0 1px 0 rgba(255,255,255,0.16)",
+                    color: "#cbd5e1", padding: "11px 14px", borderRadius: 12,
+                    fontSize: "0.8rem", fontWeight: 700, cursor: "pointer"
+                  }
+                }, "↻")
+              ),
+              destaquesHero.length > 1 && /*#__PURE__*/React.createElement("div", {
+                className: "pp-tabs-rail",
+                style: {
+                  display: "flex", alignItems: "center", gap: 8, marginTop: 14,
+                  overflowX: "auto", paddingBottom: 2
+                }
+              },
+                destaquesHero.slice(0, 6).map(d => {
+                  const ativo = d.slug === bannerItem.slug;
+                  const imgD = obterThumbValida(d) || obterArteVisualPadrao(d);
+                  return /*#__PURE__*/React.createElement("button", {
+                    key: "hero-pick-" + d.slug,
+                    type: "button",
+                    onClick: () => setBannerItem(d),
+                    title: limparTituloPublico(d.titulo),
+                    style: {
+                      width: 68, height: 42, borderRadius: 9, padding: 0, overflow: "hidden",
+                      border: ativo ? "2px solid #67d4ec" : "1px solid rgba(255,255,255,0.22)",
+                      boxShadow: ativo ? "0 0 14px rgba(103,212,236,0.45)" : "0 4px 10px rgba(0,0,0,0.4)",
+                      background: "#08101f", cursor: "pointer", flexShrink: 0,
+                      opacity: ativo ? 1 : 0.72, transition: "all 0.2s ease", position: "relative"
+                    }
+                  },
+                    /*#__PURE__*/React.createElement("img", {
+                      src: imgD,
+                      alt: limparTituloPublico(d.titulo),
+                      referrerPolicy: "no-referrer",
+                      onError: () => marcarImgErro(d.slug),
+                      style: {
+                        width: "100%", height: "100%",
+                        objectFit: d.tipo === "canal" ? "contain" : "cover",
+                        padding: d.tipo === "canal" ? 3 : 0,
+                        display: "block"
+                      }
+                    })
+                  );
+                })
+              )
+            ),
+            /*#__PURE__*/React.createElement("div", {
+              className: "pp-hero-media",
+              onClick: () => reproduzirVideo(bannerItem),
+              style: { cursor: "pointer" }
+            }, renderMidiaCapa(bannerItem, true))
+          )
         ),
 
         // Loading state
-        carregando && /*#__PURE__*/React.createElement("div", {
-          style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 20, marginBottom: 20 }
-        },
+        carregando && /*#__PURE__*/React.createElement("div", { className: "pp-grid", style: { marginBottom: 24 } },
           Array.from({ length: 8 }).map((_, i) => /*#__PURE__*/React.createElement("div", {
             key: i,
             className: "pp-loading-shimmer",
-            style: { aspectRatio: "2/3", borderRadius: 14 }
+            style: { aspectRatio: "16/10" }
           }))
         ),
 
         // Error state
         erro && /*#__PURE__*/React.createElement("div", {
           style: {
-            background: "rgba(239,68,68,0.08)",
-            border: "1px solid rgba(239,68,68,0.25)",
-            color: "#fca5a5", padding: "14px 20px",
-            borderRadius: 12, marginBottom: 20,
+            background: "rgba(239,68,68,0.10)", border: "1px solid rgba(239,68,68,0.28)",
+            color: "#fca5a5", padding: "14px 18px", borderRadius: 12, marginBottom: 20,
             fontSize: "0.84rem", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10
           }
         },
@@ -15120,200 +15710,169 @@ function PolarisPlayView({
             href: "planos.html",
             style: {
               background: "linear-gradient(135deg, #00f2fe 0%, #3b82f6 100%)",
-              color: "#04101d",
-              padding: "6px 14px",
-              borderRadius: 8,
-              fontSize: "0.76rem",
-              fontWeight: 800,
-              textDecoration: "none"
+              color: "#04101d", padding: "7px 14px", borderRadius: 8,
+              fontSize: "0.76rem", fontWeight: 800, textDecoration: "none"
             }
           }, "Ver Planos Pro / Plus →")
         ),
 
-        // HOME: show rows by category
-        categorizado ? categorizado.map(([catNome, itens], catIdx) => /*#__PURE__*/React.createElement("div", {
-          key: catNome,
-          style: { marginBottom: 36, animation: "ppFadeUp 0.5s ease " + (catIdx * 0.08) + "s both" }
+        // Country filter chips on multi-country category tabs (Filmes, Séries, Animação, TV Mundial)
+        !carregando && paisesDisponiveis.length > 1 && /*#__PURE__*/React.createElement("div", {
+          className: "pp-tabs-rail",
+          style: { marginBottom: 10 }
         },
-          /*#__PURE__*/React.createElement("h3", { className: "pp-row-title" }, catNome, " (", itens.length, ")"),
-          /*#__PURE__*/React.createElement("div", { className: "pp-scroll-row" },
-            itens.slice(0, 20).map(item => {
-              const isPlaying = videoAtual?.slug === item.slug;
-              const isHovered = hoveredSlug === item.slug;
-              return /*#__PURE__*/React.createElement("div", {
-                key: item.slug,
-                className: "pp-card",
-                tabIndex: 0,
-                onClick: () => setDetalhesItem(item),
-                onMouseEnter: () => setHoveredSlug(item.slug),
-                onMouseLeave: () => setHoveredSlug(null),
-                style: {
-                  flex: "0 0 170px",
-                  borderColor: isPlaying ? "rgba(0,242,254,0.5)" : undefined,
-                  animation: isPlaying ? "ppGlow 3s ease infinite" : undefined
-                }
-              },
-                /*#__PURE__*/React.createElement("div", {
-                  style: { position: "relative", width: "100%", aspectRatio: "2/3", overflow: "hidden", borderRadius: "12px 12px 0 0" }
-                },
-                  /*#__PURE__*/React.createElement("img", {
-                    className: "pp-card-img",
-                    src: item.thumbnail || "icone-512.png",
-                    alt: item.titulo,
-                    loading: "lazy",
-                    style: { width: "100%", height: "100%", objectFit: "cover", display: "block" }
-                  }),
-                  // Play overlay on hover
-                  /*#__PURE__*/React.createElement("div", { className: "pp-play-overlay" },
-                    /*#__PURE__*/React.createElement("div", {
-                      style: {
-                        width: 48, height: 48, borderRadius: "50%",
-                        background: "rgba(0,242,254,0.9)",
-                        display: "flex", alignItems: "center", justifyContent: "center",
-                        fontSize: "1.3rem", color: "#060a10", fontWeight: 900,
-                        boxShadow: "0 4px 24px rgba(0,242,254,0.4)"
-                      }
-                    }, "▶")
-                  ),
-                  // Category badge
-                  /*#__PURE__*/React.createElement("div", {
-                    className: "pp-badge",
-                    style: { position: "absolute", top: 8, left: 8, background: "rgba(0,0,0,0.7)", color: accentColor }
-                  }, item.categoria || item.tipo),
-                  isPlaying && /*#__PURE__*/React.createElement("div", {
-                    className: "pp-badge",
-                    style: { position: "absolute", bottom: 8, right: 8, background: "rgba(0,242,254,0.85)", color: "#060a10" }
-                  }, "● AO VIVO")
-                ),
-                /*#__PURE__*/React.createElement("div", {
-                  style: { padding: "10px 12px 12px", position: "relative", zIndex: 1 }
-                },
-                  /*#__PURE__*/React.createElement("div", {
-                    style: {
-                      fontSize: "0.82rem", fontWeight: 700,
-                      color: isPlaying ? accentColor : "#e2e8f0",
-                      lineHeight: 1.3,
-                      display: "-webkit-box", WebkitLineClamp: 2,
-                      WebkitBoxOrient: "vertical", overflow: "hidden"
-                    }
-                  }, item.titulo),
-                  /*#__PURE__*/React.createElement("div", {
-                    style: { fontSize: "0.68rem", color: "#4b5563", marginTop: 5, display: "flex", justifyContent: "space-between" }
-                  },
-                    /*#__PURE__*/React.createElement("span", null, item.pais || "Global"),
-                    /*#__PURE__*/React.createElement("span", null, item.ano || "")
-                  )
-                )
-              );
-            })
-          )
-        ))
+          /*#__PURE__*/React.createElement("span", {
+            style: { fontSize: "0.72rem", fontWeight: 800, color: "#67d4ec", marginRight: 4, whiteSpace: "nowrap" }
+          }, "🌍 País:"),
+          paisesDisponiveis.map(p => /*#__PURE__*/React.createElement("button", {
+            key: "pais-" + p.nome,
+            type: "button",
+            className: "pp-subchip" + (filtroPais === p.nome ? " pp-subchip-active" : ""),
+            onClick: () => { setFiltroPais(p.nome); setSubFiltroIptv("Todos"); setLimiteGrid(48); }
+          }, p.nome + " (" + p.total + ")"))
+        ),
 
-        // Filtered category: full grid
+        // Sub-category & format filter chips inside Movies/Series/Live TV tabs
+        !carregando && (ehAbaCanais || ehAbaCinemaOuSeries) && subFiltrosDisponiveis.length > 1 && /*#__PURE__*/React.createElement("div", {
+          className: "pp-tabs-rail",
+          style: { marginBottom: 16 }
+        },
+          subFiltrosDisponiveis.map(sf => /*#__PURE__*/React.createElement("button", {
+            key: sf.nome,
+            type: "button",
+            className: "pp-subchip" + (subFiltroIptv === sf.nome ? " pp-subchip-active" : ""),
+            onClick: () => { setSubFiltroIptv(sf.nome); setLimiteGrid(48); }
+          }, sf.nome + " (" + sf.total + ")"))
+        ),
+
+        // HOME: Netflix-style Top 10 + Thematic Carousels
+        categorizado ? /*#__PURE__*/React.createElement(React.Fragment, null,
+          top10FilmesSeries.length > 0 && /*#__PURE__*/React.createElement("div", {
+            style: { marginBottom: 32 }
+          },
+            /*#__PURE__*/React.createElement("div", { className: "pp-row-header" },
+              /*#__PURE__*/React.createElement("h3", { className: "pp-row-title" }, "🔥 TOP 10 · Filmes & Séries em Destaque"),
+              /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6 } },
+                /*#__PURE__*/React.createElement("button", {
+                  type: "button",
+                  className: "pp-scroll-btn",
+                  onClick: e => { const row = e.currentTarget.closest(".pp-row-header")?.nextElementSibling; if (row) row.scrollBy({ left: -560, behavior: "smooth" }); },
+                  "aria-label": "Rolar para esquerda"
+                }, "‹"),
+                /*#__PURE__*/React.createElement("button", {
+                  type: "button",
+                  className: "pp-scroll-btn",
+                  onClick: e => { const row = e.currentTarget.closest(".pp-row-header")?.nextElementSibling; if (row) row.scrollBy({ left: 560, behavior: "smooth" }); },
+                  "aria-label": "Rolar para direita"
+                }, "›"),
+                /*#__PURE__*/React.createElement("button", {
+                  type: "button",
+                  onClick: () => irParaCategoria("Filmes"),
+                  style: {
+                    background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.12)",
+                    color: "#67d4ec", padding: "5px 11px", borderRadius: 8,
+                    fontSize: "0.72rem", fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap"
+                  }
+                }, "Ver Catálogo de Filmes →")
+              )
+            ),
+            /*#__PURE__*/React.createElement("div", { className: "pp-scroll-row" },
+              top10FilmesSeries.map((item, idx) => renderTop10Card(item, idx))
+            )
+          ),
+          categorizado.map(([catNome, itens, catDestino]) => /*#__PURE__*/React.createElement("div", {
+            key: catNome,
+            style: { marginBottom: 30 }
+          },
+            /*#__PURE__*/React.createElement("div", { className: "pp-row-header" },
+              /*#__PURE__*/React.createElement("h3", { className: "pp-row-title" }, catNome, " (", itens.length, ")"),
+              /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6 } },
+                /*#__PURE__*/React.createElement("button", {
+                  type: "button",
+                  className: "pp-scroll-btn",
+                  onClick: e => { const row = e.currentTarget.closest(".pp-row-header")?.nextElementSibling; if (row) row.scrollBy({ left: -520, behavior: "smooth" }); },
+                  "aria-label": "Rolar para esquerda"
+                }, "‹"),
+                /*#__PURE__*/React.createElement("button", {
+                  type: "button",
+                  className: "pp-scroll-btn",
+                  onClick: e => { const row = e.currentTarget.closest(".pp-row-header")?.nextElementSibling; if (row) row.scrollBy({ left: 520, behavior: "smooth" }); },
+                  "aria-label": "Rolar para direita"
+                }, "›"),
+                /*#__PURE__*/React.createElement("button", {
+                  type: "button",
+                  onClick: () => irParaCategoria(catDestino || catNome),
+                  style: {
+                    background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.12)",
+                    color: "#67d4ec", padding: "5px 11px", borderRadius: 8,
+                    fontSize: "0.72rem", fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap"
+                  }
+                }, "Ver todos →")
+              )
+            ),
+            /*#__PURE__*/React.createElement("div", { className: "pp-scroll-row" },
+              itens.slice(0, 24).map((item, idx) => renderMidiaCard(item, idx, true))
+            )
+          ))
+        )
+
+        // FILTERED CATEGORY OR SEARCH: Lightweight Paginated Responsive Grid
         : !carregando && /*#__PURE__*/React.createElement(React.Fragment, null,
           /*#__PURE__*/React.createElement("div", {
-            style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }
+            style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 16 }
           },
-            /*#__PURE__*/React.createElement("h3", { className: "pp-row-title" }, categoriaAtiva, " (", catalogo.length, ")"),
+            /*#__PURE__*/React.createElement("h3", { className: "pp-row-title" },
+              categoriaAtiva + (filtroPais !== "Todos" ? " · " + filtroPais : "") + (subFiltroIptv !== "Todos" ? " · " + subFiltroIptv : ""), " (", catalogoVisivel.length, ")"
+            ),
             /*#__PURE__*/React.createElement("span", {
-              style: { fontSize: "0.75rem", color: "#4b5563" }
-            }, catalogo.length + " títulos")
+              style: { fontSize: "0.76rem", color: "#94a3b8" }
+            }, "Exibindo " + Math.min(limiteGrid, catalogoVisivel.length) + " de " + catalogoVisivel.length + " títulos")
           ),
 
-          catalogo.length === 0 ? /*#__PURE__*/React.createElement("div", {
-            style: { padding: 60, textAlign: "center", color: "#94a3b8" }
+          catalogoVisivel.length === 0 ? /*#__PURE__*/React.createElement("div", {
+            style: {
+              padding: "48px 20px", textAlign: "center", color: "#94a3b8",
+              background: "rgba(12,18,32,0.55)", borderRadius: 16, border: "1px solid rgba(255,255,255,0.07)"
+            }
           },
-            /*#__PURE__*/React.createElement("div", { style: { fontSize: "2.4rem", marginBottom: 12 } }, "🎬"),
-            /*#__PURE__*/React.createElement("div", { style: { marginBottom: 14 } }, "Nenhum canal ou título encontrado para o filtro selecionado."),
-            souMasterAdmin && (categoriaAtiva === "TV Brasil (IPTV)" || categoriaAtiva === "Canais Ao Vivo") && /*#__PURE__*/React.createElement("button", {
+            /*#__PURE__*/React.createElement("div", { style: { fontSize: "2.2rem", marginBottom: 10 } }, "🎬"),
+            /*#__PURE__*/React.createElement("div", { style: { marginBottom: 14, fontSize: "0.9rem" } }, "Nenhum canal ou título encontrado para o filtro selecionado."),
+            busca.trim() && /*#__PURE__*/React.createElement("button", {
+              type: "button",
+              onClick: () => setBusca(""),
+              style: {
+                background: "rgba(0,242,254,0.14)", border: "1px solid rgba(0,242,254,0.35)",
+                color: "#67d4ec", padding: "9px 18px", borderRadius: 10,
+                fontSize: "0.8rem", fontWeight: 700, cursor: "pointer", marginRight: 8
+              }
+            }, "Limpar busca"),
+            souMasterAdmin && ehAbaCanais && /*#__PURE__*/React.createElement("button", {
               type: "button",
               disabled: importandoIptv,
               onClick: () => executarAcaoPlayAdmin({ acao: "importar_iptv", preset: "br" }),
               style: {
                 background: "linear-gradient(135deg, #00f2fe 0%, #3b82f6 100%)",
-                border: "none",
-                color: "#04101d",
-                padding: "10px 20px",
-                borderRadius: 10,
-                fontSize: "0.82rem",
-                fontWeight: 800,
-                cursor: "pointer"
+                border: "none", color: "#04101d", padding: "10px 20px", borderRadius: 10,
+                fontSize: "0.82rem", fontWeight: 800, cursor: "pointer"
               }
             }, importandoIptv ? "Importando canais…" : "📡 Carregar Canais TV Brasil (IPTV) Agora")
-          ) : /*#__PURE__*/React.createElement("div", {
-            style: {
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(175px, 1fr))",
-              gap: 20
-            }
-          },
-            catalogo.map((item, i) => {
-              const isPlaying = videoAtual?.slug === item.slug;
-              return /*#__PURE__*/React.createElement("div", {
-                key: item.slug,
-                className: "pp-card",
-                tabIndex: 0,
-                onClick: () => setDetalhesItem(item),
-                onMouseEnter: () => setHoveredSlug(item.slug),
-                onMouseLeave: () => setHoveredSlug(null),
+          ) : /*#__PURE__*/React.createElement(React.Fragment, null,
+            /*#__PURE__*/React.createElement("div", { className: "pp-grid" },
+              catalogoVisivel.slice(0, limiteGrid).map((item, i) => renderMidiaCard(item, i, false))
+            ),
+            catalogoVisivel.length > limiteGrid && /*#__PURE__*/React.createElement("div", {
+              style: { display: "flex", justifyContent: "center", marginTop: 26 }
+            },
+              /*#__PURE__*/React.createElement("button", {
+                type: "button",
+                onClick: () => setLimiteGrid(n => n + 48),
                 style: {
-                  animation: "ppFadeUp 0.4s ease " + Math.min(i * 0.03, 0.8) + "s both",
-                  borderColor: isPlaying ? "rgba(0,242,254,0.5)" : undefined
+                  background: "rgba(0,242,254,0.12)", border: "1px solid rgba(0,242,254,0.4)",
+                  color: "#67d4ec", padding: "11px 26px", borderRadius: 12,
+                  fontSize: "0.84rem", fontWeight: 800, cursor: "pointer"
                 }
-              },
-                /*#__PURE__*/React.createElement("div", {
-                  style: { position: "relative", width: "100%", aspectRatio: "2/3", overflow: "hidden", borderRadius: "12px 12px 0 0" }
-                },
-                  /*#__PURE__*/React.createElement("img", {
-                    className: "pp-card-img",
-                    src: item.thumbnail || "icone-512.png",
-                    alt: item.titulo,
-                    loading: "lazy",
-                    style: { width: "100%", height: "100%", objectFit: "cover", display: "block" }
-                  }),
-                  /*#__PURE__*/React.createElement("div", { className: "pp-play-overlay" },
-                    /*#__PURE__*/React.createElement("div", {
-                      style: {
-                        width: 48, height: 48, borderRadius: "50%",
-                        background: "rgba(0,242,254,0.9)",
-                        display: "flex", alignItems: "center", justifyContent: "center",
-                        fontSize: "1.3rem", color: "#060a10", fontWeight: 900,
-                        boxShadow: "0 4px 24px rgba(0,242,254,0.4)"
-                      }
-                    }, "▶")
-                  ),
-                  /*#__PURE__*/React.createElement("div", {
-                    className: "pp-badge",
-                    style: { position: "absolute", top: 8, left: 8, background: "rgba(0,0,0,0.7)", color: accentColor }
-                  }, item.categoria || item.tipo),
-                  /*#__PURE__*/React.createElement("div", {
-                    className: "pp-badge",
-                    style: { position: "absolute", bottom: 8, right: 8, background: "rgba(0,0,0,0.65)", color: "#e2e8f0" }
-                  }, item.ano || "")
-                ),
-                /*#__PURE__*/React.createElement("div", {
-                  style: { padding: "10px 12px 12px", position: "relative", zIndex: 1 }
-                },
-                  /*#__PURE__*/React.createElement("div", {
-                    style: {
-                      fontSize: "0.82rem", fontWeight: 700,
-                      color: isPlaying ? accentColor : "#e2e8f0",
-                      lineHeight: 1.3,
-                      display: "-webkit-box", WebkitLineClamp: 2,
-                      WebkitBoxOrient: "vertical", overflow: "hidden"
-                    }
-                  }, item.titulo),
-                  /*#__PURE__*/React.createElement("div", {
-                    style: { fontSize: "0.68rem", color: "#4b5563", marginTop: 5, display: "flex", justifyContent: "space-between" }
-                  },
-                    /*#__PURE__*/React.createElement("span", null, item.pais || "Global"),
-                    /*#__PURE__*/React.createElement("span", {
-                      style: { color: isPlaying ? accentColor : "#7c8ba3", fontWeight: 700 }
-                    }, isPlaying ? "● NO AR" : "▶ Assistir")
-                  )
-                )
-              );
-            })
+              }, "Carregar mais (" + Math.min(48, catalogoVisivel.length - limiteGrid) + " de " + (catalogoVisivel.length - limiteGrid) + " restantes)")
+            )
           )
         )
       )
@@ -15326,118 +15885,91 @@ function PolarisPlayView({
     },
       /*#__PURE__*/React.createElement("div", {
         style: {
-          background: "rgba(12,18,30,0.96)",
-          border: "1px solid rgba(0,242,254,0.15)",
-          borderRadius: 20,
-          maxWidth: 720,
-          width: "92vw",
-          maxHeight: "88vh",
-          overflow: "auto",
-          boxShadow: "0 40px 100px rgba(0,0,0,0.8), 0 0 60px rgba(0,242,254,0.08)"
+          background: "rgba(12,18,32,0.98)",
+          border: "1px solid rgba(0,242,254,0.22)",
+          borderRadius: 20, maxWidth: 680, width: "100%", maxHeight: "90vh", overflow: "auto",
+          boxShadow: "0 36px 90px rgba(0,0,0,0.85)"
         }
       },
-        // Detail hero image
         /*#__PURE__*/React.createElement("div", {
-          style: {
-            position: "relative",
-            width: "100%",
-            height: 280,
-            overflow: "hidden",
-            borderRadius: "20px 20px 0 0"
-          }
+          style: { position: "relative", width: "100%", aspectRatio: "16/9", maxHeight: 270, overflow: "hidden", borderRadius: "20px 20px 0 0" }
         },
-          /*#__PURE__*/React.createElement("img", {
-            src: detalhesItem.thumbnail || "",
-            alt: detalhesItem.titulo,
-            style: { width: "100%", height: "100%", objectFit: "cover", filter: "brightness(0.6)" }
-          }),
+          renderMidiaCapa(detalhesItem, true),
           /*#__PURE__*/React.createElement("div", {
             style: {
               position: "absolute", inset: 0,
-              background: "linear-gradient(0deg, rgba(12,18,30,1) 0%, rgba(12,18,30,0.4) 60%, transparent 100%)"
+              background: "linear-gradient(0deg, rgba(12,18,32,1) 0%, rgba(12,18,32,0.3) 55%, transparent 100%)",
+              pointerEvents: "none"
             }
           }),
           /*#__PURE__*/React.createElement("button", {
+            type: "button",
             onClick: () => setDetalhesItem(null),
             style: {
-              position: "absolute", top: 16, right: 16,
-              background: "rgba(0,0,0,0.5)", border: "none",
-              color: "#fff", width: 36, height: 36,
-              borderRadius: "50%", fontSize: "1rem",
-              cursor: "pointer", display: "flex",
-              alignItems: "center", justifyContent: "center",
-              backdropFilter: "blur(8px)"
+              position: "absolute", top: 14, right: 14,
+              background: "rgba(4,9,20,0.75)", border: "1px solid rgba(255,255,255,0.18)",
+              color: "#fff", width: 36, height: 36, borderRadius: "50%", fontSize: "1rem",
+              cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center"
             }
           }, "✕")
         ),
 
-        // Detail content
-        /*#__PURE__*/React.createElement("div", { style: { padding: "0 32px 32px", marginTop: -40, position: "relative", zIndex: 2 } },
+        /*#__PURE__*/React.createElement("div", { style: { padding: "0 26px 26px", marginTop: -24, position: "relative", zIndex: 2 } },
           /*#__PURE__*/React.createElement("h2", {
-            style: { fontSize: "1.6rem", fontWeight: 900, color: "#fff", margin: "0 0 8px", lineHeight: 1.2 }
+            style: { fontSize: "clamp(1.25rem, 3vw, 1.6rem)", fontWeight: 900, color: "#fff", margin: "0 0 8px", lineHeight: 1.2 }
           }, detalhesItem.titulo),
           /*#__PURE__*/React.createElement("div", {
-            style: { display: "flex", gap: 10, fontSize: "0.82rem", color: "#7c8ba3", marginBottom: 20, flexWrap: "wrap" }
+            style: { display: "flex", gap: 10, fontSize: "0.8rem", color: "#94a3b8", marginBottom: 16, flexWrap: "wrap", alignItems: "center" }
           },
-            /*#__PURE__*/React.createElement("span", { className: "pp-badge", style: { background: "rgba(0,242,254,0.12)", color: accentColor } }, detalhesItem.categoria || detalhesItem.tipo || ""),
+            /*#__PURE__*/React.createElement("span", {
+              className: "pp-badge",
+              style: { background: "rgba(0,242,254,0.14)", border: "1px solid rgba(0,242,254,0.3)", color: accentColor }
+            }, detalhesItem.categoria || detalhesItem.tipo || ""),
             detalhesItem.ano && /*#__PURE__*/React.createElement("span", null, detalhesItem.ano),
-            detalhesItem.pais && /*#__PURE__*/React.createElement("span", null, "• " + detalhesItem.pais)
+            detalhesItem.pais && /*#__PURE__*/React.createElement("span", null, "· " + detalhesItem.pais)
           ),
 
           detalhesItem.sinopse && /*#__PURE__*/React.createElement("p", {
-            style: { fontSize: "0.9rem", color: "#94a3b8", lineHeight: 1.7, marginBottom: 24 }
+            style: { fontSize: "0.88rem", color: "#cbd5e1", lineHeight: 1.65, marginBottom: 20 }
           }, detalhesItem.sinopse),
 
-          /*#__PURE__*/React.createElement("div", {
-            style: { display: "flex", gap: 14, flexWrap: "wrap" }
-          },
+          /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 12, flexWrap: "wrap" } },
             /*#__PURE__*/React.createElement("button", {
+              type: "button",
               onClick: () => { reproduzirVideo(detalhesItem); setDetalhesItem(null); },
               style: {
-                background: gradientAccent,
-                border: "none", color: "#fff",
-                padding: "13px 36px", borderRadius: 12,
-                fontSize: "0.92rem", fontWeight: 800,
-                cursor: "pointer", display: "flex",
-                alignItems: "center", gap: 8,
-                boxShadow: "0 8px 28px rgba(0,242,254,0.25)",
-                transition: "transform 0.2s"
-              },
-              onMouseEnter: e => e.currentTarget.style.transform = "scale(1.04)",
-              onMouseLeave: e => e.currentTarget.style.transform = "scale(1)"
+                background: gradientAccent, border: "none", color: "#fff",
+                padding: "12px 28px", borderRadius: 12, fontSize: "0.9rem", fontWeight: 800,
+                cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 8,
+                boxShadow: "0 8px 26px rgba(0,242,254,0.28)"
+              }
             }, "▶  Assistir Agora"),
             /*#__PURE__*/React.createElement("button", {
+              type: "button",
               onClick: () => setDetalhesItem(null),
               style: {
-                background: "rgba(255,255,255,0.06)",
-                border: "1px solid rgba(255,255,255,0.12)",
-                color: "#94a3b8", padding: "13px 28px",
-                borderRadius: 12, fontSize: "0.88rem",
-                fontWeight: 700, cursor: "pointer"
+                background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.14)",
+                color: "#cbd5e1", padding: "12px 24px", borderRadius: 12,
+                fontSize: "0.86rem", fontWeight: 700, cursor: "pointer"
               }
             }, "Fechar")
           ),
 
-          // Mirrors info
           (detalhesItem.espelhos && detalhesItem.espelhos.length > 1) && /*#__PURE__*/React.createElement("div", {
-            style: { marginTop: 20, paddingTop: 16, borderTop: "1px solid rgba(255,255,255,0.06)" }
+            style: { marginTop: 18, paddingTop: 14, borderTop: "1px solid rgba(255,255,255,0.08)" }
           },
             /*#__PURE__*/React.createElement("div", {
-              style: { fontSize: "0.72rem", color: "#4b5563", fontWeight: 700, marginBottom: 8, letterSpacing: 0.5 }
+              style: { fontSize: "0.7rem", color: "#64748b", fontWeight: 800, marginBottom: 8, letterSpacing: 0.6 }
             }, "ESPELHOS DISPONÍVEIS"),
-            /*#__PURE__*/React.createElement("div", {
-              style: { display: "flex", gap: 8, flexWrap: "wrap" }
-            },
+            /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
               detalhesItem.espelhos.map(esp => /*#__PURE__*/React.createElement("button", {
                 key: esp.nome,
+                type: "button",
                 onClick: () => { reproduzirVideo(detalhesItem, esp); setDetalhesItem(null); },
                 style: {
-                  background: "rgba(0,242,254,0.08)",
-                  border: "1px solid rgba(0,242,254,0.25)",
-                  color: accentColor,
-                  padding: "7px 16px", borderRadius: 8,
-                  fontSize: "0.78rem", fontWeight: 700,
-                  cursor: "pointer", transition: "all 0.2s"
+                  background: "rgba(0,242,254,0.09)", border: "1px solid rgba(0,242,254,0.28)",
+                  color: accentColor, padding: "7px 14px", borderRadius: 8,
+                  fontSize: "0.76rem", fontWeight: 700, cursor: "pointer"
                 }
               }, "▶ " + esp.nome))
             )
@@ -19281,11 +19813,27 @@ function PainelStatus({
   onStatusKillSwitchMudou
 }) {
   const T = montarPaleta(tema, modo);
-  const [vista, setVista] = useState(vistaInicial || "recursos"); // "recursos" | "historico" | "custos" | "notificacoes"
+  const [vista, setVista] = useState((grupoInicial === "cinema" || grupoInicial === "play" || vistaInicial === "play") ? "cinema" : (vistaInicial || "recursos")); // "recursos" | "historico" | "custos" | "notificacoes"
   // A gaveta lateral (hambúrguer) pode abrir o painel já dentro de um grupo
   // específico (ex.: tocou em "Sistema" na gaveta) — grupoInicial carrega
   // essa pré-seleção. Continua null no fluxo antigo (abre na lista de grupos).
-  const [grupoAtivo, setGrupoAtivo] = useState(grupoInicial || null);
+  const [grupoAtivo, setGrupoAtivo] = useState((grupoInicial === "cinema" || grupoInicial === "play") ? null : (grupoInicial || null));
+  useEffect(() => {
+    if (vistaInicial === "cinema" || vistaInicial === "play") {
+      setVista("cinema");
+      setGrupoAtivo(null);
+    } else if (vistaInicial) {
+      setVista(vistaInicial);
+    }
+  }, [vistaInicial]);
+  useEffect(() => {
+    if (grupoInicial === "cinema" || grupoInicial === "play") {
+      setVista("cinema");
+      setGrupoAtivo(null);
+    } else if (grupoInicial !== undefined) {
+      setGrupoAtivo(grupoInicial || null);
+    }
+  }, [grupoInicial]);
   // Mesma ideia de grupoInicial: quem abre o painel pode pedir que ele já
   // nasça com a busca aberta. É o que o Ctrl+K faz — o painel não estava
   // montado, então o atalho monta e já abre a busca em cima.
@@ -21152,6 +21700,9 @@ function PainelStatus({
       if (g.key === "painel") {
         marcarItemVisto("Painel");
         setVista("painelhome");
+      } else if (g.key === "cinema" || g.key === "play") {
+        marcarItemVisto("Polaris Play — Cinema & IPTV");
+        setVista("cinema");
       } else {
         setGrupoAtivo(g.key);
       }
