@@ -205,8 +205,33 @@ final class CgDropCj
         }
     }
 
-    public function buscar(array $q): array { $d = $this->chamar('GET', '/product/listV2', $q); return (array) ($d['content'][0]['productList'] ?? []); }
-    public function detalhe(string $pid): ?array { $d = $this->chamar('GET', '/product/query', ['pid' => $pid, 'countryCode' => 'BR']); return is_array($d) ? $d : null; }
+    public function buscar(array $q): array
+    {
+        $d = $this->chamar('GET', '/product/listV2', $q);
+        $itens = [];
+        foreach ((array) ($d['content'] ?? []) as $bloco) {
+            foreach ((array) ($bloco['productList'] ?? []) as $p) {
+                if (is_array($p)) $itens[] = $p;
+            }
+        }
+        if (!$itens && !empty($d['list']) && is_array($d['list'])) $itens = $d['list'];
+        return $itens;
+    }
+    public function detalhe(string $pid): ?array { $d = $this->chamar('GET', '/product/query', ['pid' => $pid, 'countryCode' => 'BR', 'features' => 'enable_inventory']); return is_array($d) ? $d : null; }
+    /** Consulta estoque real no Brasil por variação quando product/query omite inventories[]. */
+    public function estoqueVarianteBr(string $vid): int
+    {
+        if ($vid === '') return 0;
+        $d = $this->chamar('GET', '/product/stock/queryByVid', ['vid' => $vid]);
+        $lista = isset($d['inventories']) && is_array($d['inventories']) ? $d['inventories'] : (is_array($d) ? $d : []);
+        $soma = 0;
+        foreach ($lista as $inv) {
+            if (is_array($inv) && strtoupper((string) ($inv['countryCode'] ?? '')) === 'BR') {
+                $soma += (int) ($inv['totalInventoryNum'] ?? $inv['totalInventory'] ?? $inv['cjInventoryNum'] ?? 0);
+            }
+        }
+        return $soma;
+    }
     public function avaliacoes(string $pid): array { $d = $this->chamar('GET', '/product/productComments', ['pid' => $pid, 'pageNum' => 1, 'pageSize' => 20]); return is_array($d) ? $d : []; }
     /** Opções de frete do Brasil para o Brasil, da mais barata para a mais cara. */
     public function fretes(string $vid, int $qtd = 1, ?string $cep = null, ?string $cpf = null): array
@@ -353,11 +378,35 @@ function cg_drop_sincronizar_cj(PDO $db, array $sup, CgDropCj $cj, array $op = [
     $limite = (int) ($op['limite'] ?? cg_drop_cfg('DROP_SINC_LIMITE', 40));
     $estMin = (int) cg_drop_cfg('DROP_ESTOQUE_MINIMO', 20);
     $cand = [];
+    $buscasOk = 0;
+    $ultimoErroBusca = null;
     foreach ($palavras as $pal) {
         $q = ['page' => 1, 'size' => 20, 'countryCode' => 'BR', 'startWarehouseInventory' => $estMin, 'orderBy' => 1, 'sort' => 'desc'];
         if ($pal === '') $q['productFlag'] = 0; else $q['keyWord'] = (string) $pal;
-        try { foreach ($cj->buscar($q) as $it) { $id = (string) ($it['id'] ?? ''); if ($id !== '') $cand[$id] = max($cand[$id] ?? 0, (int) ($it['listedNum'] ?? 0)); } }
-        catch (\Throwable $e) { error_log('[dropshipping] busca "' . $pal . '": ' . $e->getMessage()); }
+        try {
+            $listaBusca = $cj->buscar($q);
+            $buscasOk++;
+            foreach ($listaBusca as $it) { $id = (string) ($it['id'] ?? $it['pid'] ?? ''); if ($id !== '') $cand[$id] = max($cand[$id] ?? 0, (int) ($it['listedNum'] ?? 0)); }
+        } catch (\Throwable $e) {
+            $ultimoErroBusca = $e;
+            error_log('[dropshipping] busca "' . $pal . '": ' . $e->getMessage());
+        }
+    }
+    if (!$cand && $buscasOk === 0 && $ultimoErroBusca !== null) {
+        throw $ultimoErroBusca;
+    }
+    // Se as palavras-chave restritas com productFlag=0 e estoque >= 20 não acharam nada no armazém BR real, busca amplo em BR
+    if (!$cand && $buscasOk > 0) {
+        foreach ([['page' => 1, 'size' => 50, 'countryCode' => 'BR'], ['page' => 2, 'size' => 50, 'countryCode' => 'BR']] as $qAmpla) {
+            try {
+                foreach ($cj->buscar($qAmpla) as $it) {
+                    $id = (string) ($it['id'] ?? $it['pid'] ?? '');
+                    if ($id !== '') $cand[$id] = max($cand[$id] ?? 0, (int) ($it['listedNum'] ?? 0));
+                }
+            } catch (\Throwable $e) {
+                error_log('[dropshipping] busca ampla BR: ' . $e->getMessage());
+            }
+        }
     }
     arsort($cand);
     // os que já estão no hub e foram vistos há menos de 12 h ficam para a próxima rodada
@@ -378,7 +427,17 @@ function cg_drop_sincronizar_cj(PDO $db, array $sup, CgDropCj $cj, array $op = [
             $d = $cj->detalhe($pid);
             $res['conferidos']++;
             if (!$d) continue;
+            $temInvEmbutido = false;
+            foreach ((array) ($d['variants'] ?? []) as $vCheck) {
+                if (array_key_exists('inventories', (array) $vCheck)) { $temInvEmbutido = true; break; }
+            }
             $norm = cg_drop_cj_normalizar($d, 0, null, 0);
+            if (!$temInvEmbutido && !empty($norm['variantes'])) {
+                foreach ($norm['variantes'] as &$vRef) {
+                    try { $vRef['estoque'] = $cj->estoqueVarianteBr((string) $vRef['external_sku_id']); } catch (\Throwable $e) {}
+                }
+                unset($vRef);
+            }
             $comEstoque = array_values(array_filter($norm['variantes'], fn($v) => $v['estoque'] > 0));
             $frete = 0;
             if ($comEstoque) {
