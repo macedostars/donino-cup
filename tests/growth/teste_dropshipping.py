@@ -193,7 +193,7 @@ def main():
         bruto = open(EXT).read(); json.dump(sujar(json.loads(bruto)), open(EXT, 'w'))
         s, d = chamar(ANA, 'mart_catalogo'); item = next((i for i in d.get('itens', []) if i['id'] == pid), {})
         open(EXT, 'w').write(bruto)
-        confere('mídia fora das regras não chega à tela (javascript:, http, .., vídeo de fora)', len(item.get('galeria', [])) == 2 and all(u.startswith('https://') for u in item['galeria'])
+        confere('mídia fora das regras não chega à tela (javascript:, http, .., vídeo de fora da CJ)', len(item.get('galeria', [])) == 2 and all(u.startswith('https://') for u in item['galeria'])
                 and [v['url'] for v in item.get('videos', [])] == [ext()[pid]['videos'][0]['url']], item)
         s, d = chamar(ADMIN, 'cg_drop_publicar', produto_id=pid_unico, preco_usd=40); confere('publica o segundo', d.get('ok') is True, d)
         s, d = chamar(ADMIN, 'cg_drop_publicar', produto_id='produto-qualquer'); confere('produto que não veio do hub não passa', s == 404, d)
