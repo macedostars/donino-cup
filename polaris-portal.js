@@ -138,6 +138,25 @@
     if (!m) return;
     if (m.travado) { aviso('Este módulo não está disponível para contas de criança.'); return; }
     if (m.tipo === 'url') { location.href = m.url; return; }
+    // Acesso direto facilitado ao Polaris Mart (vai direto para a vitrine e fecha o portal 3D)
+    if (m.slug === 'polaris-mart' || m.nome === 'Polaris Mart' || (m.nome && m.nome.indexOf('Mart') >= 0)) {
+      aberto = false;
+      if (rz) {
+        rz.hidden = true;
+        rz.classList.remove('pp-aberto');
+      }
+      doc.documentElement.classList.remove('pp-portal-aberto');
+      doc.body.classList.remove('pp-portal-aberto');
+      var root = doc.getElementById('root'); if (root) root.removeAttribute('inert');
+      if (aba) aba.hidden = false;
+      try { fechar(true); } catch (e) {}
+
+      if (typeof window.abrirMartDireto === 'function') {
+        window.abrirMartDireto();
+        return;
+      }
+      try { window.dispatchEvent(new CustomEvent('polaris:abrir_mart')); return; } catch (e) {}
+    }
     var telaAlvo = (m.tipo === 'item' && window.PolarisTelas && window.PolarisTelas.tem(m.nome)) ? m.nome : (m.tipo === 'item' ? m.grupo : m.nome);
     // Telas novas do portal: se o cartão já tem a sua tela, abre a tela nova (polaris-telas.js).
     if (window.PolarisTelas && window.PolarisTelas.tem(telaAlvo)) { window.PolarisTelas.abrir(telaAlvo, m.tipo === 'item' ? m.item : null); return; }
