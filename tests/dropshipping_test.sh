@@ -64,6 +64,8 @@ define('POLARIS_USERS', [
   'tok-bruno'  => ['slug' => 'bruno', 'nome' => 'Bruno', 'admin' => false],
   'tok-carla'  => ['slug' => 'carla', 'nome' => 'Carla', 'admin' => false],
   'tok-filho'  => ['slug' => 'filho', 'nome' => 'Filho', 'admin' => false, 'crianca' => true, 'responsavel' => 'ana'],
+  // conta em que o app e o AuthService discordavam sobre ser admin: a Community tem de seguir o app
+  'tok-papel'  => ['slug' => 'papel', 'nome' => 'Papel', 'role' => 'admin'],
 ]);
 PHPC
 rm -f "$FIX/pac/polaris-secrets/drop-cj-token.json"
