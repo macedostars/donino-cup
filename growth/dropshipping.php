@@ -377,10 +377,19 @@ function cg_drop_sincronizar_cj(PDO $db, array $sup, CgDropCj $cj, array $op = [
     $palavras = (array) cg_drop_cfg('DROP_CJ_PALAVRAS', ['', 'phone holder', 'kitchen gadget', 'pet', 'led light', 'organizer', 'massager', 'car accessories', 'fitness', 'beauty tool']);
     $limite = (int) ($op['limite'] ?? cg_drop_cfg('DROP_SINC_LIMITE', 40));
     $estMin = (int) cg_drop_cfg('DROP_ESTOQUE_MINIMO', 20);
+    // Prazo (segundos) para a rodada pelo botão da tela: a CJ aceita 1 chamada por segundo e a hospedagem corta a
+    // requisição em cerca de 30 s. Passou do prazo, para de começar coisa nova e grava o que já conferiu; o resto
+    // fica para o cron. Sem prazo (cron) segue até o fim.
+    $inicio = microtime(true);
+    $prazo = (float) ($op['prazo_s'] ?? 0);
+    $estourou = fn() => $prazo > 0 && (microtime(true) - $inicio) > $prazo;
+    if (!empty($op['max_palavras'])) $palavras = array_slice($palavras, 0, max(1, (int) $op['max_palavras']));
     $cand = [];
     $buscasOk = 0;
+    $buscasFalhas = 0;
     $ultimoErroBusca = null;
     foreach ($palavras as $pal) {
+        if ($estourou()) break;
         $q = ['page' => 1, 'size' => 20, 'countryCode' => 'BR', 'startWarehouseInventory' => $estMin, 'orderBy' => 1, 'sort' => 'desc'];
         if ($pal === '') $q['productFlag'] = 0; else $q['keyWord'] = (string) $pal;
         try {
@@ -389,6 +398,7 @@ function cg_drop_sincronizar_cj(PDO $db, array $sup, CgDropCj $cj, array $op = [
             foreach ($listaBusca as $it) { $id = (string) ($it['id'] ?? $it['pid'] ?? ''); if ($id !== '') $cand[$id] = max($cand[$id] ?? 0, (int) ($it['listedNum'] ?? 0)); }
         } catch (\Throwable $e) {
             $ultimoErroBusca = $e;
+            $buscasFalhas++;
             error_log('[dropshipping] busca "' . $pal . '": ' . $e->getMessage());
         }
     }
@@ -396,7 +406,7 @@ function cg_drop_sincronizar_cj(PDO $db, array $sup, CgDropCj $cj, array $op = [
         throw $ultimoErroBusca;
     }
     // Se as palavras-chave restritas com productFlag=0 e estoque >= 20 não acharam nada no armazém BR real, busca amplo em BR
-    if (!$cand && $buscasOk > 0) {
+    if (!$cand && $buscasOk > 0 && !$estourou()) {
         foreach ([['page' => 1, 'size' => 50, 'countryCode' => 'BR'], ['page' => 2, 'size' => 50, 'countryCode' => 'BR']] as $qAmpla) {
             try {
                 foreach ($cj->buscar($qAmpla) as $it) {
@@ -421,8 +431,11 @@ function cg_drop_sincronizar_cj(PDO $db, array $sup, CgDropCj $cj, array $op = [
     $st->execute([(int) $sup['id'], gmdate('Y-m-d H:i:s', time() - 24 * 3600)]);
     $fila = array_values(array_unique(array_merge(array_column($st->fetchAll(), 'external_product_id'), $fila)));
 
-    $res = ['candidatos' => count($cand), 'conferidos' => 0, 'gravados' => 0, 'inativos' => 0, 'erros' => 0];
+    $res = ['candidatos' => count($cand), 'conferidos' => 0, 'gravados' => 0, 'inativos' => 0, 'erros' => 0,
+            'buscas_ok' => $buscasOk, 'buscas_falhas' => $buscasFalhas, 'erro_busca' => $ultimoErroBusca ? $ultimoErroBusca->getMessage() : null,
+            'ultimo_erro' => null, 'interrompido' => false, 'na_fila' => count($fila)];
     foreach ($fila as $pid) {
+        if ($estourou()) { $res['interrompido'] = true; break; }
         try {
             $d = $cj->detalhe($pid);
             $res['conferidos']++;
@@ -453,6 +466,7 @@ function cg_drop_sincronizar_cj(PDO $db, array $sup, CgDropCj $cj, array $op = [
             $r === 'gravado' ? $res['gravados']++ : $res['inativos']++;
         } catch (\Throwable $e) {
             $res['erros']++;
+            $res['ultimo_erro'] = $e->getMessage();
             error_log('[dropshipping] produto ' . $pid . ': ' . $e->getMessage());
         }
     }
@@ -581,6 +595,25 @@ function cg_drop_propagar(PDO $db): array
     return ['produtos' => count($porProduto), 'pausados' => $pausados];
 }
 
+/** A frase que o admin lê na tela sobre a última rodada de um fornecedor: diz o que aconteceu, inclusive o motivo
+ *  quando nada entrou (antes, "ok: 0 no hub" escondia busca vazia, erro da CJ e rodada cortada pelo tempo). */
+function cg_drop_resumo_sinc(array $r): string
+{
+    $partes = [];
+    $cand = (int) ($r['candidatos'] ?? 0);
+    if ($cand === 0) {
+        $partes[] = !empty($r['buscas_falhas']) && !empty($r['erro_busca'])
+            ? 'a busca na CJ falhou: ' . mb_substr((string) $r['erro_busca'], 0, 160)
+            : 'a CJ não devolveu nenhum produto com estoque no Brasil nesta busca';
+    } else {
+        $partes[] = "{$cand} encontrado(s), {$r['conferidos']} conferido(s): {$r['gravados']} no hub, {$r['inativos']} fora";
+    }
+    if (!empty($r['erros'])) $partes[] = "{$r['erros']} erro(s)" . (!empty($r['ultimo_erro']) ? ' (' . mb_substr((string) $r['ultimo_erro'], 0, 120) . ')' : '');
+    if (!empty($r['interrompido'])) $partes[] = 'o tempo da tela acabou; o resto entra na próxima rodada do cron';
+    if ($cand > 0 && !empty($r['buscas_falhas'])) $partes[] = "{$r['buscas_falhas']} busca(s) falharam";
+    return 'ok: ' . implode(' · ', $partes);
+}
+
 /** Uma rodada completa: todos os fornecedores ativos, depois a propagação. Usada pelo cron e pelo botão do admin. */
 function cg_drop_sincronizar_tudo(PDO $db, array $op = []): array
 {
@@ -595,7 +628,7 @@ function cg_drop_sincronizar_tudo(PDO $db, array $op = []): array
             } else {
                 $r = cg_drop_sincronizar_feed($db, $sup, $op['baixar'] ?? null);
             }
-            $txt = "ok: {$r['gravados']} no hub, {$r['inativos']} fora, {$r['erros']} erro(s)";
+            $txt = cg_drop_resumo_sinc($r);
         } catch (\Throwable $e) {
             $r = ['erro' => $e->getMessage()]; $txt = 'falhou: ' . mb_substr($e->getMessage(), 0, 250);
         }
@@ -964,7 +997,13 @@ function cg_acao_drop_sincronizar(CgPessoa $p, array $b): array
 {
     cg_drop_exigir_admin($p);
     cg_limite($p, 'drop_sinc');
-    return ['ok' => true, 'resultado' => cg_drop_sincronizar_tudo(cg_db(), ['limite' => (int) cg_drop_cfg('DROP_SINC_LIMITE_TELA', 8)])];
+    // pelo botão: poucas palavras, poucos produtos e um prazo abaixo do corte da hospedagem; o cron faz a rodada grande
+    if (function_exists('set_time_limit')) @set_time_limit(120);
+    $r = cg_drop_sincronizar_tudo(cg_db(), ['limite' => (int) cg_drop_cfg('DROP_SINC_LIMITE_TELA', 8),
+        'max_palavras' => (int) cg_drop_cfg('DROP_SINC_PALAVRAS_TELA', 3), 'prazo_s' => (float) cg_drop_cfg('DROP_SINC_PRAZO_TELA_S', 20)]);
+    $resumo = [];
+    foreach (cg_db()->query("SELECT nome, ultimo_resultado FROM drop_suppliers WHERE status = 'ativo' ORDER BY id")->fetchAll() as $f) $resumo[] = $f['nome'] . ': ' . $f['ultimo_resultado'];
+    return ['ok' => true, 'resultado' => $r, 'resumo' => $resumo];
 }
 
 function cg_drop_fila_saida(array $f): array

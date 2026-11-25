@@ -554,6 +554,8 @@ define('MERCADOPAGO_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
 // define('DROP_NOTA_MINIMA', 4.0);
 // define('DROP_CJ_API_BASE', 'https://developers.cjdropshipping.com/api2.0/v1');
 // define('DROP_SINC_LIMITE_TELA', 8);
+// define('DROP_SINC_PALAVRAS_TELA', 3);   // palavras buscadas pelo botão "Sincronizar agora"
+// define('DROP_SINC_PRAZO_TELA_S', 20);   // segundos do botão; abaixo do corte da hospedagem (o cron não tem prazo)
 // define('DROP_PRECO_MAXIMO_USD', 200);
 // define('DROP_CJ_INTERVALO_MS', 1100);  // a CJ aceita 1 chamada por segundo; não diminua em produção
 

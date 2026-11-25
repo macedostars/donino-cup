@@ -907,7 +907,7 @@
         d.fornecedores.forEach(function (s) { topo.appendChild(el('p', { text: s.nome + ' (' + s.tipo.replace('_', ' ') + ', ' + s.status + ') · ' + (s.ultima_sincronizacao ? 'última sincronização ' + quando(s.ultima_sincronizacao) + ': ' + (s.ultimo_resultado || '') : 'ainda não sincronizado') })); });
         var sinc = el('button', { class: 'primario', type: 'button', text: 'Sincronizar agora', onclick: function () {
           sinc.disabled = true; sinc.textContent = 'Buscando produtos…';
-          api('cg_drop_sincronizar', {}).then(function () { aviso('Sincronização concluída.'); carregarStatus(); pagina = 1; carregarHub(true); }).catch(function (e) { falhou(e); sinc.disabled = false; sinc.textContent = 'Sincronizar agora'; });
+          api('cg_drop_sincronizar', {}).then(function (d) { aviso((d.resumo && d.resumo.length) ? d.resumo.join(' | ') : 'Sincronização concluída.'); carregarStatus(); pagina = 1; carregarHub(true); }).catch(function (e) { falhou(e); sinc.disabled = false; sinc.textContent = 'Sincronizar agora'; });
         } });
         var novo = el('button', { class: 'secundario', type: 'button', text: 'Adicionar fornecedor nacional (feed)', onclick: function () { formFeed.hidden = !formFeed.hidden; } });
         var formFeed = formFornecedor();

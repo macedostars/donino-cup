@@ -35,3 +35,6 @@ c('pontuação: mais demanda e estoque pontuam mais', cg_drop_pontuar(3000, 100,
 $d = cg_drop_cj_normalizar(['pid' => 'p', 'productNameEn' => 'X', 'productImageSet' => '["https://a.test/1.jpg"]', 'variants' => [
     ['vid' => 'v1', 'variantSellPrice' => '3.10', 'inventories' => [['countryCode' => 'CN', 'totalInventory' => 500], ['countryCode' => 'BR', 'totalInventory' => 7]]]]], 150, null, 0);
 c('CJ: só o estoque do Brasil conta', $d['variantes'][0]['estoque'] === 7 && $d['variantes'][0]['custo_centavos'] === 310 && $d['imagens'] === ['https://a.test/1.jpg'], $d);
+c('resumo: rodada cortada pelo tempo avisa que o resto vai pelo cron', str_contains(cg_drop_resumo_sinc(['candidatos' => 30, 'conferidos' => 5, 'gravados' => 4, 'inativos' => 1, 'erros' => 0, 'interrompido' => true]), 'próxima rodada do cron'));
+c('resumo: busca que falhou mostra o erro da CJ', str_contains(cg_drop_resumo_sinc(['candidatos' => 0, 'conferidos' => 0, 'gravados' => 0, 'inativos' => 0, 'erros' => 0, 'buscas_falhas' => 3, 'erro_busca' => 'CJ: apiKey invalid (HTTP 200, código 1600100)']), 'a busca na CJ falhou: CJ: apiKey invalid'));
+c('resumo: erro de produto mostra o motivo', str_contains(cg_drop_resumo_sinc(['candidatos' => 2, 'conferidos' => 2, 'gravados' => 1, 'inativos' => 0, 'erros' => 1, 'ultimo_erro' => 'CJ: limite (HTTP 429)']), '1 erro(s) (CJ: limite (HTTP 429))'));
