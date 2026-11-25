@@ -454,6 +454,8 @@
     tempo_total_formatado: 'Tempo total', brl: 'R$', usd: 'US$'
   };
   var OCULTAR = /(^_|_url$|^url|^avatar|cursor$|^eu$|^id$|_id$|^token|^hash|^metodologia|^recursos$|^planos_disponiveis$|^provedores_disponiveis$|^fundo_infra$|^fontes_status$|^address$|^email$|^chave_pix$|^user_slug$|^usuario_id$|^ok$|^galeria$|^videos$)/;
+  // campo de controle que não diz nada a quem usa (admin, master, texto, modo...): fica fora do resumo
+  var KPI_TECNICO = /^(admin|master|administrador|texto|modo|plano|slug|nome|meu_nome|liberado|disponivel|acesso|permitido|versao|origem|fonte|cotacao_usd_brl)$/;
   var DATA_ISO = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2})?/;
 
   function el(tag, cls, txt) {
@@ -498,9 +500,15 @@
     var s = String(chave).replace(/_/g, ' ');
     return s.charAt(0).toUpperCase() + s.slice(1);
   }
+  // 25/11/2026: nome de gente para cada consulta (antes o botão mostrava o nome da função: "Play Marcar", "Maps Chave Publica").
+  // Só consulta (leitura) vira botão: ação que muda algo precisa de formulário, e sem ele o botão só dava erro.
+  var ROTULO_ACAO = { "acervo_listar": "Ver acervo", "amigos_listar": "Ver amigos", "amigos_pessoas_disponiveis": "Pessoas para conectar", "chamada_listar_pessoas": "Quem posso chamar", "chamada_verificar_acesso": "Meu acesso a chamadas", "chamadas_disponivel": "Chamadas disponíveis", "chats_listar": "Minhas conversas privadas", "custos": "Custos de uso", "dashboard_executivo": "Painel executivo", "diagnostico_conectores": "Situação dos conectores", "diagnostico_conexao": "Testar conexão", "diagnostico_configuracao": "Conferir configuração", "diagnostico_saude": "Saúde do sistema", "feed_listar": "Ver feed", "ge_aprovacoes_listar": "Aprovações pendentes", "ge_kill_switch_status": "Estado da trava geral", "guia_verificar_acesso": "Meu acesso aos guias", "guias_disponiveis": "Guias disponíveis", "historico": "Histórico", "historico_conversas": "Conversas anteriores", "historico_gastos": "Histórico de gastos", "jogo_verificar_acesso": "Meu acesso aos jogos", "jogos_disponiveis": "Jogos disponíveis", "listar_perfis_secretos": "Perfis secretos", "listar_posts_blog_admin": "Posts do blog", "live_location_disponivel": "Live Location disponível", "live_location_verificar_acesso": "Meu acesso ao Live Location", "mart_catalogo": "Ver produtos", "master_kill_switch_status": "Estado da trava geral", "master_listar_admins": "Administradores", "master_listar_certidoes": "Certidões", "master_listar_contas": "Contas", "master_modo_status": "Modo de operação", "monitoramento_status": "Situação do monitoramento", "mp_listar_links_pagamento": "Links de pagamento", "meu_extrato": "Meu extrato", "meu_plano": "Meu plano", "meu_resumo_atividade": "Minha atividade", "meu_saldo_extra": "Meu saldo extra", "notificacoes_sociais_listar": "Avisos da comunidade", "play_catalogo": "Catálogo", "play_listar": "Minha lista", "radar_stars_polaris": "Ver radar", "rewards_saldo": "Meus pontos", "rewards_minhas_indicacoes": "Minhas indicações", "rewards_listar_todas_indicacoes": "Todas as indicações", "saldos_apis": "Saldo das APIs", "tarefas_painel": "Minhas tarefas", "usuario_bloqueados_listar": "Pessoas bloqueadas", "usuarios": "Minha conta", "ver_alertas_seguranca": "Alertas de segurança", "ver_auditoria": "Registro de ações", "ver_biblioteca": "Biblioteca", "ver_conectores_todos": "Todos os conectores", "ver_dashboard_dados": "Dados do painel", "ver_feedback_admin": "Opiniões recebidas", "ver_leads": "Contatos interessados", "ver_localizacoes": "Localizações", "ver_mencoes": "Menções", "ver_metricas": "Métricas", "ver_meus_arquivos": "Meus arquivos", "ver_meus_conectores": "Meus conectores", "ver_meus_contatos": "Meus contatos", "ver_midias": "Mídias", "ver_notificacoes": "Notificações", "ver_pedidos_livros": "Pedidos de livros", "ver_perfis": "Perfis", "ver_precadastros": "Pré-cadastros", "ver_quem_esta_online": "Quem está online", "ver_ranking": "Ranking", "ver_sobre_mim": "O que o Polaris sabe de mim", "ver_status_uso": "Meu uso hoje", "ver_steam_perfil": "Meu perfil Steam", "ver_vendas_plataforma": "Vendas da plataforma", "versiculo_do_dia": "Versículo do dia" };
   function tituloAcao(acao) {
-    return String(acao).replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+    if (ROTULO_ACAO[acao]) return ROTULO_ACAO[acao];
+    var t = String(acao).replace(/_/g, ' ');
+    return t.charAt(0).toUpperCase() + t.slice(1);
   }
+  function ehConsulta(acao) { return Object.prototype.hasOwnProperty.call(ROTULO_ACAO, acao); }
   function fmtVal(chave, v) {
     if (v === null || v === undefined || v === '') return '—';
     if (typeof v === 'boolean') return v ? 'Sim' : 'Não';
@@ -863,7 +871,6 @@
     var topo = el('div', 'pt-bloco-topo');
     topo.appendChild(el('h3', null, b.titulo));
     if (b.admin) topo.appendChild(el('span', 'pt-badge pt-badge-admin', 'Admin'));
-    else if (b.abrir || b.abrirApp) topo.appendChild(el('span', 'pt-badge', 'Ao vivo'));
     sec.appendChild(topo);
     if (b.detalhe) sec.appendChild(el('p', 'pt-detalhe', b.detalhe));
 
@@ -878,13 +885,15 @@
       bar.appendChild(bExt);
     }
     if (b.abrirApp) {
-      var bApp = el('button', 'pt-btn pt-btn-sec', 'Abrir tela no App');
+      var bApp = el('button', 'pt-btn pt-btn-sec', 'Abrir no app');
       bApp.type = 'button';
       bApp.addEventListener('click', function () { abrirTelaAtual(mod.nome, b.item || null); });
       bar.appendChild(bApp);
     }
-    if (b.acoes && b.acoes.length) {
-      var bLoad = el('button', 'pt-btn', 'Carregar dados');
+    var consultas = (b.acoes || []).filter(ehConsulta);
+    if (consultas.length) {
+      b = Object.assign({}, b, { acoes: consultas });
+      var bLoad = el('button', 'pt-btn', tituloAcao(b.acoes[0]));
       bLoad.type = 'button';
       bLoad.addEventListener('click', function () {
         bLoad.disabled = true; bLoad.textContent = 'Carregando…';
@@ -896,7 +905,7 @@
           wrap.appendChild(el('span', 'pt-acao-titulo', tituloAcao(b.acoes[0])));
           wrap.appendChild(renderResposta(b.acoes[0], j));
           res.appendChild(wrap);
-          bLoad.disabled = false; bLoad.textContent = 'Atualizar';
+          bLoad.disabled = false; bLoad.textContent = 'Atualizar ' + tituloAcao(b.acoes[0]).toLowerCase();
         });
       });
       bar.appendChild(bLoad);
@@ -942,8 +951,8 @@
     if (!mod.hero || !mod.hero.length) return;
     var hero = el('section', 'pt-hero');
     var top = el('div', 'pt-hero-top');
-    top.appendChild(el('h3', 'pt-hero-title', 'Resumo ao vivo · ' + mod.nome));
-    var btnSync = el('button', 'pt-btn pt-btn-sec pt-btn-sm', 'Atualizar resumo');
+    top.appendChild(el('h3', 'pt-hero-title', 'Resumo'));
+    var btnSync = el('button', 'pt-btn pt-btn-sec pt-btn-sm', 'Atualizar');
     btnSync.type = 'button';
     top.appendChild(btnSync);
     hero.appendChild(top);
@@ -961,14 +970,14 @@
           var j = p[1];
           if (!j || j.ok === false) return;
           Object.keys(j).forEach(function (k) {
-            if (count >= 6 || OCULTAR.test(k)) return;
+            if (count >= 4 || OCULTAR.test(k) || KPI_TECNICO.test(k)) return;
             if (Array.isArray(j[k])) {
               var card = el('div', 'pt-kpi');
               card.appendChild(el('span', 'pt-kpi-lbl', rotulo(k)));
               card.appendChild(el('span', 'pt-kpi-val', String(j[k].length)));
               kpis.appendChild(card);
               count++;
-            } else if (typeof j[k] !== 'object') {
+            } else if (typeof j[k] !== 'object' && typeof j[k] !== 'boolean' && j[k] !== null && j[k] !== '') {
               var card2 = el('div', 'pt-kpi');
               card2.appendChild(el('span', 'pt-kpi-lbl', rotulo(k)));
               card2.appendChild(el('span', 'pt-kpi-val', fmtVal(k, j[k])));
@@ -977,7 +986,7 @@
             }
           });
         });
-        if (!count) kpis.appendChild(el('p', 'pt-vazio', 'Conecte-se ou clique em "Carregar dados" nos cartões abaixo.'));
+        hero.hidden = !count;
       });
     }
     btnSync.addEventListener('click', carregarHero);
@@ -998,20 +1007,16 @@
   function achar(nome) { return MODULOS.filter(function (c) { return c.nome === nome; })[0] || null; }
 
   function abrir(nome, item) {
-    if (nome === 'Polaris Mart') {
+    // Bank, Mart, Community e Play têm tela própria no app: abre direto nela (25/11/2026)
+    var DIRETO = { 'Polaris Mart': 'mart', 'Polaris Bank': 'bank', 'Polaris Community': 'comunidade', 'Polaris Play': 'play' };
+    if (DIRETO[nome] && typeof window.abrirGrupoNoPainel === 'function') {
       fechar();
-      if (window.PolarisPortal && window.PolarisPortal.fechar) {
-        window.PolarisPortal.fechar(true);
-      }
+      if (window.PolarisPortal && window.PolarisPortal.fechar) window.PolarisPortal.fechar(true);
       var rz = document.querySelector('.pp-raiz');
       if (rz) { rz.hidden = true; rz.classList.remove('pp-aberto'); }
       document.documentElement.classList.remove('pp-portal-aberto');
       document.body.classList.remove('pp-portal-aberto');
-      if (typeof window.abrirMartDireto === 'function') {
-        window.abrirMartDireto();
-        return true;
-      }
-      abrirTelaAtual('Polaris Mart', 'Polaris Mart — Marketplace');
+      window.abrirGrupoNoPainel(DIRETO[nome]);
       return true;
     }
     var mod = achar(nome);
@@ -1030,22 +1035,18 @@
     busca.type = 'search';
     busca.className = 'pt-busca';
     busca.placeholder = 'Filtrar funções em ' + mod.nome + '…';
-    var btnApp = el('button', 'pt-app-btn', 'Abrir no App');
-    btnApp.type = 'button';
-    btnApp.addEventListener('click', function () { abrirTelaAtual(mod.nome, item || null); });
+    // um "Abrir no app" só: se os cartões já têm o seu, o do topo sai (antes eram dois botões iguais)
+    var btnApp = mod.blocos.some(function (bb) { return bb.abrirApp; }) ? null : el('button', 'pt-app-btn', 'Abrir no app');
+    if (btnApp) { btnApp.type = 'button'; btnApp.addEventListener('click', function () { abrirTelaAtual(mod.nome, item || null); }); }
     topIn.appendChild(voltar);
     topIn.appendChild(busca);
-    topIn.appendChild(btnApp);
+    if (btnApp) topIn.appendChild(btnApp);
     topbar.appendChild(topIn);
     t.appendChild(topbar);
 
     /* Main Container */
     var wrap = el('div', 'pt-wrap');
     var topo = el('div', 'pt-topo');
-    var kRow = el('div', 'pt-kicker-row');
-    kRow.appendChild(el('span', 'pt-dot'));
-    kRow.appendChild(el('p', 'pt-kicker', 'Polaris · ' + mod.nome));
-    topo.appendChild(kRow);
     topo.appendChild(el('h2', 'pt-titulo', mod.nome));
     if (mod.desc) topo.appendChild(el('p', 'pt-desc', mod.desc));
     wrap.appendChild(topo);

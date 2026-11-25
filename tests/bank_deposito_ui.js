@@ -37,32 +37,12 @@ async function webhook(id) {
     confere('o portal chega ao Bank', /Abrir .*Bank/.test(await abrir.textContent()), await abrir.textContent());
     zera(); await abrir.click();
 
-    console.log('== Tela do Bank que o portal abre (telas novas)');
-    const bloco = p.locator('section.pt-bloco[data-bloco-id="Depositar via Pix"]');
-    await bloco.waitFor({ timeout: 15000 }).catch(async (e) => { if (FOTOS) await p.screenshot({ path: path.join(FOTOS, 'falha-telas.png'), fullPage: true }); throw e; });
-    await bloco.scrollIntoViewIfNeeded();
-    confere('bloco "Depositar com Pix" para qualquer cliente (sem selo de admin)', (await bloco.locator('.pt-badge-admin').count()) === 0);
-    await bloco.getByLabel('Valor do depósito (R$)').fill('25');
-    zera(); await bloco.getByRole('button', { name: 'Gerar Pix para depositar' }).click();
-    const cod1 = bloco.locator('input.pt-pix-codigo'); await cod1.waitFor({ timeout: 15000 });
-    const pg1 = Object.values(mp().pagamentos).filter((x) => String(x.external_reference).startsWith('pbank:bruno:')).pop();
-    confere('cobrança de R$ 25,00 no nome do cliente', pg1 && pg1.transaction_amount === 25 && pg1.status === 'pending', JSON.stringify(pg1));
-    confere('mostra o QR e o copia e cola do Mercado Pago', (await bloco.locator('img.pt-pix-qr').count()) === 1 && (await cod1.inputValue()).includes(String(pg1.id)));
-    if (FOTOS) { await bloco.screenshot({ path: path.join(FOTOS, 'bank-telas-pix.png') }); }
-    const a1 = await aprovarUltimo(); confere('webhook assinado aceito', a1.wh === 200);
-    zera();
-    confere('a tela avisa sozinha que o pagamento chegou', await bloco.getByText('Pagamento recebido. O saldo já está na carteira.').waitFor({ timeout: 25000 }).then(() => true).catch(() => false));
-    if (FOTOS) { await bloco.screenshot({ path: path.join(FOTOS, 'bank-telas-recebido.png') }); }
-
-    console.log('== Tela do Bank do app (Abrir tela no App)');
-    const bApp = p.locator('section.pt-bloco[data-bloco-id="Polaris Bank — Carteira"]').getByRole('button', { name: 'Abrir tela no App' });
-    await bApp.scrollIntoViewIfNeeded();
-    // o portal continua por cima da tela nesta largura; o clique vai direto ao botão (mesmo código do toque)
-    zera(); await bApp.dispatchEvent('click');
+    console.log('== O portal abre o Bank do app direto (25/11/2026; antes abria a tela genérica, com uma segunda versão do Bank)');
     await p.waitForTimeout(800);
     for (let i = 0; i < 3 && await p.locator('.pp-raiz.pp-aberto').count(); i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(400); }
     const fecharMenu = p.getByLabel('Fechar menu').first();
     if (await fecharMenu.count()) { await fecharMenu.dispatchEvent('click'); await p.waitForTimeout(500); }
+    confere('não abre a tela genérica do portal', (await p.locator('section.pt-bloco[data-bloco-id="Depositar via Pix"]').count()) === 0 || !(await p.locator('.pt-tela').isVisible()));
     if (FOTOS) await p.screenshot({ path: path.join(FOTOS, 'app-aberto.png') });
     // 25/11/2026: tela do Bank refeita (ícones de traço, sem emoji, sem cartão VISA inventado, sem títulos repetidos)
     const raizBank = p.locator('.pbk').first(); await raizBank.waitFor({ timeout: 20000 });

@@ -87,7 +87,8 @@ export DROP_CRON="$FIX/pac/pacote/ferramentas/sincronizar-dropshipping.php" DROP
 tela_bank() {
   if ! node -e "require('playwright')" 2>/dev/null; then echo "  (tela do Bank no navegador: Playwright ausente, pulada)"; return 0; fi
   BANK_BASE="http://127.0.0.1:${PORTA}" node "$RAIZ/tests/bank_deposito_ui.js" && BANK_BASE="http://127.0.0.1:${PORTA}" node "$RAIZ/tests/community_barra_mais_ui.js" \
-    && BANK_BASE="http://127.0.0.1:${PORTA}" MART_WEB="$FIX/pac/pacote" node "$RAIZ/tests/mart_midia_ui.js"
+    && BANK_BASE="http://127.0.0.1:${PORTA}" MART_WEB="$FIX/pac/pacote" node "$RAIZ/tests/mart_midia_ui.js" \
+    && BANK_BASE="http://127.0.0.1:${PORTA}" node "$RAIZ/tests/telas_modulos_ui.js"
 }
 if python3 "$RAIZ/tests/growth/teste_dropshipping.py" && python3 "$RAIZ/tests/growth/teste_pedido_pix.py" && tela_bank; then
   echo "PASS - Dropshipping e Pix do pedido (hub só Brasil, importação, margem, endereço, fila, rastreio, reembolso, Pix em reais)"

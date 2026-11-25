@@ -134,28 +134,24 @@
     });
     if (alvo) { alvo.click(); return true; } return false;
   }
+  var DIRETO_NO_APP = { 'Polaris Mart': 'mart', 'Polaris Bank': 'bank', 'Polaris Community': 'comunidade', 'Polaris Play': 'play' };
   function abrirModulo(m) {
     if (!m) return;
     if (m.travado) { aviso('Este módulo não está disponível para contas de criança.'); return; }
     if (m.tipo === 'url') { location.href = m.url; return; }
-    // Acesso direto facilitado ao Polaris Mart (vai direto para a vitrine e fecha o portal 3D)
-    if (m.slug === 'polaris-mart' || m.nome === 'Polaris Mart' || (m.nome && m.nome.indexOf('Mart') >= 0)) {
+    // Módulos que já têm tela própria no app abrem direto nela (25/11/2026; o Mart já abria assim desde f7f3f9d).
+    // Antes abriam a tela genérica do portal, que mostrava uma segunda versão (antiga) do Bank e da Community.
+    var direto = m.tipo !== 'item' && DIRETO_NO_APP[m.nome];
+    if (direto && typeof window.abrirGrupoNoPainel === 'function') {
       aberto = false;
-      if (rz) {
-        rz.hidden = true;
-        rz.classList.remove('pp-aberto');
-      }
+      if (rz) { rz.hidden = true; rz.classList.remove('pp-aberto'); }
       doc.documentElement.classList.remove('pp-portal-aberto');
       doc.body.classList.remove('pp-portal-aberto');
       var root = doc.getElementById('root'); if (root) root.removeAttribute('inert');
       if (aba) aba.hidden = false;
       try { fechar(true); } catch (e) {}
-
-      if (typeof window.abrirMartDireto === 'function') {
-        window.abrirMartDireto();
-        return;
-      }
-      try { window.dispatchEvent(new CustomEvent('polaris:abrir_mart')); return; } catch (e) {}
+      window.abrirGrupoNoPainel(direto);
+      return;
     }
     var telaAlvo = (m.tipo === 'item' && window.PolarisTelas && window.PolarisTelas.tem(m.nome)) ? m.nome : (m.tipo === 'item' ? m.grupo : m.nome);
     // Telas novas do portal: se o cartão já tem a sua tela, abre a tela nova (polaris-telas.js).
