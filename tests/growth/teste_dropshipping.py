@@ -290,6 +290,14 @@ def main():
         confere('internacional publica com a margem sobre o frete da China', d.get('ok') is True, d)
         s, d = chamar(BRUNO, 'cg_mart_ext_ver', produto_id=pid_c2)
         confere('a tela de compra recebe que é internacional (para avisar prazo e imposto)', (d.get('produto', {}).get('fornecedor') or {}).get('internacional') is True, d.get('produto', {}).get('fornecedor'))
+        def tirar_marca(e):
+            e[pid_c2]['fornecedor']['internacional'] = False; e[pid_c2]['fornecedor']['origem'] = 'BR'
+            return e
+        dados_ext = json.load(open(EXT)); json.dump(tirar_marca(dados_ext), open(EXT, 'w'))   # como os importados antes desta correção
+        sql("UPDATE drop_hub_products SET sincronizado_em = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 2 DAY)")
+        chamar(ADMIN, 'cg_drop_sincronizar')
+        forn = json.load(open(EXT)).get(pid_c2, {}).get('fornecedor', {})
+        confere('produto importado com o rótulo errado é corrigido na sincronização seguinte', forn.get('internacional') is True and forn.get('origem') == 'CN', forn)
         cfg = os.path.join(T.SEC, 'config.php'); cfg_orig = open(cfg).read()
         try:
             open(cfg, 'a').write("\ndefine('DROP_PERMITIR_INTERNACIONAL', false);\n")

@@ -657,7 +657,7 @@ function cg_drop_sincronizar_feed(PDO $db, array $sup, ?callable $baixar = null)
  */
 function cg_drop_propagar(PDO $db): array
 {
-    $links = $db->query("SELECT l.produto_id, l.variacao_id, l.external_sku_id, h.ativo, h.motivo_inativo, h.frete_centavos, v.custo_centavos, v.stock_quantity
+    $links = $db->query("SELECT l.produto_id, l.variacao_id, l.external_sku_id, h.ativo, h.motivo_inativo, h.frete_centavos, h.shipping_origin, h.prazo_dias, v.custo_centavos, v.stock_quantity
                            FROM drop_store_links l JOIN drop_hub_products h ON h.id = l.hub_product_id
                            LEFT JOIN drop_hub_variants v ON v.hub_product_id = l.hub_product_id AND v.external_sku_id = l.external_sku_id")->fetchAll();
     if (!$links) return ['produtos' => 0, 'pausados' => 0];
@@ -684,6 +684,10 @@ function cg_drop_propagar(PDO $db): array
             }
             // estoque do fornecedor para o produto sem variações (a vitrine do Mart mostra este número)
             $dados[$pid]['fornecedor']['estoque'] = max(0, min(array_map(fn($l) => (int) $l['stock_quantity'], $ls)));
+            // origem e prazo seguem o hub (produto que era rotulado Brasil por engano passa a avisar "do exterior")
+            $dados[$pid]['fornecedor']['origem'] = (string) $ls[0]['shipping_origin'];
+            $dados[$pid]['fornecedor']['internacional'] = $ls[0]['shipping_origin'] !== 'BR';
+            if (!empty($ls[0]['prazo_dias'])) $dados[$pid]['fornecedor']['prazo_dias'] = max(1, min(60, (int) $ls[0]['prazo_dias']));
             $antes = !empty($dados[$pid]['fornecedor']['ativo']);
             $dados[$pid]['fornecedor']['ativo'] = $ok;
             $dados[$pid]['fornecedor']['motivo_pausa'] = $ok ? null : $motivo;
