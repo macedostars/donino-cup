@@ -2521,11 +2521,13 @@ function polaris_mart_videos_limpos($lista) {
     foreach ((array) $lista as $v) {
         if (!is_array($v)) continue;
         $url = (string) ($v['url'] ?? '');
-        if (!preg_match('#^midias-community/[A-Za-z0-9._/-]+\.(mp4|webm)$#', $url) || strpos($url, '..') !== false) continue;
+        $interno = preg_match('#^midias-community/[A-Za-z0-9._/-]+\.(mp4|webm)$#', $url) && strpos($url, '..') === false;
+        $https = preg_match('#^https://[^\s"\'<>]{4,500}\.(mp4|webm)(\?[^\s"\'<>]*)?$#i', $url);
+        if (!$interno && !$https) continue;
         $capa = (string) ($v['capa'] ?? '');
-        $capaOk = preg_match('#^midias-community/[A-Za-z0-9._/-]+\.(webp|jpe?g|png)$#i', $capa) && strpos($capa, '..') === false;
+        $capaOk = (preg_match('#^midias-community/[A-Za-z0-9._/-]+\.(webp|jpe?g|png)$#i', $capa) && strpos($capa, '..') === false) || preg_match('#^https://[^\s"\'<>]{4,400}$#', $capa);
         $out[] = ['url' => $url, 'capa' => $capaOk ? $capa : null, 'duracao' => isset($v['duracao']) ? (float) $v['duracao'] : null];
-        if (count($out) >= 1) break;
+        if (count($out) >= 3) break;
     }
     return $out;
 }
@@ -7352,6 +7354,10 @@ if (($body['acao'] ?? '') === 'mart_catalogo') {
             'entrega_fornecedor' => $drop,
             'link_pedido' => $drop ? 'community/index.html#/comprar/' . rawurlencode((string) $id) : '',
             // fotos e vídeo do produto (extensão do Mart: galeria da Community, vídeo do fornecedor guardado no site)
+            'categoria' => $p['categoria'] ?? ($extP['categoria'] ?? 'Geral'),
+            'variacoes' => $extP['variacoes'] ?? [],
+            'origem' => $extP['fornecedor']['origem'] ?? 'BR',
+            'prazo_dias' => (int) ($extP['fornecedor']['prazo_dias'] ?? 14),
             'galeria' => polaris_mart_galeria_limpa($extP['galeria'] ?? []),
             'videos' => polaris_mart_videos_limpos($extP['videos'] ?? []),
         ];
