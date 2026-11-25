@@ -182,6 +182,19 @@ def main():
         confere('publica com preço do admin', d.get('ok') is True and d.get('publicado') is True and catalogo()[pid]['preco_dolar'] == 15.9, d)
         s, d = chamar(ANA, 'cg_mart_ext_ver', produto_id=pid)
         confere('publicado, o comprador recebe o vídeo do produto', [v['url'] for v in d.get('produto', {}).get('videos', [])] == [ext()[pid]['videos'][0]['url']], d)
+        s, d = chamar(ANA, 'mart_catalogo')
+        item = next((i for i in d.get('itens', []) if i['id'] == pid), {})
+        confere('o Mart do app recebe as fotos do produto', item.get('galeria') == ext()[pid]['galeria'] and len(item['galeria']) == 2, item)
+        confere('o Mart do app recebe o vídeo guardado no site (com a capa)', [v['url'] for v in item.get('videos', [])] == [ext()[pid]['videos'][0]['url']] and (item['videos'][0].get('capa') or '').endswith('.jpg'), item.get('videos'))
+        def sujar(dados):
+            dados[pid]['galeria'] = dados[pid]['galeria'] + ['javascript:alert(1)', 'http://inseguro.example/a.jpg', 'midias-community/../config.php']
+            dados[pid]['videos'] = [{'url': 'https://fora.example/v.mp4'}] + dados[pid]['videos']
+            return dados
+        bruto = open(EXT).read(); json.dump(sujar(json.loads(bruto)), open(EXT, 'w'))
+        s, d = chamar(ANA, 'mart_catalogo'); item = next((i for i in d.get('itens', []) if i['id'] == pid), {})
+        open(EXT, 'w').write(bruto)
+        confere('mídia fora das regras não chega à tela (javascript:, http, .., vídeo de fora)', len(item.get('galeria', [])) == 2 and all(u.startswith('https://') for u in item['galeria'])
+                and [v['url'] for v in item.get('videos', [])] == [ext()[pid]['videos'][0]['url']], item)
         s, d = chamar(ADMIN, 'cg_drop_publicar', produto_id=pid_unico, preco_usd=40); confere('publica o segundo', d.get('ok') is True, d)
         s, d = chamar(ADMIN, 'cg_drop_publicar', produto_id='produto-qualquer'); confere('produto que não veio do hub não passa', s == 404, d)
         s, d = chamar(ADMIN, 'cg_drop_hub_listar'); confere('vitrine do hub marca como publicado', any(i['importado_como'] == pid and i['publicado'] for i in d['itens']), d)
