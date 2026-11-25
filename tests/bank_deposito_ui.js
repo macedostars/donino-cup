@@ -64,7 +64,14 @@ async function webhook(id) {
     const fecharMenu = p.getByLabel('Fechar menu').first();
     if (await fecharMenu.count()) { await fecharMenu.dispatchEvent('click'); await p.waitForTimeout(500); }
     if (FOTOS) await p.screenshot({ path: path.join(FOTOS, 'app-aberto.png') });
-    const depositar = p.getByRole('button', { name: '📥 Depositar', exact: true }).first();
+    // 25/11/2026: tela do Bank refeita (ícones de traço, sem emoji, sem cartão VISA inventado, sem títulos repetidos)
+    const raizBank = p.locator('.pbk').first(); await raizBank.waitFor({ timeout: 20000 });
+    const textoBank = await raizBank.innerText();
+    confere('o Bank não usa emoji como ícone', !/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(textoBank), textoBank.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu));
+    confere('sem cartão de crédito inventado (VISA, número, validade)', !/VISA|BLACK INFINITE|4829|10\/32/.test(textoBank));
+    confere('sem os títulos repetidos de antes', !/Custódia Digital|MÓDULO FINANCEIRO|Ledger Online|Ledger Imutável/.test(textoBank));
+    confere('atalhos Depositar, Transferir e Extrato com ícone desenhado', (await raizBank.locator('.pbk-acao svg').count()) === 3);
+    const depositar = p.getByRole('button', { name: 'Depositar', exact: true }).first();
     await depositar.waitFor({ timeout: 20000 }).catch(async (e) => { if (FOTOS) await p.screenshot({ path: path.join(FOTOS, 'falha-app.png'), fullPage: true }); throw e; });
     zera(); await depositar.dispatchEvent('click');
     const campo = p.locator('#pb-dep-valor'); await campo.waitFor({ timeout: 8000 }).catch(async (e) => { if (FOTOS) await p.screenshot({ path: path.join(FOTOS, 'falha-depositar.png'), fullPage: true }); throw e; });
