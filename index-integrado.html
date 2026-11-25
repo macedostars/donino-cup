@@ -407,6 +407,67 @@
 .pbk :focus-visible{outline:2px solid var(--pbk-acento);outline-offset:2px}
 @media (prefers-reduced-motion: reduce){.pbk-ic-btn.girando svg{animation:none}}
 
+/* === POLARIS MART (25/11/2026): vitrine no desenho do Bank. === */
+.pmk-barra{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.pmk-saldo{display:flex;align-items:center;gap:10px}
+.pmk-saldo strong{font-variant-numeric:tabular-nums;font-weight:650}
+.pmk-busca{position:relative}
+.pmk-busca .pbk-input{padding-left:44px}
+.pmk-busca-ic{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--pbk-fraco);display:flex}
+.pmk-filtros{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+.pmk-filtros::-webkit-scrollbar{display:none}
+.pmk-filtros .pbk-chip{flex:none}
+.pbk-chip[aria-pressed="true"]{background:var(--pbk-tinta);color:#0b0f17;border-color:transparent}
+.pmk-chip-ic{display:inline-flex;align-items:center;gap:6px}
+.pmk-grade{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (min-width:700px){.pmk-grade{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:1050px){.pmk-grade{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.pmk-card{display:flex;flex-direction:column;border-radius:18px;border:1px solid var(--pbk-linha);background:var(--pbk-sup);overflow:hidden;min-width:0}
+.pmk-card-abrir{display:flex;flex-direction:column;flex:1;text-align:left;background:none;border:none;padding:0;color:inherit;cursor:pointer;font:inherit}
+.pmk-card-abrir:hover .pmk-nome{text-decoration:underline;text-underline-offset:3px}
+.pmk-card-foto{position:relative;display:flex;align-items:center;justify-content:center;aspect-ratio:1/1;background:#fff;overflow:hidden}
+.pmk-card-foto img{width:100%;height:100%;object-fit:contain;padding:10px;box-sizing:border-box}
+.pmk-sem-foto{color:#9aa3b2;display:flex;align-items:center;justify-content:center;width:100%;height:100%;background:var(--pbk-sup2)}
+.pmk-selo{position:absolute;top:8px;left:8px;display:inline-flex;align-items:center;gap:4px;background:rgba(10,13,19,.82);color:#fff;font-size:.72rem;font-weight:600;padding:4px 8px;border-radius:999px}
+.pmk-card-corpo{display:flex;flex-direction:column;gap:4px;padding:12px 12px 4px;min-width:0}
+.pmk-cat{font-size:.74rem;color:var(--pbk-fraco)}
+.pmk-nome{font-size:.9rem;font-weight:550;line-height:1.35;color:var(--pbk-tinta);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.7em}
+.pmk-preco{font-size:1.2rem;font-weight:650;letter-spacing:-.01em;font-variant-numeric:tabular-nums;margin-top:2px;color:var(--pbk-tinta)}
+.pmk-meta{font-size:.76rem;color:var(--pbk-fraco);line-height:1.4}
+.pmk-esgotado{color:#ffb4b4}
+.pmk-card-acao{padding:10px 12px 12px}
+.pbk .pmk-btn{min-height:44px;font-size:.9rem}
+.pmk-card-acao .pbk-btn-sec{min-height:44px;font-size:.84rem;gap:6px;text-decoration:none}
+.pmk-vazio{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:32px 18px}
+.pmk-painel-largo{max-width:none}
+.pmk-form-grade{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+@media (min-width:700px){.pmk-form-grade{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pmk .pbk-input:is(textarea){resize:vertical}
+.pmk-qtd{display:inline-flex;align-items:center;gap:10px;font-variant-numeric:tabular-nums}
+.pmk-qtd .pbk-ic-btn{width:36px;height:36px}
+.pmk-total{font-size:1.05rem}
+.pmk-fundo{align-items:center;padding:12px}
+.pmk-detalhe{position:relative;width:100%;max-width:980px;max-height:92vh;overflow:auto;background:#11151e;border:1px solid rgba(255,255,255,.1);border-radius:22px;padding:20px;box-shadow:0 30px 60px rgba(0,0,0,.6)}
+.pmk-fechar{position:absolute;top:12px;right:12px;z-index:2;background:rgba(17,21,30,.9)}
+.pmk-det-grade{display:grid;gap:22px;grid-template-columns:minmax(0,1fr)}
+@media (min-width:820px){.pmk-det-grade{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr)}}
+.pmk-det-midia{aspect-ratio:1/1;border-radius:16px;overflow:hidden;background:#fff;display:flex;align-items:center;justify-content:center}
+.pmk-det-midia.escuro{background:#000}
+.pmk-det-midia img,.pmk-det-midia video{width:100%;height:100%;object-fit:contain;display:block}
+.pmk-det-midia img{padding:12px;box-sizing:border-box}
+.pmk-miniaturas{display:flex;gap:8px;margin-top:10px;overflow-x:auto;padding-bottom:2px}
+.pmk-mini{flex:none;width:60px;height:60px;padding:0;border-radius:12px;overflow:hidden;cursor:pointer;background:#fff;border:1px solid var(--pbk-linha);display:flex;align-items:center;justify-content:center}
+.pmk-mini img{width:100%;height:100%;object-fit:contain}
+.pmk-mini-video{background:var(--pbk-sup2);color:var(--pbk-tinta)}
+.pmk-mini[aria-pressed="true"]{outline:2px solid var(--pbk-acento);outline-offset:1px}
+.pmk-det-info{display:flex;flex-direction:column;gap:12px;min-width:0;padding-right:4px}
+.pmk-det-nome{font-size:1.3rem;font-weight:650;line-height:1.3;margin:0;color:var(--pbk-tinta);padding-right:48px}
+.pmk-fatos{padding:2px 0}
+.pmk-opcoes{display:flex;flex-direction:column;gap:8px}
+.pmk-chip-info{cursor:default}
+.pmk-descricao{margin-top:20px;padding-top:16px;border-top:1px solid var(--pbk-linha)}
+.pmk-descricao p{margin:8px 0 0;color:#b9c2d0;font-size:.9rem;line-height:1.65;white-space:pre-line}
+
 /* === POLARIS TELA CHEIA / ABA GRANDE (CINEMA, PLAY) === */
   .polaris-fundo-cinema,
   .polaris-folha-fundo.polaris-fundo-cinema {

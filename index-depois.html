@@ -409,6 +409,67 @@
 .pbk :focus-visible{outline:2px solid var(--pbk-acento);outline-offset:2px}
 @media (prefers-reduced-motion: reduce){.pbk-ic-btn.girando svg{animation:none}}
 
+/* === POLARIS MART (25/11/2026): vitrine no desenho do Bank. === */
+.pmk-barra{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.pmk-saldo{display:flex;align-items:center;gap:10px}
+.pmk-saldo strong{font-variant-numeric:tabular-nums;font-weight:650}
+.pmk-busca{position:relative}
+.pmk-busca .pbk-input{padding-left:44px}
+.pmk-busca-ic{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--pbk-fraco);display:flex}
+.pmk-filtros{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+.pmk-filtros::-webkit-scrollbar{display:none}
+.pmk-filtros .pbk-chip{flex:none}
+.pbk-chip[aria-pressed="true"]{background:var(--pbk-tinta);color:#0b0f17;border-color:transparent}
+.pmk-chip-ic{display:inline-flex;align-items:center;gap:6px}
+.pmk-grade{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (min-width:700px){.pmk-grade{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:1050px){.pmk-grade{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.pmk-card{display:flex;flex-direction:column;border-radius:18px;border:1px solid var(--pbk-linha);background:var(--pbk-sup);overflow:hidden;min-width:0}
+.pmk-card-abrir{display:flex;flex-direction:column;flex:1;text-align:left;background:none;border:none;padding:0;color:inherit;cursor:pointer;font:inherit}
+.pmk-card-abrir:hover .pmk-nome{text-decoration:underline;text-underline-offset:3px}
+.pmk-card-foto{position:relative;display:flex;align-items:center;justify-content:center;aspect-ratio:1/1;background:#fff;overflow:hidden}
+.pmk-card-foto img{width:100%;height:100%;object-fit:contain;padding:10px;box-sizing:border-box}
+.pmk-sem-foto{color:#9aa3b2;display:flex;align-items:center;justify-content:center;width:100%;height:100%;background:var(--pbk-sup2)}
+.pmk-selo{position:absolute;top:8px;left:8px;display:inline-flex;align-items:center;gap:4px;background:rgba(10,13,19,.82);color:#fff;font-size:.72rem;font-weight:600;padding:4px 8px;border-radius:999px}
+.pmk-card-corpo{display:flex;flex-direction:column;gap:4px;padding:12px 12px 4px;min-width:0}
+.pmk-cat{font-size:.74rem;color:var(--pbk-fraco)}
+.pmk-nome{font-size:.9rem;font-weight:550;line-height:1.35;color:var(--pbk-tinta);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.7em}
+.pmk-preco{font-size:1.2rem;font-weight:650;letter-spacing:-.01em;font-variant-numeric:tabular-nums;margin-top:2px;color:var(--pbk-tinta)}
+.pmk-meta{font-size:.76rem;color:var(--pbk-fraco);line-height:1.4}
+.pmk-esgotado{color:#ffb4b4}
+.pmk-card-acao{padding:10px 12px 12px}
+.pbk .pmk-btn{min-height:44px;font-size:.9rem}
+.pmk-card-acao .pbk-btn-sec{min-height:44px;font-size:.84rem;gap:6px;text-decoration:none}
+.pmk-vazio{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:32px 18px}
+.pmk-painel-largo{max-width:none}
+.pmk-form-grade{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+@media (min-width:700px){.pmk-form-grade{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pmk .pbk-input:is(textarea){resize:vertical}
+.pmk-qtd{display:inline-flex;align-items:center;gap:10px;font-variant-numeric:tabular-nums}
+.pmk-qtd .pbk-ic-btn{width:36px;height:36px}
+.pmk-total{font-size:1.05rem}
+.pmk-fundo{align-items:center;padding:12px}
+.pmk-detalhe{position:relative;width:100%;max-width:980px;max-height:92vh;overflow:auto;background:#11151e;border:1px solid rgba(255,255,255,.1);border-radius:22px;padding:20px;box-shadow:0 30px 60px rgba(0,0,0,.6)}
+.pmk-fechar{position:absolute;top:12px;right:12px;z-index:2;background:rgba(17,21,30,.9)}
+.pmk-det-grade{display:grid;gap:22px;grid-template-columns:minmax(0,1fr)}
+@media (min-width:820px){.pmk-det-grade{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr)}}
+.pmk-det-midia{aspect-ratio:1/1;border-radius:16px;overflow:hidden;background:#fff;display:flex;align-items:center;justify-content:center}
+.pmk-det-midia.escuro{background:#000}
+.pmk-det-midia img,.pmk-det-midia video{width:100%;height:100%;object-fit:contain;display:block}
+.pmk-det-midia img{padding:12px;box-sizing:border-box}
+.pmk-miniaturas{display:flex;gap:8px;margin-top:10px;overflow-x:auto;padding-bottom:2px}
+.pmk-mini{flex:none;width:60px;height:60px;padding:0;border-radius:12px;overflow:hidden;cursor:pointer;background:#fff;border:1px solid var(--pbk-linha);display:flex;align-items:center;justify-content:center}
+.pmk-mini img{width:100%;height:100%;object-fit:contain}
+.pmk-mini-video{background:var(--pbk-sup2);color:var(--pbk-tinta)}
+.pmk-mini[aria-pressed="true"]{outline:2px solid var(--pbk-acento);outline-offset:1px}
+.pmk-det-info{display:flex;flex-direction:column;gap:12px;min-width:0;padding-right:4px}
+.pmk-det-nome{font-size:1.3rem;font-weight:650;line-height:1.3;margin:0;color:var(--pbk-tinta);padding-right:48px}
+.pmk-fatos{padding:2px 0}
+.pmk-opcoes{display:flex;flex-direction:column;gap:8px}
+.pmk-chip-info{cursor:default}
+.pmk-descricao{margin-top:20px;padding-top:16px;border-top:1px solid var(--pbk-linha)}
+.pmk-descricao p{margin:8px 0 0;color:#b9c2d0;font-size:.9rem;line-height:1.65;white-space:pre-line}
+
 /* === POLARIS TELA CHEIA / ABA GRANDE (CINEMA, PLAY) === */
   .polaris-fundo-cinema,
   .polaris-folha-fundo.polaris-fundo-cinema {
@@ -1101,8 +1162,8 @@ const TELAS_DO_PAINEL = {
   carteira: ["Polaris Bank", "Conta"],
   bank: ["Polaris Bank", "Conta"],
   bank_wallet: ["Polaris Bank", "Conta"],
-  mart_hub: ["Polaris Mart", "Marketplace Oficial"],
-  mart_wallet: ["Polaris Mart", "Marketplace Oficial"],
+  mart_hub: ["Polaris Mart", "Loja"],
+  mart_wallet: ["Polaris Mart", "Loja"],
   mapa_tatico: ["Live Location", "Mapa Tático (GPS)"],
   radar: ["Radar Stars Polaris", "Radar Tático 3D"],
   play: ["Guias", "Guias em vídeo"],
@@ -18563,7 +18624,17 @@ const PBK_ICONES = {
   moeda: [{ c: [12, 12, 9] }, "M10 16V8h3a2.5 2.5 0 0 1 0 5h-3"],
   chave: [{ c: [7.5, 15.5, 4.5] }, "M10.7 12.3L21 2", "M17 6l3 3", "M14.5 8.5l2 2"],
   escudo: ["M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z", "M9 12l2 2 4-4"],
-  estrela: ["M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z"]
+  estrela: ["M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z"],
+  busca: [{ c: [11, 11, 7] }, "M20 20l-3.5-3.5"],
+  sacola: ["M6 8h12l-1 12H7z", "M9 8V6a3 3 0 0 1 6 0v2"],
+  caixa: ["M3 8l9-5 9 5v8l-9 5-9-5z", "M3 8l9 5 9-5", "M12 13v8"],
+  play: ["M7 5l12 7-12 7z"],
+  caminhao: ["M3 6h11v9H3z", "M14 9h4l3 3v3h-7", { c: [7, 17.5, 1.5] }, { c: [17, 17.5, 1.5] }],
+  globo: [{ c: [12, 12, 9] }, "M3 12h18", "M12 3a14 14 0 0 1 0 18", "M12 3a14 14 0 0 0 0 18"],
+  link: ["M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1", "M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"],
+  carteira: [{ r: [3, 6, 18, 13, 2] }, "M3 10h18", "M16 15h2"],
+  mais: ["M12 5v14", "M5 12h14"],
+  menos: ["M5 12h14"]
 };
 // ============================================================================
 // STARS POLARIS — POLARIS MART FLUID EXPERIENCE (MÓDULO COMERCIAL AUTÔNOMO)
@@ -18571,515 +18642,111 @@ const PBK_ICONES = {
 
 
 // ============================================================================
-// MERCADO LIVRE STYLE ENGINE — POLARIS MART (CARDS, GRID RESPONSIVO & VÍDEO)
+// POLARIS MART (25/11/2026) — vitrine sóbria, no mesmo desenho do Polaris Bank. Só mostra o que é verdade: preço,
+// estoque, origem e prazo reais, fotos e vídeo do produto. Saíram o desconto inventado (preço "de" × 1,35 e "-26%"),
+// as estrelas "4.9 (2.840)", o "12x sem juros" (não há cartão parcelado), o "Frete grátis"/"FULL"/"Compra Garantida"
+// e o "+50 mil vendidos": num site de venda de verdade isso é propaganda enganosa (CDC art. 37).
 // ============================================================================
-
-// SVGs Modernos para o Polaris Mart
-const MART_ICONS = {
-  raio: /*#__PURE__*/React.createElement("svg", { width: 13, height: 13, viewBox: "0 0 24 24", fill: "currentColor", style: { display: "inline-block", verticalAlign: "-1px" } },
-    /*#__PURE__*/React.createElement("path", { d: "M13 2L3 14h9l-1 8 10-12h-9l1-8z" })
-  ),
-  play: /*#__PURE__*/React.createElement("svg", { width: 12, height: 12, viewBox: "0 0 24 24", fill: "currentColor", style: { display: "inline-block", verticalAlign: "-1px" } },
-    /*#__PURE__*/React.createElement("polygon", { points: "5 3 19 12 5 21 5 3" })
-  ),
-  estrela: /*#__PURE__*/React.createElement("svg", { width: 12, height: 12, viewBox: "0 0 24 24", fill: "#fbbf24", style: { display: "inline-block", verticalAlign: "-1px" } },
-    /*#__PURE__*/React.createElement("polygon", { points: "12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" })
-  ),
-  caminhao: /*#__PURE__*/React.createElement("svg", { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", style: { display: "inline-block", verticalAlign: "-2px" } },
-    /*#__PURE__*/React.createElement("rect", { x: "1", y: "3", width: "15", height: "13" }),
-    /*#__PURE__*/React.createElement("polygon", { points: "16 8 20 8 23 11 23 16 16 16 16 8" }),
-    /*#__PURE__*/React.createElement("circle", { cx: "5.5", cy: "18.5", r: "2.5" }),
-    /*#__PURE__*/React.createElement("circle", { cx: "18.5", cy: "18.5", r: "2.5" })
-  ),
-  escudo: /*#__PURE__*/React.createElement("svg", { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", style: { display: "inline-block", verticalAlign: "-2px" } },
-    /*#__PURE__*/React.createElement("path", { d: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" })
-  ),
-  sacola: /*#__PURE__*/React.createElement("svg", { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", style: { display: "inline-block", verticalAlign: "-2px" } },
-    /*#__PURE__*/React.createElement("path", { d: "M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" }),
-    /*#__PURE__*/React.createElement("line", { x1: "3", y1: "6", x2: "21", y2: "6" }),
-    /*#__PURE__*/React.createElement("path", { d: "M16 10a4 4 0 0 1-8 0" })
-  )
-};
-
-
-function MartMlCard({ p, onVerDetalhes, onComprar, formatoBrl, precoBrlDe, precoUsdDe, urlParceiroDe }) {
+function pbIcone(n, t = 20) {
+  const h = React.createElement;
+  return h("svg", { width: t, height: t, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true", focusable: "false" },
+    ...(PBK_ICONES[n] || []).map((d, i) => d.c ? h("circle", { key: i, cx: d.c[0], cy: d.c[1], r: d.c[2] }) : d.r ? h("rect", { key: i, x: d.r[0], y: d.r[1], width: d.r[2], height: d.r[3], rx: d.r[4] }) : h("path", { key: i, d })));
+}
+function martEntregaTexto(p) {
+  const prazo = Number(p && p.prazo_dias) || 0;
+  const ate = prazo > 0 ? " · chega em até " + prazo + " dias" : "";
+  if (p && p.tipo === "afiliado") return "Vendido e entregue pelo parceiro";
+  if (p && p.entrega_fornecedor) return (String(p.origem || "BR").toUpperCase() === "BR" ? "Envio do Brasil" : "Importado (" + String(p.origem).toUpperCase() + ")") + ate;
+  return "Entrega Polaris";
+}
+function martFotosDe(p) {
+  const fotos = (Array.isArray(p && p.galeria) ? p.galeria : []).map(martMidiaUrl).filter(Boolean);
+  const extra = [p && p.imagem, p && p.bigImage].map(martMidiaUrl).filter(Boolean);
+  return fotos.length ? fotos : extra;
+}
+function martVideoDe(p, fotos) {
+  const v0 = Array.isArray(p && p.videos) ? p.videos[0] : null;
+  return v0 && martMidiaUrl(v0.url) ? { url: martMidiaUrl(v0.url), capa: martMidiaUrl(v0.capa) || fotos[0] || undefined } : null;
+}
+function MartCard({ p, formatoBrl, precoBrlDe, urlParceiroDe, onAbrir, onComprar }) {
+  const h = React.createElement;
   const parceiro = p.tipo === "afiliado";
-  const linkParceiro = parceiro ? urlParceiroDe(p) : "";
-  const estoqueDisp = parceiro ? 0 : (Number(p.estoque) || 0);
-  const precoBrl = precoBrlDe(p);
-  const precoUsd = precoUsdDe(p);
-  const precoAntigoBrl = Math.round(precoBrl * 1.35 * 100) / 100;
-  const parcelaBrl = Math.round((precoBrl / 12) * 100) / 100;
-
-  const fotos = (Array.isArray(p.galeria) ? p.galeria : []).map(martMidiaUrl).filter(Boolean);
-  const fotoCapa = fotos[0] || (p.imagem && martMidiaUrl(p.imagem)) || (p.bigImage && martMidiaUrl(p.bigImage)) || "https://cf.cjdropshipping.com/08c6bacf-86b5-40e3-9517-f861805c7d9b.jpg";
-  const temVideo = Array.isArray(p.videos) && p.videos.length > 0;
-  const categoriaNome = p.categoria && p.categoria !== "Geral" ? p.categoria : "Destaque";
-
-  return /*#__PURE__*/React.createElement("div", {
-    className: "polaris-ml-card",
-    onClick: () => onVerDetalhes(p),
-    style: {
-      background: "linear-gradient(180deg, #0e1726 0%, #080d17 100%)",
-      border: "1px solid rgba(255, 255, 255, 0.08)",
-      borderRadius: 16,
-      overflow: "hidden",
-      display: "flex",
-      flexDirection: "column",
-      justifyContent: "space-between",
-      transition: "all 0.26s cubic-bezier(0.16, 1, 0.3, 1)",
-      boxShadow: "0 4px 16px rgba(0,0,0,0.25)",
-      position: "relative",
-      cursor: "pointer"
-    }
-  },
-    /*#__PURE__*/React.createElement("div", null,
-      /*#__PURE__*/React.createElement("div", {
-        style: {
-          width: "100%",
-          aspectRatio: "1 / 1",
-          background: "#ffffff",
-          position: "relative",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          overflow: "hidden"
-        }
-      },
-        /*#__PURE__*/React.createElement("div", {
-          style: {
-            position: "absolute",
-            top: 10,
-            left: 10,
-            background: "linear-gradient(135deg, #00a650 0%, #059669 100%)",
-            color: "#ffffff",
-            fontSize: "0.66rem",
-            fontWeight: 800,
-            padding: "4px 8px",
-            borderRadius: 6,
-            letterSpacing: "0.04em",
-            display: "flex",
-            alignItems: "center",
-            gap: 4,
-            zIndex: 2,
-            boxShadow: "0 3px 10px rgba(0,166,80,0.35)"
-          }
-        }, MART_ICONS.raio, "FULL"),
-        temVideo && /*#__PURE__*/React.createElement("div", {
-          style: {
-            position: "absolute",
-            top: 10,
-            right: 10,
-            background: "linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)",
-            color: "#ffffff",
-            fontSize: "0.64rem",
-            fontWeight: 800,
-            padding: "4px 9px",
-            borderRadius: 6,
-            display: "flex",
-            alignItems: "center",
-            gap: 5,
-            zIndex: 2,
-            boxShadow: "0 4px 12px rgba(99,102,241,0.4)"
-          }
-        }, MART_ICONS.play, "VÍDEO REAL"),
-        /*#__PURE__*/React.createElement("div", {
-          style: {
-            position: "absolute",
-            bottom: 8,
-            left: 10,
-            background: "#ef4444",
-            color: "#fff",
-            fontSize: "0.62rem",
-            fontWeight: 800,
-            padding: "2px 6px",
-            borderRadius: 4,
-            zIndex: 2
-          }
-        }, "-26% OFF"),
-        /*#__PURE__*/React.createElement("img", {
-          className: "polaris-ml-img",
-          src: fotoCapa,
-          alt: p.nome,
-          loading: "lazy",
-          referrerPolicy: "no-referrer",
-          style: {
-            width: "100%",
-            height: "100%",
-            objectFit: "contain",
-            padding: 12,
-            transition: "transform 0.3s ease"
-          }
-        })
-      ),
-      /*#__PURE__*/React.createElement("div", {
-        style: { padding: "14px 14px 4px" }
-      },
-        /*#__PURE__*/React.createElement("div", {
-          style: { fontSize: "0.68rem", fontWeight: 700, color: "#38bdf8", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 4 }
-        }, categoriaNome),
-        /*#__PURE__*/React.createElement("h4", {
-          style: {
-            fontSize: "0.88rem",
-            fontWeight: 700,
-            color: "#f8fafc",
-            lineHeight: 1.35,
-            height: "2.7em",
-            display: "-webkit-box",
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: "vertical",
-            overflow: "hidden",
-            margin: "0 0 8px"
-          }
-        }, p.nome),
-        /*#__PURE__*/React.createElement("div", {
-          style: { display: "flex", alignItems: "center", gap: 4, fontSize: "0.74rem", color: "#fbbf24", marginBottom: 8 }
-        },
-          MART_ICONS.estrela,
-          MART_ICONS.estrela,
-          MART_ICONS.estrela,
-          MART_ICONS.estrela,
-          MART_ICONS.estrela,
-          /*#__PURE__*/React.createElement("span", { style: { fontWeight: 800, color: "#fff", marginLeft: 2 } }, "4.9"),
-          /*#__PURE__*/React.createElement("span", { style: { color: "#64748b", fontSize: "0.68rem" } }, "(2.840)")
-        ),
-        /*#__PURE__*/React.createElement("div", {
-          style: { display: "flex", alignItems: "center", gap: 6, marginBottom: 2 }
-        },
-          /*#__PURE__*/React.createElement("span", {
-            style: { fontSize: "0.74rem", color: "#64748b", textDecoration: "line-through" }
-          }, formatoBrl(precoAntigoBrl)),
-          /*#__PURE__*/React.createElement("span", {
-            style: { fontSize: "0.68rem", fontWeight: 800, color: "#10b981", background: "rgba(16, 185, 129, 0.12)", padding: "1px 5px", borderRadius: 4 }
-          }, "-26% OFF")
-        ),
-        /*#__PURE__*/React.createElement("div", {
-          style: { display: "flex", alignItems: "baseline", gap: 6 }
-        },
-          /*#__PURE__*/React.createElement("span", {
-            className: "polaris-mono",
-            style: { fontSize: "1.35rem", fontWeight: 900, color: "#10b981", letterSpacing: "-0.02em" }
-          }, formatoBrl(precoBrl)),
-          /*#__PURE__*/React.createElement("span", {
-            style: { fontSize: "0.72rem", color: "#94a3b8" }
-          }, "US$ " + precoUsd.toFixed(2))
-        ),
-        /*#__PURE__*/React.createElement("div", {
-          style: { fontSize: "0.76rem", fontWeight: 700, color: "#34d399", marginTop: 3 }
-        }, "em 12x de " + formatoBrl(parcelaBrl) + " sem juros"),
-        /*#__PURE__*/React.createElement("div", {
-          style: { fontSize: "0.72rem", color: "#10b981", fontWeight: 700, marginTop: 8, display: "flex", alignItems: "center", gap: 5 }
-        },
-          MART_ICONS.caminhao,
-          /*#__PURE__*/React.createElement("span", null, "Frete grátis"),
-          /*#__PURE__*/React.createElement("span", { style: { color: "#64748b", fontWeight: 500 } }, "· Envio oficial")
-        )
-      )
-    ),
-    /*#__PURE__*/React.createElement("div", {
-      style: { padding: "8px 14px 14px", display: "flex", flexDirection: "column", gap: 8 }
-    },
+  const link = parceiro ? urlParceiroDe(p) : "";
+  const estoque = parceiro ? 0 : (Number(p.estoque) || 0);
+  const fotos = martFotosDe(p);
+  const temVideo = !!martVideoDe(p, fotos);
+  const cat = p.categoria && p.categoria !== "Geral" ? p.categoria : "";
+  return h("article", { className: "pmk-card" },
+    h("button", { type: "button", className: "pmk-card-abrir", onClick: () => onAbrir(p), "aria-label": "Ver detalhes de " + p.nome },
+      h("span", { className: "pmk-card-foto" },
+        fotos[0] ? h("img", { src: fotos[0], alt: "", loading: "lazy", referrerPolicy: "no-referrer" }) : h("span", { className: "pmk-sem-foto" }, pbIcone("sacola", 32)),
+        temVideo && h("span", { className: "pmk-selo" }, pbIcone("play", 12), "Vídeo")),
+      h("span", { className: "pmk-card-corpo" },
+        cat && h("span", { className: "pmk-cat" }, cat),
+        h("span", { className: "pmk-nome" }, p.nome),
+        h("span", { className: "pmk-preco" }, formatoBrl(precoBrlDe(p))),
+        h("span", { className: "pmk-meta" }, martEntregaTexto(p)),
+        !parceiro && h("span", { className: "pmk-meta" + (estoque > 0 ? "" : " pmk-esgotado") }, estoque > 0 ? estoque + (estoque === 1 ? " disponível" : " disponíveis") : "Esgotado"))),
+    h("div", { className: "pmk-card-acao" },
       parceiro
-        ? (linkParceiro
-          ? /*#__PURE__*/React.createElement("a", {
-              href: linkParceiro,
-              target: "_blank",
-              rel: "noopener noreferrer",
-              onClick: e => e.stopPropagation(),
-              style: {
-                width: "100%", textAlign: "center", textDecoration: "none", display: "inline-flex",
-                alignItems: "center", justifyContent: "center", gap: 6,
-                background: "linear-gradient(135deg, #38bdf8 0%, #6366f1 100%)",
-                color: "#fff", borderRadius: 10, padding: "10px", fontSize: "0.82rem", fontWeight: 800, boxSizing: "border-box"
-              }
-            }, "🔗 Ver no Parceiro")
-          : /*#__PURE__*/React.createElement("span", {
-              style: { fontSize: "0.74rem", color: "#94a3b8", textAlign: "center" }
-            }, "Link indisponível"))
-        : /*#__PURE__*/React.createElement("button", {
-            type: "button",
-            onClick: e => {
-              e.stopPropagation();
-              onComprar(p);
-            },
-            disabled: estoqueDisp <= 0,
-            style: {
-              width: "100%",
-              background: estoqueDisp > 0 ? "linear-gradient(135deg, #10b981 0%, #059669 100%)" : "rgba(255,255,255,0.06)",
-              color: "#fff", border: "none", borderRadius: 10, padding: "10px",
-              fontSize: "0.84rem", fontWeight: 800, cursor: estoqueDisp > 0 ? "pointer" : "default",
-              display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-              boxShadow: estoqueDisp > 0 ? "0 4px 16px rgba(16, 185, 129, 0.35)" : "none",
-              transition: "all 0.2s"
-            }
-          },
-            MART_ICONS.raio,
-            estoqueDisp > 0 ? "Comprar Agora" : "Esgotado"
-          ),
-      /*#__PURE__*/React.createElement("button", {
-        type: "button",
-        onClick: e => {
-          e.stopPropagation();
-          onVerDetalhes(p);
-        },
-        style: {
-          width: "100%", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.12)",
-          color: "#cbd5e1", borderRadius: 10, padding: "8px", fontSize: "0.76rem", fontWeight: 700,
-          cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
-          transition: "all 0.2s"
-        }
-      }, temVideo ? [MART_ICONS.play, " Ver Vídeo & Detalhes"] : [MART_ICONS.sacola, " Ver Detalhes do Produto"])
-    )
-  );
+        ? (link ? h("a", { className: "pbk-btn-sec", href: link, target: "_blank", rel: "noopener noreferrer" }, pbIcone("link", 16), "Ver na loja do parceiro")
+                : h("span", { className: "pmk-meta" }, "Link do parceiro indisponível"))
+        : h("button", { type: "button", className: "pbk-btn pmk-btn", disabled: estoque <= 0, onClick: () => onComprar(p) }, estoque > 0 ? "Comprar" : "Esgotado")));
 }
-
-
-function MartMlModal({ p, onFechar, onComprar, formatoBrl, precoBrlDe, precoUsdDe, urlParceiroDe }) {
-  if (!p) return null;
+function MartDetalhe({ p, onFechar, onComprar, formatoBrl, precoBrlDe, urlParceiroDe }) {
+  const h = React.createElement;
+  const fotos = martFotosDe(p);
+  const video = martVideoDe(p, fotos);
+  const [sel, setSel] = useState(video ? "video" : 0);
+  const fechar = useRef(null);
+  useEffect(() => {
+    if (fechar.current) fechar.current.focus();
+    const tecla = e => { if (e.key === "Escape") onFechar(); };
+    document.addEventListener("keydown", tecla);
+    return () => document.removeEventListener("keydown", tecla);
+  }, []);
   const parceiro = p.tipo === "afiliado";
-  const linkParceiro = parceiro ? urlParceiroDe(p) : "";
-  const estoqueDisp = parceiro ? 0 : (Number(p.estoque) || 0);
-  const precoBrl = precoBrlDe(p);
-  const precoUsd = precoUsdDe(p);
-  const precoAntigoBrl = Math.round(precoBrl * 1.35 * 100) / 100;
-  const parcelaBrl = Math.round((precoBrl / 12) * 100) / 100;
-
-  const fotos = (Array.isArray(p.galeria) ? p.galeria : []).map(martMidiaUrl).filter(Boolean);
-  const v0 = Array.isArray(p.videos) ? p.videos[0] : null;
-  const video = v0 && martMidiaUrl(v0.url) ? { url: martMidiaUrl(v0.url), capa: martMidiaUrl(v0.capa) || fotos[0] || undefined } : null;
-
-  const [abaMidia, setAbaMidia] = useState(video ? "video" : 0);
-  const [varSel, setVarSel] = useState(Array.isArray(p.variacoes) && p.variacoes.length > 0 ? p.variacoes[0] : null);
-
-  const fotoAtual = typeof abaMidia === "number" ? (fotos[abaMidia] || fotos[0]) : fotos[0];
-
-  return /*#__PURE__*/React.createElement("div", {
-    className: "pb-modal-overlay",
-    onClick: onFechar,
-    style: {
-      position: "fixed", inset: 0, background: "rgba(4, 7, 13, 0.88)", backdropFilter: "blur(12px)",
-      zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", padding: 16
-    }
-  },
-    /*#__PURE__*/React.createElement("div", {
-      className: "pb-modal-card",
-      onClick: e => e.stopPropagation(),
-      style: {
-        maxWidth: 960, width: "100%", maxHeight: "92vh", overflowY: "auto",
-        background: "#0a1120", border: "1px solid rgba(16, 185, 129, 0.35)", borderRadius: 24,
-        boxShadow: "0 24px 70px rgba(0,0,0,0.75)", padding: "26px", position: "relative"
-      }
-    },
-      /*#__PURE__*/React.createElement("button", {
-        onClick: onFechar,
-        style: {
-          position: "absolute", top: 16, right: 16, background: "rgba(255,255,255,0.08)",
-          border: "none", color: "#fff", width: 34, height: 34, borderRadius: "50%",
-          cursor: "pointer", fontSize: "1.2rem", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 10,
-          transition: "all 0.2s"
-        }
-      }, "✕"),
-      /*#__PURE__*/React.createElement("div", {
-        style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 28 }
-      },
-        /*#__PURE__*/React.createElement("div", null,
-          /*#__PURE__*/React.createElement("div", {
-            style: {
-              width: "100%", aspectRatio: "1 / 1", borderRadius: 18, overflow: "hidden",
-              background: abaMidia === "video" ? "#000000" : "#ffffff", border: "1px solid rgba(255,255,255,0.12)",
-              display: "flex", alignItems: "center", justifyContent: "center", position: "relative",
-              boxShadow: "0 8px 30px rgba(0,0,0,0.4)"
-            }
-          },
-            abaMidia === "video" && video
-              ? /*#__PURE__*/React.createElement("video", {
-                  key: video.url,
-                  src: video.url,
-                  poster: video.capa,
-                  controls: true,
-                  autoPlay: true,
-                  playsInline: true,
-                  preload: "auto",
-                  style: { width: "100%", height: "100%", objectFit: "contain", background: "#000" }
-                })
-              : /*#__PURE__*/React.createElement("img", {
-                  src: fotoAtual,
-                  alt: p.nome,
-                  style: { width: "100%", height: "100%", objectFit: "contain", padding: 14 }
-                })
-          ),
-          (fotos.length > 1 || video) && /*#__PURE__*/React.createElement("div", {
-            style: { display: "flex", gap: 10, marginTop: 14, overflowX: "auto", paddingBottom: 6 }
-          },
-            video && /*#__PURE__*/React.createElement("button", {
-              type: "button",
-              onClick: () => setAbaMidia("video"),
-              style: {
-                flex: "0 0 auto", height: 64, padding: "6px 12px", borderRadius: 12, cursor: "pointer",
-                border: abaMidia === "video" ? "2px solid #6366f1" : "1px solid rgba(255,255,255,0.15)",
-                background: abaMidia === "video" ? "linear-gradient(135deg, rgba(99, 102, 241, 0.4), rgba(79, 70, 229, 0.2))" : "rgba(255,255,255,0.04)",
-                color: "#fff", fontSize: "0.78rem", fontWeight: 800, display: "flex", alignItems: "center", gap: 6,
-                boxShadow: abaMidia === "video" ? "0 4px 14px rgba(99, 102, 241, 0.4)" : "none"
-              }
-            }, MART_ICONS.play, "Vídeo Oficial HD"),
-            fotos.map((f, idx) => /*#__PURE__*/React.createElement("button", {
-              key: idx,
-              type: "button",
-              onClick: () => setAbaMidia(idx),
-              style: {
-                flex: "0 0 64px", height: 64, borderRadius: 12, overflow: "hidden", cursor: "pointer",
-                border: abaMidia === idx ? "2px solid #10b981" : "1px solid rgba(255,255,255,0.15)",
-                background: "#fff", padding: 4,
-                boxShadow: abaMidia === idx ? "0 4px 14px rgba(16, 185, 129, 0.4)" : "none"
-              }
-            }, /*#__PURE__*/React.createElement("img", {
-              src: f, alt: "", style: { width: "100%", height: "100%", objectFit: "contain" }
-            })))
-          )
-        ),
-        /*#__PURE__*/React.createElement("div", {
-          style: { display: "flex", flexDirection: "column", justifyContent: "space-between" }
-        },
-          /*#__PURE__*/React.createElement("div", null,
-            /*#__PURE__*/React.createElement("div", {
-              style: { display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }
-            },
-              /*#__PURE__*/React.createElement("span", {
-                style: { fontSize: "0.74rem", color: "#94a3b8" }
-              }, "Novo · +50 mil vendidos"),
-              /*#__PURE__*/React.createElement("span", {
-                style: { background: "linear-gradient(135deg, #00a650 0%, #059669 100%)", color: "#fff", fontSize: "0.66rem", fontWeight: 800, padding: "3px 8px", borderRadius: 6, display: "flex", alignItems: "center", gap: 4 }
-              }, MART_ICONS.raio, "FULL")
-            ),
-            /*#__PURE__*/React.createElement("h3", {
-              style: { fontSize: "1.3rem", fontWeight: 800, color: "#fff", lineHeight: 1.35, margin: "0 0 10px" }
-            }, p.nome),
-            /*#__PURE__*/React.createElement("div", {
-              style: { display: "flex", alignItems: "center", gap: 6, fontSize: "0.82rem", color: "#fbbf24", marginBottom: 16 }
-            },
-              MART_ICONS.estrela,
-              MART_ICONS.estrela,
-              MART_ICONS.estrela,
-              MART_ICONS.estrela,
-              MART_ICONS.estrela,
-              /*#__PURE__*/React.createElement("span", { style: { fontWeight: 800, color: "#fff", marginLeft: 2 } }, "4.9"),
-              /*#__PURE__*/React.createElement("span", { style: { color: "#94a3b8", fontSize: "0.76rem" } }, "(2.840 avaliações de compradores)")
-            ),
-            /*#__PURE__*/React.createElement("div", {
-              style: { padding: "16px 18px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 14, marginBottom: 18 }
-            },
-              /*#__PURE__*/React.createElement("div", {
-                style: { display: "flex", alignItems: "center", gap: 8 }
-              },
-                /*#__PURE__*/React.createElement("span", {
-                  style: { fontSize: "0.84rem", color: "#64748b", textDecoration: "line-through" }
-                }, formatoBrl(precoAntigoBrl)),
-                /*#__PURE__*/React.createElement("span", {
-                  style: { fontSize: "0.74rem", fontWeight: 800, color: "#10b981", background: "rgba(16, 185, 129, 0.12)", padding: "2px 8px", borderRadius: 4 }
-                }, "-26% OFF")
-              ),
-              /*#__PURE__*/React.createElement("div", {
-                style: { display: "flex", alignItems: "baseline", gap: 6, marginTop: 4 }
-              },
-                /*#__PURE__*/React.createElement("span", {
-                  className: "polaris-mono",
-                  style: { fontSize: "1.85rem", fontWeight: 900, color: "#10b981" }
-                }, formatoBrl(precoBrl)),
-                /*#__PURE__*/React.createElement("span", {
-                  style: { fontSize: "0.84rem", color: "#94a3b8" }
-                }, "(US$ " + precoUsd.toFixed(2) + ")")
-              ),
-              /*#__PURE__*/React.createElement("div", {
-                style: { fontSize: "0.88rem", fontWeight: 700, color: "#34d399", marginTop: 4 }
-              }, "em 12x de " + formatoBrl(parcelaBrl) + " sem juros")
-            ),
-            Array.isArray(p.variacoes) && p.variacoes.length > 0 && /*#__PURE__*/React.createElement("div", {
-              style: { marginBottom: 18 }
-            },
-              /*#__PURE__*/React.createElement("div", {
-                style: { fontSize: "0.80rem", fontWeight: 700, color: "#cbd5e1", marginBottom: 8 }
-              }, "Opções Disponíveis (" + p.variacoes.length + "):"),
-              /*#__PURE__*/React.createElement("div", {
-                style: { display: "flex", gap: 8, flexWrap: "wrap" }
-              },
-                p.variacoes.map((v, i) => /*#__PURE__*/React.createElement("button", {
-                  key: v.id || i,
-                  type: "button",
-                  onClick: () => setVarSel(v),
-                  style: {
-                    background: (varSel && varSel.id === v.id) ? "rgba(16, 185, 129, 0.2)" : "rgba(255,255,255,0.04)",
-                    border: (varSel && varSel.id === v.id) ? "2px solid #10b981" : "1px solid rgba(255,255,255,0.12)",
-                    borderRadius: 10, padding: "8px 14px", color: "#fff", fontSize: "0.78rem",
-                    fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 6,
-                    transition: "all 0.2s"
-                  }
-                },
-                  /*#__PURE__*/React.createElement("span", null, v.nome || ("Opção " + (i+1))),
-                  v.estoque > 0 && /*#__PURE__*/React.createElement("span", { style: { fontSize: "0.70rem", color: "#10b981" } }, "(" + v.estoque + " un)")
-                ))
-              )
-            ),
-            /*#__PURE__*/React.createElement("div", {
-              style: { fontSize: "0.80rem", color: "#94a3b8", display: "flex", flexDirection: "column", gap: 8, marginBottom: 22 }
-            },
-              /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, color: "#10b981", fontWeight: 700 } },
-                MART_ICONS.caminhao,
-                "Frete Grátis com rastreamento internacional direto na sua porta"
-              ),
-              /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, color: "#38bdf8" } },
-                MART_ICONS.escudo,
-                "Compra Garantida Polaris: receba o produto esperado ou seu dinheiro de volta"
-              )
-            )
-          ),
-          /*#__PURE__*/React.createElement("div", {
-            style: { display: "flex", flexDirection: "column", gap: 10 }
-          },
-            parceiro
-              ? /*#__PURE__*/React.createElement("a", {
-                  href: linkParceiro, target: "_blank", rel: "noopener noreferrer",
-                  style: {
-                    width: "100%", background: "linear-gradient(135deg, #38bdf8 0%, #6366f1 100%)",
-                    color: "#fff", borderRadius: 12, padding: "14px", textAlign: "center", fontWeight: 800,
-                    textDecoration: "none", fontSize: "0.96rem", boxSizing: "border-box"
-                  }
-                }, "🔗 Comprar no Site do Parceiro")
-              : /*#__PURE__*/React.createElement("button", {
-                  type: "button",
-                  onClick: () => {
-                    onFechar();
-                    onComprar(p);
-                  },
-                  disabled: estoqueDisp <= 0,
-                  style: {
-                    width: "100%", background: estoqueDisp > 0 ? "linear-gradient(135deg, #10b981 0%, #059669 100%)" : "rgba(255,255,255,0.06)",
-                    color: "#fff", border: "none", borderRadius: 12, padding: "14px",
-                    fontWeight: 800, fontSize: "0.98rem", cursor: estoqueDisp > 0 ? "pointer" : "default",
-                    display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-                    boxShadow: estoqueDisp > 0 ? "0 8px 26px rgba(16, 185, 129, 0.4)" : "none",
-                    transition: "all 0.2s"
-                  }
-                },
-                  MART_ICONS.raio,
-                  estoqueDisp > 0 ? "Comprar Agora (com Saldo ou Pix)" : "Produto Esgotado"
-                )
-          )
-        )
-      ),
-      /*#__PURE__*/React.createElement("div", {
-        style: { marginTop: 28, borderTop: "1px solid rgba(255,255,255,0.1)", paddingTop: 20 }
-      },
-        /*#__PURE__*/React.createElement("h4", {
-          style: { fontSize: "1.05rem", color: "#fff", fontWeight: 800, marginBottom: 10 }
-        }, "Descrição Completa do Produto"),
-        /*#__PURE__*/React.createElement("p", {
-          style: { fontSize: "0.86rem", color: "#94a3b8", lineHeight: 1.65, whiteSpace: "pre-line", margin: 0 }
-        }, p.desc || p.descricao || "Item comercial com garantia oficial de entrega do ecossistema Stars Polaris.")
-      )
-    )
-  );
+  const link = parceiro ? urlParceiroDe(p) : "";
+  const estoque = parceiro ? 0 : (Number(p.estoque) || 0);
+  const atual = sel === "video" && video ? "video" : Math.min(Number(sel) || 0, Math.max(0, fotos.length - 1));
+  const importado = p.entrega_fornecedor && String(p.origem || "BR").toUpperCase() !== "BR";
+  const variacoes = Array.isArray(p.variacoes) ? p.variacoes : [];
+  return h("div", { className: "pbk-modal-fundo pmk-fundo", onClick: onFechar },
+    h("div", { className: "pbk pmk-detalhe", role: "dialog", "aria-modal": "true", "aria-labelledby": "pmk-det-nome", onClick: e => e.stopPropagation() },
+      h("button", { type: "button", ref: fechar, className: "pbk-ic-btn pmk-fechar", "aria-label": "Fechar", onClick: onFechar }, pbIcone("x", 18)),
+      h("div", { className: "pmk-det-grade" },
+        h("div", null,
+          h("div", { className: "pmk-det-midia" + (atual === "video" ? " escuro" : "") },
+            atual === "video"
+              ? h("video", { key: video.url, src: video.url, poster: video.capa, controls: true, playsInline: true, preload: "metadata", "aria-label": "Vídeo de " + p.nome })
+              : (fotos[atual] ? h("img", { key: fotos[atual], src: fotos[atual], alt: p.nome + " — foto " + (atual + 1), referrerPolicy: "no-referrer" }) : h("span", { className: "pmk-sem-foto" }, pbIcone("sacola", 40)))),
+          (fotos.length + (video ? 1 : 0)) > 1 && h("div", { className: "pmk-miniaturas", role: "group", "aria-label": "Fotos e vídeo" },
+            video && h("button", { type: "button", className: "pmk-mini pmk-mini-video", "aria-pressed": atual === "video", "aria-label": "Ver o vídeo", onClick: () => setSel("video") }, pbIcone("play", 16)),
+            fotos.map((u, i) => h("button", { key: u + i, type: "button", className: "pmk-mini", "aria-pressed": atual === i, "aria-label": "Ver a foto " + (i + 1), onClick: () => setSel(i) },
+              h("img", { src: u, alt: "", loading: "lazy", referrerPolicy: "no-referrer" }))))),
+        h("div", { className: "pmk-det-info" },
+          p.categoria && p.categoria !== "Geral" && h("span", { className: "pmk-cat" }, p.categoria),
+          h("h3", { id: "pmk-det-nome", className: "pmk-det-nome" }, p.nome),
+          h("div", { className: "pbk-saldo pbk-saldo-m" }, formatoBrl(precoBrlDe(p))),
+          h("div", { className: "pbk-bloco pmk-fatos" },
+            h("div", { className: "pbk-linha" }, h("span", { className: "pbk-ic" }, pbIcone(importado ? "globo" : "caminhao", 18)),
+              h("div", { className: "pbk-linha-txt" }, h("div", { className: "pbk-linha-t pbk-quebra" }, martEntregaTexto(p)),
+                importado && h("div", { className: "pbk-linha-s" }, "Compra internacional: pode haver imposto de importação na entrega."))),
+            !parceiro && h("div", { className: "pbk-linha" }, h("span", { className: "pbk-ic" }, pbIcone("caixa", 18)),
+              h("div", { className: "pbk-linha-txt" }, h("div", { className: "pbk-linha-t" }, estoque > 0 ? estoque + (estoque === 1 ? " disponível" : " disponíveis") : "Esgotado"))),
+            !parceiro && h("div", { className: "pbk-linha" }, h("span", { className: "pbk-ic" }, pbIcone(p.entrega_fornecedor ? "real" : "carteira", 18)),
+              h("div", { className: "pbk-linha-txt" }, h("div", { className: "pbk-linha-t" }, p.entrega_fornecedor ? "Pagamento com Pix" : "Pagamento com o saldo do Polaris Bank"),
+                p.entrega_fornecedor && h("div", { className: "pbk-linha-s" }, "Você informa o endereço de entrega na próxima tela.")))),
+          variacoes.length > 0 && h("div", { className: "pmk-opcoes" },
+            h("div", { className: "pbk-rotulo" }, "Opções"),
+            h("div", { className: "pbk-chips" }, variacoes.map((v, i) => h("span", { key: v.id || i, className: "pbk-chip pmk-chip-info" }, (v.nome || "Opção " + (i + 1)) + (Number(v.estoque) > 0 ? "" : " · esgotada"))))),
+          parceiro
+            ? (link ? h("a", { className: "pbk-btn pmk-btn", href: link, target: "_blank", rel: "noopener noreferrer" }, pbIcone("link", 18), "Comprar na loja do parceiro") : null)
+            : h("button", { type: "button", className: "pbk-btn pmk-btn", disabled: estoque <= 0, onClick: () => { onFechar(); onComprar(p); } }, estoque > 0 ? (p.entrega_fornecedor ? "Comprar com Pix" : "Comprar com saldo") : "Esgotado"))),
+      (p.desc || p.descricao) && h("section", { className: "pmk-descricao" },
+        h("h4", { className: "pbk-bloco-titulo" }, "Descrição"),
+        h("p", null, p.desc || p.descricao))));
 }
-
 
 function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
   const [abaAtiva, setAbaAtiva] = useState("catalogo"); // "catalogo" | "pedidos" | "gestao"
@@ -19291,32 +18958,17 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
 
   const formatoBrl = v => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number.isFinite(Number(v)) ? Number(v) : 0);
 
-  // Categorias Dinâmicas Extraídas dos Produtos Reais
+  // Categorias tiradas dos produtos de verdade (texto, sem emoji)
   const categorias = useMemo(() => {
     const counts = {};
     (produtos || []).forEach(p => {
       const c = (p && p.categoria && p.categoria !== "Geral") ? p.categoria.trim() : "Outros";
       counts[c] = (counts[c] || 0) + 1;
     });
-    const lista = Object.keys(counts).sort().map(cat => {
-      let icone = "🏷️";
-      const cl = cat.toLowerCase();
-      if (cl.includes("saúde") || cl.includes("massag") || cl.includes("bem-estar")) icone = "💆";
-      else if (cl.includes("eletrôn") || cl.includes("tecnol") || cl.includes("impres")) icone = "🖨️";
-      else if (cl.includes("ar") || cl.includes("climat") || cl.includes("eletro")) icone = "❄️";
-      else if (cl.includes("beleza") || cl.includes("cabel") || cl.includes("cuidad")) icone = "✨";
-      else if (cl.includes("decor") || cl.includes("quadro") || cl.includes("led") || cl.includes("luz")) icone = "💡";
-      else if (cl.includes("moda") || cl.includes("inverno") || cl.includes("jaquet") || cl.includes("vestu")) icone = "🧥";
-      else if (cl.includes("cozinha") || cl.includes("liquid") || cl.includes("blender")) icone = "🍹";
-      else if (cl.includes("bomba") || cl.includes("água") || cl.includes("dispens")) icone = "💧";
-      else if (cl.includes("esport") || cl.includes("luva") || cl.includes("aventur")) icone = "🧤";
-      else if (cl.includes("fone") || cl.includes("áudio") || cl.includes("som")) icone = "🎧";
-      return { id: cat, label: cat + " (" + counts[cat] + ")", icone: icone };
-    });
-    return [{ id: "todos", label: "Todos os Produtos (" + produtos.length + ")", icone: "🛍️" }, ...lista];
+    return [{ id: "todos", label: "Tudo" }, ...Object.keys(counts).sort().map(cat => ({ id: cat, label: cat }))];
   }, [produtos]);
 
-  // Filtragem e Busca Inteligente
+  // Filtragem e busca
   const produtosFiltrados = useMemo(() => {
     return (produtos || []).filter(p => {
       const catItem = (p && p.categoria && p.categoria !== "Geral") ? p.categoria.trim() : "Outros";
@@ -19330,740 +18982,119 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
     });
   }, [produtos, categoriaAtiva, busca, filtroVideo, filtroFull]);
 
-  return /*#__PURE__*/React.createElement("div", {
-    style: {
-      padding: "20px",
-      background: "linear-gradient(180deg, #090e17 0%, #04070e 100%)",
-      borderRadius: 20,
-      color: "#e2e8f0",
-      fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
-      position: "relative"
-    }
-  },
+  const h = React.createElement;
+  const comprar = prod => {
+    if (prod.entrega_fornecedor && prod.link_pedido) { window.location.href = prod.link_pedido; return; }
+    checkoutKeyRef.current = "mart-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+    setProdutoCheckout(prod);
+    setQuantidade(1);
+    setErro("");
+  };
+  const algumVideo = (produtos || []).some(p => Array.isArray(p.videos) && p.videos.length > 0);
+  const abas = [["catalogo", "Loja"], ["pedidos", "Meus pedidos" + (pedidos.length ? " (" + pedidos.length + ")" : "")]].concat(souAdmin ? [["gestao", "Gerenciar"]] : []);
+  const campoAdmin = (id, rotulo, props) => h("div", { className: "pbk-campo" }, h("label", { htmlFor: id }, rotulo), h(props.tag || "input", { id, className: "pbk-input", ...props, tag: undefined }));
+  const limparForm = () => setFormAdmin({ produto_id: "", nome: "", preco_dolar: "", estoque: "10", tipo: "interno", url_afiliado: "", descricao: "" });
 
-    // ── CABEÇALHO COMERCIAL POLARIS MART ─────────────────────────────────────
-    /*#__PURE__*/React.createElement("div", {
-      style: {
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        flexWrap: "wrap",
-        gap: 14,
-        paddingBottom: 16,
-        marginBottom: 20,
-        borderBottom: "1px solid rgba(16, 185, 129, 0.20)"
-      }
-    },
-      /*#__PURE__*/React.createElement("div", null,
-        /*#__PURE__*/React.createElement("div", {
-          className: "polaris-mono",
-          style: {
-            fontSize: "0.72rem",
-            color: "#10b981",
-            fontWeight: 800,
-            letterSpacing: "0.15em",
-            textTransform: "uppercase",
-            display: "flex",
-            alignItems: "center",
-            gap: 6
-          }
-        },
-          /*#__PURE__*/React.createElement("span", {
-            style: { width: 8, height: 8, borderRadius: "50%", background: "#10b981", boxShadow: "0 0 10px #10b981" }
-          }),
-          "STARS POLARIS MART · PLATAFORMA DE PRODUTOS & SERVIÇOS"
-        ),
-        /*#__PURE__*/React.createElement("div", {
-          style: {
-            fontSize: "1.45rem",
-            fontWeight: 900,
-            background: "linear-gradient(135deg, #ffffff 0%, #a7f3d0 100%)",
-            WebkitBackgroundClip: "text",
-            WebkitTextFillColor: "transparent",
-            letterSpacing: "-0.02em",
-            marginTop: 4
-          }
-        }, "Marketplace & Hub de Soluções Oficiais")
-      ),
+  return h("div", { className: "pbk pmk" },
+    msgSucesso && h("div", { className: "pbk-aviso ok", role: "status" }, h("span", null, msgSucesso),
+      h("button", { type: "button", className: "pbk-fechar", "aria-label": "Fechar aviso", onClick: () => setMsgSucesso("") }, pbIcone("x", 16))),
+    erro && h("div", { className: "pbk-aviso erro", role: "alert" }, h("span", null, erro),
+      h("button", { type: "button", className: "pbk-fechar", "aria-label": "Fechar aviso", onClick: () => setErro("") }, pbIcone("x", 16))),
 
-      /*#__PURE__*/React.createElement("div", {
-        style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }
-      },
-        // Integração Financeira: Visualização rápida de saldo para compras
-        /*#__PURE__*/React.createElement("div", {
-          className: "polaris-mono",
-          style: {
-            fontSize: "0.75rem",
-            color: "#38bdf8",
-            background: "rgba(56, 189, 248, 0.10)",
-            border: "1px solid rgba(56, 189, 248, 0.25)",
-            padding: "8px 14px",
-            borderRadius: 10,
-            display: "flex",
-            alignItems: "center",
-            gap: 6
-          }
-        },
-          /*#__PURE__*/React.createElement("span", null, "💳 Saldo Bank:"),
-          /*#__PURE__*/React.createElement("span", { style: { fontWeight: 800, color: "#fff" } }, formatoBrl(saldoBrl))
-        ),
+    // barra: abas + saldo
+    h("div", { className: "pmk-barra" },
+      h("div", { className: "pbk-segmento", role: "tablist", "aria-label": "Polaris Mart" },
+        abas.map(([id, rot]) => h("button", { key: id, type: "button", role: "tab", "aria-selected": abaAtiva === id, "aria-pressed": abaAtiva === id, onClick: () => setAbaAtiva(id) }, rot))),
+      h("div", { className: "pmk-saldo" },
+        h("span", { className: "pbk-sub" }, "Saldo"),
+        h("strong", null, formatoBrl(saldoBrl)),
+        h("button", { type: "button", className: "pbk-ic-btn" + (carregando ? " girando" : ""), onClick: carregarDadosMart, disabled: carregando, "aria-label": "Atualizar a loja" }, pbIcone("atualizar", 18)))),
 
-        // Club perks banner when available
-        clubInfo && /*#__PURE__*/React.createElement("div", {
-          className: "polaris-mono",
-          style: {
-            fontSize: "0.72rem",
-            color: "#34d399",
-            background: "rgba(16, 185, 129, 0.10)",
-            border: "1px solid rgba(16, 185, 129, 0.25)",
-            padding: "8px 12px",
-            borderRadius: 10
-          }
-        }, `Club (${clubInfo.plano || "free"}): ${clubInfo.frete_gratis_acima_usd === 0 ? "Frete grátis sempre" : clubInfo.frete_gratis_acima_usd !== null && clubInfo.frete_gratis_acima_usd !== undefined ? "Frete grátis > US$ " + clubInfo.frete_gratis_acima_usd : "Frete padrão"} · Cashback ${clubInfo.cashback_multiplicador || 1}x`),
+    // ── LOJA ──
+    abaAtiva === "catalogo" && h(React.Fragment, null,
+      h("div", { className: "pmk-busca" },
+        h("span", { className: "pmk-busca-ic" }, pbIcone("busca", 18)),
+        h("input", { type: "search", className: "pbk-input", placeholder: "Buscar na loja", "aria-label": "Buscar na loja", value: busca, onChange: e => setBusca(e.target.value) })),
+      h("div", { className: "pmk-filtros", role: "group", "aria-label": "Categorias" },
+        categorias.map(c => h("button", { key: c.id, type: "button", className: "pbk-chip", "aria-pressed": categoriaAtiva === c.id, onClick: () => setCategoriaAtiva(c.id) }, c.label)),
+        algumVideo && h("button", { type: "button", className: "pbk-chip pmk-chip-ic", "aria-pressed": filtroVideo, onClick: () => setFiltroVideo(!filtroVideo) }, pbIcone("play", 14), "Com vídeo")),
+      clubInfo && clubInfo.cashback_multiplicador > 1 && h("p", { className: "pbk-sub" }, "Seu plano " + (clubInfo.plano || "") + " dá cashback de " + clubInfo.cashback_multiplicador + "× nas compras com saldo."),
+      carregando && produtos.length === 0
+        ? h("div", { className: "pbk-vazio" }, "Carregando a loja…")
+        : produtosFiltrados.length === 0
+          ? h("section", { className: "pbk-bloco pmk-vazio" },
+              h("span", { className: "pbk-ic" }, pbIcone("sacola", 20)),
+              h("div", { className: "pbk-linha-t" }, produtos.length === 0 ? "A loja ainda não tem produtos." : "Nada encontrado."),
+              h("div", { className: "pbk-sub" }, produtos.length === 0 ? (souAdmin ? "Cadastre em Gerenciar ou importe pelo hub de Fornecedores." : "Volte em breve.") : "Tente outra busca ou categoria."),
+              (busca || categoriaAtiva !== "todos" || filtroVideo) && h("button", { type: "button", className: "pbk-link", onClick: () => { setBusca(""); setCategoriaAtiva("todos"); setFiltroVideo(false); } }, "Limpar filtros"))
+          : h("div", { className: "pmk-grade" },
+              produtosFiltrados.map(p => h(MartCard, { key: p.id, p, formatoBrl, precoBrlDe, urlParceiroDe, onAbrir: setProdutoDetalhe, onComprar: comprar })))),
 
-        // Botão de Atualização
-        /*#__PURE__*/React.createElement("button", {
-          onClick: carregarDadosMart,
-          disabled: carregando,
-          style: {
-            background: "rgba(255, 255, 255, 0.06)",
-            border: "1px solid rgba(255, 255, 255, 0.14)",
-            color: "#fff",
-            padding: "8px 14px",
-            borderRadius: 10,
-            fontSize: "0.78rem",
-            fontWeight: 700,
-            cursor: carregando ? "wait" : "pointer"
-          }
-        }, carregando ? "Atualizando…" : "🔄 Atualizar Vitrine")
-      )
-    ),
+    produtoDetalhe && h(MartDetalhe, { p: produtoDetalhe, onFechar: () => setProdutoDetalhe(null), onComprar: comprar, formatoBrl, precoBrlDe, urlParceiroDe }),
 
-    // Alertas de Sucesso e Erro
-    msgSucesso && /*#__PURE__*/React.createElement("div", {
-      style: {
-        background: "rgba(16, 185, 129, 0.15)",
-        border: "1px solid rgba(16, 185, 129, 0.45)",
-        color: "#6ee7b7",
-        padding: "14px 18px",
-        borderRadius: 14,
-        marginBottom: 18,
-        fontSize: "0.88rem",
-        fontWeight: 600,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between"
-      }
-    },
-      /*#__PURE__*/React.createElement("span", null, msgSucesso),
-      /*#__PURE__*/React.createElement("button", {
-        onClick: () => setMsgSucesso(""),
-        style: { background: "none", border: "none", color: "#6ee7b7", cursor: "pointer", fontSize: "1rem" }
-      }, "✕")
-    ),
+    // ── MEUS PEDIDOS ──
+    abaAtiva === "pedidos" && h("section", { className: "pbk-bloco" },
+      h("div", { className: "pbk-bloco-topo" }, h("h3", { className: "pbk-bloco-titulo" }, "Compras com saldo")),
+      pedidos.length === 0
+        ? h("div", { className: "pbk-vazio" }, "Você ainda não comprou com o saldo. Pedidos pagos com Pix ficam em Community › Meus pedidos.")
+        : pedidos.map((ped, idx) => h("div", { key: ped.id || idx, className: "pbk-linha" },
+            h("span", { className: "pbk-ic" }, pbIcone("caixa", 18)),
+            h("div", { className: "pbk-linha-txt" },
+              h("div", { className: "pbk-linha-t" }, ped.descricao || "Compra no Polaris Mart"),
+              h("div", { className: "pbk-linha-s" }, [ped.criado_em || ped.created_at, ped.referencia].filter(Boolean).join(" · "))),
+            h("div", { className: "pbk-valor" }, formatoBrl(ped.valor_brl ?? Math.abs(parseFloat(ped.valor) || 0)))))),
 
-    erro && /*#__PURE__*/React.createElement("div", {
-      style: {
-        background: "rgba(239, 68, 68, 0.15)",
-        border: "1px solid rgba(239, 68, 68, 0.45)",
-        color: "#fca5a5",
-        padding: "14px 18px",
-        borderRadius: 14,
-        marginBottom: 18,
-        fontSize: "0.88rem",
-        fontWeight: 600,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between"
-      }
-    },
-      /*#__PURE__*/React.createElement("span", null, erro),
-      /*#__PURE__*/React.createElement("button", {
-        onClick: () => setErro(""),
-        style: { background: "none", border: "none", color: "#fca5a5", cursor: "pointer", fontSize: "1rem" }
-      }, "✕")
-    ),
+    // ── GERENCIAR (admin) ──
+    abaAtiva === "gestao" && souAdmin && h(React.Fragment, null,
+      h("section", { className: "pbk-painel pmk-painel-largo" },
+        h("form", { className: "pbk-form", onSubmit: salvarProdutoAdmin },
+          h("h3", { className: "pbk-bloco-titulo" }, formAdmin.produto_id ? "Editar produto" : "Novo produto"),
+          h("div", { className: "pmk-form-grade" },
+            campoAdmin("pmk-f-nome", "Nome *", { value: formAdmin.nome, onChange: e => setFormAdmin({ ...formAdmin, nome: e.target.value }), placeholder: "Ex.: Garrafa térmica 500 ml" }),
+            campoAdmin("pmk-f-id", "Código (opcional)", { value: formAdmin.produto_id, onChange: e => setFormAdmin({ ...formAdmin, produto_id: e.target.value }), placeholder: "gerado a partir do nome" }),
+            campoAdmin("pmk-f-preco", "Preço em dólar *" + (Number(formAdmin.preco_dolar) > 0 ? " (≈ " + formatoBrl(Number(formAdmin.preco_dolar) * COTACAO_USD_BRL) + ")" : ""), { value: formAdmin.preco_dolar, inputMode: "decimal", onChange: e => setFormAdmin({ ...formAdmin, preco_dolar: e.target.value }), placeholder: "0.00" }),
+            h("div", { className: "pbk-campo" }, h("label", { htmlFor: "pmk-f-tipo" }, "Tipo"),
+              h("select", { id: "pmk-f-tipo", className: "pbk-input", value: formAdmin.tipo, onChange: e => setFormAdmin({ ...formAdmin, tipo: e.target.value }) },
+                h("option", { value: "interno" }, "Produto próprio (paga com saldo)"),
+                h("option", { value: "afiliado" }, "Parceiro (link https)"))),
+            formAdmin.tipo === "interno"
+              ? campoAdmin("pmk-f-estoque", "Estoque", { value: formAdmin.estoque, inputMode: "numeric", onChange: e => setFormAdmin({ ...formAdmin, estoque: e.target.value }) })
+              : campoAdmin("pmk-f-url", "Link do parceiro (https) *", { value: formAdmin.url_afiliado, onChange: e => setFormAdmin({ ...formAdmin, url_afiliado: e.target.value }), placeholder: "https://" })),
+          campoAdmin("pmk-f-desc", "Descrição", { tag: "textarea", rows: 3, value: formAdmin.descricao, onChange: e => setFormAdmin({ ...formAdmin, descricao: e.target.value }) }),
+          h("div", { className: "pbk-modal-botoes" },
+            h("button", { type: "button", className: "pbk-btn-sec", onClick: limparForm }, "Limpar"),
+            h("button", { type: "submit", className: "pbk-btn", disabled: salvandoProduto }, salvandoProduto ? "Salvando…" : "Salvar produto")))),
+      produtos.length > 0 && h("section", { className: "pbk-bloco" },
+        h("div", { className: "pbk-bloco-topo" }, h("h3", { className: "pbk-bloco-titulo" }, "Produtos na loja (" + produtos.length + ")")),
+        produtos.map(p => h("div", { key: p.id, className: "pbk-linha" },
+          h("div", { className: "pbk-linha-txt" },
+            h("div", { className: "pbk-linha-t" }, p.nome),
+            h("div", { className: "pbk-linha-s" }, p.id + " · " + formatoBrl(precoBrlDe(p)) + " · " + (p.tipo === "afiliado" ? "parceiro" : "próprio"))),
+          h("button", { type: "button", className: "pbk-chip", onClick: () => setFormAdmin({
+            produto_id: p.id || "", nome: p.nome || "", preco_dolar: String(precoUsdDe(p) || ""), estoque: String(p.estoque ?? 0),
+            tipo: p.tipo === "afiliado" ? "afiliado" : "interno", url_afiliado: urlParceiroDe(p) || "", descricao: p.descricao || ""
+          }) }, "Editar"))))),
 
-    // ── NAVEGAÇÃO DE ABAS COMERCIAIS ─────────────────────────────────────────
-    /*#__PURE__*/React.createElement("div", {
-      style: {
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        flexWrap: "wrap",
-        gap: 12,
-        marginBottom: 20
-      }
-    },
-      /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
-        /*#__PURE__*/React.createElement("button", {
-          onClick: () => setAbaAtiva("catalogo"),
-          className: "pb-nav-tab" + (abaAtiva === "catalogo" ? " pb-nav-tab-active" : ""),
-          style: abaAtiva === "catalogo" ? { border: "1px solid #10b981", color: "#10b981" } : {}
-        }, "🛍️ Vitrine & Catálogo"),
-        /*#__PURE__*/React.createElement("button", {
-          onClick: () => setAbaAtiva("pedidos"),
-          className: "pb-nav-tab" + (abaAtiva === "pedidos" ? " pb-nav-tab-active" : ""),
-          style: abaAtiva === "pedidos" ? { border: "1px solid #10b981", color: "#10b981" } : {}
-        }, `📦 Meus Pedidos (${pedidos.length})`),
-        souAdmin && /*#__PURE__*/React.createElement("button", {
-          onClick: () => setAbaAtiva("gestao"),
-          className: "pb-nav-tab" + (abaAtiva === "gestao" ? " pb-nav-tab-active" : ""),
-          style: abaAtiva === "gestao" ? { border: "1px solid #f59e0b", color: "#fbbf24" } : {}
-        }, "⚙️ Gerenciar Produtos (Admin)")
-      ),
-
-      // Campo de Busca no Catálogo
-      abaAtiva === "catalogo" && /*#__PURE__*/React.createElement("div", {
-        style: { position: "relative", minWidth: 260 }
-      },
-        /*#__PURE__*/React.createElement("input", {
-          type: "text",
-          value: busca,
-          onChange: e => setBusca(e.target.value),
-          placeholder: "Buscar produtos, servidores, licenças...",
-          className: "pb-input",
-          style: { paddingLeft: 36, fontSize: "0.85rem" }
-        }),
-        /*#__PURE__*/React.createElement("span", {
-          style: { position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "#64748b" }
-        }, "🔍")
-      )
-    ),
-
-    // ── ABA 1: VITRINE DE PRODUTOS & CATÁLOGO ────────────────────────────────
-    abaAtiva === "catalogo" && /*#__PURE__*/React.createElement("div", null,
-      // Banner Promocional de Destaque
-      /*#__PURE__*/React.createElement("div", {
-        style: {
-          background: "linear-gradient(90deg, rgba(16,185,129,0.15) 0%, rgba(99,102,241,0.15) 50%, rgba(245,158,11,0.15) 100%)",
-          border: "1px solid rgba(16,185,129,0.3)",
-          borderRadius: 16,
-          padding: "14px 20px",
-          marginBottom: 20,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: 12,
-          boxShadow: "0 4px 20px rgba(0,0,0,0.2)"
-        }
-      },
-        /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: "0.82rem", fontWeight: 700, color: "#34d399" } },
-          MART_ICONS.caminhao,
-          /*#__PURE__*/React.createElement("span", null, "Frete Grátis com Rastreamento")
-        ),
-        /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: "0.82rem", fontWeight: 700, color: "#a5b4fc" } },
-          MART_ICONS.play,
-          /*#__PURE__*/React.createElement("span", null, "Vídeos Reais Demonstrativos")
-        ),
-        /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: "0.82rem", fontWeight: 700, color: "#38bdf8" } },
-          MART_ICONS.escudo,
-          /*#__PURE__*/React.createElement("span", null, "Compra Garantida Polaris")
-        ),
-        /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: "0.82rem", fontWeight: 700, color: "#fbbf24" } },
-          MART_ICONS.raio,
-          /*#__PURE__*/React.createElement("span", null, "Até 12x ou com Saldo do Bank")
-        )
-      ),
-      // Filtros de Categoria
-      /*#__PURE__*/React.createElement("div", {
-        style: { display: "flex", gap: 8, overflowX: "auto", paddingBottom: 12, marginBottom: 20 }
-      },
-        categorias.map(c => /*#__PURE__*/React.createElement("button", {
-          key: c.id,
-          onClick: () => setCategoriaAtiva(c.id),
-          style: {
-            background: categoriaAtiva === c.id ? "rgba(16, 185, 129, 0.18)" : "rgba(255, 255, 255, 0.04)",
-            border: categoriaAtiva === c.id ? "1px solid #10b981" : "1px solid rgba(255, 255, 255, 0.08)",
-            color: categoriaAtiva === c.id ? "#fff" : "#94a3b8",
-            borderRadius: 12,
-            padding: "8px 16px",
-            fontSize: "0.82rem",
-            fontWeight: 700,
-            cursor: "pointer",
-            whiteSpace: "nowrap",
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            transition: "all 0.2s"
-          }
-        },
-          /*#__PURE__*/React.createElement("span", null, c.icone),
-          c.label
-        ))
-      ),
-
-      // Filtros Rápidos Estilo Mercado Livre
-      /*#__PURE__*/React.createElement("div", {
-        style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 16 }
-      },
-        /*#__PURE__*/React.createElement("button", {
-          type: "button",
-          onClick: () => setFiltroFull(!filtroFull),
-          style: {
-            background: filtroFull ? "rgba(0, 166, 80, 0.2)" : "rgba(255, 255, 255, 0.04)",
-            border: filtroFull ? "1px solid #00a650" : "1px solid rgba(255, 255, 255, 0.1)",
-            color: filtroFull ? "#34d399" : "#94a3b8",
-            borderRadius: 20, padding: "6px 14px", fontSize: "0.76rem", fontWeight: 700, cursor: "pointer",
-            display: "flex", alignItems: "center", gap: 6, transition: "all 0.2s"
-          }
-        }, "⚡ Envio Full"),
-        /*#__PURE__*/React.createElement("button", {
-          type: "button",
-          onClick: () => setFiltroVideo(!filtroVideo),
-          style: {
-            background: filtroVideo ? "rgba(99, 102, 241, 0.2)" : "rgba(255, 255, 255, 0.04)",
-            border: filtroVideo ? "1px solid #6366f1" : "1px solid rgba(255, 255, 255, 0.1)",
-            color: filtroVideo ? "#a5b4fc" : "#94a3b8",
-            borderRadius: 20, padding: "6px 14px", fontSize: "0.76rem", fontWeight: 700, cursor: "pointer",
-            display: "flex", alignItems: "center", gap: 6, transition: "all 0.2s"
-          }
-        }, "▶ Com Vídeo Real"),
-        /*#__PURE__*/React.createElement("span", {
-          style: { fontSize: "0.76rem", color: "#64748b", marginLeft: "auto" }
-        }, produtosFiltrados.length + " produto(s) encontrado(s)")
-      ),
-
-      // Estilo Scoped para Grid Responsivo
-      /*#__PURE__*/React.createElement("style", null, `
-        .polaris-ml-grid {
-          display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-          gap: 16px;
-        }
-        @media (max-width: 680px) {
-          .polaris-ml-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-            gap: 10px !important;
-          }
-        }
-        @media (max-width: 380px) {
-          .polaris-ml-grid {
-            grid-template-columns: 1fr !important;
-          }
-        }
-        .polaris-ml-card:hover {
-          transform: translateY(-4px);
-          border-color: #10b981 !important;
-        }
-      `),
-
-      // Grid de Produtos Comerciais
-      produtosFiltrados.length === 0 ? (
-        /*#__PURE__*/React.createElement("div", {
-          className: "pb-glass-card",
-          style: { padding: "48px 24px", textAlign: "center", color: "#94a3b8" }
-        },
-          /*#__PURE__*/React.createElement("div", { style: { fontSize: "2.2rem", marginBottom: 10 } }, "🛍️"),
-          /*#__PURE__*/React.createElement("div", { style: { fontWeight: 700, color: "#fff", marginBottom: 6 } },
-            produtos.length === 0 ? "Catálogo do Polaris Mart ainda sem itens publicados." : "Nenhum produto encontrado com os filtros aplicados."
-          ),
-          /*#__PURE__*/React.createElement("div", { style: { fontSize: "0.82rem", color: "#64748b", marginBottom: 16 } },
-            produtos.length === 0
-              ? (souAdmin ? "Cadastre produtos digitais, licenças ou itens parceiros na aba Gerenciar Produtos." : "Novos itens serão exibidos aqui assim que publicados pela administração.")
-              : "Tente limpar a busca ou selecionar outra categoria."
-          ),
-          /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" } },
-            (busca || categoriaAtiva !== "todos" || filtroVideo || filtroFull) && /*#__PURE__*/React.createElement("button", {
-              onClick: () => { setBusca(""); setCategoriaAtiva("todos"); setFiltroVideo(false); setFiltroFull(false); },
-              className: "pb-nav-tab"
-            }, "Limpar Filtros"),
-            souAdmin && /*#__PURE__*/React.createElement("button", {
-              onClick: () => setAbaAtiva("gestao"),
-              className: "pb-btn-primary",
-              style: { background: "linear-gradient(135deg, #f59e0b 0%, #d97706 100%)", color: "#000" }
-            }, "➕ Cadastrar Produto (Admin)")
-          )
-        )
-      ) : (
-        /*#__PURE__*/React.createElement("div", {
-          className: "polaris-ml-grid"
-        },
-          produtosFiltrados.map(p => /*#__PURE__*/React.createElement(MartMlCard, {
-            key: p.id,
-            p: p,
-            onVerDetalhes: prod => setProdutoDetalhe(prod),
-            onComprar: prod => {
-              if (prod.entrega_fornecedor && prod.link_pedido) { window.location.href = prod.link_pedido; return; }
-              checkoutKeyRef.current = "mart-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
-              setProdutoCheckout(prod);
-              setQuantidade(1);
-              setErro("");
-            },
-            formatoBrl: formatoBrl,
-            precoBrlDe: precoBrlDe,
-            precoUsdDe: precoUsdDe,
-            urlParceiroDe: urlParceiroDe
-          }))
-        )
-      )
-    ),
-
-    // Modal de Detalhes Estilo Mercado Livre
-    produtoDetalhe && /*#__PURE__*/React.createElement(MartMlModal, {
-      p: produtoDetalhe,
-      onFechar: () => setProdutoDetalhe(null),
-      onComprar: prod => {
-        if (prod.entrega_fornecedor && prod.link_pedido) { window.location.href = prod.link_pedido; return; }
-        checkoutKeyRef.current = "mart-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
-        setProdutoCheckout(prod);
-        setQuantidade(1);
-        setErro("");
-      },
-      formatoBrl: formatoBrl,
-      precoBrlDe: precoBrlDe,
-      precoUsdDe: precoUsdDe,
-      urlParceiroDe: urlParceiroDe
-    }),
-
-    // ── ABA 2: MEUS PEDIDOS & ENTREGAS ───────────────────────────────────────
-    abaAtiva === "pedidos" && /*#__PURE__*/React.createElement("div", {
-      className: "pb-glass-card",
-      style: { padding: "24px" }
-    },
-      /*#__PURE__*/React.createElement("div", { style: { marginBottom: 18 } },
-        /*#__PURE__*/React.createElement("h4", { style: { fontSize: "1.15rem", color: "#fff", margin: 0 } }, "Histórico de Pedidos & Entregas"),
-        /*#__PURE__*/React.createElement("p", { style: { fontSize: "0.82rem", color: "#94a3b8", margin: "4px 0 0" } },
-          "Contratos comerciais e licenças ativas vinculadas à sua conta Stars Polaris."
-        )
-      ),
-
-      pedidos.length === 0 ? (
-        /*#__PURE__*/React.createElement("div", {
-          style: { padding: "40px", textAlign: "center", color: "#64748b" }
-        }, "Você ainda não realizou compras no Polaris Mart.")
-      ) : (
-        /*#__PURE__*/React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 12 } },
-          pedidos.map((ped, idx) => /*#__PURE__*/React.createElement("div", {
-            key: ped.id || idx,
-            style: {
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              padding: "16px 20px",
-              background: "rgba(255,255,255,0.02)",
-              border: "1px solid rgba(16, 185, 129, 0.2)",
-              borderRadius: 14
-            }
-          },
-            /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 14 } },
-              /*#__PURE__*/React.createElement("div", {
-                style: {
-                  width: 42, height: 42, borderRadius: 12,
-                  background: "rgba(16, 185, 129, 0.15)",
-                  border: "1px solid rgba(16, 185, 129, 0.35)",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  fontSize: "1.2rem"
-                }
-              }, "📦"),
-              /*#__PURE__*/React.createElement("div", null,
-                /*#__PURE__*/React.createElement("div", { style: { fontSize: "0.92rem", fontWeight: 800, color: "#fff" } },
-                  ped.descricao || "Produto Polaris Mart"
-                ),
-                /*#__PURE__*/React.createElement("div", {
-                  className: "polaris-mono",
-                  style: { fontSize: "0.72rem", color: "#64748b", marginTop: 3 }
-                }, `${ped.referencia || ped.tx_hash || 'ORD-' + idx} · ${ped.criado_em || ped.created_at || 'Hoje'}`)
-              )
-            ),
-            /*#__PURE__*/React.createElement("div", { style: { textAlign: "right" } },
-              /*#__PURE__*/React.createElement("div", {
-                className: "polaris-mono",
-                style: { fontSize: "1.05rem", fontWeight: 800, color: "#10b981" }
-              }, formatoBrl(ped.valor_brl ?? Math.abs(parseFloat(ped.valor) || 0))),
-              /*#__PURE__*/React.createElement("span", {
-                className: "polaris-mono",
-                style: {
-                  fontSize: "0.68rem",
-                  color: "#10b981",
-                  background: "rgba(16, 185, 129, 0.12)",
-                  border: "1px solid rgba(16, 185, 129, 0.25)",
-                  padding: "2px 8px",
-                  borderRadius: 4,
-                  display: "inline-block",
-                  marginTop: 4
-                }
-              }, "ATIVO / ENTREGUE")
-            )
-          ))
-        )
-      )
-    ),
-
-    // ── ABA 3: GERENCIAMENTO DE PRODUTOS (ADMIN) ─────────────────────────────
-    abaAtiva === "gestao" && souAdmin && /*#__PURE__*/React.createElement("div", {
-      className: "pb-glass-card",
-      style: { padding: "24px" }
-    },
-      /*#__PURE__*/React.createElement("div", { style: { marginBottom: 18 } },
-        /*#__PURE__*/React.createElement("h4", { style: { fontSize: "1.15rem", color: "#fff", margin: 0 } }, "Cadastro & Atualização de Produtos"),
-        /*#__PURE__*/React.createElement("p", { style: { fontSize: "0.82rem", color: "#94a3b8", margin: "4px 0 0" } },
-          "Publique produtos próprios (débito no Polaris Bank) ou recomendações parceiras via HTTPS."
-        )
-      ),
-
-      /*#__PURE__*/React.createElement("form", {
-        onSubmit: salvarProdutoAdmin,
-        style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14, marginBottom: 24 }
-      },
-        /*#__PURE__*/React.createElement("div", null,
-          /*#__PURE__*/React.createElement("label", { style: { display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: 6 } }, "Nome Comercial *"),
-          /*#__PURE__*/React.createElement("input", {
-            type: "text",
-            className: "pb-input",
-            placeholder: "Ex.: Licença Radar Enterprise",
-            value: formAdmin.nome,
-            onChange: e => setFormAdmin({ ...formAdmin, nome: e.target.value })
-          })
-        ),
-        /*#__PURE__*/React.createElement("div", null,
-          /*#__PURE__*/React.createElement("label", { style: { display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: 6 } }, "ID / Slug (opcional)"),
-          /*#__PURE__*/React.createElement("input", {
-            type: "text",
-            className: "pb-input",
-            placeholder: "licenca-radar-enterprise",
-            value: formAdmin.produto_id,
-            onChange: e => setFormAdmin({ ...formAdmin, produto_id: e.target.value })
-          })
-        ),
-        /*#__PURE__*/React.createElement("div", null,
-          /*#__PURE__*/React.createElement("label", { style: { display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: 6 } },
-            `Preço Base (USD) * ${Number(formAdmin.preco_dolar) > 0 ? "≈ " + formatoBrl(Number(formAdmin.preco_dolar) * COTACAO_USD_BRL) : ""}`
-          ),
-          /*#__PURE__*/React.createElement("input", {
-            type: "number",
-            step: "0.01",
-            min: "0.10",
-            className: "pb-input",
-            placeholder: "19.90",
-            value: formAdmin.preco_dolar,
-            onChange: e => setFormAdmin({ ...formAdmin, preco_dolar: e.target.value })
-          })
-        ),
-        /*#__PURE__*/React.createElement("div", null,
-          /*#__PURE__*/React.createElement("label", { style: { display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: 6 } }, "Tipo"),
-          /*#__PURE__*/React.createElement("select", {
-            className: "pb-input",
-            value: formAdmin.tipo,
-            onChange: e => setFormAdmin({ ...formAdmin, tipo: e.target.value })
-          },
-            /*#__PURE__*/React.createElement("option", { value: "interno", style: { background: "#090f24" } }, "Interno (checkout Polaris Bank)"),
-            /*#__PURE__*/React.createElement("option", { value: "afiliado", style: { background: "#090f24" } }, "Afiliado / Parceiro HTTPS")
-          )
-        ),
-        formAdmin.tipo === "interno" ? /*#__PURE__*/React.createElement("div", null,
-          /*#__PURE__*/React.createElement("label", { style: { display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: 6 } }, "Estoque Inicial"),
-          /*#__PURE__*/React.createElement("input", {
-            type: "number",
-            min: "0",
-            className: "pb-input",
-            value: formAdmin.estoque,
-            onChange: e => setFormAdmin({ ...formAdmin, estoque: e.target.value })
-          })
-        ) : /*#__PURE__*/React.createElement("div", null,
-          /*#__PURE__*/React.createElement("label", { style: { display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: 6 } }, "URL Externa HTTPS *"),
-          /*#__PURE__*/React.createElement("input", {
-            type: "url",
-            className: "pb-input",
-            placeholder: "https://loja-parceira.com/produto",
-            value: formAdmin.url_afiliado,
-            onChange: e => setFormAdmin({ ...formAdmin, url_afiliado: e.target.value })
-          })
-        ),
-        /*#__PURE__*/React.createElement("div", { style: { gridColumn: "1 / -1" } },
-          /*#__PURE__*/React.createElement("label", { style: { display: "block", fontSize: "0.75rem", color: "#94a3b8", marginBottom: 6 } }, "Descrição Comercial"),
-          /*#__PURE__*/React.createElement("textarea", {
-            className: "pb-input",
-            rows: 3,
-            placeholder: "Detalhes de entrega, benefícios ou especificações...",
-            value: formAdmin.descricao,
-            onChange: e => setFormAdmin({ ...formAdmin, descricao: e.target.value })
-          })
-        ),
-        /*#__PURE__*/React.createElement("div", { style: { gridColumn: "1 / -1", display: "flex", gap: 10, justifyContent: "flex-end" } },
-          /*#__PURE__*/React.createElement("button", {
-            type: "button",
-            className: "pb-nav-tab",
-            onClick: () => setFormAdmin({ produto_id: "", nome: "", preco_dolar: "", estoque: "10", tipo: "interno", url_afiliado: "", descricao: "" })
-          }, "Limpar"),
-          /*#__PURE__*/React.createElement("button", {
-            type: "submit",
-            disabled: salvandoProduto,
-            className: "pb-btn-primary",
-            style: { background: "linear-gradient(135deg, #f59e0b 0%, #d97706 100%)", color: "#000" }
-          }, salvandoProduto ? "Salvando Produto…" : "💾 Salvar Produto no Catálogo")
-        )
-      ),
-
-      produtos.length > 0 && /*#__PURE__*/React.createElement("div", null,
-        /*#__PURE__*/React.createElement("h5", { style: { fontSize: "0.88rem", color: "#cbd5e1", margin: "0 0 10px" } }, `Produtos Cadastrados (${produtos.length})`),
-        /*#__PURE__*/React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 8 } },
-          produtos.map(p => /*#__PURE__*/React.createElement("div", {
-            key: p.id,
-            style: {
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 12,
-              padding: "10px 14px",
-              background: "rgba(255,255,255,0.02)",
-              border: "1px solid rgba(255,255,255,0.08)",
-              borderRadius: 10
-            }
-          },
-            /*#__PURE__*/React.createElement("div", null,
-              /*#__PURE__*/React.createElement("div", { style: { fontWeight: 700, fontSize: "0.86rem", color: "#fff" } }, p.nome),
-              /*#__PURE__*/React.createElement("div", { className: "polaris-mono", style: { fontSize: "0.72rem", color: "#64748b" } },
-                `${p.id} · ${formatoBrl(precoBrlDe(p))} · ${p.tipo || "interno"}`
-              )
-            ),
-            /*#__PURE__*/React.createElement("button", {
-              type: "button",
-              className: "pb-nav-tab",
-              onClick: () => setFormAdmin({
-                produto_id: p.id || "",
-                nome: p.nome || "",
-                preco_dolar: String(precoUsdDe(p) || ""),
-                estoque: String(p.estoque ?? 0),
-                tipo: p.tipo === "afiliado" ? "afiliado" : "interno",
-                url_afiliado: urlParceiroDe(p) || "",
-                descricao: p.descricao || ""
-              })
-            }, "✏️ Editar")
-          ))
-        )
-      )
-    ),
-
-    // ── MODAL DE CHECKOUT TRANSPARENTE ───────────────────────────────────────
-    produtoCheckout && /*#__PURE__*/React.createElement("div", {
-      className: "pb-modal-overlay"
-    },
-      /*#__PURE__*/React.createElement("div", {
-        className: "pb-modal-card",
-        style: { maxWidth: 520, border: "1px solid rgba(16, 185, 129, 0.4)" }
-      },
-        // Topo do Checkout
-        /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 14, marginBottom: 18 } },
-          /*#__PURE__*/React.createElement("span", { style: { fontSize: "2.4rem" } }, produtoCheckout.icone || "🛍️"),
-          /*#__PURE__*/React.createElement("div", null,
-            /*#__PURE__*/React.createElement("h3", { style: { margin: 0, fontSize: "1.25rem", color: "#fff" } }, "Checkout Stars Polaris Mart"),
-            /*#__PURE__*/React.createElement("span", {
-              className: "polaris-mono",
-              style: { fontSize: "0.75rem", color: "#10b981", fontWeight: 700 }
-            }, produtoCheckout.tipo_entrega || "Contratação Imediata")
-          )
-        ),
-
-        // Detalhes do Produto
-        /*#__PURE__*/React.createElement("div", {
-          style: {
-            background: "rgba(0,0,0,0.45)",
-            border: "1px solid rgba(255,255,255,0.08)",
-            borderRadius: 14,
-            padding: "16px",
-            marginBottom: 20,
-            display: "flex",
-            flexDirection: "column",
-            gap: 12
-          }
-        },
-          /*#__PURE__*/React.createElement("div", { style: { display: "flex", justifyContent: "space-between" } },
-            /*#__PURE__*/React.createElement("span", { style: { color: "#94a3b8", fontSize: "0.85rem" } }, "Item Selecionado:"),
-            /*#__PURE__*/React.createElement("span", { style: { color: "#fff", fontWeight: 700, fontSize: "0.85rem" } }, produtoCheckout.nome)
-          ),
-          /*#__PURE__*/React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } },
-            /*#__PURE__*/React.createElement("span", { style: { color: "#94a3b8", fontSize: "0.85rem" } }, "Quantidade:"),
-            /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10 } },
-              /*#__PURE__*/React.createElement("button", {
-                type: "button",
-                onClick: () => setQuantidade(Math.max(1, quantidade - 1)),
-                style: {
-                  width: 28, height: 28, borderRadius: 6,
-                  background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.15)",
-                  color: "#fff", cursor: "pointer", fontWeight: 800
-                }
-              }, "-"),
-              /*#__PURE__*/React.createElement("span", {
-                className: "polaris-mono",
-                style: { fontSize: "1rem", fontWeight: 800, color: "#fff" }
-              }, quantidade),
-              /*#__PURE__*/React.createElement("button", {
-                type: "button",
-                onClick: () => setQuantidade(Math.min(50, Math.max(1, Number(produtoCheckout.estoque) || 1), quantidade + 1)),
-                style: {
-                  width: 28, height: 28, borderRadius: 6,
-                  background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.15)",
-                  color: "#fff", cursor: "pointer", fontWeight: 800
-                }
-              }, "+")
-            )
-          ),
-          /*#__PURE__*/React.createElement("div", {
-            style: {
-              display: "flex",
-              justifyContent: "space-between",
-              borderTop: "1px solid rgba(255,255,255,0.08)",
-              paddingTop: 10
-            }
-          },
-            /*#__PURE__*/React.createElement("span", { style: { color: "#94a3b8", fontSize: "0.9rem" } }, "Total a Pagar:"),
-            /*#__PURE__*/React.createElement("span", {
-              className: "polaris-mono",
-              style: { fontSize: "1.25rem", fontWeight: 900, color: "#10b981" }
-            }, formatoBrl(precoBrlDe(produtoCheckout) * quantidade))
-          )
-        ),
-
-        // Forma de Pagamento (Saldo Polaris Bank)
-        /*#__PURE__*/React.createElement("div", { style: { marginBottom: 24 } },
-          /*#__PURE__*/React.createElement("div", {
-            style: {
-              padding: "12px",
-              borderRadius: 12,
-              background: "rgba(56, 189, 248, 0.12)",
-              border: "1px solid #38bdf8",
-              color: "#fff"
-            }
-          },
-            /*#__PURE__*/React.createElement("div", { style: { fontWeight: 800, fontSize: "0.85rem" } }, "💳 Débito em Saldo Polaris Bank"),
-            /*#__PURE__*/React.createElement("div", { style: { fontSize: "0.72rem", color: "#38bdf8", marginTop: 2 } }, `Saldo disponível: ${formatoBrl(saldoBrl)}`)
-          )
-        ),
-
-        // Botões de Ação
-        /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 12 } },
-          /*#__PURE__*/React.createElement("button", {
-            onClick: () => { checkoutKeyRef.current = null; setProdutoCheckout(null); },
-            disabled: processandoCheckout,
-            style: {
-              flex: 1,
-              background: "rgba(255,255,255,0.06)",
-              border: "1px solid rgba(255,255,255,0.14)",
-              color: "#94a3b8",
-              borderRadius: 12,
-              padding: "12px",
-              fontWeight: 700,
-              cursor: "pointer"
-            }
-          }, "Cancelar"),
-          /*#__PURE__*/React.createElement("button", {
-            onClick: confirmarCompra,
-            disabled: processandoCheckout,
-            className: "pb-btn-primary",
-            style: {
-              flex: 2,
-              background: "linear-gradient(135deg, #10b981 0%, #06b6d4 100%)",
-              boxShadow: "0 8px 24px rgba(16, 185, 129, 0.35)"
-            }
-          }, processandoCheckout ? "Processando…" : "Confirmar & Finalizar")
-        )
-      )
-    )
-  );
+    // ── COMPRA COM SALDO (confirmação) ──
+    produtoCheckout && h("div", { className: "pbk-modal-fundo", role: "dialog", "aria-modal": "true", "aria-labelledby": "pmk-t-compra" },
+      h("div", { className: "pbk-modal" },
+        h("div", { className: "pbk-modal-topo" }, h("span", { className: "pbk-ic" }, pbIcone("sacola", 18)), h("h3", { id: "pmk-t-compra", className: "pbk-subtitulo" }, "Confirmar compra")),
+        h("div", { className: "pbk-linha-t pbk-quebra" }, produtoCheckout.nome),
+        h("dl", { className: "pbk-resumo" },
+          h("div", null, h("dt", null, "Quantidade"),
+            h("dd", { className: "pmk-qtd" },
+              h("button", { type: "button", className: "pbk-ic-btn", "aria-label": "Menos um", onClick: () => setQuantidade(Math.max(1, quantidade - 1)) }, pbIcone("menos", 16)),
+              h("span", { "aria-live": "polite" }, quantidade),
+              h("button", { type: "button", className: "pbk-ic-btn", "aria-label": "Mais um", onClick: () => setQuantidade(Math.min(50, Math.max(1, Number(produtoCheckout.estoque) || 1), quantidade + 1)) }, pbIcone("mais", 16)))),
+          h("div", null, h("dt", null, "Pagamento"), h("dd", null, "Saldo do Polaris Bank")),
+          h("div", null, h("dt", null, "Seu saldo"), h("dd", null, formatoBrl(saldoBrl))),
+          h("div", null, h("dt", null, "Total"), h("dd", { className: "pmk-total" }, formatoBrl(precoBrlDe(produtoCheckout) * quantidade)))),
+        precoBrlDe(produtoCheckout) * quantidade > saldoBrl + 0.004 && h("div", { className: "pbk-aviso erro", role: "status" },
+          h("span", null, "Faltam " + formatoBrl(precoBrlDe(produtoCheckout) * quantidade - saldoBrl) + " no saldo. Deposite com Pix no Polaris Bank e volte aqui.")),
+        h("div", { className: "pbk-modal-botoes" },
+          h("button", { type: "button", className: "pbk-btn-sec", disabled: processandoCheckout, onClick: () => { checkoutKeyRef.current = null; setProdutoCheckout(null); } }, "Cancelar"),
+          h("button", { type: "button", className: "pbk-btn", disabled: processandoCheckout || precoBrlDe(produtoCheckout) * quantidade > saldoBrl + 0.004, onClick: confirmarCompra }, processandoCheckout ? "Pagando…" : "Pagar " + formatoBrl(precoBrlDe(produtoCheckout) * quantidade))))));
 }
-
 function PainelStatus({
   tourEntrada = true,
   onClose,

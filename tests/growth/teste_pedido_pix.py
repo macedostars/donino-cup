@@ -80,7 +80,7 @@ def main():
         confere('estoque mostrado é o do fornecedor (não zero)', dr.get('estoque') == 80, (dr.get('estoque'), json.load(open(D.EXT)).get(pdrop, {}).get('fornecedor')))
         confere('produto comum não muda', it[P_EST].get('entrega_fornecedor') is False and it[P_EST].get('link_pedido') == '' and it[P_EST]['estoque'] == 20, it[P_EST])
         idx = open(os.path.join(os.path.dirname(T.SEC), 'pacote', 'index.html')).read()
-        confere('o app leva o produto de fornecedor para a tela de pedido', 'p.entrega_fornecedor && p.link_pedido' in idx)
+        confere('o app leva o produto de fornecedor para a tela de pedido', re.search(r'(\w+)\.entrega_fornecedor && \1\.link_pedido\) \{ window\.location\.href = \1\.link_pedido', idx) is not None)
         s, d = chamar(BRUNO, 'cg_mart_ext_ver', produto_id=pdrop)
         confere('tela de compra recebe a cotação e sabe que o Pix está ligado', d['produto'].get('cotacao') == 5.0 and d['produto'].get('pix_ligado') is True, d.get('produto'))
 

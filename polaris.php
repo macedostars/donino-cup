@@ -2530,11 +2530,17 @@ function polaris_mart_videos_limpos($lista, $prodId = '') {
         $url = (string) ($v['url_orig'] ?? $v['url'] ?? '');
         $interno = preg_match('#^midias-community/[A-Za-z0-9._/-]+\.(mp4|webm)$#', $url) && strpos($url, '..') === false;
         $https = preg_match('#^https://[^\s"\'<>]{4,500}\.(mp4|webm)(\?[^\s"\'<>]*)?$#i', $url);
+        // externo só da CJ: é o único que o proxy aceita (senão a tela recebe um vídeo que sempre falha)
+        $hostV = strtolower((string) parse_url($url, PHP_URL_HOST));
+        if ($https && !($hostV === 'cjdropshipping.com' || substr($hostV, -strlen('.cjdropshipping.com')) === '.cjdropshipping.com')) $https = false;
         if (!$interno && !$https) continue;
 
-        // Se for URL externa da CJ, usa o proxy por ID para evitar a regra 406 do Mod_Security da HostGator
+        // Vídeo já guardado no site (midias-community/) vai direto: o proxy só busca na CJ e recusaria (HTTP 400).
+        // Vídeo externo da CJ usa o proxy por ID para evitar a regra 406 do Mod_Security da HostGator.
         $urlProxy = $url;
-        if ($prodId !== '') {
+        if ($interno) {
+            // direto
+        } elseif ($prodId !== '') {
             $urlProxy = 'api/polaris.php?acao=mart_video_proxy&id=' . rawurlencode($prodId) . '&idx=' . $i;
         } elseif (preg_match('#cjdropshipping\.com#i', $url)) {
             $b64 = rtrim(strtr(base64_encode($url), '+/', '-_'), '=');

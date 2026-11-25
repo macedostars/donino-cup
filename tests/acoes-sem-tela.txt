@@ -94,3 +94,5 @@ carteira
 pix_deposito
 pix_saque
 pix_saque_conciliar
+# mart_video_proxy (f7f3f9d): GET pela URL do vídeo que o mart_catalogo devolve (CJ externa), não por chamada de tela
+mart_video_proxy
