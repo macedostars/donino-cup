@@ -44,6 +44,7 @@
     calendario: ['M4 6h16v14H4z', 'M4 10h16', 'M8 3v4', 'M16 3v4'],
     camera: ['M4 8h3l2-3h6l2 3h3v11H4z', 'M12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z'],
     video: ['M4 6h11v12H4z', 'M15 10l5-3v10l-5-3'],
+    paleta: ['M12 3a9 9 0 0 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.3A4.7 4.7 0 0 0 21 9.7C21 6 17 3 12 3z', 'M7.5 11.5h.01', 'M10 7.5h.01', 'M14.5 7.5h.01'],
     ok: ['M20 6L9 17l-5-5']
   };
   function ic(nome, t) {
@@ -194,13 +195,37 @@
       el('a', { href: '#/', class: 'marca' }, [el('span', { class: 'estrela', 'aria-hidden': 'true' }), el('span', { class: 'cromo', text: 'POLARIS' }), el('span', { class: 'sub', text: 'COMMUNITY' })]),
       el('form', { class: 'busca-topo', role: 'search', onsubmit: function (ev) { ev.preventDefault(); location.hash = '#/explorar?q=' + encodeURIComponent(this.q.value); } }, [el('input', { name: 'q', type: 'search', placeholder: 'Buscar pessoas, empresas, grupos, produtos', 'aria-label': 'Buscar' })]),
       el('a', { href: '/', class: 'chip', title: 'Voltar ao Portal Stars Polaris', text: '← Portal' }),
-      el('span', { class: 'tema-slot' }),
+      aparencia(),
       el('a', { href: '#/perfil/' + (estado.eu ? estado.eu.slug : ''), class: 'eu','aria-label': 'Meu perfil' }, [avatar(estado.eu && estado.eu.nome, estado.eu && estado.eu.avatar_url), el('span', { text: estado.eu ? estado.eu.nome.split(' ')[0] : '' })])
     ]);
     app.appendChild(topo);
     if (window.PolarisTemasSat) PolarisTemasSat.montarSeletor(topo.querySelector('.tema-slot'));
+    else { var bAp = topo.querySelector('.aparencia'); if (bAp) bAp.hidden = true; }
     app.appendChild(el('div', { class: 'grade' }, [el('nav', { class: 'nav', 'aria-label': 'Seções' }, links), el('main', { class: 'centro', id: 'conteudo' }, [conteudo]), lateral ? el('aside', { class: 'lateral' }, [lateral]) : null]));
     app.appendChild(barraCelular(links));
+  }
+
+  /* Aparência (25/11/2026): o seletor de tema ocupava o topo inteiro no celular ("Tema / Gelo Polar / Claro / Escuro").
+     Agora fica atrás de um botão; abre uma caixinha com o mesmo seletor. Esc ou toque fora fecha. */
+  function aparencia() {
+    var caixa = el('div', { id: 'aparencia-caixa', class: 'aparencia-caixa', role: 'dialog', 'aria-modal': 'false', 'aria-label': 'Aparência', hidden: true },
+      [el('p', { class: 'aparencia-titulo', text: 'Aparência' }), el('span', { class: 'tema-slot' })]);
+    var botao = el('button', { type: 'button', class: 'aparencia-botao', 'aria-label': 'Aparência', 'aria-expanded': 'false', 'aria-controls': 'aparencia-caixa', title: 'Aparência' }, [ic('paleta', 20)]);
+    function fechar(foco) {
+      if (caixa.hidden) return;
+      caixa.hidden = true; botao.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('keydown', teclas); document.removeEventListener('click', fora, true);
+      if (foco) botao.focus();
+    }
+    function teclas(ev) { if (ev.key === 'Escape') fechar(true); }
+    function fora(ev) { if (!caixa.contains(ev.target) && !botao.contains(ev.target)) fechar(false); }
+    botao.addEventListener('click', function () {
+      if (!caixa.hidden) { fechar(false); return; }
+      caixa.hidden = false; botao.setAttribute('aria-expanded', 'true');
+      document.addEventListener('keydown', teclas); document.addEventListener('click', fora, true);
+      var primeiro = caixa.querySelector('select, button'); if (primeiro) primeiro.focus();
+    });
+    return el('span', { class: 'aparencia' }, [botao, caixa]);
   }
 
   /* Barra de baixo do celular: até 5 atalhos cabem; com mais, ficam 4 e o botão "Mais" abre a lista do resto
