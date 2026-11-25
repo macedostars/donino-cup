@@ -45,7 +45,8 @@ cliente compra (com endereço) ─▶ pedido PAGO ─▶ fila ─▶ você aprov
   fora da venda. A variação mais cara ganha um acréscimo que mantém a mesma margem.
 - **Vídeos**: o cartão do hub mostra **🎬 Vídeo** quando a CJ tem vídeo do produto, e **Só com vídeo** filtra a lista.
   Ao importar, o vídeo **gratuito** (ou já comprado) da CJ é baixado e guardado no nosso site, em
-  `midias-community/drop/`, com a capa; a tela de compra mostra o vídeo acima das fotos. Vídeo pago da CJ não é
+  `midias-community/drop/`, com a capa; a tela de compra da Community, a loja do app (Polaris Mart) e a lista do
+  portal mostram o vídeo e as fotos. Vídeo pago da CJ não é
   baixado. **🎬 Buscar vídeo** tenta de novo num produto já importado. Precisa da migração `010_drop_midia.sql` e da
   pasta `midias-community/` com permissão de escrita (a mesma das fotos da Community). Limite: `DROP_VIDEO_MAX_MB` (30).
 - **Ajustar preço e publicar**: mostra o lucro por unidade enquanto você digita. Abaixo da margem mínima, o sistema

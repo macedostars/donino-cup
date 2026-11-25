@@ -453,7 +453,7 @@
     saldo_extra_usd: 'Saldo extra (US$)', saldo_extra_brl: 'Saldo extra (R$)',
     tempo_total_formatado: 'Tempo total', brl: 'R$', usd: 'US$'
   };
-  var OCULTAR = /(^_|_url$|^url|^avatar|cursor$|^eu$|^id$|_id$|^token|^hash|^metodologia|^recursos$|^planos_disponiveis$|^provedores_disponiveis$|^fundo_infra$|^fontes_status$|^address$|^email$|^chave_pix$|^user_slug$|^usuario_id$|^ok$)/;
+  var OCULTAR = /(^_|_url$|^url|^avatar|cursor$|^eu$|^id$|_id$|^token|^hash|^metodologia|^recursos$|^planos_disponiveis$|^provedores_disponiveis$|^fundo_infra$|^fontes_status$|^address$|^email$|^chave_pix$|^user_slug$|^usuario_id$|^ok$|^galeria$|^videos$)/;
   var DATA_ISO = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2})?/;
 
   function el(tag, cls, txt) {
@@ -517,6 +517,26 @@
     }
     return s;
   }
+  function urlMidiaSegura(u) {
+    u = String(u || '').trim();
+    if (/^https:\/\/[^\s"'<>]+$/i.test(u)) return u;
+    if (/^midias-community\/[A-Za-z0-9._\/-]+$/.test(u) && u.indexOf('..') < 0) return u;
+    return '';
+  }
+  function miniaturaProduto(item) {
+    var fotos = Array.isArray(item.galeria) ? item.galeria.map(urlMidiaSegura).filter(Boolean) : [];
+    var v = Array.isArray(item.videos) && item.videos[0] ? item.videos[0] : null;
+    var capa = (v && urlMidiaSegura(v.capa)) || fotos[0];
+    if (!capa && !(v && urlMidiaSegura(v.url))) return null;
+    var box = el('div', 'pt-feed-thumb');
+    if (capa) {
+      var img = document.createElement('img');
+      img.src = capa; img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
+      box.appendChild(img);
+    }
+    if (v && urlMidiaSegura(v.url)) { var selo = el('span', 'pt-feed-thumb-video', '\u25B6'); selo.setAttribute('aria-label', 'tem vídeo'); box.appendChild(selo); }
+    return box;
+  }
   function renderLista(arr) {
     if (!arr.length) return el('p', 'pt-vazio', 'Nenhum registro encontrado.');
     var wrap = el('div', 'pt-feed');
@@ -527,6 +547,9 @@
         var rightKey = keys.filter(function (k) { return /valor|preco|saldo|brl|usd|pontos|online|status|criado_em|ts/i.test(k) && k !== titleKey; })[0];
         var subKeys = keys.filter(function (k) { return k !== titleKey && k !== rightKey; }).slice(0, 3);
         var card = el('div', 'pt-feed-item');
+        // produto do Mart com foto (ou vídeo): miniatura à esquerda; só arquivo do site ou https
+        var capaFeed = miniaturaProduto(item);
+        if (capaFeed) card.appendChild(capaFeed);
         var main = el('div', 'pt-feed-main');
         main.appendChild(el('div', 'pt-feed-title', fmtVal(titleKey, item[titleKey])));
         if (subKeys.length) {

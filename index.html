@@ -464,9 +464,9 @@
 <link rel="stylesheet" href="polaris-carrossel.css?v=2026-11-21">
 <script src="polaris-carrossel.js?v=2026-11-21"></script>
 <link rel="stylesheet" href="polaris-portal.css?v=2026-11-21">
-<link rel="stylesheet" href="polaris-telas.css?v=2026-11-24">
+<link rel="stylesheet" href="polaris-telas.css?v=2026-11-25">
 <script src="polaris-portal.js?v=2026-11-21"></script>
-<script src="polaris-telas.js?v=2026-11-24"></script>
+<script src="polaris-telas.js?v=2026-11-25"></script>
 <!-- SP-PORTAL:FIM -->
 <link rel="stylesheet" href="/cookies.css" />
 <script src="/cookies.js" defer></script>
@@ -19356,6 +19356,7 @@ function PolarisMartHubView({ T, token, souAdmin, onFechar }) {
               }
             },
               /*#__PURE__*/React.createElement("div", null,
+                /*#__PURE__*/React.createElement(MartMidiaProduto, { p }),
                 // Topo do Card: Ícone + Preço
                 /*#__PURE__*/React.createElement("div", {
                   style: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14 }
@@ -28730,6 +28731,50 @@ function ExtratoView({
   }, "Cada lan\xE7amento fica encadeado ao anterior por um selo. Se algu\xE9m mexer num lan\xE7amento antigo, a confer\xEAncia do administrador acusa a linha."));
 }
 
+// --- Fotos e vídeo do produto no Mart (galeria da Community e vídeo do fornecedor guardado no site) ---
+// O servidor (mart_catalogo) já filtra: só arquivo do próprio site (midias-community/) ou https. A tela confere de
+// novo antes de virar src, para nunca montar javascript: ou caminho de fora.
+function martMidiaUrl(u) {
+  u = String(u || "").trim();
+  if (/^https:\/\/[^\s"'<>]+$/i.test(u)) return u;
+  if (/^midias-community\/[A-Za-z0-9._/-]+$/.test(u) && u.indexOf("..") < 0) return u;
+  return "";
+}
+function MartMidiaProduto({ p }) {
+  const fotos = (Array.isArray(p && p.galeria) ? p.galeria : []).map(martMidiaUrl).filter(Boolean).slice(0, 8);
+  const v0 = Array.isArray(p && p.videos) ? p.videos[0] : null;
+  const video = v0 && martMidiaUrl(v0.url) ? { url: martMidiaUrl(v0.url), capa: martMidiaUrl(v0.capa) || fotos[0] || undefined } : null;
+  const [sel, setSel] = useState(video ? "video" : 0);
+  if (!fotos.length && !video) return null;
+  const nome = (p && p.nome) || "produto";
+  const atual = sel === "video" && video ? "video" : Math.min(Number(sel) || 0, Math.max(0, fotos.length - 1));
+  const miniatura = (ativo) => ({
+    flex: "0 0 auto", width: 56, height: 56, padding: 0, borderRadius: 10, overflow: "hidden", cursor: "pointer",
+    border: ativo ? "2px solid #10b981" : "1px solid rgba(148,163,184,0.35)", background: "rgba(15,23,42,0.8)",
+    display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: "0.72rem", fontWeight: 700
+  });
+  return /*#__PURE__*/React.createElement("div", { className: "mart-midia", style: { marginBottom: 14 } },
+    /*#__PURE__*/React.createElement("div", {
+      style: { position: "relative", width: "100%", aspectRatio: "4 / 3", borderRadius: 14, overflow: "hidden", background: "#05080e", border: "1px solid rgba(148,163,184,0.2)" }
+    }, atual === "video"
+      ? /*#__PURE__*/React.createElement("video", {
+          key: video.url, src: video.url, poster: video.capa, controls: true, playsInline: true, preload: "metadata",
+          "aria-label": "Vídeo do produto " + nome, style: { width: "100%", height: "100%", objectFit: "contain", display: "block", background: "#000" }
+        })
+      : /*#__PURE__*/React.createElement("img", {
+          key: fotos[atual], src: fotos[atual], alt: nome + " — foto " + (atual + 1), loading: "lazy", referrerPolicy: "no-referrer",
+          style: { width: "100%", height: "100%", objectFit: "contain", display: "block", background: "#fff" }
+        })),
+    (fotos.length + (video ? 1 : 0)) > 1 && /*#__PURE__*/React.createElement("div", {
+      role: "group", "aria-label": "Fotos e vídeo de " + nome, style: { display: "flex", gap: 8, marginTop: 8, overflowX: "auto", paddingBottom: 2 }
+    },
+      video && /*#__PURE__*/React.createElement("button", {
+        type: "button", onClick: () => setSel("video"), "aria-pressed": atual === "video", "aria-label": "Ver o vídeo", style: miniatura(atual === "video")
+      }, "▶ V\xEDdeo"),
+      fotos.map((u, i) => /*#__PURE__*/React.createElement("button", {
+        key: u + i, type: "button", onClick: () => setSel(i), "aria-pressed": atual === i, "aria-label": "Ver a foto " + (i + 1), style: miniatura(atual === i)
+      }, /*#__PURE__*/React.createElement("img", { src: u, alt: "", loading: "lazy", referrerPolicy: "no-referrer", style: { width: "100%", height: "100%", objectFit: "cover", display: "block" } })))));
+}
 // --- Polaris Mart (app): vitrine e compra com o saldo do Polaris Bank ---
 // mart_catalogo e mart_comprar existiam e nenhuma tela os usava. Comprar
 // DEBITA a carteira, então:
@@ -28927,7 +28972,9 @@ function MartView({
         padding: "14px",
         marginBottom: T.esp.md
       }
-    }, /*#__PURE__*/React.createElement("div", {
+    }, /*#__PURE__*/React.createElement(MartMidiaProduto, {
+      p: p
+    }), /*#__PURE__*/React.createElement("div", {
       style: {
         fontSize: T.tam.md,
         fontWeight: 600,
