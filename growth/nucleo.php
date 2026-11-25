@@ -101,6 +101,19 @@ final class CgPessoa
 
 function cg_pessoa_atual(): CgPessoa
 {
+    // Uma fonte só de "quem é e se é admin": quando a ação chega pelo polaris.php (o caminho normal), a pessoa já foi
+    // identificada lá nesta mesma requisição ($currentUser e $currentUserIsAdmin, os mesmos que a ação 'usuarios' usa
+    // para a tela decidir o que mostrar). Refazer a identificação aqui por outro caminho deixou a tela de admin aberta
+    // e o servidor dizendo "só o admin" para a mesma conta (25/11/2026). Fora do polaris.php, o AuthService decide.
+    if (isset($GLOBALS['currentUser'], $GLOBALS['currentUserSlug']) && is_array($GLOBALS['currentUser']) && (string)$GLOBALS['currentUserSlug'] !== '') {
+        $u = $GLOBALS['currentUser'];
+        $u['slug'] = (string)$GLOBALS['currentUserSlug'];
+        $u['admin'] = !empty($GLOBALS['currentUserIsAdmin']);
+        $u['master_admin'] = !empty($GLOBALS['currentUserIsMasterAdmin']);
+        $p = new CgPessoa($u);
+        if ($p->crianca) throw new CgErro('Rede social não está disponível nessa conta.', 'crianca', 403);
+        return $p;
+    }
     if (!class_exists('\\Polaris\\Auth\\AuthService')) throw new CgErro('Serviço de login indisponível.', 'sem_login', 503);
     $u = (new \Polaris\Auth\AuthService())->resolveCurrentUser();
     if (!$u) throw new CgErro('Sessão inválida. Entre de novo.', 'sem_sessao', 401);
