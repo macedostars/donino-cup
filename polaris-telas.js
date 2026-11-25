@@ -998,6 +998,22 @@
   function achar(nome) { return MODULOS.filter(function (c) { return c.nome === nome; })[0] || null; }
 
   function abrir(nome, item) {
+    if (nome === 'Polaris Mart') {
+      fechar();
+      if (window.PolarisPortal && window.PolarisPortal.fechar) {
+        window.PolarisPortal.fechar(true);
+      }
+      var rz = document.querySelector('.pp-raiz');
+      if (rz) { rz.hidden = true; rz.classList.remove('pp-aberto'); }
+      document.documentElement.classList.remove('pp-portal-aberto');
+      document.body.classList.remove('pp-portal-aberto');
+      if (typeof window.abrirMartDireto === 'function') {
+        window.abrirMartDireto();
+        return true;
+      }
+      abrirTelaAtual('Polaris Mart', 'Polaris Mart — Marketplace');
+      return true;
+    }
     var mod = achar(nome);
     if (!mod) return false;
     var t = garantirTela();

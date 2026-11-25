@@ -169,6 +169,12 @@ function polaris_ler_corpo_seguro() {
     return $corpo;
 }
 
+// Streaming e Proxy de Vídeos do Polaris Mart (suporte a GET/HEAD, CORS e HTTP Range 206)
+if (($_GET['acao'] ?? '') === 'mart_video_proxy') {
+    polaris_mart_servir_video_proxy();
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
     exit;
@@ -2516,20 +2522,191 @@ function polaris_mart_galeria_limpa($lista) {
     }
     return $out;
 }
-function polaris_mart_videos_limpos($lista) {
+function polaris_mart_videos_limpos($lista, $prodId = '') {
     $out = [];
+    $i = 0;
     foreach ((array) $lista as $v) {
         if (!is_array($v)) continue;
-        $url = (string) ($v['url'] ?? '');
+        $url = (string) ($v['url_orig'] ?? $v['url'] ?? '');
         $interno = preg_match('#^midias-community/[A-Za-z0-9._/-]+\.(mp4|webm)$#', $url) && strpos($url, '..') === false;
         $https = preg_match('#^https://[^\s"\'<>]{4,500}\.(mp4|webm)(\?[^\s"\'<>]*)?$#i', $url);
         if (!$interno && !$https) continue;
+
+        // Se for URL externa da CJ, usa o proxy por ID para evitar a regra 406 do Mod_Security da HostGator
+        $urlProxy = $url;
+        if ($prodId !== '') {
+            $urlProxy = 'api/polaris.php?acao=mart_video_proxy&id=' . rawurlencode($prodId) . '&idx=' . $i;
+        } elseif (preg_match('#cjdropshipping\.com#i', $url)) {
+            $b64 = rtrim(strtr(base64_encode($url), '+/', '-_'), '=');
+            $urlProxy = 'api/polaris.php?acao=mart_video_proxy&b64=' . $b64;
+        }
+
         $capa = (string) ($v['capa'] ?? '');
         $capaOk = (preg_match('#^midias-community/[A-Za-z0-9._/-]+\.(webp|jpe?g|png)$#i', $capa) && strpos($capa, '..') === false) || preg_match('#^https://[^\s"\'<>]{4,400}$#', $capa);
-        $out[] = ['url' => $url, 'capa' => $capaOk ? $capa : null, 'duracao' => isset($v['duracao']) ? (float) $v['duracao'] : null];
+        $out[] = [
+            'url' => $urlProxy,
+            'url_orig' => $url,
+            'capa' => $capaOk ? $capa : null,
+            'duracao' => isset($v['duracao']) ? (float) $v['duracao'] : null
+        ];
+        $i++;
         if (count($out) >= 3) break;
     }
     return $out;
+}
+
+function polaris_mart_servir_video_proxy() {
+    header('Access-Control-Allow-Origin: *');
+    header('Access-Control-Allow-Methods: GET, HEAD, OPTIONS');
+    header('Access-Control-Allow-Headers: Range, Content-Type, X-Polaris-Token, Authorization');
+    header('Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges');
+
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
+        http_response_code(204);
+        exit;
+    }
+
+    $url = '';
+    $prodId = trim((string)($_GET['id'] ?? ''));
+    $idx = max(0, (int)($_GET['idx'] ?? 0));
+
+    if ($prodId !== '') {
+        $arqExt = (defined('POLARIS_SECRETS_DIR') ? POLARIS_SECRETS_DIR : sys_get_temp_dir()) . '/growth-mart-extensao.json';
+        if (file_exists($arqExt)) {
+            $ext = json_decode((string)@file_get_contents($arqExt), true);
+            if (is_array($ext) && isset($ext[$prodId]['videos'][$idx])) {
+                $vidItem = $ext[$prodId]['videos'][$idx];
+                $url = (string)($vidItem['url_orig'] ?? $vidItem['url'] ?? '');
+            }
+        }
+        if ($url === '') {
+            $arqProd = defined('PRODUTOS_FILE') ? PRODUTOS_FILE : ((defined('POLARIS_SECRETS_DIR') ? POLARIS_SECRETS_DIR : sys_get_temp_dir()) . '/produtos.json');
+            if (file_exists($arqProd)) {
+                $prods = json_decode((string)@file_get_contents($arqProd), true);
+                if (is_array($prods) && isset($prods[$prodId]['videos'][$idx])) {
+                    $vidItem = $prods[$prodId]['videos'][$idx];
+                    $url = (string)($vidItem['url_orig'] ?? $vidItem['url'] ?? '');
+                }
+            }
+        }
+    }
+
+    if ($url === '' && !empty($_GET['b64'])) {
+        $decoded = base64_decode(strtr($_GET['b64'], '-_', '+/'));
+        if ($decoded && filter_var($decoded, FILTER_VALIDATE_URL)) {
+            $url = $decoded;
+        }
+    }
+
+    if ($url === '') {
+        $url = trim((string)($_GET['v'] ?? $_GET['url'] ?? ''));
+    }
+
+    $host = strtolower((string)parse_url($url, PHP_URL_HOST));
+    $daCj = str_starts_with($url, 'https://') && ($host === 'cjdropshipping.com' || str_ends_with($host, '.cjdropshipping.com'));
+    $extOk = preg_match('/\.(mp4|webm)(\?.*)?$/i', $url);
+
+    if ($url === '' || !$daCj || !$extOk) {
+        http_response_code(400);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => false, 'erro' => 'URL de vídeo inválida']);
+        exit;
+    }
+
+    $cacheDir = sys_get_temp_dir() . '/polaris_mart_videos';
+    if (!is_dir($cacheDir)) {
+        @mkdir($cacheDir, 0777, true);
+    }
+    $cacheFile = $cacheDir . '/' . md5($url) . '.mp4';
+
+    // Se o arquivo não está em cache ou tem menos de 1000 bytes, faz o download usando o Referer oficial
+    if (!file_exists($cacheFile) || filesize($cacheFile) < 1000) {
+        $ch = curl_init($url);
+        $fp = fopen($cacheFile . '.tmp', 'wb');
+        curl_setopt_array($ch, [
+            CURLOPT_FILE           => $fp,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_TIMEOUT        => 35,
+            CURLOPT_HTTPHEADER     => [
+                'Referer: https://cjdropshipping.com/',
+                'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'Accept: */*'
+            ]
+        ]);
+        $ok = curl_exec($ch);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+        if (!$ok || $httpCode >= 400) {
+            curl_setopt($ch, CURLOPT_HTTPHEADER, [
+                'Referer: https://developers.cjdropshipping.com/',
+                'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'Accept: */*'
+            ]);
+            ftruncate($fp, 0);
+            rewind($fp);
+            $ok = curl_exec($ch);
+            $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        }
+
+        curl_close($ch);
+        fclose($fp);
+
+        if ($ok && $httpCode >= 200 && $httpCode < 300 && file_exists($cacheFile . '.tmp') && filesize($cacheFile . '.tmp') > 1000) {
+            @rename($cacheFile . '.tmp', $cacheFile);
+        } else {
+            @unlink($cacheFile . '.tmp');
+            http_response_code(502);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['ok' => false, 'erro' => 'Falha ao buscar vídeo da origem (HTTP ' . $httpCode . ')']);
+            exit;
+        }
+    }
+
+    $size = (int)filesize($cacheFile);
+    $rangeHeader = trim((string)($_SERVER['HTTP_RANGE'] ?? ''));
+
+    header('Content-Type: video/mp4');
+    header('Accept-Ranges: bytes');
+    header('Cache-Control: public, max-age=86400');
+
+    if ($rangeHeader !== '' && preg_match('/^bytes=(\d*)-(\d*)$/i', $rangeHeader, $m)) {
+        $start = ($m[1] !== '') ? (int)$m[1] : 0;
+        $end   = ($m[2] !== '') ? (int)$m[2] : ($size - 1);
+        if ($m[1] === '' && $m[2] !== '') {
+            $start = max(0, $size - (int)$m[2]);
+            $end = $size - 1;
+        }
+        $start = max(0, min($start, $size - 1));
+        $end = max($start, min($end, $size - 1));
+        $length = $end - $start + 1;
+
+        http_response_code(206);
+        header("Content-Range: bytes {$start}-{$end}/{$size}");
+        header('Content-Length: ' . $length);
+
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+            $fp = fopen($cacheFile, 'rb');
+            if ($fp) {
+                fseek($fp, $start);
+                $remaining = $length;
+                while (!feof($fp) && $remaining > 0) {
+                    $read = min(65536, $remaining);
+                    echo fread($fp, $read);
+                    flush();
+                    $remaining -= $read;
+                }
+                fclose($fp);
+            }
+        }
+        exit;
+    }
+
+    http_response_code(200);
+    header('Content-Length: ' . $size);
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+        readfile($cacheFile);
+    }
+    exit;
 }
 
 function polaris_mart_catalogo($incluirInativos = false) {
@@ -7359,7 +7536,7 @@ if (($body['acao'] ?? '') === 'mart_catalogo') {
             'origem' => $extP['fornecedor']['origem'] ?? 'BR',
             'prazo_dias' => (int) ($extP['fornecedor']['prazo_dias'] ?? 14),
             'galeria' => polaris_mart_galeria_limpa($extP['galeria'] ?? []),
-            'videos' => polaris_mart_videos_limpos($extP['videos'] ?? []),
+            'videos' => polaris_mart_videos_limpos($extP['videos'] ?? [], (string)$id),
         ];
     }
     $saldoMart = (float) polaris_saldo_extra_de($currentUserSlug);
