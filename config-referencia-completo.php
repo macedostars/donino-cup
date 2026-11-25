@@ -559,6 +559,9 @@ define('MERCADOPAGO_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
 //   false = só estoque no Brasil.
 // define('DROP_PERMITIR_INTERNACIONAL', true);
 // define('DROP_SINC_PALAVRAS_TELA', 3);   // palavras buscadas pelo botão "Sincronizar agora"
+// DROP_VIDEO_MAX_MB: vídeos da CJ (só os gratuitos ou comprados) são baixados para midias-community/drop/ ao importar;
+//   acima deste tamanho o vídeo é ignorado. Precisa da migração 010 (selo/filtro de vídeo no hub).
+// define('DROP_VIDEO_MAX_MB', 30);
 // define('DROP_SINC_PRAZO_TELA_S', 20);   // segundos do botão; abaixo do corte da hospedagem (o cron não tem prazo)
 // define('DROP_PRECO_MAXIMO_USD', 200);
 // define('DROP_CJ_INTERVALO_MS', 1100);  // a CJ aceita 1 chamada por segundo; não diminua em produção

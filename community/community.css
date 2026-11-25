@@ -446,3 +446,11 @@ h1 .selo-ok { width: 22px; height: 22px; font-size: 13px; }
 .pix h2 { font-size: 16px; margin: 0; }
 .pix-qr { background: #fff; border-radius: 12px; padding: 8px; width: 220px; height: 220px; }
 .pix-codigo { width: 100%; font-family: ui-monospace, monospace; font-size: 12px; }
+
+/* ---------- vídeo e fotos do produto (25/11/2026) ---------- */
+.produto-midias { display: flex; flex-direction: column; gap: 8px; }
+.produto-video { width: 100%; max-height: 420px; border-radius: 14px; background: #000; }
+.produto-fotos { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; }
+.produto-fotos img { flex: none; width: 140px; height: 140px; object-fit: cover; border-radius: 12px; background: #fff; scroll-snap-align: start; }
+.selo-video { position: absolute; top: 20px; right: 20px; background: rgba(6, 10, 20, 0.85); color: #fff; border-color: transparent; }
+.drop-check { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }

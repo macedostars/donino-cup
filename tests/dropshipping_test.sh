@@ -21,7 +21,7 @@ if ! banco -e "SELECT 1" >/dev/null 2>&1; then
   echo "FALHA: não consegui falar com o MySQL de teste em ${GROWTH_DB_HOST}:${GROWTH_DB_PORT}/${GROWTH_DB_NAME}" >&2; exit 1
 fi
 for m in "$RAIZ"/sql_polaris_bank/0[123]_*.sql; do banco < "$m" 2>/dev/null || { echo "FALHA: SQL do Bank $(basename "$m")" >&2; exit 1; }; done
-for m in "$RAIZ"/growth/migracoes/00*.sql; do banco < "$m" 2>/dev/null || { echo "FALHA: migração $(basename "$m")" >&2; exit 1; }; done
+for m in "$RAIZ"/growth/migracoes/0[0-8][0-9]_*.sql; do banco < "$m" 2>/dev/null || { echo "FALHA: migração $(basename "$m")" >&2; exit 1; }; done
 
 porta_livre() { php -r '$s=stream_socket_server("tcp://127.0.0.1:0");$n=stream_socket_get_name($s,false);fclose($s);echo substr($n,strrpos($n,":")+1);'; }
 PORTA="$(porta_livre)"; PORTA_CJ="$(porta_livre)"; PORTA_MP="$(porta_livre)"

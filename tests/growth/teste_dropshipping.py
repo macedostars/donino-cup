@@ -58,7 +58,7 @@ seq = [0]
 def chave(): seq[0] += 1; return f'drop-chave-{seq[0]}-{int(time.time()*1000)}'
 
 def limpar():
-    sql("DELETE FROM drop_fulfillment_orders; DELETE FROM drop_store_links; DELETE FROM drop_hub_variants; DELETE FROM drop_hub_products; "
+    sql("DELETE FROM drop_hub_midia; DELETE FROM drop_fulfillment_orders; DELETE FROM drop_store_links; DELETE FROM drop_hub_variants; DELETE FROM drop_hub_products; "
         "DELETE FROM drop_suppliers; DELETE FROM cg_pedido_entrega; DELETE FROM cg_pedidos WHERE produto_id LIKE 'drop-%'; DELETE FROM cg_limites")
 
 def main():
@@ -67,8 +67,10 @@ def main():
     try:
         limpar()
         cj_mudar(lambda e: e.update(produtos={
-            'pid-bom': produto('Pet Water Bottle', [variante('v-bom-1', '4.00', 100, chave='Blue'), variante('v-bom-2', '5.00', 50, chave='Pink')], listados=3200),
-            'pid-unico': produto('LED Strip', [variante('v-unico', '10.00', 30)], listados=800, cat='Home'),
+            'pid-bom': dict(produto('Pet Water Bottle', [variante('v-bom-1', '4.00', 100, chave='Blue'), variante('v-bom-2', '5.00', 50, chave='Pink')], listados=3200),
+                            videos=[{'nome': 'bom', 'gratis': True}]),
+            'pid-unico': dict(produto('LED Strip', [variante('v-unico', '10.00', 30)], listados=800, cat='Home'),
+                              videos=[{'nome': 'unico', 'gratis': False}]),
             'pid-nota': produto('Cheap Earbuds', [variante('v-nota', '3.00', 200)], listados=5000),
             'pid-china': dict(produto('Only China', [variante('v-cn', '2.00', 0, estoque_cn=999)]), mente_na_busca=True),
         }, comentarios={
@@ -130,6 +132,15 @@ def main():
         confere('o mais vendido vem primeiro (pontuação)', d['itens'][0]['titulo'] == 'Pet Water Bottle', [i['titulo'] for i in d['itens']])
         confere('nota e prazo do frete aparecem', bom.get('nota') == 4.67 and bom.get('prazo_dias') == 7, bom)
         hub_bom = bom['id']; hub_unico = itens['LED Strip']['id']
+        confere('selo de vídeo: a CJ disse que o produto tem vídeo', bom.get('tem_video') is True and itens['LED Strip'].get('tem_video') is True and china.get('tem_video') is False,
+                [(i['titulo'], i.get('tem_video')) for i in d['itens']])
+        import math
+        base = min(50.0, math.log10(1 + 3200) / math.log10(1 + 5000) * 50) + min(20.0, 150 / 500 * 20) + max(0.0, 15 - (7 - 2) * 2.5)
+        score = float(sql("SELECT trend_score FROM drop_hub_products WHERE external_product_id='pid-bom'"))
+        confere('produto com vídeo ganha +10 pontos na vitrine', any(abs(score - (base + c + 10)) < 0.02 for c in (0, 15)), (score, base))
+        confere('a marca de vídeo fica gravada (drop_hub_midia)', sql("SELECT GROUP_CONCAT(CONCAT(h.external_product_id,':',m.tem_video) ORDER BY h.external_product_id) FROM drop_hub_midia m JOIN drop_hub_products h ON h.id=m.hub_product_id WHERE h.ativo=1") == 'pid-bom:1,pid-china:0,pid-unico:1')
+        s, d = chamar(ADMIN, 'cg_drop_hub_listar', so_video=True)
+        confere('filtro "Só com vídeo"', sorted(i['titulo'] for i in d.get('itens', [])) == ['LED Strip', 'Pet Water Bottle'], [i['titulo'] for i in d.get('itens', [])])
 
         print('== 4. importar em 1 clique')
         s, d = chamar(ADMIN, 'cg_drop_importar', hub_product_id=hub_bom)
@@ -141,10 +152,26 @@ def main():
         confere('extensão: dropshipping, fotos e fornecedor', e.get('modelo_entrega') == 'dropshipping' and len(e.get('galeria', [])) == 2 and e['fornecedor']['ativo'] is True, e)
         confere('2 variações; a mais cara mantém a margem (+1 × 2,2 = +2,20)', [(v['nome'], v['preco_adicional_usd'], v['estoque']) for v in e.get('variacoes', [])] == [('Blue', 0, 100), ('Pink', 2.2, 50)], e.get('variacoes'))
         confere('vínculo por variação (vid da CJ)', sql(f"SELECT GROUP_CONCAT(CONCAT(variacao_id,':',external_sku_id) ORDER BY variacao_id) FROM drop_store_links WHERE produto_id='{pid}'") == 'v1:v-bom-1,v2:v-bom-2')
+        confere('importar já traz o vídeo gratuito da CJ', (d.get('video') or {}).get('ok') is True, d.get('video'))
+        vs = e.get('videos') or []
+        confere('vídeo guardado no NOSSO site (midias-community/drop/), com capa', len(vs) == 1 and re.fullmatch(r'midias-community/drop/drop-[a-z0-9-]+\.mp4', vs[0]['url'] or '')
+                and (vs[0].get('capa') or '').endswith('.jpg') and vs[0].get('duracao') == 12.5, vs)
+        baixados = cj_estado().get('downloads', [])
+        confere('baixou com o Referer que a CJ exige', baixados and all(x['referer'].startswith('https://developers.cjdropshipping.com') for x in baixados), baixados)
+        site = T.API.rsplit('/api/', 1)[0] + '/'
+        try:
+            import urllib.request
+            corpo = urllib.request.urlopen(site + vs[0]['url'], timeout=10).read() if vs else b''
+        except Exception as ex: corpo = repr(ex).encode()
+        confere('o site serve o vídeo guardado (é um mp4 de verdade)', corpo[4:8] == b'ftyp', corpo[:40])
         s, d = chamar(ADMIN, 'cg_drop_importar', hub_product_id=hub_bom); confere('importar de novo não duplica', d.get('repetido') is True and d.get('produto_id') == pid, d)
         s, d = chamar(ADMIN, 'cg_drop_importar', hub_product_id=int(sql("SELECT id FROM drop_hub_products WHERE external_product_id='pid-nota'")))
         confere('produto fora do hub não importa', s == 409, d)
         s, d = chamar(ADMIN, 'cg_drop_importar', hub_product_id=hub_unico); pid_unico = d.get('produto_id')
+        confere('vídeo pago da CJ não entra (só o gratuito ou comprado)', d.get('video', {}).get('ok') is False and 'gratuito' in d['video'].get('texto', '') and not ext()[pid_unico].get('videos'), d.get('video'))
+        s, d = chamar(ANA, 'cg_drop_video_buscar', produto_id=pid); confere('cliente não busca vídeo', s == 403, d)
+        s, d = chamar(ADMIN, 'cg_drop_video_buscar', produto_id='produto-qualquer'); confere('buscar vídeo de produto fora do hub: 404', s == 404, d)
+        s, d = chamar(ADMIN, 'cg_drop_video_buscar', produto_id=pid); confere('admin busca o vídeo de novo (mesmo arquivo)', d.get('ok') is True and len(ext()[pid].get('videos', [])) == 1, d)
         confere('produto de uma variação importa sem variações', ext()[pid_unico]['variacoes'] == [] and sql(f"SELECT variacao_id IS NULL FROM drop_store_links WHERE produto_id='{pid_unico}'") == '1')
 
         print('== 5. publicar com margem')
@@ -153,6 +180,8 @@ def main():
         confere('...e continua fora da venda', catalogo()[pid]['ativo'] is False)
         s, d = chamar(ADMIN, 'cg_drop_publicar', produto_id=pid, preco_usd=15.9)
         confere('publica com preço do admin', d.get('ok') is True and d.get('publicado') is True and catalogo()[pid]['preco_dolar'] == 15.9, d)
+        s, d = chamar(ANA, 'cg_mart_ext_ver', produto_id=pid)
+        confere('publicado, o comprador recebe o vídeo do produto', [v['url'] for v in d.get('produto', {}).get('videos', [])] == [ext()[pid]['videos'][0]['url']], d)
         s, d = chamar(ADMIN, 'cg_drop_publicar', produto_id=pid_unico, preco_usd=40); confere('publica o segundo', d.get('ok') is True, d)
         s, d = chamar(ADMIN, 'cg_drop_publicar', produto_id='produto-qualquer'); confere('produto que não veio do hub não passa', s == 404, d)
         s, d = chamar(ADMIN, 'cg_drop_hub_listar'); confere('vitrine do hub marca como publicado', any(i['importado_como'] == pid and i['publicado'] for i in d['itens']), d)

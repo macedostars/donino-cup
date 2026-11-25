@@ -682,6 +682,20 @@
   function chavePedido() { var a = new Uint8Array(12); (window.crypto || window.msCrypto).getRandomValues(a); return 'web-' + Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
   function seloEstado(e) { return el('span', { class: 'selo estado-' + e, text: ESTADO_PEDIDO[e] || e }); }
 
+  // Vídeo (guardado no site) e fotos do produto, para quem vai comprar.
+  function midiasProduto(pr) {
+    var vids = pr.videos || [], fotos = pr.galeria || [];
+    if (!vids.length && !fotos.length) return null;
+    var box = el('div', { class: 'produto-midias' });
+    vids.slice(0, 1).forEach(function (v) {
+      box.appendChild(el('video', { class: 'produto-video', src: midiaUrl(v.url), poster: v.capa ? midiaUrl(v.capa) : null, controls: true, playsinline: true, preload: 'metadata', 'aria-label': 'Vídeo do produto ' + pr.nome }));
+    });
+    if (fotos.length) box.appendChild(el('div', { class: 'produto-fotos', role: 'list', 'aria-label': 'Fotos do produto' }, fotos.slice(0, 8).map(function (u, i) {
+      return el('img', { role: 'listitem', src: midiaUrl(u), alt: pr.nome + ' — foto ' + (i + 1), loading: 'lazy', referrerpolicy: 'no-referrer' });
+    })));
+    return box;
+  }
+
   function telaComprar(id) {
     Promise.all([api('cg_mart_ext_ver', { produto_id: id }), api('cg_estoque_livre', { produto_id: id })]).then(function (r) {
       var pr = r[0].produto, livres = {}; r[1].livre.forEach(function (x) { livres[x.variacao_id || ''] = x.livre; });
@@ -708,6 +722,7 @@
           .catch(function (e) { falhou(e); botao.textContent = 'Fazer pedido'; atualizar(); });
       } }, [
         el('h1', { class: 'titulo', text: pr.nome }),
+        midiasProduto(pr),
         pr.descricao ? el('p', { text: pr.descricao }) : null,
         el('p', { class: 'preco', text: brl(pr.preco_dolar * cot) + (temVar ? ' (base)' : '') }),
         temVar ? el('label', { for: 'cp-var', text: 'Variação' }) : null, sel,
@@ -889,12 +904,14 @@
     var cont = el('div', null, [el('h1', { class: 'titulo', text: 'Fornecedores / Dropshipping' })]);
     var topo = el('div', { class: 'vidro drop-topo' }), fila = el('div'), vitrine = el('div', { class: 'drop-grade' });
     var busca = el('input', { type: 'search', placeholder: 'Buscar no hub (ex.: pet, cozinha)', 'aria-label': 'Buscar produtos do fornecedor' });
+    var soVideo = el('input', { type: 'checkbox', id: 'drop-so-video' });
     var ordem = el('select', { 'aria-label': 'Ordenar' }, [['trend', 'Melhores para vender'], ['lucro', 'Maior lucro'], ['margem', 'Maior margem'], ['preco', 'Menor preço']].map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
     var pagina = 1, mais = el('button', { class: 'secundario', type: 'button', text: 'Ver mais', hidden: true, onclick: function () { pagina++; carregarHub(false); } });
     cont.appendChild(topo);
     cont.appendChild(el('h2', { text: 'Fila de envio ao fornecedor' })); cont.appendChild(fila);
     cont.appendChild(el('h2', { text: 'Produtos com estoque no Brasil' }));
-    cont.appendChild(el('form', { class: 'linha drop-filtro', role: 'search', onsubmit: function (ev) { ev.preventDefault(); pagina = 1; carregarHub(true); } }, [busca, ordem, el('button', { class: 'chip', type: 'submit', text: 'Filtrar' })]));
+    cont.appendChild(el('form', { class: 'linha drop-filtro', role: 'search', onsubmit: function (ev) { ev.preventDefault(); pagina = 1; carregarHub(true); } }, [busca, ordem, el('label', { for: 'drop-so-video', class: 'drop-check' }, [soVideo, ' Só com vídeo']), el('button', { class: 'chip', type: 'submit', text: 'Filtrar' })]));
+    soVideo.addEventListener('change', function () { pagina = 1; carregarHub(true); });
     ordem.addEventListener('change', function () { pagina = 1; carregarHub(true); });
     cont.appendChild(vitrine); cont.appendChild(mais);
     moldura(cont);
@@ -961,7 +978,7 @@
     }
 
     function carregarHub(limpar) {
-      api('cg_drop_hub_listar', { ordem: ordem.value, busca: busca.value.trim() || undefined, pagina: pagina }).then(function (d) {
+      api('cg_drop_hub_listar', { ordem: ordem.value, busca: busca.value.trim() || undefined, pagina: pagina, so_video: soVideo.checked || undefined }).then(function (d) {
         if (limpar) vitrine.textContent = '';
         if (!d.itens.length && pagina === 1) vitrine.appendChild(el('p', { class: 'vazio', text: 'Nenhum produto no hub ainda. Coloque a chave da CJ no config.php e clique em Sincronizar agora.' }));
         if (d.itens.some(function (h) { return h.internacional; }) && pagina === 1 && !vitrine.querySelector('.drop-aviso-int')) vitrine.parentNode.insertBefore(el('p', { class: 'fraco drop-aviso-int', text: 'Produtos "Internacional" saem do exterior: prazo maior e o cliente pode pagar imposto de importação na entrega. Os do Brasil aparecem primeiro.' }), vitrine);
@@ -976,6 +993,7 @@
         c.textContent = '';
         if (h.imagem) c.appendChild(el('img', { src: h.imagem, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }));
         c.appendChild(el('span', { class: 'selo ' + (h.internacional ? 'selo-int' : 'selo-br'), text: h.selo }));
+        if (h.tem_video) c.appendChild(el('span', { class: 'selo selo-video', text: '🎬 Vídeo' }));
         c.appendChild(el('h3', { text: h.titulo }));
         c.appendChild(el('dl', { class: 'drop-numeros' }, [
           el('dt', { text: 'Custo + frete' }), el('dd', { text: usd(h.custo_usd + h.frete_usd) }),
@@ -985,11 +1003,16 @@
         if (!h.importado_como) {
           c.appendChild(el('button', { class: 'primario', type: 'button', text: 'Importar para meu Mart', onclick: function () {
             this.disabled = true; this.textContent = 'Importando…';
-            api('cg_drop_importar', { hub_product_id: h.id }).then(function (d) { h.importado_como = d.produto_id; h.preco_minimo_usd = d.preco_minimo_usd; aviso('Importado como rascunho. Ajuste o preço e publique.'); montar(); editor(); }).catch(function (e) { falhou(e); montar(); });
+            api('cg_drop_importar', { hub_product_id: h.id }).then(function (d) { h.importado_como = d.produto_id; h.preco_minimo_usd = d.preco_minimo_usd; aviso('Importado como rascunho' + (d.video ? ' · ' + d.video.texto : '') + '. Ajuste o preço e publique.'); montar(); editor(); }).catch(function (e) { falhou(e); montar(); });
           } }));
         } else {
           c.appendChild(el('p', { class: 'fraco', text: h.publicado ? 'À venda no seu Mart' : 'Rascunho no seu Mart' }));
           c.appendChild(el('button', { class: 'chip', type: 'button', text: h.publicado ? 'Mudar preço ou tirar da venda' : 'Ajustar preço e publicar', onclick: editor }));
+          c.appendChild(el('button', { class: 'chip', type: 'button', text: '🎬 Buscar vídeo', onclick: function () {
+            var b = this; b.disabled = true; b.textContent = 'Buscando vídeo…';
+            api('cg_drop_video_buscar', { produto_id: h.importado_como }).then(function (d) { aviso(d.texto); b.textContent = d.video ? '🎬 Vídeo no produto' : '🎬 Buscar vídeo'; b.disabled = !!d.video; })
+              .catch(function (e) { falhou(e); b.disabled = false; b.textContent = '🎬 Buscar vídeo'; });
+          } }));
         }
       }
       function editor() {

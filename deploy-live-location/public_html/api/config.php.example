@@ -366,6 +366,7 @@ define('MERCADOPAGO_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
 // define('DROP_CJ_PALAVRAS', ['', 'pet', 'kitchen gadget', 'phone holder', 'led light', 'organizer']); // '' = tendência
 // define('DROP_SINC_LIMITE', 40);        // produtos conferidos por rodada do cron
 // define('DROP_SINC_LIMITE_TELA', 8);    // pelo botão "Sincronizar agora"
+// define('DROP_VIDEO_MAX_MB', 30); // vídeo gratuito da CJ guardado em midias-community/drop/ (maior que isso é ignorado)
 // define('DROP_PERMITIR_INTERNACIONAL', true); // false = só estoque no Brasil (padrão true: entra como "Internacional")
 // define('DROP_SINC_PALAVRAS_TELA', 3);  // palavras buscadas pelo botão
 // define('DROP_SINC_PRAZO_TELA_S', 20);  // segundos do botão (abaixo do corte da hospedagem)

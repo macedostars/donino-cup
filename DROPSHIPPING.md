@@ -12,7 +12,7 @@ cliente compra (com endereço) ─▶ pedido PAGO ─▶ fila ─▶ você aprov
 
 ## 1. O que fazer uma vez
 
-1. **Banco**: aplique `growth/migracoes/001` a `008` (a 008 é nova: `008_dropshipping.sql`). Só cria tabelas.
+1. **Banco**: aplique `growth/migracoes/001` a `010` (a 010, `010_drop_midia.sql`, é a do selo de vídeo). Só cria tabelas.
 2. **Conta na CJ** (cjdropshipping.com, grátis): *Authorization → API* → gere a **API Key**.
 3. **config.php** (fora da pasta pública), comece assim:
 
@@ -43,6 +43,11 @@ cliente compra (com endereço) ─▶ pedido PAGO ─▶ fila ─▶ você aprov
   estimado**, margem, estoque, prazo e nota. Ordene por *Melhores para vender*, *Maior lucro*, *Maior margem*.
 - **Importar para meu Mart**: copia título, descrição, até 8 fotos e as variações (com estoque) como **rascunho**,
   fora da venda. A variação mais cara ganha um acréscimo que mantém a mesma margem.
+- **Vídeos**: o cartão do hub mostra **🎬 Vídeo** quando a CJ tem vídeo do produto, e **Só com vídeo** filtra a lista.
+  Ao importar, o vídeo **gratuito** (ou já comprado) da CJ é baixado e guardado no nosso site, em
+  `midias-community/drop/`, com a capa; a tela de compra mostra o vídeo acima das fotos. Vídeo pago da CJ não é
+  baixado. **🎬 Buscar vídeo** tenta de novo num produto já importado. Precisa da migração `010_drop_midia.sql` e da
+  pasta `midias-community/` com permissão de escrita (a mesma das fotos da Community). Limite: `DROP_VIDEO_MAX_MB` (30).
 - **Ajustar preço e publicar**: mostra o lucro por unidade enquanto você digita. Abaixo da margem mínima, o sistema
   recusa e diz o menor preço possível.
 - **Fila de envio ao fornecedor**: cada pedido pago aparece com destino, valor e estado.
@@ -60,7 +65,7 @@ lojas primeiro, e então:
 | Avaliação | média abaixo de 4,0 com 5+ avaliações fica fora |
 | Frete | o mais barato Brasil → Brasil; sem frete disponível, fica fora |
 | Preço | sugerido = 2,2 × (custo + frete), terminando em ,90; acima de US$ 200 fica fora |
-| Pontuação (0–100) | demanda (listagens nas lojas) 50 · estoque no Brasil 20 · prazo curto 15 · preço abaixo do sugerido pela CJ 15 |
+| Pontuação (0–100) | demanda (listagens nas lojas) 50 · estoque no Brasil 20 · prazo curto 15 · preço abaixo do sugerido pela CJ 15 · +10 se tem vídeo |
 
 Nichos com boa margem e boa saída no Brasil, para começar em `DROP_CJ_PALAVRAS`: acessórios de pet, utensílios de
 cozinha, organização da casa, iluminação LED, suportes de celular e carro, massageadores, acessórios fitness e de
@@ -101,7 +106,8 @@ Todas pelo `api/polaris.php`, com `acao`:
 |---|---|---|
 | `cg_drop_status` | admin | fornecedores, travas, contagem da fila |
 | `cg_drop_sincronizar` | admin | roda a sincronização agora |
-| `cg_drop_hub_listar` | admin | `ordem` (trend, lucro, margem, preco), `busca`, `pagina` |
+| `cg_drop_hub_listar` | admin | `ordem` (trend, lucro, margem, preco), `busca`, `pagina`, `so_video` |
+| `cg_drop_video_buscar` | admin | `produto_id`: baixa de novo o vídeo gratuito da CJ para o produto importado |
 | `cg_drop_importar` | admin | `hub_product_id`: importa em 1 clique (o "import-drop-product" do pedido) |
 | `cg_drop_publicar` | admin | `produto_id`, `preco_usd`, `publicar` (false tira da venda) |
 | `cg_drop_fornecedor_salvar` | admin | feed nacional: `nome`, `url` (https), `tipo` xml_feed/json_feed, `frete_padrao_usd`, `prazo_dias` |
