@@ -111,29 +111,42 @@
   /* A folha do painel: gaveta que sobe no celular, diálogo centrado
      no computador. As 48 telas vivem dentro dela — era ela, sozinha,
      que fazia o desktop parecer um celular esticado no meio do vazio. */
-  .polaris-folha-fundo { align-items: flex-end; }
+  /* 25/11/2026: cada módulo abre em TELA CHEIA. A gaveta de 480px / 80% da altura obrigava a abrir módulo por
+     módulo numa janelinha (pedido do dono). No celular ocupa a tela toda; no computador, quase toda. A barra do
+     título (com Voltar e Fechar) fica presa no topo enquanto a tela rola. */
+  .polaris-folha-fundo { align-items: stretch; }
   .polaris-folha {
     width: 100%;
-    max-width: 480px;
-    max-height: 80vh;
+    max-width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
     overflow-y: auto;
-    border-radius: 16px 16px 0 0;
+    border-radius: 0;
     /* O env() é o par do viewport-fit=cover lá em cima: sem os dois
        juntos, a folha passa por baixo da barra de gestos do iPhone. */
-    padding: 18px 18px calc(28px + env(safe-area-inset-bottom, 0px));
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 16px calc(28px + env(safe-area-inset-bottom, 0px));
     animation: fadeUp 0.25s ease;
+  }
+  .polaris-folha-cabeca {
+    position: sticky;
+    top: calc(-14px - env(safe-area-inset-top, 0px));
+    z-index: 5;
+    background: inherit;
+    margin: calc(-14px - env(safe-area-inset-top, 0px)) -16px 0;
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 10px;
+    border-bottom: 1px solid rgba(148,163,184,0.14);
   }
   @media (min-width: 900px) {
     .polaris-folha-fundo { align-items: center; }
     .polaris-folha {
-      max-width: min(920px, 92vw);
-      max-height: 86vh;
+      max-width: min(1280px, 96vw);
+      height: 94vh;
+      max-height: 94vh;
       border-radius: 16px;
-      padding: 26px 30px 30px;
+      padding: 22px 32px 32px;
     }
-  }
-  @media (min-width: 1400px) {
-    .polaris-folha { max-width: 1040px; }
+    .polaris-folha-cabeca { top: -22px; margin: -22px -32px 0; padding: 22px 32px 12px; border-radius: 16px 16px 0 0; }
   }
 
   /* O topo do app desenha por baixo da barra de status no iPhone,
@@ -21541,6 +21554,7 @@ function PainelStatus({
     },
     className: "polaris-scroll polaris-folha" + (ehTelaCheia ? " polaris-folha-cinema" : "")
   }, !ehTelaCheia && /*#__PURE__*/React.createElement("div", {
+    className: "polaris-folha-cabeca",
     style: {
       display: "flex",
       justifyContent: "space-between",

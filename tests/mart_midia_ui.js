@@ -49,6 +49,10 @@ const ID = 'ui-midia-mart', NOME = 'Garrafa Pet de Teste';
     const fecharMenu = p.getByLabel('Fechar menu').first(); if (await fecharMenu.count()) { await fecharMenu.dispatchEvent('click'); await p.waitForTimeout(500); }
     const cartao = p.locator('.pb-glass-card', { hasText: NOME }).first();
     await cartao.waitFor({ timeout: 20000 }).catch(async (e) => { if (FOTOS) await p.screenshot({ path: path.join(FOTOS, 'falha-mart.png'), fullPage: true }); throw e; });
+    // 25/11/2026: o módulo abre em tela cheia (antes, uma gaveta de 480px e 80% da altura)
+    const folha = await p.locator('.polaris-folha').first().boundingBox();
+    confere('o módulo ocupa a tela toda do celular', folha && folha.width >= 389 && folha.height >= 843 && folha.y <= 1, JSON.stringify(folha));
+    if (FOTOS) await p.screenshot({ path: path.join(FOTOS, 'mart-tela-cheia.png') });
     await cartao.scrollIntoViewIfNeeded();
     const video = cartao.locator('.mart-midia video');
     confere('o cartão abre no vídeo do produto, com controles e capa', (await video.count()) === 1 && /ui-video\.mp4$/.test(await video.getAttribute('src')) && /ui-capa\.png$/.test(await video.getAttribute('poster') || '') && (await video.getAttribute('controls')) !== null);
@@ -60,6 +64,9 @@ const ID = 'ui-midia-mart', NOME = 'Garrafa Pet de Teste';
     if (FOTOS) await cartao.screenshot({ path: path.join(FOTOS, 'mart-app-midia.png') });
     await cartao.getByRole('button', { name: 'Ver o vídeo' }).click();
     confere('voltar ao vídeo', (await cartao.locator('.mart-midia video').count()) === 1);
+    await p.locator('.polaris-folha').first().evaluate((f) => f.scrollTo(0, f.scrollHeight));
+    const cab = await p.locator('.polaris-folha-cabeca').first().boundingBox();
+    confere('rolando a tela, a barra com Voltar continua no topo', cab && cab.y >= -1 && cab.y <= 2 && await p.getByRole('button', { name: 'VOLTAR' }).first().isVisible(), JSON.stringify(cab));
     confere('produto sem foto continua como antes (sem caixa vazia)', (await p.locator('.mart-midia').count()) === 1);
     confere('sem erro de página', erros.length === 0, erros.join(' | '));
   } finally {
