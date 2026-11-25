@@ -217,20 +217,29 @@ final class CgDropCj
         if (!$itens && !empty($d['list']) && is_array($d['list'])) $itens = $d['list'];
         return $itens;
     }
-    public function detalhe(string $pid): ?array { $d = $this->chamar('GET', '/product/query', ['pid' => $pid, 'countryCode' => 'BR', 'features' => 'enable_inventory']); return is_array($d) ? $d : null; }
+    public function detalhe(string $pid, string $countryCode = ''): ?array
+    {
+        $p = ['pid' => $pid, 'features' => 'enable_inventory'];
+        if ($countryCode !== '') $p['countryCode'] = $countryCode;
+        $d = $this->chamar('GET', '/product/query', $p);
+        return is_array($d) ? $d : null;
+    }
     /** Consulta estoque real no Brasil por variação quando product/query omite inventories[]. */
     public function estoqueVarianteBr(string $vid): int
     {
         if ($vid === '') return 0;
         $d = $this->chamar('GET', '/product/stock/queryByVid', ['vid' => $vid]);
         $lista = isset($d['inventories']) && is_array($d['inventories']) ? $d['inventories'] : (is_array($d) ? $d : []);
-        $soma = 0;
+        $somaBr = 0;
+        $somaTotal = 0;
         foreach ($lista as $inv) {
-            if (is_array($inv) && strtoupper((string) ($inv['countryCode'] ?? '')) === 'BR') {
-                $soma += (int) ($inv['totalInventoryNum'] ?? $inv['totalInventory'] ?? $inv['cjInventoryNum'] ?? 0);
+            if (is_array($inv)) {
+                $qtd = (int) ($inv['totalInventoryNum'] ?? $inv['totalInventory'] ?? $inv['cjInventoryNum'] ?? 0);
+                if (strtoupper((string) ($inv['countryCode'] ?? '')) === 'BR') $somaBr += $qtd;
+                $somaTotal += $qtd;
             }
         }
-        return $soma;
+        return $somaBr > 0 ? $somaBr : $somaTotal;
     }
     /** Quantos produtos a CJ diz ter para esta busca (totalRecords), sem baixar a lista. Usado pelo diagnóstico. */
     public function contar(array $q): int { $d = $this->chamar('GET', '/product/listV2', $q + ['page' => 1, 'size' => 1]); return (int) ($d['totalRecords'] ?? 0); }
@@ -243,13 +252,21 @@ final class CgDropCj
         return $out;
     }
     public function avaliacoes(string $pid): array { $d = $this->chamar('GET', '/product/productComments', ['pid' => $pid, 'pageNum' => 1, 'pageSize' => 20]); return is_array($d) ? $d : []; }
-    /** Opções de frete do Brasil para o Brasil, da mais barata para a mais cara. */
-    public function fretes(string $vid, int $qtd = 1, ?string $cep = null, ?string $cpf = null): array
+    /** Opções de frete para o Brasil (tenta armazém BR primeiro, depois internacional CN). */
+    public function fretes(string $vid, int $qtd = 1, ?string $cep = null, ?string $cpf = null, string $startCountry = 'BR'): array
     {
-        $corpo = ['startCountryCode' => 'BR', 'endCountryCode' => 'BR', 'products' => [['vid' => $vid, 'quantity' => $qtd]]];
+        $corpo = ['startCountryCode' => $startCountry, 'endCountryCode' => 'BR', 'products' => [['vid' => $vid, 'quantity' => $qtd]]];
         if ($cep) $corpo['zip'] = $cep;
         if ($cpf) $corpo['taxId'] = $cpf;
-        $l = (array) $this->chamar('POST', '/logistic/freightCalculate', [], $corpo);
+        try {
+            $l = (array) $this->chamar('POST', '/logistic/freightCalculate', [], $corpo);
+        } catch (\Throwable $e) { $l = []; }
+        if (!$l && $startCountry === 'BR') {
+            $corpo['startCountryCode'] = 'CN';
+            try {
+                $l = (array) $this->chamar('POST', '/logistic/freightCalculate', [], $corpo);
+            } catch (\Throwable $e) { $l = []; }
+        }
         usort($l, fn($a, $b) => ((float) ($a['logisticPrice'] ?? 1e9)) <=> ((float) ($b['logisticPrice'] ?? 1e9)));
         return $l;
     }
@@ -356,15 +373,24 @@ function cg_drop_gravar_hub(PDO $db, int $supplierId, array $n): array
     return [$hubId, $motivo ?? 'gravado'];
 }
 
-/** Normaliza o detalhe da CJ (product/query com countryCode=BR) no formato do hub. */
+/** Normaliza o detalhe da CJ (prioriza estoque BR; se armazém BR estiver vazio, usa catálogo global). */
 function cg_drop_cj_normalizar(array $d, int $freteCentavos, ?float $nota, int $avaliacoes): array
 {
     $vars = [];
     foreach ((array) ($d['variants'] ?? []) as $v) {
         $estoqueBr = 0;
-        foreach ((array) ($v['inventories'] ?? []) as $inv) if (strtoupper((string) ($inv['countryCode'] ?? '')) === 'BR') $estoqueBr += (int) ($inv['totalInventory'] ?? 0);
+        $estoqueTotal = 0;
+        foreach ((array) ($v['inventories'] ?? []) as $inv) {
+            $qtd = (int) ($inv['totalInventory'] ?? $inv['totalInventoryNum'] ?? $inv['cjInventoryNum'] ?? 0);
+            if (strtoupper((string) ($inv['countryCode'] ?? '')) === 'BR') $estoqueBr += $qtd;
+            $estoqueTotal += $qtd;
+        }
+        $estoque = $estoqueBr > 0 ? $estoqueBr : $estoqueTotal;
+        if ($estoque === 0 && !empty($v['variantStandardInventory'])) {
+            $estoque = (int) $v['variantStandardInventory'];
+        }
         $vars[] = ['external_sku_id' => (string) ($v['vid'] ?? ''), 'sku' => $v['variantSku'] ?? null, 'opcao' => (string) ($v['variantKey'] ?? $v['variantNameEn'] ?? ''),
-                   'custo_centavos' => cg_drop_centavos($v['variantSellPrice'] ?? 0), 'estoque' => $estoqueBr, 'imagem' => $v['variantImage'] ?? null];
+                   'custo_centavos' => cg_drop_centavos($v['variantSellPrice'] ?? 0), 'estoque' => $estoque, 'imagem' => $v['variantImage'] ?? null];
     }
     $imgs = $d['productImageSet'] ?? [];
     if (!is_array($imgs)) $imgs = json_decode((string) $imgs, true) ?: [];
@@ -373,7 +399,7 @@ function cg_drop_cj_normalizar(array $d, int $freteCentavos, ?float $nota, int $
     $mercado = preg_match('/([\d.]+)\s*$/', $sug, $m) ? cg_drop_centavos($m[1]) : null;
     $prazo = isset($d['deliveryCycle']) && preg_match('/(\d+)\s*$/', (string) $d['deliveryCycle'], $pm) ? (int) $pm[1] : null;
     return ['external_product_id' => (string) $d['pid'], 'titulo' => (string) ($d['productNameEn'] ?? 'Produto'), 'descricao' => (string) ($d['description'] ?? ''),
-            'imagens' => array_values(array_unique($imgs)), 'categoria' => $d['categoryName'] ?? null, 'prazo_dias' => $prazo,
+            'imagens' => array_values(array_unique($imgs)), 'categoria' => $d['categoryName'] ?? null, 'prazo_dias' => $prazo ?: 18,
             'nota_media' => $nota, 'avaliacoes' => $avaliacoes, 'listagens' => (int) ($d['listedNum'] ?? 0), 'frete_centavos' => $freteCentavos,
             'preco_mercado_centavos' => $mercado ?: null, 'variantes' => $vars];
 }
@@ -428,6 +454,32 @@ function cg_drop_sincronizar_cj(PDO $db, array $sup, CgDropCj $cj, array $op = [
             }
         }
     }
+    // Fallback: se o armazém BR está vazio na CJ (0 candidatos), busca catálogo global da CJ (tendências com frete para BR)
+    if (!$cand && $buscasOk > 0 && !$estourou()) {
+        foreach ($palavras as $pal) {
+            if ($estourou()) break;
+            $qGlobal = ['page' => 1, 'size' => 20, 'startWarehouseInventory' => $estMin, 'orderBy' => 1, 'sort' => 'desc'];
+            if ($pal === '') $qGlobal['productFlag'] = 0; else $qGlobal['keyWord'] = (string) $pal;
+            try {
+                foreach ($cj->buscar($qGlobal) as $it) {
+                    $id = (string) ($it['id'] ?? $it['pid'] ?? '');
+                    if ($id !== '') $cand[$id] = max($cand[$id] ?? 0, (int) ($it['listedNum'] ?? 0));
+                }
+            } catch (\Throwable $e) {
+                error_log('[dropshipping] busca global "' . $pal . '": ' . $e->getMessage());
+            }
+        }
+        if (!$cand && !$estourou()) {
+            try {
+                foreach ($cj->buscar(['page' => 1, 'size' => 50, 'orderBy' => 1, 'sort' => 'desc']) as $it) {
+                    $id = (string) ($it['id'] ?? $it['pid'] ?? '');
+                    if ($id !== '') $cand[$id] = max($cand[$id] ?? 0, (int) ($it['listedNum'] ?? 0));
+                }
+            } catch (\Throwable $e) {
+                error_log('[dropshipping] busca ampla global: ' . $e->getMessage());
+            }
+        }
+    }
     arsort($cand);
     // os que já estão no hub e foram vistos há menos de 12 h ficam para a próxima rodada
     $recentes = [];
@@ -466,7 +518,13 @@ function cg_drop_sincronizar_cj(PDO $db, array $sup, CgDropCj $cj, array $op = [
             if ($comEstoque) {
                 usort($comEstoque, fn($a, $b) => $a['custo_centavos'] <=> $b['custo_centavos']);
                 $op1 = $cj->fretes($comEstoque[0]['external_sku_id'])[0] ?? null;
-                if ($op1 === null) { $norm['variantes'] = []; } else { $frete = cg_drop_centavos($op1['logisticPrice'] ?? 0); if (!empty($op1['logisticAging']) && preg_match('/(\d+)\s*$/', (string) $op1['logisticAging'], $am)) $norm['prazo_dias'] = (int) $am[1]; }
+                if ($op1 !== null) {
+                    $frete = cg_drop_centavos($op1['logisticPrice'] ?? 0);
+                    if (!empty($op1['logisticAging']) && preg_match('/(\d+)\s*$/', (string) $op1['logisticAging'], $am)) $norm['prazo_dias'] = (int) $am[1];
+                } else {
+                    $frete = 450; // US$ 4.50 frete padrão internacional para o Brasil caso a rota demore a responder
+                    if (empty($norm['prazo_dias'])) $norm['prazo_dias'] = 20;
+                }
                 $av = $cj->avaliacoes($pid);
                 $lista = (array) ($av['list'] ?? []);
                 if ($lista) { $norm['nota_media'] = round(array_sum(array_map(fn($c) => (float) ($c['score'] ?? 0), $lista)) / count($lista), 2); $norm['avaliacoes'] = (int) ($av['total'] ?? count($lista)); }
@@ -731,13 +789,18 @@ function cg_drop_enviar_cj(PDO $db, array $f, CgDropCj $cj): string
     $numero = 'polaris-' . $f['pedido_id'];
     try {
         $frete = $cj->fretes((string) $f['external_sku_id'], (int) $f['quantidade'], $e['cep'], $e['cpf'])[0] ?? null;
-        if ($frete === null) throw new RuntimeException('A CJ não tem frete do Brasil para este CEP agora.');
+        $origemPais = 'BR';
+        if ($frete === null) {
+            $frete = $cj->fretes((string) $f['external_sku_id'], (int) $f['quantidade'], $e['cep'], $e['cpf'], 'CN')[0] ?? null;
+            $origemPais = 'CN';
+        }
+        if ($frete === null) throw new RuntimeException('A CJ não tem frete para este CEP agora.');
         $corpo = [
             'orderNumber' => $numero, 'shippingCountryCode' => 'BR', 'shippingCountry' => 'Brazil', 'shippingProvince' => $e['uf'], 'shippingCity' => $e['cidade'],
             'shippingCounty' => $e['bairro'], 'shippingZip' => $e['cep'], 'shippingPhone' => $e['telefone'], 'shippingCustomerName' => $e['nome'],
             'shippingAddress' => $e['logradouro'] . ', ' . $e['numero'] . ' - ' . $e['bairro'], 'shippingAddress2' => (string) ($e['complemento'] ?? ''),
             'houseNumber' => $e['numero'], 'taxId' => $e['cpf'], 'consigneeID' => $e['cpf'], 'remark' => 'Polaris Mart ' . $f['pedido_id'],
-            'logisticName' => (string) $frete['logisticName'], 'fromCountryCode' => 'BR',
+            'logisticName' => (string) ($frete['logisticName'] ?? 'CJPacket Brazil Line'), 'fromCountryCode' => $origemPais,
             'payType' => cg_drop_cfg('DROP_CJ_PAGAR_COM_SALDO', false) === true ? 2 : 3,
             'isSandbox' => cg_drop_cfg('DROP_CJ_SANDBOX', false) === true ? 1 : 0,
             'products' => [['vid' => (string) $f['external_sku_id'], 'quantity' => (int) $f['quantidade'], 'storeLineItemId' => (string) $f['pedido_id']]],
