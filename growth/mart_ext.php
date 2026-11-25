@@ -145,7 +145,9 @@ function cg_mart_completo(string $id, ?array $ext = null): ?array
         'modelo_entrega' => $ext['modelo_entrega'] ?? 'estoque',
         'galeria' => $ext['galeria'] ?? [],
         'variacoes' => $ext['variacoes'] ?? [],
-        'fornecedor' => isset($ext['fornecedor']) ? ['nome' => $ext['fornecedor']['nome'], 'prazo_dias' => $ext['fornecedor']['prazo_dias'], 'site' => $ext['fornecedor']['site']] : null,
+        // 'internacional': a tela de compra avisa prazo do exterior e imposto de importação (dropshipping global)
+        'fornecedor' => isset($ext['fornecedor']) ? ['nome' => $ext['fornecedor']['nome'], 'prazo_dias' => $ext['fornecedor']['prazo_dias'], 'site' => $ext['fornecedor']['site'],
+            'internacional' => !empty($ext['fornecedor']['internacional'])] : null,
         'disponivel' => $disp['disponivel'],
         'disponibilidade' => $disp['motivo'],
     ];

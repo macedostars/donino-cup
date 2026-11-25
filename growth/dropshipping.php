@@ -34,6 +34,9 @@ const CG_DROP_FILA_ATIVA = ['sem_endereco', 'aguardando_aprovacao', 'pronto', 'e
 const CG_DROP_TENTATIVAS_MAX = 5;
 
 function cg_drop_cfg(string $nome, $padrao) { return defined($nome) ? constant($nome) : $padrao; }
+/** Modo global (25/11/2026): produto só com estoque fora do Brasil entra no hub como "Internacional", com a origem
+ *  e o prazo reais. Desligado (false), volta a ser só Brasil. Produto com estoque no Brasil vem sempre primeiro. */
+function cg_drop_internacional(): bool { return cg_drop_cfg('DROP_PERMITIR_INTERNACIONAL', true) !== false; }
 function cg_drop_margem_min(): float { return max(1.5, (float) cg_drop_cfg('DROP_MARGEM_MINIMA', 2.2)); }
 function cg_drop_envio_automatico(): bool { return cg_drop_cfg('DROP_ENVIO_AUTOMATICO', false) === true; }
 function cg_drop_cotacao(): float { $c = (float) cg_drop_cfg('COTACAO_USD_BRL', 5.10); return $c > 0 ? $c : 5.10; }
@@ -224,7 +227,21 @@ final class CgDropCj
         $d = $this->chamar('GET', '/product/query', $p);
         return is_array($d) ? $d : null;
     }
-    /** Consulta estoque real no Brasil por variação quando product/query omite inventories[]. */
+    /** Estoque por variação quando product/query omite inventories[]: ['BR' => n, 'CN' => n, ...] por país. */
+    public function estoqueVariante(string $vid): array
+    {
+        if ($vid === '') return [];
+        $d = $this->chamar('GET', '/product/stock/queryByVid', ['vid' => $vid]);
+        $lista = isset($d['inventories']) && is_array($d['inventories']) ? $d['inventories'] : (is_array($d) ? $d : []);
+        $por = [];
+        foreach ($lista as $inv) {
+            if (!is_array($inv)) continue;
+            $pais = strtoupper((string) ($inv['countryCode'] ?? '')) ?: 'CN';
+            $por[$pais] = ($por[$pais] ?? 0) + (int) ($inv['totalInventoryNum'] ?? $inv['totalInventory'] ?? $inv['cjInventoryNum'] ?? 0);
+        }
+        return $por;
+    }
+    /** @deprecated use estoqueVariante(); mantido para quem ainda chama. */
     public function estoqueVarianteBr(string $vid): int
     {
         if ($vid === '') return 0;
@@ -252,21 +269,14 @@ final class CgDropCj
         return $out;
     }
     public function avaliacoes(string $pid): array { $d = $this->chamar('GET', '/product/productComments', ['pid' => $pid, 'pageNum' => 1, 'pageSize' => 20]); return is_array($d) ? $d : []; }
-    /** Opções de frete para o Brasil (tenta armazém BR primeiro, depois internacional CN). */
+    /** Opções de frete até o Brasil saindo do país do estoque (BR, CN…), da mais barata para a mais cara. Sem troca
+     *  automática de origem: mandar do armazém errado é prazo e custo errados. */
     public function fretes(string $vid, int $qtd = 1, ?string $cep = null, ?string $cpf = null, string $startCountry = 'BR'): array
     {
         $corpo = ['startCountryCode' => $startCountry, 'endCountryCode' => 'BR', 'products' => [['vid' => $vid, 'quantity' => $qtd]]];
         if ($cep) $corpo['zip'] = $cep;
         if ($cpf) $corpo['taxId'] = $cpf;
-        try {
-            $l = (array) $this->chamar('POST', '/logistic/freightCalculate', [], $corpo);
-        } catch (\Throwable $e) { $l = []; }
-        if (!$l && $startCountry === 'BR') {
-            $corpo['startCountryCode'] = 'CN';
-            try {
-                $l = (array) $this->chamar('POST', '/logistic/freightCalculate', [], $corpo);
-            } catch (\Throwable $e) { $l = []; }
-        }
+        $l = (array) $this->chamar('POST', '/logistic/freightCalculate', [], $corpo);
         usort($l, fn($a, $b) => ((float) ($a['logisticPrice'] ?? 1e9)) <=> ((float) ($b['logisticPrice'] ?? 1e9)));
         return $l;
     }
@@ -326,7 +336,9 @@ function cg_drop_gravar_hub(PDO $db, int $supplierId, array $n): array
 {
     $vars = array_values(array_filter($n['variantes'], fn($v) => (int) $v['estoque'] > 0 && (int) $v['custo_centavos'] > 0));
     $motivo = null;
-    if (!$vars) $motivo = 'sem estoque no Brasil';
+    $origem = strtoupper((string) ($n['origem'] ?? 'BR'));
+    if (!empty($n['sem_frete'])) $motivo = 'sem frete da CJ para o Brasil';
+    elseif (!$vars) $motivo = $origem === 'BR' ? 'sem estoque no Brasil' : 'sem estoque';
     $notaMin = (float) cg_drop_cfg('DROP_NOTA_MINIMA', 4.0);
     if (!$motivo && $n['nota_media'] !== null && (int) $n['avaliacoes'] >= 5 && (float) $n['nota_media'] < $notaMin) $motivo = 'avaliação baixa (' . $n['nota_media'] . ')';
     $custo = $vars ? min(array_map(fn($v) => (int) $v['custo_centavos'], $vars)) : 0;
@@ -342,14 +354,14 @@ function cg_drop_gravar_hub(PDO $db, int $supplierId, array $n): array
 
     $db->prepare("INSERT INTO drop_hub_products (supplier_id, external_product_id, titulo, descricao, images_json, custo_centavos, frete_centavos,
                     preco_sugerido_centavos, categoria, shipping_origin, prazo_dias, estoque_total, nota_media, avaliacoes, trend_score, ativo, motivo_inativo, sincronizado_em)
-                  VALUES (?,?,?,?,?,?,?,?,?,'BR',?,?,?,?,?,?,?,?)
+                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                   ON DUPLICATE KEY UPDATE titulo=VALUES(titulo), descricao=VALUES(descricao), images_json=VALUES(images_json), custo_centavos=VALUES(custo_centavos),
                     frete_centavos=VALUES(frete_centavos), preco_sugerido_centavos=VALUES(preco_sugerido_centavos), categoria=VALUES(categoria),
-                    prazo_dias=VALUES(prazo_dias), estoque_total=VALUES(estoque_total), nota_media=VALUES(nota_media), avaliacoes=VALUES(avaliacoes),
+                    shipping_origin=VALUES(shipping_origin), prazo_dias=VALUES(prazo_dias), estoque_total=VALUES(estoque_total), nota_media=VALUES(nota_media), avaliacoes=VALUES(avaliacoes),
                     trend_score=VALUES(trend_score), ativo=VALUES(ativo), motivo_inativo=VALUES(motivo_inativo), sincronizado_em=VALUES(sincronizado_em)")
        ->execute([$supplierId, mb_substr((string) $n['external_product_id'], 0, 80), mb_substr(trim((string) $n['titulo']), 0, 200) ?: 'Produto',
                   mb_substr(trim(strip_tags((string) ($n['descricao'] ?? ''))), 0, 5000), json_encode($imgs, JSON_UNESCAPED_SLASHES), $custo, $frete, $sugerido,
-                  $n['categoria'] !== null ? mb_substr((string) $n['categoria'], 0, 120) : null, $n['prazo_dias'], $estoque, $n['nota_media'], (int) $n['avaliacoes'],
+                  $n['categoria'] !== null ? mb_substr((string) $n['categoria'], 0, 120) : null, substr($origem, 0, 2), $n['prazo_dias'], $estoque, $n['nota_media'], (int) $n['avaliacoes'],
                   $score, $motivo === null ? 1 : 0, $motivo, cg_agora()]);
     $st = $db->prepare("SELECT id FROM drop_hub_products WHERE supplier_id = ? AND external_product_id = ?");
     $st->execute([$supplierId, mb_substr((string) $n['external_product_id'], 0, 80)]);
@@ -373,32 +385,48 @@ function cg_drop_gravar_hub(PDO $db, int $supplierId, array $n): array
     return [$hubId, $motivo ?? 'gravado'];
 }
 
+/**
+ * Decide a origem do produto pelo estoque das variações ('estoque_por_pais'): com estoque no Brasil em alguma
+ * variação, o produto é "BR" e só o estoque do Brasil conta. Sem nenhum, e com o modo global ligado, é do país com
+ * mais estoque (normalmente CN) e conta o estoque desse país. Grava 'estoque' e 'origem' em cada variação.
+ */
+function cg_drop_aplicar_origem(array $vars): array
+{
+    $temBr = false; $fora = [];
+    foreach ($vars as $v) {
+        foreach (($v['estoque_por_pais'] ?? []) as $pais => $q) {
+            if ($q <= 0) continue;
+            if ($pais === 'BR') $temBr = true; else $fora[$pais] = ($fora[$pais] ?? 0) + $q;
+        }
+    }
+    arsort($fora);
+    $origem = $temBr || !cg_drop_internacional() || !$fora ? 'BR' : (string) array_key_first($fora);
+    foreach ($vars as $i => $v) { $vars[$i]['origem'] = $origem; $vars[$i]['estoque'] = (int) (($v['estoque_por_pais'] ?? [])[$origem] ?? 0); }
+    return $vars;
+}
+
 /** Normaliza o detalhe da CJ (prioriza estoque BR; se armazém BR estiver vazio, usa catálogo global). */
 function cg_drop_cj_normalizar(array $d, int $freteCentavos, ?float $nota, int $avaliacoes): array
 {
     $vars = [];
     foreach ((array) ($d['variants'] ?? []) as $v) {
-        $estoqueBr = 0;
-        $estoqueTotal = 0;
+        $por = [];
         foreach ((array) ($v['inventories'] ?? []) as $inv) {
-            $qtd = (int) ($inv['totalInventory'] ?? $inv['totalInventoryNum'] ?? $inv['cjInventoryNum'] ?? 0);
-            if (strtoupper((string) ($inv['countryCode'] ?? '')) === 'BR') $estoqueBr += $qtd;
-            $estoqueTotal += $qtd;
+            $pais = strtoupper((string) ($inv['countryCode'] ?? '')) ?: 'CN';
+            $por[$pais] = ($por[$pais] ?? 0) + (int) ($inv['totalInventory'] ?? $inv['totalInventoryNum'] ?? $inv['cjInventoryNum'] ?? 0);
         }
-        $estoque = $estoqueBr > 0 ? $estoqueBr : $estoqueTotal;
-        if ($estoque === 0 && !empty($v['variantStandardInventory'])) {
-            $estoque = (int) $v['variantStandardInventory'];
-        }
+        if (!$por && !empty($v['variantStandardInventory'])) $por['CN'] = (int) $v['variantStandardInventory'];
         $vars[] = ['external_sku_id' => (string) ($v['vid'] ?? ''), 'sku' => $v['variantSku'] ?? null, 'opcao' => (string) ($v['variantKey'] ?? $v['variantNameEn'] ?? ''),
-                   'custo_centavos' => cg_drop_centavos($v['variantSellPrice'] ?? 0), 'estoque' => $estoque, 'imagem' => $v['variantImage'] ?? null];
+                   'custo_centavos' => cg_drop_centavos($v['variantSellPrice'] ?? 0), 'estoque_por_pais' => $por, 'imagem' => $v['variantImage'] ?? null];
     }
+    $vars = cg_drop_aplicar_origem($vars);
     $imgs = $d['productImageSet'] ?? [];
     if (!is_array($imgs)) $imgs = json_decode((string) $imgs, true) ?: [];
     if (!empty($d['bigImage'])) array_unshift($imgs, (string) $d['bigImage']);
     $sug = (string) ($d['suggestSellPrice'] ?? '');
     $mercado = preg_match('/([\d.]+)\s*$/', $sug, $m) ? cg_drop_centavos($m[1]) : null;
     $prazo = isset($d['deliveryCycle']) && preg_match('/(\d+)\s*$/', (string) $d['deliveryCycle'], $pm) ? (int) $pm[1] : null;
-    return ['external_product_id' => (string) $d['pid'], 'titulo' => (string) ($d['productNameEn'] ?? 'Produto'), 'descricao' => (string) ($d['description'] ?? ''),
+    return ['external_product_id' => (string) $d['pid'], 'origem' => $vars ? $vars[0]['origem'] : 'BR', 'titulo' => (string) ($d['productNameEn'] ?? 'Produto'), 'descricao' => (string) ($d['description'] ?? ''),
             'imagens' => array_values(array_unique($imgs)), 'categoria' => $d['categoryName'] ?? null, 'prazo_dias' => $prazo ?: 18,
             'nota_media' => $nota, 'avaliacoes' => $avaliacoes, 'listagens' => (int) ($d['listedNum'] ?? 0), 'frete_centavos' => $freteCentavos,
             'preco_mercado_centavos' => $mercado ?: null, 'variantes' => $vars];
@@ -455,7 +483,7 @@ function cg_drop_sincronizar_cj(PDO $db, array $sup, CgDropCj $cj, array $op = [
         }
     }
     // Fallback: se o armazém BR está vazio na CJ (0 candidatos), busca catálogo global da CJ (tendências com frete para BR)
-    if (!$cand && $buscasOk > 0 && !$estourou()) {
+    if (!$cand && $buscasOk > 0 && !$estourou() && cg_drop_internacional()) {
         foreach ($palavras as $pal) {
             if ($estourou()) break;
             $qGlobal = ['page' => 1, 'size' => 20, 'startWarehouseInventory' => $estMin, 'orderBy' => 1, 'sort' => 'desc'];
@@ -509,21 +537,24 @@ function cg_drop_sincronizar_cj(PDO $db, array $sup, CgDropCj $cj, array $op = [
             $norm = cg_drop_cj_normalizar($d, 0, null, 0);
             if (!$temInvEmbutido && !empty($norm['variantes'])) {
                 foreach ($norm['variantes'] as &$vRef) {
-                    try { $vRef['estoque'] = $cj->estoqueVarianteBr((string) $vRef['external_sku_id']); } catch (\Throwable $e) {}
+                    try { $vRef['estoque_por_pais'] = $cj->estoqueVariante((string) $vRef['external_sku_id']); } catch (\Throwable $e) {}
                 }
                 unset($vRef);
+                $norm['variantes'] = cg_drop_aplicar_origem($norm['variantes']);
+                $norm['origem'] = $norm['variantes'] ? $norm['variantes'][0]['origem'] : 'BR';
             }
             $comEstoque = array_values(array_filter($norm['variantes'], fn($v) => $v['estoque'] > 0));
             $frete = 0;
             if ($comEstoque) {
                 usort($comEstoque, fn($a, $b) => $a['custo_centavos'] <=> $b['custo_centavos']);
-                $op1 = $cj->fretes($comEstoque[0]['external_sku_id'])[0] ?? null;
+                // frete saindo do país do estoque. Sem opção de frete, o produto fica fora: preço sobre frete
+                // estimado pode ficar abaixo da margem mínima de verdade.
+                $op1 = $cj->fretes($comEstoque[0]['external_sku_id'], 1, null, null, $norm['origem'] ?? 'BR')[0] ?? null;
                 if ($op1 !== null) {
                     $frete = cg_drop_centavos($op1['logisticPrice'] ?? 0);
                     if (!empty($op1['logisticAging']) && preg_match('/(\d+)\s*$/', (string) $op1['logisticAging'], $am)) $norm['prazo_dias'] = (int) $am[1];
                 } else {
-                    $frete = 450; // US$ 4.50 frete padrão internacional para o Brasil caso a rota demore a responder
-                    if (empty($norm['prazo_dias'])) $norm['prazo_dias'] = 20;
+                    $norm['sem_frete'] = true;
                 }
                 $av = $cj->avaliacoes($pid);
                 $lista = (array) ($av['list'] ?? []);
@@ -788,12 +819,10 @@ function cg_drop_enviar_cj(PDO $db, array $f, CgDropCj $cj): string
     if (!$e) { $db->prepare("UPDATE drop_fulfillment_orders SET estado = 'sem_endereco' WHERE id = ?")->execute([$f['id']]); return 'sem_endereco'; }
     $numero = 'polaris-' . $f['pedido_id'];
     try {
-        $frete = $cj->fretes((string) $f['external_sku_id'], (int) $f['quantidade'], $e['cep'], $e['cpf'])[0] ?? null;
-        $origemPais = 'BR';
-        if ($frete === null) {
-            $frete = $cj->fretes((string) $f['external_sku_id'], (int) $f['quantidade'], $e['cep'], $e['cpf'], 'CN')[0] ?? null;
-            $origemPais = 'CN';
-        }
+        $so = $db->prepare("SELECT h.shipping_origin FROM drop_hub_products h JOIN drop_hub_variants v ON v.hub_product_id = h.id WHERE v.external_sku_id = ? AND h.supplier_id = ? LIMIT 1");
+        $so->execute([(string) $f['external_sku_id'], (int) $f['supplier_id']]);
+        $origemPais = (string) ($so->fetchColumn() ?: 'BR');
+        $frete = $cj->fretes((string) $f['external_sku_id'], (int) $f['quantidade'], $e['cep'], $e['cpf'], $origemPais)[0] ?? null;
         if ($frete === null) throw new RuntimeException('A CJ não tem frete para este CEP agora.');
         $corpo = [
             'orderNumber' => $numero, 'shippingCountryCode' => 'BR', 'shippingCountry' => 'Brazil', 'shippingProvince' => $e['uf'], 'shippingCity' => $e['cidade'],
@@ -886,7 +915,7 @@ function cg_drop_hub_saida(array $h, ?string $produtoId, bool $publicado): array
     $custo = (int) $h['custo_centavos']; $frete = (int) $h['frete_centavos']; $sug = (int) $h['preco_sugerido_centavos'];
     $imgs = json_decode((string) $h['images_json'], true) ?: [];
     return ['id' => (int) $h['id'], 'titulo' => $h['titulo'], 'imagem' => $imgs[0] ?? null, 'origem' => $h['shipping_origin'],
-            'selo' => $h['shipping_origin'] === 'BR' ? 'Estoque Brasil' : 'Internacional', 'categoria' => $h['categoria'],
+            'selo' => $h['shipping_origin'] === 'BR' ? 'Estoque Brasil' : 'Internacional (' . $h['shipping_origin'] . ')', 'internacional' => $h['shipping_origin'] !== 'BR', 'categoria' => $h['categoria'],
             'custo_usd' => $custo / 100, 'frete_usd' => $frete / 100, 'preco_sugerido_usd' => $sug / 100,
             'lucro_estimado_usd' => round(($sug - $custo - $frete) / 100, 2),
             'preco_sugerido_brl' => function_exists('cg_brl_centavos') ? cg_brl_centavos($sug / 100) / 100 : null, 'cotacao' => function_exists('cg_cotacao') ? cg_cotacao() : null, 'margem_x' => ($custo + $frete) > 0 ? round($sug / ($custo + $frete), 2) : null,
@@ -908,8 +937,8 @@ function cg_acao_drop_hub_listar(CgPessoa $p, array $b): array
     $pagina = max(1, (int) ($b['pagina'] ?? 1));
     $sql = "SELECT h.*, s.nome AS fornecedor, (SELECT l.produto_id FROM drop_store_links l WHERE l.hub_product_id = h.id LIMIT 1) AS produto_id
               FROM drop_hub_products h JOIN drop_suppliers s ON s.id = h.supplier_id
-             WHERE h.ativo = 1 AND h.shipping_origin = 'BR' AND s.status = 'ativo'" . ($busca ? ' AND (h.titulo LIKE ? OR h.categoria LIKE ?)' : '') .
-           " ORDER BY $porOrdem LIMIT 30 OFFSET " . (($pagina - 1) * 30);
+             WHERE h.ativo = 1" . (cg_drop_internacional() ? '' : " AND h.shipping_origin = 'BR'") . " AND s.status = 'ativo'" . ($busca ? ' AND (h.titulo LIKE ? OR h.categoria LIKE ?)' : '') .
+           " ORDER BY (h.shipping_origin = 'BR') DESC, $porOrdem LIMIT 30 OFFSET " . (($pagina - 1) * 30);
     $st = $db->prepare($sql); $st->execute($busca ? ['%' . $busca . '%', '%' . $busca . '%'] : []);
     $cat = cg_drop_catalogo_bruto();
     $itens = array_map(fn($h) => cg_drop_hub_saida($h, $h['produto_id'], $h['produto_id'] && !empty($cat[$h['produto_id']]['ativo'])), $st->fetchAll());
@@ -926,7 +955,7 @@ function cg_acao_drop_importar(CgPessoa $p, array $b): array
     $st = $db->prepare("SELECT h.*, s.nome AS fornecedor, s.prazo_dias AS prazo_fornecedor, s.status AS status_fornecedor FROM drop_hub_products h JOIN drop_suppliers s ON s.id = h.supplier_id WHERE h.id = ?");
     $st->execute([$hubId]); $h = $st->fetch();
     if (!$h) throw new CgErro('Produto do fornecedor não encontrado.', 'nao_encontrado', 404);
-    if ($h['shipping_origin'] !== 'BR') throw new CgErro('Só produtos com estoque no Brasil podem ser importados.', 'origem_nao_br', 409);
+    if ($h['shipping_origin'] !== 'BR' && !cg_drop_internacional()) throw new CgErro('Só produtos com estoque no Brasil podem ser importados.', 'origem_nao_br', 409);
     if (!(int) $h['ativo'] || $h['status_fornecedor'] !== 'ativo') throw new CgErro('Este produto não está disponível no fornecedor agora.', 'indisponivel', 409);
     $ja = $db->prepare("SELECT produto_id FROM drop_store_links WHERE hub_product_id = ? LIMIT 1"); $ja->execute([$hubId]);
     if ($pid = $ja->fetchColumn()) return ['ok' => true, 'produto_id' => $pid, 'repetido' => true];
@@ -964,7 +993,8 @@ function cg_acao_drop_importar(CgPessoa $p, array $b): array
         });
         cg_mart_ext_gravar(function (array $dados) use ($produtoId, $imgs, $variacoes, $h, $p, $vars) {
             $dados[$produtoId] = ['modelo_entrega' => 'dropshipping', 'galeria' => $imgs, 'variacoes' => $variacoes,
-                'fornecedor' => ['nome' => (string) $h['fornecedor'], 'prazo_dias' => max(1, min(60, (int) ($h['prazo_dias'] ?? $h['prazo_fornecedor'] ?? 7))), 'site' => null, 'ativo' => true, 'estoque' => (int) $vars[0]['stock_quantity']],
+                'fornecedor' => ['nome' => (string) $h['fornecedor'], 'prazo_dias' => max(1, min(60, (int) ($h['prazo_dias'] ?? $h['prazo_fornecedor'] ?? 7))), 'site' => null, 'ativo' => true, 'estoque' => (int) $vars[0]['stock_quantity'],
+                    'origem' => (string) $h['shipping_origin'], 'internacional' => $h['shipping_origin'] !== 'BR'],
                 'atualizado_por' => $p->slug, 'atualizado_em' => cg_agora()];
             return $dados;
         });
@@ -1039,7 +1069,8 @@ function cg_acao_drop_status(CgPessoa $p, array $b): array
     $sups = array_map(fn($s) => ['id' => (int) $s['id'], 'nome' => $s['nome'], 'tipo' => $s['api_type'], 'status' => $s['status'],
         'ultima_sincronizacao' => $s['ultima_sincronizacao'], 'ultimo_resultado' => $s['ultimo_resultado']], $db->query("SELECT * FROM drop_suppliers ORDER BY id")->fetchAll());
     return ['ok' => true, 'fornecedores' => $sups, 'fila' => $fila,
-            'hub_ativos' => (int) $db->query("SELECT COUNT(*) FROM drop_hub_products WHERE ativo = 1 AND shipping_origin = 'BR'")->fetchColumn(),
+            'hub_ativos' => (int) $db->query("SELECT COUNT(*) FROM drop_hub_products WHERE ativo = 1" . (cg_drop_internacional() ? '' : " AND shipping_origin = 'BR'"))->fetchColumn(),
+            'internacional' => cg_drop_internacional(),
             'cj_configurada' => CgDropCj::doConfig() !== null, 'cj_sandbox' => cg_drop_cfg('DROP_CJ_SANDBOX', false) === true,
             'envio_automatico' => cg_drop_envio_automatico(), 'pagar_com_saldo_cj' => cg_drop_cfg('DROP_CJ_PAGAR_COM_SALDO', false) === true,
             'margem_minima' => cg_drop_margem_min()];

@@ -696,7 +696,9 @@
         var v = temVar ? pr.variacoes.filter(function (x) { return x.id === sel.value; })[0] : null, n = Math.max(1, Math.min(10, parseInt(qtd.value, 10) || 1));
         var unit = pr.preco_dolar + (v ? Number(v.preco_adicional_usd || 0) : 0), livre = drop ? null : (temVar ? (v ? livres[v.id] || 0 : null) : (livres[''] || 0));
         total.textContent = 'Total: ' + brl(unit * n * cot) + ' (' + usd(unit * n) + ')';
-        disp.textContent = drop ? 'Enviado pelo fornecedor' + (pr.fornecedor ? ' em até ' + pr.fornecedor.prazo_dias + ' dias' : '') : livre === null ? 'Escolha uma variação' : livre > 0 ? livre + ' disponível(is)' : 'Sem estoque agora';
+        disp.textContent = drop ? (pr.fornecedor && pr.fornecedor.internacional
+            ? 'Enviado do exterior pelo fornecedor em até ' + pr.fornecedor.prazo_dias + ' dias. Compras internacionais podem ter cobrança de impostos de importação na entrega.'
+            : 'Enviado pelo fornecedor' + (pr.fornecedor ? ' em até ' + pr.fornecedor.prazo_dias + ' dias' : '')) : livre === null ? 'Escolha uma variação' : livre > 0 ? livre + ' disponível(is)' : 'Sem estoque agora';
         botao.disabled = (temVar && !v) || (!drop && livre !== null && livre < n);
       }
       var form = el('form', { class: 'vidro compra', onsubmit: function (ev) {
@@ -901,7 +903,7 @@
       api('cg_drop_status', {}).then(function (d) {
         topo.textContent = '';
         var travas = [d.cj_configurada ? (d.cj_sandbox ? 'CJ ligada em SANDBOX (nada é cobrado nem enviado)' : 'CJ ligada') : 'CJ sem chave no config.php',
-          d.envio_automatico ? 'envio automático LIGADO' : 'cada envio espera sua aprovação', d.pagar_com_saldo_cj ? 'paga a CJ com o saldo de lá' : 'pedido criado na CJ; você paga no painel dela',
+          d.envio_automatico ? 'envio automático LIGADO' : 'cada envio espera sua aprovação', d.internacional ? 'produtos internacionais LIGADOS' : 'só estoque no Brasil', d.pagar_com_saldo_cj ? 'paga a CJ com o saldo de lá' : 'pedido criado na CJ; você paga no painel dela',
           'margem mínima ' + String(d.margem_minima).replace('.', ',') + '×'];
         topo.appendChild(el('p', { class: 'fraco', text: travas.join(' · ') }));
         d.fornecedores.forEach(function (s) { topo.appendChild(el('p', { text: s.nome + ' (' + s.tipo.replace('_', ' ') + ', ' + s.status + ') · ' + (s.ultima_sincronizacao ? 'última sincronização ' + quando(s.ultima_sincronizacao) + ': ' + (s.ultimo_resultado || '') : 'ainda não sincronizado') })); });
@@ -962,6 +964,7 @@
       api('cg_drop_hub_listar', { ordem: ordem.value, busca: busca.value.trim() || undefined, pagina: pagina }).then(function (d) {
         if (limpar) vitrine.textContent = '';
         if (!d.itens.length && pagina === 1) vitrine.appendChild(el('p', { class: 'vazio', text: 'Nenhum produto no hub ainda. Coloque a chave da CJ no config.php e clique em Sincronizar agora.' }));
+        if (d.itens.some(function (h) { return h.internacional; }) && pagina === 1 && !vitrine.querySelector('.drop-aviso-int')) vitrine.parentNode.insertBefore(el('p', { class: 'fraco drop-aviso-int', text: 'Produtos "Internacional" saem do exterior: prazo maior e o cliente pode pagar imposto de importação na entrega. Os do Brasil aparecem primeiro.' }), vitrine);
         d.itens.forEach(function (h) { vitrine.appendChild(cartaoHub(h, d.margem_minima)); });
         mais.hidden = d.itens.length < 30;
       }).catch(falhou);
@@ -972,7 +975,7 @@
       function montar() {
         c.textContent = '';
         if (h.imagem) c.appendChild(el('img', { src: h.imagem, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }));
-        c.appendChild(el('span', { class: 'selo selo-br', text: h.selo }));
+        c.appendChild(el('span', { class: 'selo ' + (h.internacional ? 'selo-int' : 'selo-br'), text: h.selo }));
         c.appendChild(el('h3', { text: h.titulo }));
         c.appendChild(el('dl', { class: 'drop-numeros' }, [
           el('dt', { text: 'Custo + frete' }), el('dd', { text: usd(h.custo_usd + h.frete_usd) }),

@@ -66,7 +66,9 @@ if ($caminho === '/product/productComments') {
     $ok($c, 0);
 }
 if ($caminho === '/logistic/freightCalculate') {
-    if (($corpo['startCountryCode'] ?? '') !== 'BR' || ($corpo['endCountryCode'] ?? '') !== 'BR') $ok([]);
+    if (($corpo['endCountryCode'] ?? '') !== 'BR') $ok([]);
+    if (($corpo['startCountryCode'] ?? '') === 'CN') $ok([['logisticName' => 'CJPacket Ordinary', 'logisticPrice' => (float) $est['frete'] + 5, 'logisticAging' => '10-20']]);
+    if (($corpo['startCountryCode'] ?? '') !== 'BR') $ok([]);
     $ok([['logisticName' => 'CJ Expresso BR', 'logisticPrice' => (float) $est['frete'] + 3, 'logisticAging' => '2-4'],
          ['logisticName' => 'CJPacket BR', 'logisticPrice' => (float) $est['frete'], 'logisticAging' => '3-7']]);
 }
