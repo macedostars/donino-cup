@@ -53,6 +53,18 @@ async function abrir(nav, tok, vp) {
     const textoFeed = await p.locator('main, #app, body').first().innerText();
     confere('a Community não usa emoji como ícone', !/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(textoFeed), textoFeed.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu));
     confere('curtir e comentar têm ícone desenhado e nome para leitor de tela', (await p.locator('.acao svg.ic path').count()) > 0 && (await p.locator('.acao[aria-label^="Curtir ("]').count()) > 0);
+    // 25/11/2026: o seletor de tema saiu do topo e foi para o botão "Aparência"
+    confere('o topo não mostra mais o seletor de tema aberto', !(await p.locator('header.topo .tema-seletor').isVisible()));
+    const bAp = p.getByRole('button', { name: 'Aparência' });
+    await bAp.click();
+    const caixaAp = p.locator('#aparencia-caixa');
+    confere('Aparência abre a caixa com tema e Claro/Escuro', await caixaAp.isVisible() && (await caixaAp.locator('select').count()) === 1 && (await caixaAp.getByRole('button', { name: 'Claro' }).count()) === 1);
+    await caixaAp.getByRole('button', { name: 'Claro' }).click();
+    confere('escolher Claro muda o modo e a caixa continua aberta', (await p.evaluate(() => document.documentElement.getAttribute('data-modo'))) === 'sol' && await caixaAp.isVisible());
+    if (FOTOS) await p.screenshot({ path: path.join(FOTOS, 'community-aparencia.png') });
+    await caixaAp.getByRole('button', { name: 'Escuro' }).click();
+    await p.keyboard.press('Escape');
+    confere('Esc fecha e devolve o foco ao botão', !(await caixaAp.isVisible()) && await bAp.evaluate((b) => document.activeElement === b));
     await ctx.close();
 
     console.log('== Computador');

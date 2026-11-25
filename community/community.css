@@ -459,3 +459,16 @@ h1 .selo-ok { width: 22px; height: 22px; font-size: 13px; }
 .ic { display: inline-block; vertical-align: -3px; flex: none; }
 .acao { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
 .chip .ic { margin-right: 2px; }
+
+/* Aparência (25/11/2026): seletor de tema atrás de um botão */
+.aparencia { position: relative; flex-shrink: 0; display: inline-flex; }
+.aparencia-botao { width: 40px; height: 40px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; padding: 0; background: rgba(255, 255, 255, 0.06); border: 1px solid var(--borda); color: var(--texto); }
+.aparencia-botao:hover, .aparencia-botao[aria-expanded="true"] { background: rgba(103, 212, 236, 0.14); }
+.aparencia-caixa { position: absolute; top: calc(100% + 10px); right: 0; z-index: 40; min-width: 260px; padding: 14px; border-radius: 16px; border: 1px solid var(--borda-forte, var(--borda)); background: rgba(8, 12, 22, 0.97); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6); }
+.aparencia-caixa[hidden] { display: none; }
+.aparencia-caixa { color: #e6edf6; }
+.aparencia-caixa label { color: #c4cfdd; }
+.aparencia-titulo { margin: 0 0 10px; font-weight: 700; font-size: 14px; color: #ffffff; }
+.aparencia-caixa .tema-seletor { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.aparencia-caixa .tema-seletor select { width: 100% !important; }
+@media (max-width: 760px) { .aparencia { margin-left: auto; } .eu { margin-left: 0; } }
