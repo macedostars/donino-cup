@@ -35,6 +35,28 @@
       nodo.style.setProperty('--my', ((ev.clientY - r.top) / r.height * 100).toFixed(1) + '%');
     });
   }
+  // Ícones de traço (25/11/2026): substituem os emoji (♥ 💬 🖼 📅 📷 🎬), que mudavam de desenho em cada aparelho.
+  var ICONES_ACAO = {
+    coracao: ['M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z'],
+    balao: ['M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'],
+    compartilhar: ['M7 17L17 7', 'M8 7h9v9'],
+    imagem: ['M4 5h16v14H4z', 'M4 15l4-4 4 4 3-3 5 5', 'M15 9h.01'],
+    calendario: ['M4 6h16v14H4z', 'M4 10h16', 'M8 3v4', 'M16 3v4'],
+    camera: ['M4 8h3l2-3h6l2 3h3v11H4z', 'M12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z'],
+    video: ['M4 6h11v12H4z', 'M15 10l5-3v10l-5-3'],
+    ok: ['M20 6L9 17l-5-5']
+  };
+  function ic(nome, t) {
+    var ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg');
+    t = t || 16;
+    [['width', t], ['height', t], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true'], ['focusable', 'false'], ['class', 'ic']]
+      .forEach(function (a) { s.setAttribute(a[0], a[1]); });
+    (ICONES_ACAO[nome] || []).forEach(function (d) { var pth = document.createElementNS(ns, 'path'); pth.setAttribute('d', d); s.appendChild(pth); });
+    return s;
+  }
+  // botão com ícone + número; o rótulo vai no aria-label para o leitor de tela
+  function rotularIc(b, nome, num, rotulo) { b.textContent = ''; b.appendChild(ic(nome)); b.appendChild(document.createTextNode(' ' + num)); b.setAttribute('aria-label', rotulo + ' (' + num + ')'); return b; }
+
   function el(tag, attrs, filhos) {
     var e = document.createElement(tag);
     if (attrs) for (var k in attrs) {
@@ -258,20 +280,22 @@
     if (it.compartilhado) corpo.appendChild(el('div', { class: 'compartilhado' }, [cartao(it.compartilhado, { aninhado: true })]));
     var c = el('article', { class: 'cartao vidro' + (opcoes.aninhado ? ' aninhado' : ''), 'data-id': it.id }, [cab, corpo]);
     if (opcoes.aninhado) return c;
-    var curtir = el('button', { class: 'acao' + (it.eu_curti ? ' on' : ''), type: 'button', 'aria-pressed': String(it.eu_curti), text: '♥ ' + it.curtidas,
+    var curtir = el('button', { class: 'acao' + (it.eu_curti ? ' on' : ''), type: 'button', 'aria-pressed': String(it.eu_curti),
       onclick: function () {
         var p = it.origem === 'original' ? api('curtida_alternar', { publicacao_id: it.id }) : api('cg_curtir', { id: it.id });
-        p.then(function (d) { if (it.origem === 'cg') { it.eu_curti = d.eu_curti; it.curtidas = d.curtidas; } else { it.eu_curti = !!d.curtido; it.curtidas = d.curtidas_total; } curtir.textContent = '♥ ' + it.curtidas; curtir.classList.toggle('on', it.eu_curti); curtir.setAttribute('aria-pressed', String(it.eu_curti)); }).catch(falhou);
+        p.then(function (d) { if (it.origem === 'cg') { it.eu_curti = d.eu_curti; it.curtidas = d.curtidas; } else { it.eu_curti = !!d.curtido; it.curtidas = d.curtidas_total; } rotularIc(curtir, 'coracao', it.curtidas, 'Curtir'); curtir.classList.toggle('on', it.eu_curti); curtir.setAttribute('aria-pressed', String(it.eu_curti)); }).catch(falhou);
       } });
+    rotularIc(curtir, 'coracao', it.curtidas, 'Curtir');
     var area = el('div', { class: 'comentarios', hidden: true });
-    var comentar = el('button', { class: 'acao', type: 'button', text: '💬 ' + it.comentarios, 'aria-expanded': 'false', onclick: function () { var ab = area.hidden; area.hidden = !ab; comentar.setAttribute('aria-expanded', String(ab)); if (ab) carregarComentarios(it, area); } });
+    var comentar = el('button', { class: 'acao', type: 'button', 'aria-expanded': 'false', onclick: function () { var ab = area.hidden; area.hidden = !ab; comentar.setAttribute('aria-expanded', String(ab)); if (ab) carregarComentarios(it, area); } });
+    rotularIc(comentar, 'balao', it.comentarios, 'Comentários');
     it.__botaoComentar = comentar;
     var barra = el('div', { class: 'acoes' }, [curtir, comentar]);
     if (it.origem === 'cg') {
-      barra.appendChild(el('button', { class: 'acao', type: 'button', text: '↗ ' + (it.compartilhamentos || 0), onclick: function () {
+      barra.appendChild(rotularIc(el('button', { class: 'acao', type: 'button', onclick: function () {
         var t = prompt('Comentário opcional para o compartilhamento:') ; if (t === null) return;
         api('cg_compartilhar', { origem: 'cg', id: it.id, texto: t }).then(function () { aviso('Compartilhado no seu perfil.'); }).catch(falhou);
-      } }));
+      } }), 'compartilhar', it.compartilhamentos || 0, 'Compartilhar'));
       barra.appendChild(el('button', { class: 'acao discreto', type: 'button', text: 'Denunciar', onclick: function () {
         var m = prompt('Por que você está denunciando?'); if (!m) return; api('cg_denunciar', { alvo_tipo: 'conteudo', alvo_id: it.id, motivo: m }).then(function () { aviso('Denúncia enviada à moderação.'); }).catch(falhou);
       } }));
@@ -294,7 +318,7 @@
         var q = it.origem === 'original' ? api('comentario_criar', { publicacao_id: it.id, texto: campo.value }) : api('cg_comentar', { id: it.id, texto: campo.value });
         q.then(function () {
           if (it.origem === 'original') { (it.lista_comentarios = it.lista_comentarios || []).push({ autor: { nome: estado.eu.nome }, texto: campo.value }); }
-          it.comentarios++; campo.value = ''; if (it.__botaoComentar) it.__botaoComentar.textContent = '💬 ' + it.comentarios; carregarComentarios(it, area);
+          it.comentarios++; campo.value = ''; if (it.__botaoComentar) rotularIc(it.__botaoComentar, 'balao', it.comentarios, 'Comentários'); carregarComentarios(it, area);
         }).catch(falhou);
       } }, [campo, el('button', { class: 'primario pequeno', type: 'submit', text: 'Enviar' })]));
     }).catch(falhou);
@@ -307,7 +331,7 @@
     var vis = destino === 'perfil' ? el('select', { id: 'cp-vis', 'aria-label': 'Quem pode ver' }, [el('option', { value: 'publico', text: 'Público' }), el('option', { value: 'seguidores', text: 'Seguidores' }), el('option', { value: 'amigos', text: 'Amigos' })]) : null;
     var arq = el('input', { type: 'file', id: 'cp-arq', accept: 'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm', multiple: true, class: 'sr' });
     var previa = el('div', { class: 'previa' });
-    arq.addEventListener('change', function () { arquivos = Array.prototype.slice.call(arq.files, 0, 10); previa.textContent = ''; arquivos.forEach(function (f) { previa.appendChild(el('span', { class: 'chip', text: (f.type.indexOf('video') === 0 ? '🎬 ' : '🖼 ') + f.name })); }); });
+    arq.addEventListener('change', function () { arquivos = Array.prototype.slice.call(arq.files, 0, 10); previa.textContent = ''; arquivos.forEach(function (f) { previa.appendChild(el('span', { class: 'chip' }, [ic(f.type.indexOf('video') === 0 ? 'video' : 'imagem'), ' ' + f.name])); }); });
     var evento = el('div', { class: 'evento-campos', hidden: true }, [
       el('input', { id: 'cp-ev-titulo', placeholder: 'Título do evento', 'aria-label': 'Título do evento' }), el('input', { id: 'cp-ev-inicio', type: 'datetime-local', 'aria-label': 'Início' }), el('input', { id: 'cp-ev-local', placeholder: 'Local ou link', 'aria-label': 'Local' })]);
     var botao = el('button', { class: 'primario', type: 'submit', text: 'Publicar' });
@@ -323,8 +347,8 @@
       }).then(function (d) { texto.value = ''; arquivos = []; arq.value = ''; previa.textContent = ''; evento.hidden = true; botao.disabled = false; aviso('Publicado.'); if (aoPublicar) aoPublicar(d.conteudo); })
         .catch(function (e) { botao.disabled = false; falhou(e); });
     } }, [texto, previa, evento, el('div', { class: 'linha' }, [
-      el('label', { class: 'chip', for: 'cp-arq' }, ['🖼 Foto ou vídeo']), arq,
-      el('button', { class: 'chip', type: 'button', onclick: function () { evento.hidden = !evento.hidden; } }, ['📅 Evento']),
+      el('label', { class: 'chip', for: 'cp-arq' }, [ic('imagem'), ' Foto ou vídeo']), arq,
+      el('button', { class: 'chip', type: 'button', onclick: function () { evento.hidden = !evento.hidden; } }, [ic('calendario'), ' Evento']),
       vis, el('span', { class: 'espaco' }), botao])]);
     return form;
   }
@@ -431,7 +455,7 @@
       };
       if (pgFotoInput.files && pgFotoInput.files[0]) arquivoParaDataUri(pgFotoInput.files[0]).then(enviarPg).catch(falhou);
       else enviarPg(null);
-    } }, [nome, tipo, cat, el('div', { class: 'linha' }, [el('label', { class: 'chip', for: 'pg-avatar' }, ['🖼 Foto da página']), pgFotoNome, pgFotoInput]), el('button', { class: 'primario', type: 'submit', text: 'Criar' })])]));
+    } }, [nome, tipo, cat, el('div', { class: 'linha' }, [el('label', { class: 'chip', for: 'pg-avatar' }, [ic('imagem'), ' Foto da página']), pgFotoNome, pgFotoInput]), el('button', { class: 'primario', type: 'submit', text: 'Criar' })])]));
     var minhas = el('div'), todas = el('div'); cont.appendChild(el('h2', { text: 'Minhas páginas' })); cont.appendChild(minhas); cont.appendChild(el('h2', { text: 'Descobrir' })); cont.appendChild(todas);
     api('cg_paginas_listar', { minhas: true }).then(function (d) { if (!d.paginas.length) minhas.appendChild(el('p', { class: 'vazio', text: 'Você ainda não tem páginas.' })); d.paginas.forEach(function (p) { minhas.appendChild(linhaPagina(p)); }); }).catch(falhou);
     api('cg_paginas_listar', {}).then(function (d) { d.paginas.forEach(function (p) { todas.appendChild(linhaPagina(p)); }); }).catch(falhou);
@@ -449,7 +473,7 @@
           arquivoParaDataUri(f).then(function (uri) { return api('cg_pagina_editar', { pagina: p.pagina_id, avatar: uri }); })
             .then(function () { aviso('Foto da página atualizada.'); telaPagina(id); }).catch(falhou);
         });
-        trocarFotoPg = el('div', { class: 'linha' }, [el('label', { class: 'chip', for: 'pg-edit-av' }, ['🖼 Trocar foto da página']), inpPg]);
+        trocarFotoPg = el('div', { class: 'linha' }, [el('label', { class: 'chip', for: 'pg-edit-av' }, [ic('imagem'), ' Trocar foto da página']), inpPg]);
       }
       var cont = el('div', null, [el('div', { class: 'capa vidro' + (p.capa_url ? ' com-capa' : ''), style: p.capa_url ? '--capa:url("' + midiaUrl(p.capa_url).replace(/"/g, '') + '")' : null }, [
         avatar(p.nome, p.avatar_url, 'grande'), el('h1', { class: 'titulo' }, [p.nome, p.verificada ? el('span', { class: 'selo-ok', title: 'Página verificada', text: ' ✓' }) : null]),
@@ -492,7 +516,7 @@
           el('h2', { text: 'Sua foto de perfil real' }),
           el('p', { class: 'meta', text: 'Escolha uma foto real abaixo ou envie sua própria foto do dispositivo.' }),
           el('div', { class: 'linha' }, [
-            el('label', { class: 'chip', for: 'meu-av-up' }, ['📷 Enviar minha foto']),
+            el('label', { class: 'chip', for: 'meu-av-up' }, [ic('camera'), ' Enviar minha foto']),
             inpMeu,
             p.avatar_url ? el('button', { class: 'chip', type: 'button', text: 'Remover foto', onclick: function () { aplicarFoto({ remover_foto: true }); } }) : null
           ]),
@@ -993,13 +1017,13 @@
         c.textContent = '';
         if (h.imagem) c.appendChild(el('img', { src: h.imagem, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }));
         c.appendChild(el('span', { class: 'selo ' + (h.internacional ? 'selo-int' : 'selo-br'), text: h.selo }));
-        if (h.tem_video) c.appendChild(el('span', { class: 'selo selo-video', text: '🎬 Vídeo' }));
+        if (h.tem_video) c.appendChild(el('span', { class: 'selo selo-video' }, [ic('video', 14), ' Vídeo']));
         c.appendChild(el('h3', { text: h.titulo }));
         c.appendChild(el('dl', { class: 'drop-numeros' }, [
           el('dt', { text: 'Custo + frete' }), el('dd', { text: usd(h.custo_usd + h.frete_usd) }),
           el('dt', { text: 'Preço sugerido' }), el('dd', { class: 'preco', text: usd(h.preco_sugerido_usd) + (h.preco_sugerido_brl ? ' · ' + brl(h.preco_sugerido_brl) : '') }),
           el('dt', { text: 'Lucro estimado' }), el('dd', { class: 'lucro', text: usd(h.lucro_estimado_usd) + (h.margem_x ? ' (' + String(h.margem_x).replace('.', ',') + '×)' : '') })]));
-        c.appendChild(el('p', { class: 'fraco', text: [h.estoque + ' em estoque', h.prazo_dias ? 'entrega ' + h.prazo_dias + ' dias' : null, h.nota !== null ? '★ ' + String(h.nota).replace('.', ',') + ' (' + h.avaliacoes + ')' : null, h.categoria].filter(Boolean).join(' · ') }));
+        c.appendChild(el('p', { class: 'fraco', text: [h.estoque + ' em estoque', h.prazo_dias ? 'entrega ' + h.prazo_dias + ' dias' : null, h.nota !== null ? 'nota ' + String(h.nota).replace('.', ',') + ' (' + h.avaliacoes + ')' : null, h.categoria].filter(Boolean).join(' · ') }));
         if (!h.importado_como) {
           c.appendChild(el('button', { class: 'primario', type: 'button', text: 'Importar para meu Mart', onclick: function () {
             this.disabled = true; this.textContent = 'Importando…';
@@ -1008,10 +1032,10 @@
         } else {
           c.appendChild(el('p', { class: 'fraco', text: h.publicado ? 'À venda no seu Mart' : 'Rascunho no seu Mart' }));
           c.appendChild(el('button', { class: 'chip', type: 'button', text: h.publicado ? 'Mudar preço ou tirar da venda' : 'Ajustar preço e publicar', onclick: editor }));
-          c.appendChild(el('button', { class: 'chip', type: 'button', text: '🎬 Buscar vídeo', onclick: function () {
+          c.appendChild(el('button', { class: 'chip', type: 'button', text: 'Buscar vídeo', onclick: function () {
             var b = this; b.disabled = true; b.textContent = 'Buscando vídeo…';
-            api('cg_drop_video_buscar', { produto_id: h.importado_como }).then(function (d) { aviso(d.texto); b.textContent = d.video ? '🎬 Vídeo no produto' : '🎬 Buscar vídeo'; b.disabled = !!d.video; })
-              .catch(function (e) { falhou(e); b.disabled = false; b.textContent = '🎬 Buscar vídeo'; });
+            api('cg_drop_video_buscar', { produto_id: h.importado_como }).then(function (d) { aviso(d.texto); b.textContent = d.video ? 'Vídeo no produto' : 'Buscar vídeo'; b.disabled = !!d.video; })
+              .catch(function (e) { falhou(e); b.disabled = false; b.textContent = 'Buscar vídeo'; });
           } }));
         }
       }

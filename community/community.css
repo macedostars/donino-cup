@@ -454,3 +454,8 @@ h1 .selo-ok { width: 22px; height: 22px; font-size: 13px; }
 .produto-fotos img { flex: none; width: 140px; height: 140px; object-fit: cover; border-radius: 12px; background: #fff; scroll-snap-align: start; }
 .selo-video { position: absolute; top: 20px; right: 20px; background: rgba(6, 10, 20, 0.85); color: #fff; border-color: transparent; }
 .drop-check { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+
+/* ícones de traço (25/11/2026) */
+.ic { display: inline-block; vertical-align: -3px; flex: none; }
+.acao { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
+.chip .ic { margin-right: 2px; }

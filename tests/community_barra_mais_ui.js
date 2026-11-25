@@ -48,6 +48,11 @@ async function abrir(nav, tok, vp) {
     const nomesC = [...(await p.locator('nav.barra > a').allInnerTexts()), ...(await p.locator('#barra-mais-lista a').allInnerTexts())].map((t) => t.trim());
     confere('cliente não vê telas de admin', !nomesC.some((n) => /admin|Fornecedores|Moderação/.test(n)), nomesC.join(', '));
     confere('cliente chega a "Meus pedidos" pela barra ou pelo Mais', nomesC.includes('Meus pedidos'), nomesC.join(', '));
+    // 25/11/2026: ícones de traço no lugar dos emoji (curtir, comentar, foto, evento)
+    await p.locator('.cartao').first().waitFor({ timeout: 10000 }).catch(() => {});
+    const textoFeed = await p.locator('main, #app, body').first().innerText();
+    confere('a Community não usa emoji como ícone', !/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(textoFeed), textoFeed.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu));
+    confere('curtir e comentar têm ícone desenhado e nome para leitor de tela', (await p.locator('.acao svg.ic path').count()) > 0 && (await p.locator('.acao[aria-label^="Curtir ("]').count()) > 0);
     await ctx.close();
 
     console.log('== Computador');
