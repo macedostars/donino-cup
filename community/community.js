@@ -154,7 +154,8 @@
     pin: 'M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z',
     casa: 'M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', lupa: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm9 16-4.3-4.3',
     grupo: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 3-5 6-5s6 2 6 5M14 15c3 0 8 1 8 5', loja: 'M4 9h16l-1-5H5zm1 0v11h14V9M9 20v-6h6v6',
-    agenda: 'M5 5h14v15H5zM5 10h14M9 3v4M15 3v4', sacola: 'M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2', sino: 'M6 9a6 6 0 1 1 12 0c0 6 3 8 3 8H3s3-2 3-8m4 11a2 2 0 0 0 4 0', escudo: 'M12 3 20 6v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z'
+    agenda: 'M5 5h14v15H5zM5 10h14M9 3v4M15 3v4', sacola: 'M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2', sino: 'M6 9a6 6 0 1 1 12 0c0 6 3 8 3 8H3s3-2 3-8m4 11a2 2 0 0 0 4 0', escudo: 'M12 3 20 6v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
+    mais: 'M5 12h.01M12 12h.01M19 12h.01'
   };
   function icone(n) { var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); var p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', ICONES[n] || ''); s.appendChild(p); return s; }
 
@@ -177,7 +178,36 @@
     app.appendChild(topo);
     if (window.PolarisTemasSat) PolarisTemasSat.montarSeletor(topo.querySelector('.tema-slot'));
     app.appendChild(el('div', { class: 'grade' }, [el('nav', { class: 'nav', 'aria-label': 'Seções' }, links), el('main', { class: 'centro', id: 'conteudo' }, [conteudo]), lateral ? el('aside', { class: 'lateral' }, [lateral]) : null]));
-    app.appendChild(el('nav', { class: 'barra', 'aria-label': 'Seções' }, links.map(function (a) { return a.cloneNode(true); }).slice(0, 5)));
+    app.appendChild(barraCelular(links));
+  }
+
+  /* Barra de baixo do celular: até 5 atalhos cabem; com mais, ficam 4 e o botão "Mais" abre a lista do resto
+     (antes o resto sumia — o admin no celular não chegava a Pedidos (admin), Fornecedores nem Moderação). */
+  function barraCelular(links) {
+    var copias = links.map(function (a) { return a.cloneNode(true); });
+    if (copias.length <= 5) return el('nav', { class: 'barra', 'aria-label': 'Seções' }, copias);
+    var visiveis = copias.slice(0, 4), resto = copias.slice(4);
+    var lista = el('div', { id: 'barra-mais-lista', class: 'barra-mais-lista', role: 'dialog', 'aria-modal': 'false', 'aria-label': 'Mais seções', hidden: true },
+      [el('ul', null, resto.map(function (a) { return el('li', null, [a]); }))]);
+    var ativoNoResto = resto.some(function (a) { return a.classList.contains('ativo'); });
+    var botao = el('button', { type: 'button', class: 'barra-mais' + (ativoNoResto ? ' ativo' : ''), 'aria-expanded': 'false', 'aria-controls': 'barra-mais-lista' },
+      [icone('mais'), el('span', { text: 'Mais' })]);
+    function fechar(devolverFoco) {
+      if (lista.hidden) return;
+      lista.hidden = true; botao.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('keydown', teclas); document.removeEventListener('click', fora, true);
+      if (devolverFoco) botao.focus();
+    }
+    function teclas(ev) { if (ev.key === 'Escape') fechar(true); }
+    function fora(ev) { if (!lista.contains(ev.target) && !botao.contains(ev.target)) fechar(false); }
+    botao.addEventListener('click', function () {
+      if (!lista.hidden) { fechar(false); return; }
+      lista.hidden = false; botao.setAttribute('aria-expanded', 'true');
+      document.addEventListener('keydown', teclas); document.addEventListener('click', fora, true);
+      var primeiro = lista.querySelector('a'); if (primeiro) primeiro.focus();
+    });
+    lista.addEventListener('click', function (ev) { if (ev.target.closest && ev.target.closest('a')) fechar(false); });
+    return el('nav', { class: 'barra', 'aria-label': 'Seções' }, visiveis.concat([botao, lista]));
   }
 
   /* ---------- cartão de publicação ---------- */
