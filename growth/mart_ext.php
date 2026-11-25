@@ -144,6 +144,8 @@ function cg_mart_completo(string $id, ?array $ext = null): ?array
         'tipo' => (string)($orig['tipo'] ?? 'interno'),
         'modelo_entrega' => $ext['modelo_entrega'] ?? 'estoque',
         'galeria' => $ext['galeria'] ?? [],
+        // vídeo do produto (dropshipping): arquivo do próprio site, só de midias-community/
+        'videos' => array_values(array_filter((array)($ext['videos'] ?? []), fn($v) => is_array($v) && preg_match('#^midias-community/[A-Za-z0-9._/-]+\.(mp4|webm)$#', (string)($v['url'] ?? '')) && strpos((string)$v['url'], '..') === false)),
         'variacoes' => $ext['variacoes'] ?? [],
         // 'internacional': a tela de compra avisa prazo do exterior e imposto de importação (dropshipping global)
         'fornecedor' => isset($ext['fornecedor']) ? ['nome' => $ext['fornecedor']['nome'], 'prazo_dias' => $ext['fornecedor']['prazo_dias'], 'site' => $ext['fornecedor']['site'],

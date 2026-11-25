@@ -39,6 +39,16 @@ if ($caminho === '/authentication/refreshAccessToken') {
     $est['tokens_emitidos']++;
     $ok(['accessToken' => $est['token'], 'accessTokenExpiryDate' => gmdate('Y-m-d\TH:i:sP', time() + 15 * 86400), 'refreshToken' => 'ref-1']);
 }
+// servidor de vídeo (como o download-only-api da CJ): sem o Referer da CJ, recusa
+if (preg_match('#^/video/[a-z0-9-]+\.(mp4|jpg)$#', $caminho, $mv)) {
+    $ref = $_SERVER['HTTP_REFERER'] ?? '';
+    $est['downloads'][] = ['p' => $caminho, 'referer' => $ref];
+    if (!str_starts_with($ref, 'https://developers.cjdropshipping.com')) $fim(403, ['message' => 'referer required']);
+    ftruncate($fp, 0); rewind($fp); fwrite($fp, json_encode($est)); flock($fp, LOCK_UN); fclose($fp);
+    if ($mv[1] === 'mp4') { header('Content-Type: video/mp4'); echo "\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" . str_repeat("\x00", 64); }
+    else { header('Content-Type: image/jpeg'); echo "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" . str_repeat("\x00", 32) . "\xFF\xD9"; }
+    exit;
+}
 if ($tok !== $est['token']) $fim(200, ['code' => 1600001, 'result' => false, 'message' => 'Invalid token', 'data' => null]);
 
 $estoqueNo = function (array $p, string $pais) {
@@ -49,9 +59,18 @@ if ($caminho === '/product/listV2') {
     $lista = [];
     foreach ($est['produtos'] as $pid => $p) {
         if (!empty($q['countryCode']) && $estoqueNo($p, $q['countryCode']) <= 0 && empty($p['mente_na_busca'])) continue;
-        $lista[] = ['id' => $pid, 'nameEn' => $p['productNameEn'], 'sellPrice' => $p['variants'][0]['variantSellPrice'], 'listedNum' => $p['listedNum']];
+        $lista[] = ['id' => $pid, 'nameEn' => $p['productNameEn'], 'sellPrice' => $p['variants'][0]['variantSellPrice'], 'listedNum' => $p['listedNum'], 'isVideo' => empty($p['videos']) ? 0 : 1];
     }
     $ok(['pageSize' => 20, 'pageNumber' => 1, 'totalRecords' => count($lista), 'totalPages' => 1, 'content' => [['productList' => $lista]]]);
+}
+if ($caminho === '/product/queryVideosByProductId') {
+    $base = 'http://' . ($_SERVER['HTTP_HOST'] ?? '127.0.0.1');
+    $vs = [];
+    foreach (($est['produtos'][$corpo['productId'] ?? '']['videos'] ?? []) as $i => $v) {
+        $vs[] = ['videoId' => 'v' . $i, 'videoState' => 'ON_STATE', 'videoUrl' => $base . '/video/' . $v['nome'] . '.mp4', 'coverURL' => $base . '/video/' . $v['nome'] . '.jpg',
+                 'isFree' => $v['gratis'] ? '1' : '0', 'isBuy' => false, 'copyright' => $v['gratis'] ? '1' : '2', 'videoSize' => '120', 'duration' => 12.5];
+    }
+    $ok($vs, 0);
 }
 if ($caminho === '/product/globalWarehouseList') {
     $ok([['areaEn' => 'China Warehouse', 'countryCode' => 'CN', 'id' => '1'], ['areaEn' => 'Brazil Warehouse', 'countryCode' => 'BR', 'id' => '9']]);

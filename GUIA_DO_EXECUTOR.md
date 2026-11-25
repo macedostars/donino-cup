@@ -79,7 +79,10 @@ cd ../revenue-engine && npm run e2e                      # 15/15 etapas no naveg
    não deve ser trocado.
 3. **Banco de produção.**
    - Antes, confira se as tabelas do Growth já existem: `SHOW TABLES LIKE 'cg_%'`.
-   - Se faltar alguma, aplique `growth/migracoes/001` a `009`, em ordem. Todas usam `CREATE TABLE IF NOT EXISTS`.
+   - Se faltar alguma, aplique `growth/migracoes/001` a `010`, em ordem. Todas usam `CREATE TABLE IF NOT EXISTS`.
+   - A `010_drop_midia.sql` (vídeos dos produtos do hub) é nova: aplique mesmo que as outras já existam. Confira com
+     `SHOW TABLES LIKE 'drop_hub_midia'` (1). A pasta `midias-community/` precisa aceitar escrita (os vídeos vão em
+     `midias-community/drop/`).
    - A `009_pedido_pix.sql` (Pix do pedido) é nova: aplique mesmo que as outras já existam. Confira com
      `SHOW TABLES LIKE 'cg_pedido_pix'` (1).
    - A `008_dropshipping.sql` (PR #44) é nova: aplique mesmo que as outras já existam. Confira depois com

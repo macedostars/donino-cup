@@ -268,6 +268,9 @@ final class CgDropCj
         foreach ((array) $d as $w) if (is_array($w)) $out[] = ['pais' => (string) ($w['countryCode'] ?? $w['valueEn'] ?? ''), 'nome' => (string) ($w['areaEn'] ?? $w['en'] ?? $w['nameEn'] ?? '')];
         return $out;
     }
+    /** Vídeos do produto (product/queryVideosByProductId). A CJ pede que o vídeo seja baixado e servido do próprio site. */
+    public function videos(string $pid): array { $d = $this->chamar('POST', '/product/queryVideosByProductId', [], ['productId' => $pid]); return is_array($d) ? array_values(array_filter($d, 'is_array')) : []; }
+    public function base(): string { return $this->base; }
     public function avaliacoes(string $pid): array { $d = $this->chamar('GET', '/product/productComments', ['pid' => $pid, 'pageNum' => 1, 'pageSize' => 20]); return is_array($d) ? $d : []; }
     /** Opções de frete até o Brasil saindo do país do estoque (BR, CN…), da mais barata para a mais cara. Sem troca
      *  automática de origem: mandar do armazém errado é prazo e custo errados. */
@@ -349,6 +352,7 @@ function cg_drop_gravar_hub(PDO $db, int $supplierId, array $n): array
     if (!$motivo && $sugerido > $teto) $motivo = 'preço sugerido acima do teto';
     $competitivo = $n['preco_mercado_centavos'] !== null && $sugerido <= (int) $n['preco_mercado_centavos'];
     $score = cg_drop_pontuar((int) $n['listagens'], $estoque, $n['prazo_dias'], $competitivo);
+    if (!empty($n['tem_video'])) $score = min(100.0, $score + 10);   // produto com vídeo vende melhor: sobe no ranking
     $imgs = array_values(array_slice(array_filter((array) $n['imagens'], fn($u) => is_string($u) && preg_match('#^https://[^\s]{4,400}$#', $u)), 0, 8));
     if (!$motivo && !$imgs) $motivo = 'sem foto';
 
@@ -381,6 +385,10 @@ function cg_drop_gravar_hub(PDO $db, int $supplierId, array $n): array
     if ($vistos) {
         $in = implode(',', array_fill(0, count($vistos), '?'));
         $db->prepare("UPDATE drop_hub_variants SET stock_quantity = 0 WHERE hub_product_id = ? AND external_sku_id NOT IN ($in)")->execute(array_merge([$hubId], $vistos));
+    }
+    if (array_key_exists('tem_video', $n) && cg_drop_midia_instalada($db)) {
+        $db->prepare("INSERT INTO drop_hub_midia (hub_product_id, tem_video) VALUES (?, ?) ON DUPLICATE KEY UPDATE tem_video = VALUES(tem_video)")
+           ->execute([$hubId, $n['tem_video'] ? 1 : 0]);
     }
     return [$hubId, $motivo ?? 'gravado'];
 }
@@ -449,6 +457,7 @@ function cg_drop_sincronizar_cj(PDO $db, array $sup, CgDropCj $cj, array $op = [
     $estourou = fn() => $prazo > 0 && (microtime(true) - $inicio) > $prazo;
     if (!empty($op['max_palavras'])) $palavras = array_slice($palavras, 0, max(1, (int) $op['max_palavras']));
     $cand = [];
+    $comVideo = [];   // produtos que a busca da CJ marca com vídeo (isVideo)
     $buscasOk = 0;
     $buscasFalhas = 0;
     $ultimoErroBusca = null;
@@ -459,7 +468,7 @@ function cg_drop_sincronizar_cj(PDO $db, array $sup, CgDropCj $cj, array $op = [
         try {
             $listaBusca = $cj->buscar($q);
             $buscasOk++;
-            foreach ($listaBusca as $it) { $id = (string) ($it['id'] ?? $it['pid'] ?? ''); if ($id !== '') $cand[$id] = max($cand[$id] ?? 0, (int) ($it['listedNum'] ?? 0)); }
+            foreach ($listaBusca as $it) { $id = (string) ($it['id'] ?? $it['pid'] ?? ''); if ($id !== '') { $cand[$id] = max($cand[$id] ?? 0, (int) ($it['listedNum'] ?? 0)); if (!empty($it['isVideo'])) $comVideo[$id] = true; } }
         } catch (\Throwable $e) {
             $ultimoErroBusca = $e;
             $buscasFalhas++;
@@ -475,7 +484,7 @@ function cg_drop_sincronizar_cj(PDO $db, array $sup, CgDropCj $cj, array $op = [
             try {
                 foreach ($cj->buscar($qAmpla) as $it) {
                     $id = (string) ($it['id'] ?? $it['pid'] ?? '');
-                    if ($id !== '') $cand[$id] = max($cand[$id] ?? 0, (int) ($it['listedNum'] ?? 0));
+                    if ($id !== '') { $cand[$id] = max($cand[$id] ?? 0, (int) ($it['listedNum'] ?? 0)); if (!empty($it['isVideo'])) $comVideo[$id] = true; }
                 }
             } catch (\Throwable $e) {
                 error_log('[dropshipping] busca ampla BR: ' . $e->getMessage());
@@ -491,7 +500,7 @@ function cg_drop_sincronizar_cj(PDO $db, array $sup, CgDropCj $cj, array $op = [
             try {
                 foreach ($cj->buscar($qGlobal) as $it) {
                     $id = (string) ($it['id'] ?? $it['pid'] ?? '');
-                    if ($id !== '') $cand[$id] = max($cand[$id] ?? 0, (int) ($it['listedNum'] ?? 0));
+                    if ($id !== '') { $cand[$id] = max($cand[$id] ?? 0, (int) ($it['listedNum'] ?? 0)); if (!empty($it['isVideo'])) $comVideo[$id] = true; }
                 }
             } catch (\Throwable $e) {
                 error_log('[dropshipping] busca global "' . $pal . '": ' . $e->getMessage());
@@ -501,7 +510,7 @@ function cg_drop_sincronizar_cj(PDO $db, array $sup, CgDropCj $cj, array $op = [
             try {
                 foreach ($cj->buscar(['page' => 1, 'size' => 50, 'orderBy' => 1, 'sort' => 'desc']) as $it) {
                     $id = (string) ($it['id'] ?? $it['pid'] ?? '');
-                    if ($id !== '') $cand[$id] = max($cand[$id] ?? 0, (int) ($it['listedNum'] ?? 0));
+                    if ($id !== '') { $cand[$id] = max($cand[$id] ?? 0, (int) ($it['listedNum'] ?? 0)); if (!empty($it['isVideo'])) $comVideo[$id] = true; }
                 }
             } catch (\Throwable $e) {
                 error_log('[dropshipping] busca ampla global: ' . $e->getMessage());
@@ -561,6 +570,7 @@ function cg_drop_sincronizar_cj(PDO $db, array $sup, CgDropCj $cj, array $op = [
                 if ($lista) { $norm['nota_media'] = round(array_sum(array_map(fn($c) => (float) ($c['score'] ?? 0), $lista)) / count($lista), 2); $norm['avaliacoes'] = (int) ($av['total'] ?? count($lista)); }
             }
             $norm['frete_centavos'] = $frete;
+            if (isset($comVideo[$pid]) || array_key_exists($pid, $cand)) $norm['tem_video'] = isset($comVideo[$pid]);
             [, $r] = cg_drop_gravar_hub($db, (int) $sup['id'], $norm);
             $r === 'gravado' ? $res['gravados']++ : $res['inativos']++;
         } catch (\Throwable $e) {
@@ -912,6 +922,101 @@ function cg_drop_processar_fila(PDO $db, ?CgDropCj $cj = null, int $limite = 30,
     return $res;
 }
 
+/* ===================== VÍDEO DO PRODUTO ===================== */
+
+function cg_drop_midia_instalada(PDO $db): bool
+{
+    static $sim = null;
+    if ($sim === null) { try { $db->query("SELECT 1 FROM drop_hub_midia LIMIT 1"); $sim = true; } catch (\PDOException $e) { $sim = false; } }
+    return $sim;
+}
+
+/**
+ * Escolhe um vídeo que PODEMOS usar: ativo (ON_STATE), gratuito (isFree "1") ou já comprado (isBuy), dentro do tamanho
+ * e vindo da CJ (download-only-api.cjdropshipping.com, ou o endereço da API configurada, que é o da bancada nos testes).
+ * Vídeo pago ou com direito de outro fica de fora.
+ */
+function cg_drop_escolher_video(array $lista, string $baseApi): ?array
+{
+    $max = (int) round(((float) cg_drop_cfg('DROP_VIDEO_MAX_MB', 30)) * 1048576);
+    $hostApi = (string) parse_url($baseApi, PHP_URL_HOST);
+    foreach ($lista as $v) {
+        $url = (string) ($v['videoUrl'] ?? '');
+        $host = (string) parse_url($url, PHP_URL_HOST);
+        $daCj = (str_starts_with($url, 'https://') && ($host === 'cjdropshipping.com' || str_ends_with($host, '.cjdropshipping.com'))) || ($host !== '' && $host === $hostApi);
+        $livre = (string) ($v['isFree'] ?? '') === '1' || ($v['isBuy'] ?? false) === true;
+        $ativo = strtoupper((string) ($v['videoState'] ?? 'ON_STATE')) === 'ON_STATE';
+        $tam = (int) ($v['videoSize'] ?? 0);
+        if ($daCj && $livre && $ativo && ($tam === 0 || $tam <= $max)) return $v;
+    }
+    return null;
+}
+
+/** Baixa um arquivo da CJ com o Referer que o servidor de vídeo exige. @return array{0:int,1:string} */
+function cg_drop_baixar_cj(string $url, int $max): array
+{
+    $ch = curl_init($url);
+    $buf = '';
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => false, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 90, CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_HTTPHEADER => ['Referer: https://developers.cjdropshipping.com/'],
+        CURLOPT_WRITEFUNCTION => function ($c, $pedaco) use (&$buf, $max) { $buf .= $pedaco; return strlen($buf) > $max ? 0 : strlen($pedaco); }]);
+    curl_exec($ch); $codigo = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+    if (strlen($buf) > $max) return [413, ''];
+    return [$codigo, $buf];
+}
+
+/**
+ * Busca o vídeo do produto na CJ e guarda no site (midias-community/drop/). Grava na extensão do Mart
+ * ['videos' => [['url', 'capa', 'duracao']]]. Devolve a frase do resultado para a tela.
+ */
+function cg_drop_anexar_video(PDO $db, string $produtoId, CgDropCj $cj, ?callable $baixar = null): array
+{
+    $st = $db->prepare("SELECT h.external_product_id FROM drop_store_links l JOIN drop_hub_products h ON h.id = l.hub_product_id WHERE l.produto_id = ? LIMIT 1");
+    $st->execute([$produtoId]);
+    $pidCj = (string) $st->fetchColumn();
+    if ($pidCj === '') return ['ok' => false, 'texto' => 'produto não veio do hub da CJ'];
+    $v = cg_drop_escolher_video($cj->videos($pidCj), $cj->base());
+    if (!$v) return ['ok' => false, 'texto' => 'a CJ não tem vídeo gratuito para este produto'];
+    $max = (int) round(((float) cg_drop_cfg('DROP_VIDEO_MAX_MB', 30)) * 1048576);
+    $baixar = $baixar ?? 'cg_drop_baixar_cj';
+    [$codigo, $bytes] = $baixar((string) $v['videoUrl'], $max);
+    if ($codigo !== 200 || $bytes === '') return ['ok' => false, 'texto' => 'não consegui baixar o vídeo da CJ (HTTP ' . $codigo . ')'];
+    $mime = (string) (new finfo(FILEINFO_MIME_TYPE))->buffer($bytes);
+    if (!in_array($mime, ['video/mp4', 'video/quicktime', 'video/webm'], true)) return ['ok' => false, 'texto' => 'o arquivo da CJ não é um vídeo'];
+    [$dir, $pub] = cg_dir_midia();
+    if (!is_dir($dir . '/drop')) @mkdir($dir . '/drop', 0755, true);
+    $nome = preg_replace('/[^a-z0-9-]/', '', strtolower($produtoId)) . '-' . substr(hash('sha256', (string) $v['videoUrl']), 0, 8);
+    if (@file_put_contents($dir . '/drop/' . $nome . '.mp4', $bytes) === false) return ['ok' => false, 'texto' => 'sem espaço ou permissão para gravar o vídeo no site'];
+    $capa = null;
+    if (!empty($v['coverURL'])) {
+        [$cc, $cb] = $baixar((string) $v['coverURL'], 3 * 1048576);
+        if ($cc === 200 && in_array((string) (new finfo(FILEINFO_MIME_TYPE))->buffer($cb), ['image/jpeg', 'image/png', 'image/webp'], true)
+            && @file_put_contents($dir . '/drop/' . $nome . '.jpg', $cb) !== false) $capa = $pub . '/drop/' . $nome . '.jpg';
+    }
+    $video = ['url' => $pub . '/drop/' . $nome . '.mp4', 'capa' => $capa, 'duracao' => isset($v['duration']) ? round((float) $v['duration'], 1) : null];
+    cg_mart_ext_gravar(function (array $dados) use ($produtoId, $video) {
+        if (isset($dados[$produtoId])) $dados[$produtoId]['videos'] = [$video];
+        return $dados;
+    });
+    return ['ok' => true, 'texto' => 'vídeo de ' . ($video['duracao'] ? $video['duracao'] . ' s ' : '') . 'guardado no site', 'video' => $video];
+}
+
+/** Admin: busca (de novo) o vídeo de um produto já importado. */
+function cg_acao_drop_video_buscar(CgPessoa $p, array $b): array
+{
+    cg_drop_exigir_admin($p);
+    cg_limite($p, 'drop');
+    $db = cg_db();
+    $pid = (string) ($b['produto_id'] ?? '');
+    if (!cg_drop_produto_vinculado($db, $pid)) throw new CgErro('Este produto não veio do hub de fornecedores.', 'nao_encontrado', 404);
+    $cj = CgDropCj::doConfig();
+    if (!$cj) throw new CgErro('Chave da CJ ausente no config.php.', 'sem_cj', 409);
+    if (function_exists('set_time_limit')) @set_time_limit(120);
+    $r = cg_drop_anexar_video($db, $pid, $cj);
+    cg_auditar($p->slug, 'drop_video_buscar', 'produto', $pid, ['resultado' => $r['texto']]);
+    return ['ok' => true, 'video' => $r['video'] ?? null, 'texto' => $r['texto']];
+}
+
 /* ===================== AÇÕES (painel) ===================== */
 
 function cg_drop_hub_saida(array $h, ?string $produtoId, bool $publicado): array
@@ -925,7 +1030,7 @@ function cg_drop_hub_saida(array $h, ?string $produtoId, bool $publicado): array
             'preco_sugerido_brl' => function_exists('cg_brl_centavos') ? cg_brl_centavos($sug / 100) / 100 : null, 'cotacao' => function_exists('cg_cotacao') ? cg_cotacao() : null, 'margem_x' => ($custo + $frete) > 0 ? round($sug / ($custo + $frete), 2) : null,
             'estoque' => (int) $h['estoque_total'], 'prazo_dias' => $h['prazo_dias'] !== null ? (int) $h['prazo_dias'] : null,
             'nota' => $h['nota_media'] !== null ? (float) $h['nota_media'] : null, 'avaliacoes' => (int) $h['avaliacoes'], 'trend_score' => (float) $h['trend_score'],
-            'ativo' => (bool) $h['ativo'], 'motivo_inativo' => $h['motivo_inativo'], 'fornecedor' => $h['fornecedor'] ?? null,
+            'ativo' => (bool) $h['ativo'], 'motivo_inativo' => $h['motivo_inativo'], 'fornecedor' => $h['fornecedor'] ?? null, 'tem_video' => !empty($h['tem_video']),
             'importado_como' => $produtoId, 'publicado' => $publicado];
 }
 
@@ -939,9 +1044,11 @@ function cg_acao_drop_hub_listar(CgPessoa $p, array $b): array
                  'margem' => 'h.preco_sugerido_centavos / GREATEST(1, h.custo_centavos + h.frete_centavos) DESC', 'preco' => 'h.preco_sugerido_centavos ASC'][$ordem];
     $busca = cg_texto($b['busca'] ?? null, 60, false, 'busca');
     $pagina = max(1, (int) ($b['pagina'] ?? 1));
-    $sql = "SELECT h.*, s.nome AS fornecedor, (SELECT l.produto_id FROM drop_store_links l WHERE l.hub_product_id = h.id LIMIT 1) AS produto_id
-              FROM drop_hub_products h JOIN drop_suppliers s ON s.id = h.supplier_id
-             WHERE h.ativo = 1" . (cg_drop_internacional() ? '' : " AND h.shipping_origin = 'BR'") . " AND s.status = 'ativo'" . ($busca ? ' AND (h.titulo LIKE ? OR h.categoria LIKE ?)' : '') .
+    $midia = cg_drop_midia_instalada($db);
+    $soVideo = $midia && ($b['so_video'] ?? false) === true;
+    $sql = "SELECT h.*, s.nome AS fornecedor, " . ($midia ? 'm.tem_video' : '0 AS tem_video') . ", (SELECT l.produto_id FROM drop_store_links l WHERE l.hub_product_id = h.id LIMIT 1) AS produto_id
+              FROM drop_hub_products h JOIN drop_suppliers s ON s.id = h.supplier_id" . ($midia ? ' LEFT JOIN drop_hub_midia m ON m.hub_product_id = h.id' : '') . "
+             WHERE h.ativo = 1" . (cg_drop_internacional() ? '' : " AND h.shipping_origin = 'BR'") . ($soVideo ? ' AND m.tem_video = 1' : '') . " AND s.status = 'ativo'" . ($busca ? ' AND (h.titulo LIKE ? OR h.categoria LIKE ?)' : '') .
            " ORDER BY (h.shipping_origin = 'BR') DESC, $porOrdem LIMIT 30 OFFSET " . (($pagina - 1) * 30);
     $st = $db->prepare($sql); $st->execute($busca ? ['%' . $busca . '%', '%' . $busca . '%'] : []);
     $cat = cg_drop_catalogo_bruto();
@@ -956,7 +1063,7 @@ function cg_acao_drop_importar(CgPessoa $p, array $b): array
     cg_limite($p, 'drop');
     $db = cg_db();
     $hubId = (int) ($b['hub_product_id'] ?? 0);
-    $st = $db->prepare("SELECT h.*, s.nome AS fornecedor, s.prazo_dias AS prazo_fornecedor, s.status AS status_fornecedor FROM drop_hub_products h JOIN drop_suppliers s ON s.id = h.supplier_id WHERE h.id = ?");
+    $st = $db->prepare("SELECT h.*, s.nome AS fornecedor, s.api_type, s.prazo_dias AS prazo_fornecedor, s.status AS status_fornecedor FROM drop_hub_products h JOIN drop_suppliers s ON s.id = h.supplier_id WHERE h.id = ?");
     $st->execute([$hubId]); $h = $st->fetch();
     if (!$h) throw new CgErro('Produto do fornecedor não encontrado.', 'nao_encontrado', 404);
     if ($h['shipping_origin'] !== 'BR' && !cg_drop_internacional()) throw new CgErro('Só produtos com estoque no Brasil podem ser importados.', 'origem_nao_br', 409);
@@ -1007,9 +1114,14 @@ function cg_acao_drop_importar(CgPessoa $p, array $b): array
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
     }
-    cg_auditar($p->slug, 'drop_importar', 'produto', $produtoId, ['hub' => $hubId, 'preco_usd' => $preco / 100, 'variacoes' => count($variacoes)]);
+    $video = null;
+    if (($h['api_type'] ?? '') === 'cjdropshipping' && ($cjV = CgDropCj::doConfig())) {
+        if (function_exists('set_time_limit')) @set_time_limit(120);
+        try { $video = cg_drop_anexar_video($db, $produtoId, $cjV); } catch (\Throwable $e) { $video = ['ok' => false, 'texto' => 'vídeo: ' . mb_substr($e->getMessage(), 0, 120)]; }
+    }
+    cg_auditar($p->slug, 'drop_importar', 'produto', $produtoId, ['hub' => $hubId, 'preco_usd' => $preco / 100, 'variacoes' => count($variacoes), 'video' => $video['texto'] ?? null]);
     return ['ok' => true, 'produto_id' => $produtoId, 'repetido' => false, 'rascunho' => true, 'preco_sugerido_usd' => $preco / 100,
-            'preco_minimo_usd' => round(cg_drop_preco_minimo($db, $produtoId) / 100, 2)];
+            'preco_minimo_usd' => round(cg_drop_preco_minimo($db, $produtoId) / 100, 2), 'video' => $video];
 }
 
 /** Menor preço base que respeita a margem mínima em TODAS as variações (custo + frete de cada uma). */
