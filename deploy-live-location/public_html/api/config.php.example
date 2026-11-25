@@ -366,6 +366,8 @@ define('MERCADOPAGO_WEBHOOK_SECRET', 'COLE_QUANDO_TIVER');
 // define('DROP_CJ_PALAVRAS', ['', 'pet', 'kitchen gadget', 'phone holder', 'led light', 'organizer']); // '' = tendência
 // define('DROP_SINC_LIMITE', 40);        // produtos conferidos por rodada do cron
 // define('DROP_SINC_LIMITE_TELA', 8);    // pelo botão "Sincronizar agora"
+// define('DROP_SINC_PALAVRAS_TELA', 3);  // palavras buscadas pelo botão
+// define('DROP_SINC_PRAZO_TELA_S', 20);  // segundos do botão (abaixo do corte da hospedagem)
 // define('DROP_ESTOQUE_MINIMO', 20);     // estoque mínimo no Brasil
 // define('DROP_NOTA_MINIMA', 4.0);       // com 5+ avaliações
 // define('DROP_PRECO_MAXIMO_USD', 200);  // teto do preço sugerido

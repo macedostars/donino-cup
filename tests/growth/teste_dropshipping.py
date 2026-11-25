@@ -99,6 +99,7 @@ def main():
 
         print('== 3. sincronização: só Brasil, filtros e preço')
         s, d = chamar(ADMIN, 'cg_drop_sincronizar'); confere('sincronizar responde ok', d.get('ok') is True, d)
+        confere('a tela recebe a frase do que aconteceu', any('encontrado(s)' in x and 'no hub' in x for x in d.get('resumo', [])), d.get('resumo'))
         buscas = cj_chamadas('/product/listV2')
         confere('a busca pede só estoque no Brasil (countryCode=BR)', buscas and all(b['q'].get('countryCode') == 'BR' for b in buscas), buscas[:1])
         confere('frete calculado Brasil → Brasil', all(c['corpo']['startCountryCode'] == 'BR' and c['corpo']['endCountryCode'] == 'BR' for c in cj_chamadas('/logistic/freightCalculate')))
@@ -247,6 +248,21 @@ def main():
         s, d = chamar(ADMIN, 'cg_drop_fornecedor_salvar', nome='Fab Nacional', url='https://feed.example/x.xml', frete_padrao_usd=3, prazo_dias=5, tipo='xml_feed')
         confere('feed https cadastrado', d.get('ok') is True and any(f['nome'] == 'Fab Nacional' for f in d['fornecedores']), d)
         rc, out = cron('nao-existe'); confere('cron com modo errado não roda', rc == 2)
+
+        print('== 13. busca sem nenhum produto no Brasil: a tela diz o motivo')
+        cj_mudar(lambda e: e.update(produtos={}))
+        sql("UPDATE drop_hub_products SET sincronizado_em = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 2 DAY)")
+        s, d = chamar(ADMIN, 'cg_drop_sincronizar')
+        txt = ' '.join(d.get('resumo', []))
+        confere('diz que a CJ não devolveu produto com estoque no Brasil (não "ok: 0 no hub")', 'não devolveu nenhum produto com estoque no Brasil' in txt, txt)
+        s, d = chamar(ADMIN, 'cg_drop_status')
+        confere('a mesma frase fica no topo da tela', any('não devolveu nenhum produto' in (f.get('ultimo_resultado') or '') for f in d.get('fornecedores', [])), d.get('fornecedores'))
+        s, d = chamar(ANA, 'cg_drop_diagnostico'); confere('cliente não roda o diagnóstico', s == 403, d)
+        s, d = chamar(ADMIN, 'cg_drop_diagnostico')
+        resp = {l['pergunta']: l['resposta'] for l in d.get('linhas', [])}
+        confere('diagnóstico lista os armazéns da CJ', 'BR Brazil Warehouse' in resp.get('Armazéns que a CJ lista', ''), resp)
+        confere('diagnóstico conta os produtos com estoque no Brasil', resp.get('Com estoque no Brasil (countryCode=BR)') == '0', resp)
+        confere('diagnóstico não mostra chave nem token', 'chave-cj-teste' not in json.dumps(d) and 'tok-' not in json.dumps(d), d)
     finally:
         if cat_original is None:
             if os.path.exists(PRODUTOS): os.remove(PRODUTOS)
