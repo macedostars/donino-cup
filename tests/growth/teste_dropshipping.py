@@ -257,6 +257,12 @@ def main():
         confere('diz que a CJ não devolveu produto com estoque no Brasil (não "ok: 0 no hub")', 'não devolveu nenhum produto com estoque no Brasil' in txt, txt)
         s, d = chamar(ADMIN, 'cg_drop_status')
         confere('a mesma frase fica no topo da tela', any('não devolveu nenhum produto' in (f.get('ultimo_resultado') or '') for f in d.get('fornecedores', [])), d.get('fornecedores'))
+        s, d = chamar(ANA, 'cg_drop_diagnostico'); confere('cliente não roda o diagnóstico', s == 403, d)
+        s, d = chamar(ADMIN, 'cg_drop_diagnostico')
+        resp = {l['pergunta']: l['resposta'] for l in d.get('linhas', [])}
+        confere('diagnóstico lista os armazéns da CJ', 'BR Brazil Warehouse' in resp.get('Armazéns que a CJ lista', ''), resp)
+        confere('diagnóstico conta os produtos com estoque no Brasil', resp.get('Com estoque no Brasil (countryCode=BR)') == '0', resp)
+        confere('diagnóstico não mostra chave nem token', 'chave-cj-teste' not in json.dumps(d) and 'tok-' not in json.dumps(d), d)
     finally:
         if cat_original is None:
             if os.path.exists(PRODUTOS): os.remove(PRODUTOS)

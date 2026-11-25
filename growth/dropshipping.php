@@ -232,6 +232,16 @@ final class CgDropCj
         }
         return $soma;
     }
+    /** Quantos produtos a CJ diz ter para esta busca (totalRecords), sem baixar a lista. Usado pelo diagnóstico. */
+    public function contar(array $q): int { $d = $this->chamar('GET', '/product/listV2', $q + ['page' => 1, 'size' => 1]); return (int) ($d['totalRecords'] ?? 0); }
+    /** Armazéns que a CJ lista para a conta: [['pais' => 'BR', 'nome' => 'Brazil Warehouse'], ...]. */
+    public function armazens(): array
+    {
+        $d = $this->chamar('GET', '/product/globalWarehouseList');
+        $out = [];
+        foreach ((array) $d as $w) if (is_array($w)) $out[] = ['pais' => (string) ($w['countryCode'] ?? $w['valueEn'] ?? ''), 'nome' => (string) ($w['areaEn'] ?? $w['en'] ?? $w['nameEn'] ?? '')];
+        return $out;
+    }
     public function avaliacoes(string $pid): array { $d = $this->chamar('GET', '/product/productComments', ['pid' => $pid, 'pageNum' => 1, 'pageSize' => 20]); return is_array($d) ? $d : []; }
     /** Opções de frete do Brasil para o Brasil, da mais barata para a mais cara. */
     public function fretes(string $vid, int $qtd = 1, ?string $cep = null, ?string $cpf = null): array
@@ -990,6 +1000,35 @@ function cg_acao_drop_fornecedor_salvar(CgPessoa $p, array $b): array
        ->execute([$nome, $tipo, $url, $frete, (int) $prazo, $status]);
     cg_auditar($p->slug, 'drop_fornecedor_salvar', 'fornecedor', $nome, ['tipo' => $tipo, 'status' => $status]);
     return cg_acao_drop_status($p, []);
+}
+
+/**
+ * Diagnóstico da CJ (admin): poucas perguntas diretas, só contagens — nunca a chave nem o token. Serve para saber,
+ * quando a sincronização traz 0, se a CJ tem mesmo produto com estoque no Brasil para esta conta e com qual filtro.
+ */
+function cg_acao_drop_diagnostico(CgPessoa $p, array $b): array
+{
+    cg_drop_exigir_admin($p);
+    cg_limite($p, 'drop_sinc');
+    $cj = CgDropCj::doConfig();
+    if (!$cj) return ['ok' => true, 'cj_configurada' => false, 'linhas' => [['pergunta' => 'Chave da CJ no config.php', 'resposta' => 'ausente']]];
+    if (function_exists('set_time_limit')) @set_time_limit(60);
+    $linhas = [];
+    $perg = function (string $pergunta, callable $f) use (&$linhas) {
+        try { $linhas[] = ['pergunta' => $pergunta, 'resposta' => $f()]; }
+        catch (\Throwable $e) { $linhas[] = ['pergunta' => $pergunta, 'resposta' => 'erro: ' . mb_substr($e->getMessage(), 0, 160)]; }
+    };
+    $perg('Armazéns que a CJ lista', function () use ($cj) {
+        $a = $cj->armazens();
+        return $a ? implode(', ', array_map(fn($w) => trim($w['pais'] . ' ' . $w['nome']), $a)) : 'nenhum';
+    });
+    $perg('Produtos na CJ (total)', fn() => (string) $cj->contar([]));
+    $perg('Com estoque no Brasil (countryCode=BR)', fn() => (string) $cj->contar(['countryCode' => 'BR']));
+    $perg('Brasil, busca de armazém global (isWarehouse)', fn() => (string) $cj->contar(['countryCode' => 'BR', 'isWarehouse' => 'true']));
+    $perg('Brasil com estoque de 20 ou mais', fn() => (string) $cj->contar(['countryCode' => 'BR', 'startWarehouseInventory' => (int) cg_drop_cfg('DROP_ESTOQUE_MINIMO', 20)]));
+    $perg('Brasil, em alta (productFlag=0)', fn() => (string) $cj->contar(['countryCode' => 'BR', 'productFlag' => 0]));
+    cg_auditar($p->slug, 'drop_diagnostico', 'fornecedor', 'CJdropshipping');
+    return ['ok' => true, 'cj_configurada' => true, 'sandbox' => cg_drop_cfg('DROP_CJ_SANDBOX', false) === true, 'linhas' => $linhas];
 }
 
 /** Roda a sincronização agora (limite menor que o do cron, para a tela não esperar demais). */

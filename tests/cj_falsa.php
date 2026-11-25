@@ -53,6 +53,9 @@ if ($caminho === '/product/listV2') {
     }
     $ok(['pageSize' => 20, 'pageNumber' => 1, 'totalRecords' => count($lista), 'totalPages' => 1, 'content' => [['productList' => $lista]]]);
 }
+if ($caminho === '/product/globalWarehouseList') {
+    $ok([['areaEn' => 'China Warehouse', 'countryCode' => 'CN', 'id' => '1'], ['areaEn' => 'Brazil Warehouse', 'countryCode' => 'BR', 'id' => '9']]);
+}
 if ($caminho === '/product/query') {
     $p = $est['produtos'][$q['pid'] ?? ''] ?? null;
     if (!$p) $fim(200, ['code' => 1600200, 'result' => false, 'message' => 'product not found', 'data' => null]);

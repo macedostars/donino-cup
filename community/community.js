@@ -910,8 +910,16 @@
           api('cg_drop_sincronizar', {}).then(function (d) { aviso((d.resumo && d.resumo.length) ? d.resumo.join(' | ') : 'Sincronização concluída.'); carregarStatus(); pagina = 1; carregarHub(true); }).catch(function (e) { falhou(e); sinc.disabled = false; sinc.textContent = 'Sincronizar agora'; });
         } });
         var novo = el('button', { class: 'secundario', type: 'button', text: 'Adicionar fornecedor nacional (feed)', onclick: function () { formFeed.hidden = !formFeed.hidden; } });
+        var diag = el('div', { class: 'drop-diag', 'aria-live': 'polite' });
+        var bDiag = el('button', { class: 'secundario', type: 'button', text: 'Diagnóstico da CJ', onclick: function () {
+          bDiag.disabled = true; bDiag.textContent = 'Perguntando à CJ…'; diag.textContent = '';
+          api('cg_drop_diagnostico', {}).then(function (d) {
+            bDiag.disabled = false; bDiag.textContent = 'Diagnóstico da CJ';
+            diag.appendChild(el('dl', { class: 'drop-numeros' }, [].concat.apply([], d.linhas.map(function (l) { return [el('dt', { text: l.pergunta }), el('dd', { text: l.resposta })]; }))));
+          }).catch(function (e) { falhou(e); bDiag.disabled = false; bDiag.textContent = 'Diagnóstico da CJ'; });
+        } });
         var formFeed = formFornecedor();
-        topo.appendChild(el('div', { class: 'linha' }, [sinc, novo])); topo.appendChild(formFeed);
+        topo.appendChild(el('div', { class: 'linha' }, [sinc, bDiag, novo])); topo.appendChild(diag); topo.appendChild(formFeed);
       }).catch(falhou);
     }
 
