@@ -10,6 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    button, input, textarea { font-family: inherit; }
     html, body {
       min-height: 100vh;
       background: var(--sp-bg-deep, #020612);
@@ -65,7 +66,7 @@
       background: rgba(56, 189, 248, 0.15); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.3);
       margin-bottom: 16px;
     }
-    .hero-title { font-family: 'Orbitron', sans-serif; font-size: 32px; font-weight: 800; line-height: 1.25; margin-bottom: 16px; color: #FFF; }
+    .hero-title { font-family: 'Orbitron', sans-serif; font-size: clamp(22px, 3.2vw, 32px); overflow-wrap: anywhere; font-weight: 800; line-height: 1.25; margin-bottom: 16px; color: #FFF; }
     .hero-desc { font-size: 16px; line-height: 1.6; color: #94A3B8; margin-bottom: 24px; }
     .hero-meta { display: flex; align-items: center; gap: 16px; font-size: 13px; color: #CBD5E1; flex-wrap: wrap; }
     .author-img { width: 36px; height: 36px; border-radius: 50%; border: 1px solid #38BDF8; object-fit: cover; }
@@ -82,7 +83,7 @@
       display: flex; align-items: center; justify-content: space-between; gap: 20px;
       margin-bottom: 36px; flex-wrap: wrap;
     }
-    .cat-pills { display: flex; align-items: center; gap: 10px; overflow-x: auto; padding-bottom: 6px; }
+    .cat-pills { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
     .cat-pill {
       padding: 8px 18px; border-radius: 14px; font-size: 13.5px; font-weight: 600; cursor: pointer;
       background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(148, 163, 184, 0.2); color: #94A3B8;
@@ -92,7 +93,7 @@
       background: rgba(56, 189, 248, 0.15); border-color: #38BDF8; color: #38BDF8;
     }
     .search-input {
-      padding: 10px 16px; border-radius: 12px; width: 280px;
+      padding: 10px 16px; border-radius: 12px; width: 280px; max-width: 100%;
       background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(148, 163, 184, 0.25);
       color: #FFF; font-size: 14px; font-family: inherit; outline: none;
     }
@@ -122,7 +123,7 @@
       background: rgba(2, 6, 23, 0.85); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.3);
     }
     .card-body { padding: 24px; display: flex; flex-direction: column; flex-grow: 1; }
-    .card-title { font-family: 'Orbitron', sans-serif; font-size: 17px; font-weight: 700; margin-bottom: 12px; color: #FFF; line-height: 1.4; }
+    .card-title { font-family: 'Orbitron', sans-serif; font-size: 17px; overflow-wrap: anywhere; font-weight: 700; margin-bottom: 12px; color: #FFF; line-height: 1.4; }
     .card-desc { font-size: 14px; color: #94A3B8; line-height: 1.6; margin-bottom: 20px; flex-grow: 1; }
     .card-footer {
       display: flex; align-items: center; justify-content: space-between;
@@ -144,9 +145,9 @@
     .close-modal-btn {
       position: absolute; top: 24px; right: 24px; width: 36px; height: 36px;
       border-radius: 50%; background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(148, 163, 184, 0.3);
-      color: #FFF; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+      color: #FFF; font-size: 24px; line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center;
     }
-    .modal-title { font-family: 'Orbitron', sans-serif; font-size: 28px; margin-bottom: 12px; color: #38BDF8; line-height: 1.3; }
+    .modal-title { font-family: 'Orbitron', sans-serif; font-size: clamp(20px, 4vw, 28px); overflow-wrap: anywhere; margin-bottom: 12px; color: #38BDF8; line-height: 1.3; }
     .modal-sub { font-size: 16px; color: #94A3B8; margin-bottom: 24px; line-height: 1.6; }
     .article-prose { font-size: 16px; line-height: 1.8; color: #E2E8F0; }
     .article-prose h2 { font-family: 'Orbitron', sans-serif; font-size: 20px; color: #F8FAFC; margin: 32px 0 16px; }
@@ -194,6 +195,37 @@
       .main-wrap { padding: 20px 16px 60px; }
       .modal-content { padding: 24px; }
     }
+
+    @media (max-width: 600px) {
+      .top-nav { padding: 12px 14px; gap: 12px; }
+      .brand-logo { width: 34px; height: 34px; }
+      .brand-title { font-size: 15px; }
+      .brand-sub { font-size: 10px; letter-spacing: 1px; }
+      .nav-actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .nav-actions .btn-portal { justify-content: center; padding: 9px 10px; font-size: 12.5px; text-align: center; }
+      .nav-actions .btn-primary { grid-column: 1 / -1; }
+      .main-wrap { padding: 16px 14px 48px; }
+      .hero-banner { padding: 22px 18px; border-radius: 18px; gap: 22px; margin-bottom: 28px; }
+      .hero-badge { font-size: 11px; }
+      .hero-desc { font-size: 15px; margin-bottom: 18px; }
+      .hero-meta { gap: 10px 12px; }
+      .hero-media-box { aspect-ratio: 4 / 3; }
+      .filter-bar { flex-direction: column; align-items: stretch; gap: 14px; margin-bottom: 24px; }
+      .cat-pill { padding: 7px 14px; font-size: 13px; }
+      .search-input { width: 100%; }
+      .articles-grid { gap: 18px; }
+      .card-thumb { height: 160px; }
+      .card-body { padding: 18px; }
+      .card-footer { flex-wrap: wrap; gap: 6px 14px; }
+      .article-modal { padding: 10px; }
+      .modal-content { padding: 22px 18px 26px; border-radius: 18px; max-height: 94vh; }
+      .close-modal-btn { top: 12px; right: 12px; }
+      .article-prose { font-size: 15px; line-height: 1.7; }
+      .article-prose blockquote { padding: 12px 14px; }
+      .monetization-box { padding: 18px; }
+      .related-grid { grid-template-columns: 1fr; }
+      .comment-form .btn-portal { width: 100%; }
+    }
   </style>
 </head>
 <body>
@@ -210,9 +242,9 @@
       </div>
     </a>
     <div class="nav-actions">
-      <a href="../" class="btn-portal btn-outline">🏠 Polaris Home</a>
-      <a href="../community/" class="btn-portal btn-outline">⚡ Community</a>
-      <a href="blog-admin.html" class="btn-portal btn-primary">✍️ Painel do Redator</a>
+      <a href="../" class="btn-portal btn-outline">Polaris Home</a>
+      <a href="../community/" class="btn-portal btn-outline">Community</a>
+      <a href="blog-admin.html" class="btn-portal btn-primary">Painel do Redator</a>
     </div>
   </header>
 
@@ -245,7 +277,7 @@
   <!-- MODAL DE LEITURA COMPLETA -->
   <div class="article-modal" id="articleModal" onclick="fecharModalSeFora(event)">
     <div class="modal-content" id="modalContent">
-      <button class="close-modal-btn" onclick="fecharModal()">✕</button>
+      <button class="close-modal-btn" onclick="fecharModal()" aria-label="Fechar">&times;</button>
       <div id="modalArticleBody">Carregando matéria completa...</div>
     </div>
   </div>
@@ -365,7 +397,7 @@
       heroEl.innerHTML = `
         <section class="hero-banner">
           <div>
-            <div class="hero-badge">🌟 Destaque Editorial da Semana • ${esc(hero.categoria)}</div>
+            <div class="hero-badge">Destaque editorial da semana • ${esc(hero.categoria)}</div>
             <h1 class="hero-title">${esc(hero.titulo)}</h1>
             <p class="hero-desc">${esc(hero.subtitulo || hero.resumo)}</p>
             <div class="hero-meta">
@@ -373,10 +405,10 @@
               <div>
                 <strong>${esc(autor.nome || 'Redação Stars Polaris')}</strong> • ${esc(autor.cargo || 'Equipe Editorial')}
               </div>
-              <div>⏱️ ${Number(hero.tempoLeituraMin) || 5} min de leitura</div>
+              <div>${Number(hero.tempoLeituraMin) || 5} min de leitura</div>
             </div>
             <div style="margin-top: 24px;">
-              <button class="btn-portal btn-primary" data-slug="${esc(hero.slug)}" onclick="abrirArtigo(this.dataset.slug)">Ler Matéria Completa 🚀</button>
+              <button class="btn-portal btn-primary" data-slug="${esc(hero.slug)}" onclick="abrirArtigo(this.dataset.slug)">Ler matéria completa</button>
             </div>
           </div>
           <div class="hero-media-box" data-slug="${esc(hero.slug)}" onclick="abrirArtigo(this.dataset.slug)" style="cursor: pointer;">
@@ -407,9 +439,9 @@
               <h3 class="card-title">${esc(p.titulo)}</h3>
               <p class="card-desc">${esc(String(p.resumo || '').slice(0, 140))}...</p>
               <div class="card-footer">
-                <span>✍️ ${esc(autorNome)}</span>
-                <span>⏱️ ${Number(p.tempoLeituraMin) || 5} min</span>
-                <span>👁️ ${p.engajamento ? Number(p.engajamento.views) || 0 : 0}</span>
+                <span>${esc(autorNome)}</span>
+                <span>${Number(p.tempoLeituraMin) || 5} min de leitura</span>
+                <span>${p.engajamento ? Number(p.engajamento.views) || 0 : 0} visualizações</span>
               </div>
             </div>
           </article>
@@ -476,7 +508,7 @@
         bodyEl.innerHTML = `
           <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap;">
             <span class="card-cat" style="position: static;">${esc(p.categoria)}</span>
-            <span style="font-size: 13px; color: #94A3B8;">Publicado em ${new Date(p.publicadoEm || p.criadoEm).toLocaleDateString('pt-BR')} • ⏱️ ${Number(p.tempoLeituraMin) || 5} min de leitura</span>
+            <span style="font-size: 13px; color: #94A3B8;">Publicado em ${new Date(p.publicadoEm || p.criadoEm).toLocaleDateString('pt-BR')} • ${Number(p.tempoLeituraMin) || 5} min de leitura</span>
           </div>
           <h1 class="modal-title">${esc(p.titulo)}</h1>
           ${p.subtitulo ? `<p class="modal-sub">${esc(p.subtitulo)}</p>` : ''}
@@ -497,7 +529,7 @@
             <div class="monetization-box">
               <h3>${esc(p.monetizacao.patrocinador || 'Stars Polaris Ecosystem')}</h3>
               <p>Potencialize sua empresa com o ecossistema integrado Stars Polaris 6.0.</p>
-              <a href="${esc(safeUrl(p.monetizacao.linkComercial, '../planos.html'))}" class="btn-portal btn-primary">${esc(p.monetizacao.ctaTexto || 'Conhecer Soluções')} 🚀</a>
+              <a href="${esc(safeUrl(p.monetizacao.linkComercial, '../planos.html'))}" class="btn-portal btn-primary">${esc(p.monetizacao.ctaTexto || 'Conhecer soluções')}</a>
             </div>
           ` : ''}
 
@@ -508,7 +540,7 @@
                 ${relacionados.map(r => `
                   <div class="related-card" data-slug="${esc(r.slug)}" onclick="abrirArtigo(this.dataset.slug)">
                     <div style="font-size: 13.5px; font-weight: 700; color: #38BDF8; margin-bottom: 6px;">${esc(r.titulo)}</div>
-                    <div style="font-size: 12px; color: #94A3B8;">⏱️ ${Number(r.tempoLeituraMin) || 5} min</div>
+                    <div style="font-size: 12px; color: #94A3B8;">${Number(r.tempoLeituraMin) || 5} min de leitura</div>
                   </div>
                 `).join('')}
               </div>
@@ -531,7 +563,7 @@
               <input type="text" id="comNome" placeholder="Seu nome completo" required class="search-input" style="width: 100%;" />
               <input type="email" id="comEmail" placeholder="Seu e-mail corporativo" required class="search-input" style="width: 100%;" />
               <textarea id="comTexto" placeholder="Escreva seu comentário sobre a matéria..." required class="search-input" style="width: 100%; height: 80px;"></textarea>
-              <button type="submit" class="btn-portal btn-primary" style="justify-content: center;">Enviar Comentário 💬</button>
+              <button type="submit" class="btn-portal btn-primary" style="justify-content: center;">Enviar comentário</button>
             </form>
           </div>
         `;
