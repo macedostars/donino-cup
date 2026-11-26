@@ -302,10 +302,20 @@ Usa o contrato de publicação que já existe, com um campo a mais:
 
 ---
 
-## 9. Decisões em aberto
+## 9. Decisões (padrão mais simples e barato; quem administra muda quando quiser)
 
-1. Quem pode pedir vídeo: só admin do Mart, ou também a equipe da Community?
-2. A publicação na Community exige aprovação extra quando o vídeo for de dropshipping?
-3. Vídeo aprovado é copiado para o Polaris ou fica no Studio (link)? Copiar dá controle; link economiza espaço.
-4. Qual o teto mensal inicial?
-5. Narração: sempre com voz de catálogo, ou o admin escolhe?
+Regra geral: **quem administra o Polaris decide**. Abaixo está o padrão adotado. Cada item pode ser trocado por uma
+configuração ou por um clique do administrador, sem mudar código.
+
+| # | Decisão | Padrão adotado (mais simples e barato) | Quem muda e como |
+|---|---|---|---|
+| 1 | Quem pede vídeo | Só o administrador do Mart | Lista de papéis em configuração |
+| 2 | Dropshipping na Community | Mesma aprovação de qualquer vídeo (admin aprova). Sem regra extra | Chave `exigir_aprovacao_extra_dropship` (desligada) |
+| 3 | Onde fica o vídeo aprovado | Link para o arquivo no Studio (sem custo de armazenamento no Polaris) | Chave `copiar_video_aprovado` (desligada) |
+| 4 | Teto mensal de custo de vídeo | US$ 10 por mês, valor inicial sugerido | Constante `STUDIO_TETO_MENSAL_USD` no `config.php` |
+| 5 | Narração | Voz de catálogo gratuita (Edge TTS), sem clonagem e sem custo | Escolha na tela do pedido: gratuita ou paga (ElevenLabs) |
+| 6 | Qualidade do vídeo | Rascunho por padrão (clipe de 8 s no Veo Lite, o mais barato). Final só se o administrador escolher | Campo `qualidade` no pedido |
+| 7 | Prévia antes do vídeo | Sempre gera prévia com imagem (custo bem menor) antes de gastar com vídeo | Chave `previa_antes_do_video` (ligada) |
+
+**Único ponto que só você sabe:** a chave do Veo (Gemini) está configurada no servidor de produção? Sem ela, o vídeo
+não é gerado; a narração gratuita e a prévia funcionam mesmo assim.
