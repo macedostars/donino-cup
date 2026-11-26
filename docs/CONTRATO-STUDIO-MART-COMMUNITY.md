@@ -1,6 +1,6 @@
 # Contrato: Polaris ↔ Stars Polaris Visual Studio (vídeo de divulgação de produto)
 
-Status: **rascunho para revisão**. Nada disto está implementado. Os endpoints do Studio são propostos aqui; o código do
+Status: **lado do Polaris implementado** (`studio-mart.php`, ações em `polaris.php`, testes em `tests/studio_mart_test.php`). Falta: tela do botão no Mart, conexão da Community ao produto (seção 6) e o lado do Studio conferido contra este contrato. Os endpoints do Studio são propostos aqui; o código do
 Studio está em `polaris-live-location/growth-network/visual-studio` e precisa ser conferido contra este contrato.
 
 Escopo: um pedido de vídeo nasce num produto do **Mart**, é gerado no **Studio**, é aprovado por um **admin** no Polaris,
@@ -49,7 +49,7 @@ Cabeçalhos: `Authorization`, `Idempotency-Key: <uuid>`, `Content-Type: applicat
     "nome": "Curso de Tatame Básico",
     "descricao": "Curso em vídeo com 12 aulas.",
     "tipo": "interno",
-    "preco": { "moeda": "BRL", "valor": 97.00 },
+    "preco": { "moeda": "USD", "valor": 97.00 },
     "prazo_entrega": null,
     "imagens": [
       { "url": "https://<polaris>/midias-community/tatame-1.jpg" },
@@ -80,7 +80,7 @@ Regras de validação (o Studio recusa com `validacao`):
 | `video.duracao_total_s` | de 4 a 24. Cada cena vira um clipe de 4, 6 ou 8 s |
 | `video.cenas` | de 1 a 3 |
 | `video.qualidade` | `rascunho` ou `final` |
-| `preco` | só aparece no roteiro se vier preenchido; nenhum outro valor de preço é aceito |
+| `preco` | em dólar (USD), como no cadastro do Mart. Só aparece no roteiro se vier preenchido |
 | `orcamento.teto_usd` | obrigatório. O Studio para antes de passar do teto |
 
 Resposta `202 Accepted`:

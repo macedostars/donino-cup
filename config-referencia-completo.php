@@ -74,6 +74,12 @@ define('ALLOWED_ORIGIN', 'https://starspolaris.com');
 //   php studio-ficha.php gerar-chaves      (Visual Studio)
 //   php revenue-ficha.php gerar-chaves     (Revenue Engine)
 // define('VS_STUDIO_URL', 'https://SEU-VISUAL-STUDIO/');
+// Vídeo de divulgação de produto (Mart → Visual Studio), contrato em docs/CONTRATO-STUDIO-MART-COMMUNITY.md.
+// Sem STUDIO_URL, STUDIO_TOKEN_SERVICO e STUDIO_SEGREDO_EVENTOS, a função fica "não configurada" e nada é chamado.
+// define('STUDIO_URL', 'https://SEU-VISUAL-STUDIO');
+// define('STUDIO_TOKEN_SERVICO', 'COLE_TOKEN_DE_SERVICO');     // mesmo valor configurado no Studio
+// define('STUDIO_SEGREDO_EVENTOS', 'COLE_SEGREDO_HMAC');       // mesmo valor configurado no Studio
+// define('STUDIO_TETO_MENSAL_USD', 10.0);                      // teto de custo de vídeo por mês
 // define('VS_STUDIO_CHAVE_PRIVADA', 'COLE_A_CHAVE_PRIVADA_GERADA');
 // define('POLARIS_REVENUE_URL', 'https://SEU-REVENUE-ENGINE/');
 // define('POLARIS_REVENUE_CHAVE_PRIVADA', 'COLE_A_CHAVE_PRIVADA_GERADA');

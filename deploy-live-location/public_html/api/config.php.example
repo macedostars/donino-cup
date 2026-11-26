@@ -524,6 +524,12 @@ define('MERCADOPAGO_VALOR_MAXIMO_AUTOMATICO', 500.00);
 // Sem elas, "studio_ficha" e "revenue_ficha" respondem "não configurado".
 // define('VS_STUDIO_URL', 'https://SEU-VISUAL-STUDIO/');
 // define('VS_STUDIO_CHAVE_PRIVADA', 'COLE_A_CHAVE_PRIVADA_GERADA');
+// Vídeo de divulgação de produto (Mart → Visual Studio), contrato em docs/CONTRATO-STUDIO-MART-COMMUNITY.md.
+// Sem estas três, o recurso fica "não configurado" e nada é chamado.
+// define('STUDIO_URL', 'https://SEU-VISUAL-STUDIO');
+// define('STUDIO_TOKEN_SERVICO', 'COLE_TOKEN_DE_SERVICO');     // mesmo valor configurado no Studio
+// define('STUDIO_SEGREDO_EVENTOS', 'COLE_SEGREDO_HMAC');       // mesmo valor configurado no Studio
+// define('STUDIO_TETO_MENSAL_USD', 10.0);                      // teto de custo de vídeo por mês
 // define('POLARIS_REVENUE_URL', 'https://SEU-REVENUE-ENGINE/');
 // define('POLARIS_REVENUE_CHAVE_PRIVADA', 'COLE_A_CHAVE_PRIVADA_GERADA');
 // Ponte do Bank (revenue-bank.php): segredo HMAC de 32+ caracteres, o mesmo
