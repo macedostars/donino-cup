@@ -262,7 +262,7 @@
       hero: ['meu_saldo_extra', 'meu_plano'],
       blocos: [
         { id: 'Polaris Bank — Carteira', titulo: 'Carteira & Saldo Extra', detalhe: 'Saldo extra em dólares/reais e recarga rápida.', acoes: ['meu_saldo_extra', 'meu_plano'], form: 'comprar_saldo_extra', abrirApp: true, item: 'Polaris Bank — Carteira' },
-        { id: 'Transferir / Sacar', titulo: 'Transferir PLC', detalhe: 'Envie Polaris Coin para outro usuário com revisão.', form: 'transferir', item: 'Transferir / Sacar' },
+        { id: 'Transferir / Sacar', titulo: 'Transferir PLC', detalhe: 'Envie Polaris Coin para outro usuário com revisão.', form: 'transferir', item: 'Polaris Bank — Carteira' },
         { id: 'Depositar via Pix', titulo: 'Depositar com Pix (Mercado Pago)', detalhe: 'Cobrança Pix no seu nome. O saldo sobe quando o Mercado Pago confirmar o pagamento.', form: 'pix_deposito' },
         { id: 'Cobranças Mercado Pago', titulo: 'Cobranças & Links (Mercado Pago)', detalhe: 'Checkout único, cartão, link de pagamento e Pix avulso.', acoes: ['mp_chave_publica', 'mp_criar_checkout_unico', 'mp_criar_pagamento_cartao', 'mp_diagnosticar_link', 'checkout_self_service'], form: 'mp_criar_pagamento_pix', extraForms: ['mp_criar_link_pagamento'], admin: true },
         { id: 'Extrato Bancário', titulo: 'Extrato Bancário', detalhe: 'Entradas, saídas e saldo após cada lançamento.', acoes: ['meu_extrato'], abrirApp: true, item: 'Extrato Bancário' }
@@ -282,7 +282,7 @@
       desc: 'Cinema, séries, TV Brasil ao vivo (IPTV) e acervo em domínio público',
       hero: ['play_catalogo'],
       blocos: [
-        { id: 'Polaris Play — Cinema & IPTV', titulo: 'Filmes, séries e TV', detalhe: 'O catálogo completo, com o player direto no app.', acoes: ['play_catalogo', 'play_marcar', 'verificar_video'], abrirApp: true, item: 'Polaris Play — Cinema & IPTV' },
+        { id: 'Polaris Play — Cinema & IPTV', titulo: 'Filmes, séries e TV', detalhe: 'O catálogo completo, com o player direto no app.', acoes: ['play_catalogo', 'play_marcar', 'verificar_video'], abrirApp: true, item: 'Polaris Play' },
         { id: 'Acervo em domínio público', titulo: 'Acervo & Biblioteca', detalhe: 'Obras em domínio público e registro de downloads.', acoes: ['acervo_listar', 'acervo_marcar', 'ver_biblioteca', 'registrar_download'], abrirApp: true, item: 'Acervo em domínio público' },
         { id: 'Guias em vídeo', titulo: 'Guias em vídeo', detalhe: 'Tutoriais passo a passo em vídeo.', acoes: ['play_listar', 'guias_disponiveis', 'guia_verificar_acesso'], abrirApp: true, item: 'Guias em vídeo' },
         { id: 'Play-admin', titulo: 'Importar canais e catálogo', detalhe: 'Carrega a lista de canais de TV do Brasil e monta o catálogo no servidor.', acoes: ['play_seeder'], form: 'importar_iptv', admin: true }
@@ -377,14 +377,14 @@
     },
     {
       nome: 'Negócio',
-      desc: 'Dashboard executivo, vendas, cobranças, redes sociais, blog e Governed Executor',
+      desc: 'Painel executivo, vendas, cobranças, redes sociais, blog e integrações de risco',
       hero: ['dashboard_executivo', 'ver_dashboard_dados'],
       blocos: [
-        { id: 'Dashboard Executivo', titulo: 'Dashboard Executivo & Financeiro', detalhe: 'KPIs, roadmap, leads e vendas por plataforma.', acoes: ['dashboard_executivo', 'ver_dashboard_dados', 'salvar_dashboard_dados', 'ver_vendas_plataforma', 'ver_leads'], admin: true, item: 'Dashboard Executivo' },
+        { id: 'Dashboard Executivo', titulo: 'Painel executivo & financeiro', detalhe: 'Indicadores, roadmap, leads e vendas por plataforma.', acoes: ['dashboard_executivo', 'ver_dashboard_dados', 'salvar_dashboard_dados', 'ver_vendas_plataforma', 'ver_leads'], admin: true, item: 'Painel executivo' },
         { id: 'Cobranças (Mercado Pago)', titulo: 'Cobranças (Mercado Pago)', detalhe: 'Links gerados, status de uso e criação de novas cobranças.', acoes: ['ver_status_uso', 'mp_listar_links_pagamento', 'mp_diagnosticar_link'], form: 'mp_criar_link_pagamento', admin: true, item: 'Cobranças (Mercado Pago)' },
         { id: 'Publicar nas redes sociais', titulo: 'Redes Sociais & Blog', detalhe: 'Publique nas redes sociais e gerencie posts do blog oficial.', acoes: ['listar_posts_blog_admin', 'editar_post_blog', 'excluir_post_blog'], form: 'postar_rede_social', extraForms: ['publicar_post_blog'], admin: true, item: 'Publicar nas redes sociais' },
         { id: 'Central de Monitoramento', titulo: 'Central de Monitoramento (Security)', detalhe: 'Checklist CFTV, câmeras, NVR, rede, vistoria e aceite.', acoes: ['monitoramento_status'], admin: true, abrirApp: true, item: 'Central de Monitoramento' },
-        { id: 'Conectores de risco (Governed Executor)', titulo: 'Governed Executor & Monitoramento', detalhe: 'Trava geral, fila de aprovações, conectores de risco e monitoramento.', acoes: ['ge_kill_switch_status', 'ge_kill_switch_alterar', 'ge_aprovacoes_listar', 'ge_aprovacao_decidir', 'executar_conector_risco', 'monitoramento_status'], admin: true, item: 'Conectores de risco (Governed Executor)' }
+        { id: 'Conectores de risco (Governed Executor)', titulo: 'Integrações de risco & monitoramento', detalhe: 'Trava geral, fila de aprovações, integrações de risco e monitoramento.', acoes: ['ge_kill_switch_status', 'ge_kill_switch_alterar', 'ge_aprovacoes_listar', 'ge_aprovacao_decidir', 'executar_conector_risco', 'monitoramento_status'], admin: true, item: 'Conectores de risco' }
       ]
     },
     {
@@ -405,7 +405,7 @@
       hero: ['diagnostico_saude', 'ver_metricas', 'saldos_apis'],
       blocos: [
         { id: 'Diagnóstico', titulo: 'Diagnóstico & Métricas', detalhe: 'Saúde, configuração, conexão, conectores e métricas em tempo real.', acoes: ['diagnostico_saude', 'diagnostico_configuracao', 'diagnostico_conexao', 'diagnostico_conectores', 'ver_metricas'], admin: true, item: 'Diagnóstico' },
-        { id: 'Saldos de API', titulo: 'Saldos e gastos dos serviços', detalhe: 'Créditos disponíveis nos provedores e histórico de gastos por período.', acoes: ['saldos_apis', 'historico_gastos', 'adicionar_credito_extra'], admin: true, item: 'Saldos de API' },
+        { id: 'Saldos de API', titulo: 'Saldos e gastos dos serviços', detalhe: 'Créditos disponíveis nos provedores e histórico de gastos por período.', acoes: ['saldos_apis', 'historico_gastos', 'adicionar_credito_extra'], admin: true, item: 'Saldo dos serviços' },
         { id: 'Controle do Sistema', titulo: 'Controle do Sistema & Segurança', detalhe: 'Trava de emergência, modo real ou teste, alertas e registro de ações.', acoes: ['master_kill_switch_status', 'master_modo_status', 'ver_alertas_seguranca', 'ver_auditoria'], admin: true, item: 'Controle do Sistema' },
         { id: 'Caixa de feedback', titulo: 'Feedback, Notificações & Logs', detalhe: 'Caixa de feedback, menções, mídias, localizações e painel de tarefas.', acoes: ['ver_feedback_admin', 'marcar_feedback_lido', 'ver_notificacoes', 'marcar_notificacao_lida', 'ver_mencoes', 'usuarios', 'ver_midias', 'ver_localizacoes', 'tarefas_painel'], form: 'criar_notificacao', admin: true, item: 'Caixa de feedback' }
       ]

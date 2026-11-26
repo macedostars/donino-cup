@@ -472,3 +472,10 @@ h1 .selo-ok { width: 22px; height: 22px; font-size: 13px; }
 .aparencia-caixa .tema-seletor { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
 .aparencia-caixa .tema-seletor select { width: 100% !important; }
 @media (max-width: 760px) { .aparencia { margin-left: auto; } .eu { margin-left: 0; } }
+
+/* 26/11/2026: no celular, o nome do pedido (admin) ficava espremido uma letra por linha quando havia vários botões,
+   e "Só com vídeo" quebrava palavra por palavra no filtro do hub de fornecedores. */
+.linha-item.pedido .quem { flex: 1 1 200px; min-width: 160px; }
+.linha-item.pedido > .linha { flex-wrap: wrap; gap: 8px; }
+.drop-filtro select { flex: 1 1 160px; width: auto; min-width: 0; }
+.drop-check { flex: none; white-space: nowrap; }

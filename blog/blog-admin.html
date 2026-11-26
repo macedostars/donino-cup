@@ -10,6 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    button, input, textarea, select { font-family: inherit; }
     html, body {
       min-height: 100vh;
       background: var(--sp-bg-deep, #020612);
@@ -23,8 +24,9 @@
       padding: 16px 32px; display: flex; align-items: center; justify-content: space-between;
       gap: 16px; flex-wrap: wrap;
     }
-    .brand-wrap { display: flex; align-items: center; gap: 14px; text-decoration: none; color: inherit; }
-    .brand-logo { width: 40px; height: 40px; border-radius: 10px; }
+    .brand-wrap { display: flex; align-items: center; gap: 4px; text-decoration: none; color: inherit; }
+    .brand-logo { width: 46px; height: 46px; object-fit: contain; }
+    .brand-wrap .brand-title { white-space: nowrap; }
     .brand-title { font-family: 'Orbitron', sans-serif; font-size: 18px; font-weight: 800; color: #38BDF8; }
     .btn-portal {
       padding: 10px 18px; border-radius: 12px; font-size: 13.5px; font-weight: 700;
@@ -120,16 +122,13 @@
 </head>
 <body>
   <header class="top-nav">
-    <a href="./" class="brand-wrap">
-      <img src="mascote/urso-real-principal-v1.png" alt="Stars Polaris" class="brand-logo" />
-      <div>
-        <div class="brand-title">STARS POLARIS</div>
-        <div style="font-size: 11px; color: #94A3B8;">Painel Editorial & Inteligência 6.0</div>
-      </div>
+    <a href="./" class="brand-wrap" aria-label="Stars Polaris">
+      <img src="mascote/urso-real-principal-v1.png" alt="" class="brand-logo" />
+      <span class="brand-title">STARS POLARIS</span>
     </a>
     <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
       <span id="adminUserBadge" style="display: none; font-size: 12.5px; color: #38BDF8; font-weight: 700;"></span>
-      <a href="./" class="btn-portal btn-outline">👁️ Ver Portal Público</a>
+      <a href="./" class="btn-portal btn-outline">Ver Portal Público</a>
       <button id="btnSair" class="btn-portal btn-danger" style="display: none;" onclick="sairAdmin()">Sair</button>
     </div>
   </header>
@@ -144,16 +143,16 @@
       <div id="authErro" class="auth-erro"></div>
 
       <div class="auth-tabs">
-        <button type="button" id="tabToken" class="auth-tab active" onclick="trocarAbaAuth('token')">Token Admin</button>
+        <button type="button" id="tabToken" class="auth-tab active" onclick="trocarAbaAuth('token')">Chave de acesso</button>
         <button type="button" id="tabEmail" class="auth-tab" onclick="trocarAbaAuth('email')">E-mail & Senha</button>
       </div>
 
       <form id="formAuthToken" onsubmit="entrarComToken(event)">
         <div class="form-group">
-          <label>Token Administrativo (`POLARIS_ADMIN_TOKEN` ou Sessão Master)</label>
-          <input type="password" id="inputAdminToken" class="form-control" placeholder="Cole seu token administrativo..." required autocomplete="off" />
+          <label>Chave de acesso de administrador (ou sessão Master)</label>
+          <input type="password" id="inputAdminToken" class="form-control" placeholder="Cole sua chave de acesso..." required autocomplete="off" />
         </div>
-        <button type="submit" class="btn-portal btn-primary" style="width: 100%; justify-content: center;">Entrar no Painel 🔐</button>
+        <button type="submit" class="btn-portal btn-primary" style="width: 100%; justify-content: center;">Entrar no Painel</button>
       </form>
 
       <form id="formAuthEmail" onsubmit="entrarComEmail(event)" style="display: none;">
@@ -165,7 +164,7 @@
           <label>Senha</label>
           <input type="password" id="inputAdminSenha" class="form-control" placeholder="Sua senha..." required />
         </div>
-        <button type="submit" class="btn-portal btn-primary" style="width: 100%; justify-content: center;">Autenticar 🔐</button>
+        <button type="submit" class="btn-portal btn-primary" style="width: 100%; justify-content: center;">Autenticar</button>
       </form>
     </section>
 
@@ -174,13 +173,13 @@
       <!-- CAIXA DE ASSISTÊNCIA DE IA EDITORIAL -->
       <section class="ai-assist-box">
         <div>
-          <div class="ai-assist-title">🤖 Assistência Editorial Autônoma (Growth Engine)</div>
+          <div class="ai-assist-title">Assistência Editorial Autônoma (Growth Engine)</div>
           <div class="ai-assist-sub">Utilize os modelos de apoio para estruturar pautas, rascunhos de matérias e metadados SEO.</div>
         </div>
         <div class="ai-btns">
-          <button type="button" class="btn-portal btn-ai" onclick="gerarPautaIA()">⚡ Sugerir Pauta</button>
-          <button type="button" class="btn-portal btn-ai" onclick="elaborarArtigoIA()">✍️ Rascunho Base</button>
-          <button type="button" class="btn-portal btn-ai" onclick="otimizarSEO()">🎯 Otimizar SEO</button>
+          <button type="button" class="btn-portal btn-ai" onclick="gerarPautaIA()">Sugerir Pauta</button>
+          <button type="button" class="btn-portal btn-ai" onclick="elaborarArtigoIA()">Rascunho Base</button>
+          <button type="button" class="btn-portal btn-ai" onclick="otimizarSEO()">Otimizar SEO</button>
         </div>
       </section>
 
@@ -237,7 +236,7 @@
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
               <div class="form-group">
                 <label>Tags (separadas por vírgula)</label>
-                <input type="text" id="tags" class="form-control" placeholder="IA, Soberania, Finanças, 6.0" />
+                <input type="text" id="tags" class="form-control" placeholder="IA, Finanças, Tecnologia" />
               </div>
               <div class="form-group">
                 <label>Status de Publicação</label>
@@ -254,14 +253,14 @@
             </div>
 
             <div style="display: flex; gap: 12px; margin-top: 24px;">
-              <button type="submit" class="btn-portal btn-primary" id="btnSalvar">Publicar Artigo 🚀</button>
+              <button type="submit" class="btn-portal btn-primary" id="btnSalvar">Publicar Artigo</button>
               <button type="button" class="btn-portal btn-outline" onclick="limparFormulario()">Limpar / Novo</button>
             </div>
           </form>
 
           <!-- CAIXA DE DERIVAÇÃO DE CONTEÚDO -->
           <div id="derivBox" class="deriv-box">
-            <div class="deriv-title">🔄 Derivações Multimídia Geradas</div>
+            <div class="deriv-title">Derivações Multimídia Geradas</div>
             <div class="deriv-item" id="derivCommunity"></div>
             <div class="deriv-item" id="derivVideo"></div>
             <div class="deriv-item" id="derivCarousel"></div>
@@ -462,9 +461,9 @@
           <td><span style="font-size: 11.5px; color: #38BDF8;">${esc(p.categoria)}</span></td>
           <td><span class="status-badge ${p.status === 'rascunho' ? 'rascunho' : ''}">${esc(p.status)}</span></td>
           <td>
-            <button class="action-icon-btn" data-id="${esc(p.id)}" onclick="editarArtigo(this.dataset.id)" title="Editar">✏️</button>
-            <button class="action-icon-btn" data-slug="${esc(p.slug)}" onclick="derivarArtigo(this.dataset.slug)" title="Gerar Derivações (Vídeo/Community)">🔄</button>
-            <button class="action-icon-btn" data-id="${esc(p.id)}" onclick="excluirArtigo(this.dataset.id)" title="Excluir" style="color: #F87171;">🗑️</button>
+            <button class="action-icon-btn" data-id="${esc(p.id)}" onclick="editarArtigo(this.dataset.id)" title="Editar">Editar</button>
+            <button class="action-icon-btn" data-slug="${esc(p.slug)}" onclick="derivarArtigo(this.dataset.slug)" title="Gerar Derivações (Vídeo/Community)">Derivar</button>
+            <button class="action-icon-btn" data-id="${esc(p.id)}" onclick="excluirArtigo(this.dataset.id)" title="Excluir" style="color: #F87171;">Excluir</button>
           </td>
         </tr>
       `).join('');
@@ -481,7 +480,7 @@
       document.getElementById('destaque').checked = false;
       document.getElementById('status').value = 'publicado';
       document.getElementById('formHeader').textContent = 'Novo Artigo Editorial';
-      document.getElementById('btnSalvar').textContent = 'Publicar Artigo 🚀';
+      document.getElementById('btnSalvar').textContent = 'Publicar Artigo';
       document.getElementById('derivBox').style.display = 'none';
     }
 
@@ -500,7 +499,7 @@
       document.getElementById('destaque').checked = Boolean(p.destaque);
       document.getElementById('status').value = p.status || 'publicado';
       document.getElementById('formHeader').textContent = 'Editar Artigo';
-      document.getElementById('btnSalvar').textContent = 'Salvar Alterações 💾';
+      document.getElementById('btnSalvar').textContent = 'Salvar Alterações';
       window.scrollTo({ top: 150, behavior: 'smooth' });
     }
 
@@ -570,7 +569,7 @@
       const titulo = String(p.titulo || '');
       const resumo = String(p.resumo || '');
       const d = {
-        postCommunity: { conteudo: `🌟 ${titulo}\n\n${resumo}\n\nLeia na íntegra em /blog/?post=${encodeURIComponent(p.slug)}` },
+        postCommunity: { conteudo: `${titulo}\n\n${resumo}\n\nLeia na íntegra em /blog/?post=${encodeURIComponent(p.slug)}` },
         roteiroVideoCurto: {
           cenas: [
             { segundo: '0-5s', acao: `Gancho: "${titulo}"` },
@@ -594,26 +593,26 @@
       box.style.display = 'block';
 
       document.getElementById('derivCommunity').innerHTML = `
-          <strong>📢 Post Formatado para a Stars Polaris Community:</strong>
+          <strong>Post Formatado para a Stars Polaris Community:</strong>
           <div style="background: rgba(15,23,42,0.6); padding: 10px; border-radius: 8px; margin-top: 4px; white-space: pre-wrap;">${esc(d.postCommunity?.conteudo)}</div>
         `;
 
       document.getElementById('derivVideo').innerHTML = `
-          <strong>🎬 Roteiro de Vídeo Curto (Visual Studio 3D / Reels):</strong>
+          <strong>Roteiro de Vídeo Curto (Visual Studio 3D / Reels):</strong>
           <div style="background: rgba(15,23,42,0.6); padding: 10px; border-radius: 8px; margin-top: 4px;">
             ${(d.roteiroVideoCurto?.cenas || []).map(c => `<div>• <b>${esc(c.segundo)}</b>: ${esc(c.acao)}</div>`).join('')}
           </div>
         `;
 
       document.getElementById('derivCarousel').innerHTML = `
-          <strong>📱 Estrutura de Carrossel Social:</strong>
+          <strong>Estrutura de Carrossel Social:</strong>
           <div style="background: rgba(15,23,42,0.6); padding: 10px; border-radius: 8px; margin-top: 4px;">
             ${(d.carrosselSocial?.slides || []).map(s => `<div>Slide ${esc(s.slide)} (${esc(s.tipo)}): ${esc(s.texto)}</div>`).join('')}
           </div>
         `;
 
       document.getElementById('derivNewsletter').innerHTML = `
-          <strong>✉️ Prévia de Newsletter Executiva:</strong>
+          <strong>Prévia de Newsletter Executiva:</strong>
           <div style="background: rgba(15,23,42,0.6); padding: 10px; border-radius: 8px; margin-top: 4px; white-space: pre-wrap;"><b>Assunto:</b> ${esc(d.newsletterExecutiva?.assunto)}\n\n${esc(d.newsletterExecutiva?.corpo)}</div>
         `;
 

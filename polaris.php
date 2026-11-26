@@ -4911,10 +4911,10 @@ if (($body['acao'] ?? '') === 'historico_gastos') {
         // provedor representa em precisão hoje, pro Master decidir com
         // informação real, não um gráfico que parece mais preciso do que é.
         'metodologia' => [
-            'anthropic' => 'Majoritariamente real (por token, chat principal via Claude); uma fração é estimativa fixa (documento R$0,01 e ação de conector R$0,005 por chamada).',
-            'openai' => 'Estimativa fixa por chamada — provedor compartilhado entre "gerar imagem" e "chat com modelo alternativo", não dá pra separar os dois no dado salvo hoje.',
-            'google' => 'Estimativa fixa por chamada — provedor compartilhado entre "gerar vídeo" e "chat com modelo alternativo", mesma limitação do openai acima.',
-            'elevenlabs_voz' => 'Estimativa por caractere convertido, não o custo real devolvido pela API da ElevenLabs (ela não expõe custo por chamada).',
+            'anthropic' => 'Quase todo o valor é o custo real cobrado pela Anthropic no chat. Uma parte pequena é valor fixo por uso: R$ 0,01 por documento e R$ 0,005 por ação de integração.',
+            'openai' => 'Valor fixo estimado por uso. Inclui a criação de imagens e o chat com o modelo alternativo, que hoje são somados juntos.',
+            'google' => 'Valor fixo estimado por uso. Inclui a criação de vídeos e o chat com o modelo alternativo, que hoje são somados juntos.',
+            'elevenlabs_voz' => 'Valor estimado pela quantidade de texto convertida em voz. A ElevenLabs não informa o custo de cada uso.',
         ],
     ]);
     exit;
@@ -4937,7 +4937,7 @@ if (($body['acao'] ?? '') === 'saldos_apis') {
     // usada pelo chat) com relatório de USO e CUSTO — não de saldo.
     $saldos['anthropic'] = [
         'disponivel' => false,
-        'motivo' => 'A API da Anthropic não expõe endpoint de saldo/crédito restante. Existe uma Admin API separada (exige uma "Admin API Key" diferente da chave usada pelo chat) com relatório de uso e custo — não de saldo disponível.',
+        'motivo' => 'A Anthropic não informa o saldo restante por aqui. Consulte o saldo no painel da Anthropic.',
     ];
 
     // OpenAI: os endpoints antigos de billing (/dashboard/billing/*)
@@ -4946,7 +4946,7 @@ if (($body['acao'] ?? '') === 'saldos_apis') {
     // acessível pela chave de API comum.
     $saldos['openai'] = [
         'disponivel' => false,
-        'motivo' => 'A OpenAI não tem mais um endpoint oficial de saldo acessível pela API key comum — os endpoints antigos de billing eram não-documentados (ligados à sessão do painel, não à chave de API) e foram descontinuados.',
+        'motivo' => 'A OpenAI não informa o saldo restante por aqui. Consulte o saldo no painel da OpenAI.',
     ];
 
     // Gemini: a chave usada aqui (GEMINI_API_KEY) é da Generative
@@ -4955,7 +4955,7 @@ if (($body['acao'] ?? '') === 'saldos_apis') {
     // projeto GCP + permissão de billing — diferente da chave usada aqui.
     $saldos['google'] = [
         'disponivel' => false,
-        'motivo' => 'A chave usada (Generative Language API / AI Studio) não expõe saldo. Só a API de Cloud Billing do Google Cloud mostraria isso, e exige credencial de projeto GCP + permissão de billing — diferente da chave de API usada aqui.',
+        'motivo' => 'O Google não informa o saldo restante por aqui. Consulte o faturamento no painel do Google Cloud.',
     ];
 
     // ElevenLabs: endpoint real de cota (GET /v1/user/subscription) —
@@ -4986,10 +4986,10 @@ if (($body['acao'] ?? '') === 'saldos_apis') {
                 'plano' => $dadosSaldoEl['tier'] ?? null,
             ];
         } else {
-            $saldos['elevenlabs'] = ['disponivel' => false, 'motivo' => 'Chamada real à API falhou.', 'http_code' => $codigoSaldoEl ?: null];
+            $saldos['elevenlabs'] = ['disponivel' => false, 'motivo' => 'A ElevenLabs não respondeu agora. Tente de novo em alguns minutos.', 'http_code' => $codigoSaldoEl ?: null];
         }
     } else {
-        $saldos['elevenlabs'] = ['disponivel' => false, 'motivo' => 'ELEVENLABS_API_KEY não configurada.'];
+        $saldos['elevenlabs'] = ['disponivel' => false, 'motivo' => 'A ElevenLabs ainda não foi conectada.'];
     }
 
     // MercadoPago: endpoint real de saldo em conta — não é "crédito de
@@ -5014,10 +5014,10 @@ if (($body['acao'] ?? '') === 'saldos_apis') {
                 'moeda' => $dadosSaldoMp['currency_id'] ?? null,
             ];
         } else {
-            $saldos['mercadopago'] = ['disponivel' => false, 'motivo' => 'Chamada real à API falhou (endpoint pode exigir permissão extra do token).', 'http_code' => $codigoSaldoMp ?: null];
+            $saldos['mercadopago'] = ['disponivel' => false, 'motivo' => 'O Mercado Pago não liberou a consulta do saldo. A conta pode precisar de uma permissão a mais.', 'http_code' => $codigoSaldoMp ?: null];
         }
     } else {
-        $saldos['mercadopago'] = ['disponivel' => false, 'motivo' => 'MERCADOPAGO_ACCESS_TOKEN não configurado.'];
+        $saldos['mercadopago'] = ['disponivel' => false, 'motivo' => 'O Mercado Pago ainda não foi conectado.'];
     }
 
     echo json_encode(['ok' => true, 'saldos' => $saldos]);
@@ -6019,7 +6019,7 @@ function polaris_ge_executar_processo($cliScript, $payloadJson, $timeoutSec = 20
 function polaris_ge_execute($currentUserSlug, $tokenGE, $connector, $acao, $params) {
     if (!file_exists(GE_CLI_PATH)) {
         polaris_log_error('Governed Executor não encontrado em ' . GE_CLI_PATH);
-        return ['ok' => false, 'erro' => 'Kernel de governança indisponível neste servidor.'];
+        return ['ok' => false, 'erro' => 'Este servidor ainda não tem o módulo de integrações de risco instalado.'];
     }
 
     $sessionId = bin2hex(random_bytes(16));
@@ -6090,7 +6090,7 @@ function polaris_ge_admin($entrada) {
     $cli = dirname(GE_CLI_PATH) . '/admin_ge.php';
     if (!file_exists($cli)) {
         polaris_log_error('Governed Executor (admin) não encontrado em ' . $cli);
-        return ['ok' => false, 'erro' => 'Kernel de governança indisponível neste servidor.'];
+        return ['ok' => false, 'erro' => 'Este servidor ainda não tem o módulo de integrações de risco instalado.'];
     }
     $exec = polaris_ge_executar_processo($cli, json_encode($entrada), 20);
     if (!$exec['iniciou']) {

@@ -22,14 +22,14 @@ module.exports = {
 'eco-whatsapp': [
   ['São dois WhatsApps, e confundir os dois custa caro', 'O Polaris tem um número próprio, automatizado, que fala COM você em nome da plataforma. E tem o conector de WhatsApp, que é a SUA conta comercial ligada ao Polaris pra ele trabalhar as suas conversas. Um avisa, o outro trabalha.'],
   ['O número da plataforma: quando ele te procura', 'É por ele que chega o aviso de chamada perdida com o link pra entrar na sala, e o aviso de que alguém que você acompanha parou de atualizar a localização. Você não configura nada: ele já é do Polaris.'],
-  ['O seu conector: quando VOCÊ liga o seu número', 'Menu → Núcleo → Conectores. Ali entra a sua conta do WhatsApp Business pela API oficial da Meta. A partir daí o Polaris lê e responde as suas conversas, com as suas credenciais — que ficam cifradas e nunca aparecem na tela de novo.'],
+  ['O seu conector: quando VOCÊ liga o seu número', 'Menu → Núcleo → Conectores. Ali entra a sua conta do WhatsApp Business pela ligação oficial da Meta. A partir daí o Polaris lê e responde as suas conversas, com as suas credenciais — que ficam cifradas e nunca aparecem na tela de novo.'],
   ['Por que o serviço é separado', 'O número da plataforma roda como serviço Node à parte, em porta própria, porque hospedagem PHP compartilhada não sustenta conexão viva de WhatsApp. Se ele cair, o app continua inteiro — o que para é o aviso, não o Polaris.'],
   ['Quando o aviso não chega', 'Menu → Sistema → Diagnóstico diz se o canal está de pé e o motivo se não estiver. Aviso que não chega quase sempre é chave faltando no servidor, não número errado.'],
 ],
 
 'eco-live-location': [
   ['Aparece só pra quem tem a área liberada', 'Live Location não é plano, é permissão. Se o item não está no seu menu, a área não foi liberada pra sua conta — quem libera é o admin, pessoa por pessoa.'],
-  ['Você entra com o login que já tem', 'Não existe conta nova nem senha nova: o mapa aceita o mesmo token do Polaris. Token inválido é recusado em toda rota, sem exceção.'],
+  ['Você entra com o login que já tem', 'Não existe conta nova nem senha nova: o mapa aceita a mesma chave de acesso do Polaris. Chave inválida é recusada em todas as telas, sem exceção.'],
   ['O mapa guarda onde você está, não por onde passou', 'Só a posição atual fica, e fica na memória do serviço. Não existe histórico de trajeto pra consultar depois — foi decisão de projeto, não limitação.'],
   ['Cinco minutos sem atualizar e você some do mapa', 'Quem fecha o app, perde sinal ou desliga o celular sai da lista sozinho. Some do mapa não quer dizer que a pessoa sumiu: quer dizer que o mapa parou de ter notícia dela.'],
   ['Monitoramento parental é declarado, não escondido', 'Conta marcada como menor fica ligada ao responsável, e a interface diz "monitoramento parental ativo" em letra visível. Dá pra configurar uma área segura (casa, escola) com raio em metros: entrar e sair dela avisa o responsável no WhatsApp, e ficar cinco minutos sem sinal também.'],
@@ -175,18 +175,18 @@ module.exports = {
 'app-suporte': [
   ['Quando usar', 'Problema técnico: tela que não abre, pagamento que não confirmou, acesso que sumiu.'],
   ['Antes de abrir', 'Menu → Diagnóstico costuma dizer o motivo, com o nome da coisa que está faltando.'],
-  ['O que mandar junto', 'A versão que aparece no rodapé da tela de entrada. Ela diz exatamente que build você está usando.'],
+  ['O que mandar junto', 'A versão que aparece no rodapé da tela de entrada. Ela diz exatamente qual versão do app você está usando.'],
 ],
 
 'app-sugerir-livro': [
   ['Título e motivo', 'O motivo não é enfeite: é ele que o administrador lê pra decidir. "Preciso pra estudar X" aprova mais rápido que só o título. O título precisa ter ao menos 2 caracteres.'],
   ['O pedido tem três estados', 'Entra como pendente e vira aprovado ou rejeitado. Enquanto está pendente, ele aparece no painel do administrador com o seu nome ao lado.'],
-  ['Onde o administrador vê', 'Menu → Pedidos de livros, com a lista do mais recente pro mais antigo e o nome de quem pediu — não o slug.'],
+  ['Onde o administrador vê', 'Menu → Pedidos de livros, com a lista do mais recente pro mais antigo e o nome de quem pediu — não o nome interno.'],
   ['Depois', 'A resposta chega como notificação dentro do app. Não precisa ficar voltando na tela pra conferir.'],
 ],
 
 'app-versiculo-do-dia': [
-  ['Não vem de API nenhuma', 'O banco de devocionais mora dentro do próprio Polaris — 30 entradas, versículos em domínio público (Almeida Corrigida Fiel). Não depende de serviço de fora, então nunca aparece fora do ar.'],
+  ['Não vem de nenhum serviço externo', 'O banco de devocionais mora dentro do próprio Polaris — 30 entradas, versículos em domínio público (Almeida Corrigida Fiel). Não depende de serviço de fora, então nunca aparece fora do ar.'],
   ['Vem com reflexão, não só versículo', 'Cada entrada tem um texto curto ligando o versículo ao trabalho: projeto, decisão, dia difícil, gente. É esse texto que faz a diferença entre um versículo solto e um devocional.'],
   ['Por que é o mesmo pra todo mundo', 'A escolha é pelo dia do ano, em ciclo sobre as 30 entradas. Todos que abrirem hoje veem o mesmo — dá pra comentar com alguém sem precisar explicar qual saiu.'],
   ['Troca à meia-noite', 'O resultado do dia fica guardado em cache. Abrir dez vezes no mesmo dia não sorteia dez versículos diferentes.'],
@@ -208,14 +208,14 @@ module.exports = {
 
 'app-biometria': [
   ['O que muda', 'Com biometria ativa a sessão dura 60 minutos e trava com digital ou rosto. Sem ela, dura 15 e desloga por inatividade.'],
-  ['Por que vale a pena', 'Destravar com o dedo é mais rápido que digitar o token de novo a cada 15 minutos.'],
+  ['Por que vale a pena', 'Destravar com o dedo é mais rápido que digitar a chave de acesso de novo a cada 15 minutos.'],
   ['Ativar', 'Menu → Biometria. Usa a digital ou o rosto que o aparelho já tem; nada de novo é cadastrado.'],
   ['Se o aparelho não tiver', 'A opção não aparece. Sem suporte no aparelho não há como ativar.'],
 ],
 
 'app-seguranca': [
-  ['Seu token', 'É a sua chave. Quem tem o token entra como você — trate como senha e não mande por mensagem.'],
-  ['Se vazar', 'Fale com o administrador: um token novo é gerado e o antigo para de valer na hora.'],
+  ['Sua chave de acesso', 'É a sua chave. Quem tem essa chave entra como você — trate como senha e não mande por mensagem.'],
+  ['Se vazar', 'Fale com o administrador: uma chave nova é gerada e a antiga para de valer na hora.'],
   ['Sessão', 'Fecha sozinha por inatividade. Biometria estende de 15 para 60 minutos.'],
   ['Onde ver', 'Menu → Segurança. Mostra se a biometria está ativa, quanto tempo a sua sessão dura e quando foi o último acesso.'],
 ],
@@ -243,14 +243,14 @@ module.exports = {
 'app-conectores-pessoais': [
   ['O que são', 'Ligações com sistemas de fora — loja, estoque, WhatsApp, planilha — para ele responder com dado de verdade em vez de chute.'],
   ['Ligar', '"+" → Conectores. Cada um pede o que precisa e diz na hora se conectou.'],
-  ['Conector de risco', 'Os que mexem em dinheiro ou mandam mensagem para fora passam pelo Governed Executor: executam sob registro, não no escuro.'],
+  ['Conector de risco', 'Os que mexem em dinheiro ou mandam mensagem para fora passam pela fila de aprovação das integrações de risco: executam com registro, não no escuro.'],
   ['Se parar', 'Menu → Diagnóstico diz qual conector caiu e por quê.'],
 ],
 
 'app-guias-passo-a-passo': [
   ['Uma página por área', 'Cada guia explica uma parte do ecossistema — as telas do app e também Monitoramento, Bling, WooCommerce, Produção, Jogos e Central Master.'],
   ['Dois jeitos de chegar', 'O botão de guia dentro da própria tela, ou Ctrl+K buscando pelo assunto. A busca acha guia, tela e ação ao mesmo tempo.'],
-  ['Só abre pra quem tem acesso', 'O guia confere o seu token e a permissão da área antes de mostrar o conteúdo. Abrir o endereço direto sem estar logado não mostra nada.'],
+  ['Só abre pra quem tem acesso', 'O guia confere a sua chave de acesso e a permissão da área antes de mostrar o conteúdo. Abrir o endereço direto sem estar logado não mostra nada.'],
   ['Se um guia não aparece', 'É permissão da área, não falta de guia. Peça a liberação ao administrador.'],
 ],
 
@@ -276,16 +276,16 @@ module.exports = {
 ],
 
 'eco-bling-erp': [
-  ['O que é', 'A ligação com o Bling ERP: pedido, estoque e nota fiscal. Um dos quatro conectores do stack real do negócio, junto com Mercado Pago, Z-API WhatsApp e WooCommerce.'],
+  ['O que é', 'A ligação com o Bling ERP: pedido, estoque e nota fiscal. Um dos quatro conectores do dia a dia do negócio, junto com Mercado Pago, Z-API WhatsApp e WooCommerce.'],
   ['Para que serve no Polaris', 'Perguntar "quanto tem em estoque" ou "o pedido X saiu" e receber o dado de verdade, não uma resposta plausível.'],
   ['Conectar', '"+" → Conectores → Bling ERP. Ele pede o que precisa e diz na hora se conectou.'],
-  ['É conector de risco', 'Mexe em documento fiscal, então passa pelo Governed Executor: executa sob registro, com quem pediu e quando. Não é burocracia — é o que permite auditar depois.'],
+  ['É conector de risco', 'Mexe em documento fiscal, então passa pela fila de aprovação das integrações de risco: executa com registro de quem pediu e quando. Não é burocracia — é o que permite auditar depois.'],
 ],
 
 'eco-woocommerce': [
-  ['O que é', 'O Polaris fala com a sua loja pela API do WooCommerce e lê pedido, produto e cliente direto de lá — não uma cópia, não um relatório de ontem.'],
+  ['O que é', 'O Polaris fala com a sua loja pela conexão oficial do WooCommerce e lê pedido, produto e cliente direto de lá — não uma cópia, não um relatório de ontem.'],
   ['Para que serve no Polaris', 'Responder sobre venda e pedido com o número real da loja, sem você abrir o painel do WooCommerce.'],
-  ['Conectar', '"+" → Conectores → WooCommerce. Precisa da URL da loja e das chaves de consumidor, que saem do painel da própria loja.'],
+  ['Conectar', '"+" → Conectores → WooCommerce. Precisa do endereço da loja e das chaves de acesso, que saem do painel da própria loja.'],
   ['Quando a loja não responde', 'A chamada tem tempo limite próprio. Estourando, ele avisa que a loja não respondeu em vez de inventar o número.'],
 ],
 
@@ -298,16 +298,16 @@ module.exports = {
 
 'eco-jogos': [
   ['É permissão, não plano', 'Quem tem "jogos" na lista de áreas entra; quem não tem, nem vê. Pagar mais não libera — quem libera é administrador, pessoa por pessoa.'],
-  ['A porta confere duas coisas', 'Token válido E área liberada, nessa ordem, antes de abrir. Ter token não basta.'],
+  ['A porta confere duas coisas', 'Chave de acesso válida E área liberada, nessa ordem, antes de abrir. Ter a chave não basta.'],
   ['Não ver o item é permissão', 'Se alguém diz que tem Jogos e você não acha no menu, a área não está na sua lista — não é defeito da tela.'],
 ],
 
 'eco-central-master': [
   ['O que é', 'O console de quem governa o sistema. Entra por starspolaris.com/master, que é só um atalho: continua sendo o mesmo app e o mesmo backend, com master_admin confirmado contra o servidor antes de abrir.'],
-  ['As onze abas', 'Diagnóstico · Dashboard Executivo · Gastos Contínuos · Saldos de API · Painel de Tarefas · Gestão de Admins · Reclassificar Ações · Controle do Sistema · Painel de Ações · Auditoria · Perfil Secreto.'],
+  ['As abas', 'Painel · Diagnóstico · Painel executivo · Gastos contínuos · Saldo dos serviços · Painel de tarefas · Gestão de admins · Reclassificar ações · Controle do sistema · Painel de ações · Auditoria · Perfil secreto · Integrações de risco · Alertas de segurança · Catálogo do Mart · Extrato por pessoa · Moderação da rede social · Agentes.'],
   ['Por onde começar', 'Diagnóstico. Ele diz o que está ligado e o que não está, com o motivo — quase toda pergunta de "por que não funciona" se responde ali.'],
   ['O visual não segue seu tema', 'A Central Master é sempre Gelo Polar, qualquer que seja o tema pessoal. Console oficial tem cara fixa, para uma tela nunca significar duas coisas.'],
-  ['Kill switch', 'Fica em Controle do Sistema. Ativo, a barra vermelha aparece em qualquer tela com o botão de desativar num clique — impossível de não achar numa emergência.'],
+  ['Trava geral', 'Fica em Controle do sistema. Ligada, a faixa vermelha aparece em qualquer tela com o botão de desligar num clique — impossível de não achar numa emergência.'],
 ],
 
 };
