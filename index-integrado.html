@@ -18320,7 +18320,6 @@ if ("serviceWorker" in navigator) {
      pelo navegador (Tizen, webOS, Google TV, Fire TV, HbbTV) ou com ?tv=1.
      Não altera nada quando não está em modo TV. -->
 <style>
-  html.tv-mode { zoom: 1.4; }
   html.tv-mode .tv-foco {
     outline: 4px solid #38BDF8 !important; outline-offset: 5px !important;
     box-shadow: 0 0 0 10px rgba(56, 189, 248, 0.25) !important; border-radius: 12px;
@@ -18377,7 +18376,9 @@ if ("serviceWorker" in navigator) {
       else if (dir === 'baixo') { principal = dy; secundario = Math.abs(dx); }
       else { principal = -dy; secundario = Math.abs(dx); }
       if (principal <= 4) return;
-      var pontos = principal + secundario * 2.2;
+      // Só vale o que está numa faixa na direção pressionada (cone), não o canto oposto da tela.
+      if (secundario > principal * 1.2 + 60) return;
+      var pontos = principal + secundario * 2;
       if (pontos < melhorPontos) { melhorPontos = pontos; melhor = el; }
     });
     if (melhor) marcar(melhor);
