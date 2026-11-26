@@ -35,8 +35,9 @@
       padding: 16px 32px; display: flex; align-items: center; justify-content: space-between;
       gap: 16px; flex-wrap: wrap;
     }
-    .brand-wrap { display: flex; align-items: center; gap: 14px; text-decoration: none; color: inherit; }
+    .brand-wrap { display: flex; align-items: center; gap: 4px; text-decoration: none; color: inherit; }
     .brand-logo { width: 46px; height: 46px; object-fit: contain; }
+    .brand-wrap .brand-title { white-space: nowrap; }
     .brand-title { font-family: 'Orbitron', sans-serif; font-size: 18px; font-weight: 800; color: #38BDF8; letter-spacing: 0.5px; }
     .brand-sub { font-size: 11px; color: #94A3B8; text-transform: uppercase; letter-spacing: 1.5px; }
     .nav-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
@@ -235,7 +236,8 @@
   <!-- NAVEGAÇÃO SUPERIOR -->
   <header class="top-nav">
     <a href="./" class="brand-wrap" aria-label="Stars Polaris">
-      <img src="mascote/urso-real-principal-v1.png" alt="Stars Polaris" class="brand-logo" />
+      <img src="mascote/urso-real-principal-v1.png" alt="" class="brand-logo" />
+      <span class="brand-title">STARS POLARIS</span>
     </a>
     <div class="nav-actions">
       <a href="../" class="btn-portal btn-outline">Polaris Home</a>
