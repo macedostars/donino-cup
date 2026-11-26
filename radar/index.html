@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <title>Stars Polaris Radar — Central Tática de Monitoramento</title>
+  <title>Radar · Stars Polaris</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -12,7 +12,7 @@
 
   <style>
     /* ═══════════════════════════════════════════════════════════════════
-       STARS POLARIS RADAR — COMMAND CENTER & PERIMETER MONITORING 2.0
+       Radar Stars Polaris
        Radar PPI + Camadas Táticas + Feed de Alertas + Telemetria Multi-Sensor
        ═══════════════════════════════════════════════════════════════════ */
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -30,7 +30,7 @@
     html, body {
       width: 100%; height: 100%; overflow: hidden;
       background: var(--bg-base);
-      font-family: 'Share Tech Mono', monospace;
+      font-family: 'Inter', system-ui, sans-serif;
       color: #94a3b8;
     }
 
@@ -78,6 +78,7 @@
       display: flex; gap: 24px; font-size: 12px;
     }
     .metric-item span { color: #fff; font-weight: bold; }
+    #val-alvos, #val-lat, #val-lng, #val-ts { font-family: 'Share Tech Mono', monospace; }
 
     .btn-sair {
       background: rgba(255, 255, 255, 0.05);
@@ -130,7 +131,9 @@
 
     #radar-mapa {
       position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1;
+      background: #030a14; /* se o mapa não carregar, fica escuro (não um disco cinza) */
     }
+    #radar-mapa.leaflet-container { background: #030a14; }
 
     /* Overlay do Escopo Radar Circular */
     .radar-overlay-scope {
@@ -233,6 +236,12 @@
         grid-template-rows: auto 350px auto auto;
         overflow-y: auto; height: auto;
       }
+      /* 26/11/2026: no celular a barra do topo quebrava letra por letra */
+      header { flex-wrap: wrap; gap: 8px 12px; padding: 10px 12px; }
+      .brand-title { font-size: 15px; letter-spacing: 0.04em; }
+      .header-metrics { gap: 14px; flex-wrap: wrap; order: 3; flex-basis: 100%; }
+      #btnVoltarPortal { margin-left: auto; min-height: 40px; }
+      #painel-baixo { flex-direction: column; align-items: stretch; }
     }
   </style>
 <style id="op-celular">
@@ -251,32 +260,31 @@
     <header>
       <div class="brand-title">
         <span class="pulse-dot"></span>
-        STARS POLARIS RADAR · SISTEMA DEFESA TÁTICA
+        Radar
       </div>
 
       <div class="header-metrics">
-        <div class="metric-item">ALVOS RASTREADOS: <span id="val-alvos">--</span></div>
-        <div class="metric-item">FREQUÊNCIA: <span>TELEMETRIA WGS84</span></div>
-        <div class="metric-item">STATUS UPLINK: <span id="val-uplink" style="color:#00ff88;">CONECTANDO</span></div>
+        <div class="metric-item">No mapa: <span id="val-alvos">--</span></div>
+        <div class="metric-item">Conexão: <span id="val-uplink" style="color:#00ff88;">conectando</span></div>
       </div>
 
-      <button id="btnOperacao" type="button" style="font:inherit;font-size:12px;color:#fff;background:rgba(0,255,136,.12);border:1px solid #00ff88;border-radius:6px;padding:6px 10px;cursor:pointer;margin-right:8px;">🎯 Operação Radar (treino)</button>
+      <button id="btnOperacao" type="button" style="font:inherit;font-size:12px;color:#fff;background:rgba(0,255,136,.12);border:1px solid #00ff88;border-radius:6px;padding:6px 10px;cursor:pointer;margin-right:8px;">Modo treino</button>
       <a href="../" id="btnVoltarPortal" class="btn-sair">
-        ◀ Voltar ao Portal
+        Voltar
       </a>
     </header>
 
     <!-- Painel Esquerdo -->
     <aside id="painel-esquerda">
       <div class="panel-header">
-        <span>LOG DE TELEMETRIA</span>
-        <span style="font-size:10px; color:#00ff88;">AO VIVO</span>
+        <span>Últimas posições</span>
+        <span style="font-size:10px; color:#00ff88;">ao vivo</span>
       </div>
 
       <div class="alert-feed">
         <div class="alert-card">
-          <div class="alert-hora">SISTEMA</div>
-          <div class="alert-desc">Aguardando leituras autenticadas de telemetria...</div>
+          <div class="alert-hora">Radar</div>
+          <div class="alert-desc">Esperando as primeiras posições…</div>
         </div>
       </div>
     </aside>
@@ -298,54 +306,54 @@
     <!-- Painel Direito -->
     <aside id="painel-direita">
       <div class="panel-header">
-        <span>CAMADAS DO RADAR</span>
+        <span>Camadas</span>
       </div>
 
       <div>
         <div class="layer-item">
-          <span>Mapa Base Ruas (OSM)</span>
+          <span>Mapa de ruas</span>
           <button type="button" class="toggle-switch ativo" id="sw-ruas" aria-label="Alternar mapa base" aria-pressed="true" style="border:none;"></button>
         </div>
         <div class="layer-item">
-          <span>Sobreposição Noturna</span>
+          <span>Modo noturno</span>
           <button type="button" class="toggle-switch ativo" id="sw-dark" aria-label="Alternar camada noturna" aria-pressed="true" style="border:none;"></button>
         </div>
         <div class="layer-item">
-          <span>Escopo Circular Radar</span>
+          <span>Círculo do radar</span>
           <button type="button" class="toggle-switch ativo" id="sw-escopo" aria-label="Alternar escopo radar" aria-pressed="true" style="border:none;"></button>
         </div>
       </div>
 
       <div class="panel-header" style="margin-top:12px;">
-        <span>TELEMETRIA DA CENTRAL</span>
+        <span>Posição atual</span>
       </div>
       <div style="font-size:11px; line-height:1.7;">
-        LAT ATIVA: <b id="val-lat" style="color:#fff;">--</b><br/>
-        LNG ATIVA: <b id="val-lng" style="color:#fff;">--</b><br/>
-        ÚLTIMA LEITURA: <b id="val-ts" style="color:#00f2fe;">--</b><br/>
-        TRANSPORTE: <b style="color:#00ff88;">HTTPS + TOKEN</b>
+        Latitude: <b id="val-lat" style="color:#fff;">--</b><br/>
+        Longitude: <b id="val-lng" style="color:#fff;">--</b><br/>
+        Última leitura: <b id="val-ts" style="color:#00f2fe;">--</b><br/>
+        Conexão: <b style="color:#00ff88;">protegida</b>
       </div>
     </aside>
 
     <!-- Painel Inferior -->
     <footer id="painel-baixo">
       <div class="cam-feed">
-        <div class="cam-label">RADAR WGS84</div>
-        <div style="font-size:10px; color:#94a3b8;">Telemetria em tempo real dos aparelhos autorizados</div>
+        <div class="cam-label">Ao vivo</div>
+        <div style="font-size:10px; color:#94a3b8;">Posição dos aparelhos que aceitaram compartilhar</div>
       </div>
       <div class="cam-feed">
-        <div class="cam-label">FILTRO DE PRIVACIDADE</div>
-        <div style="font-size:10px; color:#94a3b8;">Visibilidade limitada ao token autenticado</div>
+        <div class="cam-label">Privacidade</div>
+        <div style="font-size:10px; color:#94a3b8;">Você só vê o que a sua conta pode ver</div>
       </div>
       <div class="cam-feed">
-        <div class="cam-label">MODO TREINO</div>
-        <div style="font-size:10px; color:#94a3b8;">Use o botão Operação Radar para cenários sintéticos</div>
+        <div class="cam-label">Modo treino</div>
+        <div style="font-size:10px; color:#94a3b8;">Use o botão Modo treino para praticar com contatos de mentira</div>
       </div>
     </footer>
   </div>
 
   <div id="painel-operacao" hidden style="position:fixed; right:12px; top:88px; z-index:400; width:340px; max-width:calc(100vw - 24px); max-height:calc(100vh - 170px); overflow:auto; box-sizing:border-box; padding:8px; background:#060b18; border-radius:10px; box-shadow:0 0 0 1px rgba(0,255,136,.25), 0 12px 32px rgba(0,0,0,.55);">
-    <div style="display:flex; justify-content:flex-end; margin-bottom:6px;"><button id="btnFecharOperacao" type="button" style="font:inherit; font-size:12px; color:#fff; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.25); border-radius:5px; padding:6px 10px; cursor:pointer;">✕ Fechar missão</button></div>
+    <div style="display:flex; justify-content:flex-end; margin-bottom:6px;"><button id="btnFecharOperacao" type="button" style="font:inherit; font-size:12px; color:#fff; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.25); border-radius:5px; padding:6px 10px; cursor:pointer;">Fechar treino</button></div>
     <div id="op-corpo"></div>
   </div>
 
@@ -419,7 +427,7 @@
       });
       document.getElementById('val-alvos').innerText = '00';
       const up = document.getElementById('val-uplink');
-      if (up) { up.innerText = 'BLOQUEADO'; up.style.color = '#f87171'; }
+      if (up) { up.innerText = 'sem acesso'; up.style.color = '#f87171'; }
       const feedEl = document.querySelector('.alert-feed');
       if (feedEl) {
         feedEl.innerHTML = `<div class="alert-card critico"><div class="alert-hora">${esc(titulo)}</div><div class="alert-desc">${esc(detalhe)}</div></div>`;
@@ -468,7 +476,7 @@
         if (!data || !Array.isArray(contas)) throw new Error('Formato inesperado');
 
         const up = document.getElementById('val-uplink');
-        if (up) { up.innerText = 'SAT-OK'; up.style.color = '#00ff88'; }
+        if (up) { up.innerText = 'ok'; up.style.color = '#00ff88'; }
 
         const total = data.total_contas_ativas || data.total_aparelhos || contas.length;
         document.getElementById('val-alvos').innerText = (total < 10 ? '0' : '') + total;
@@ -484,13 +492,13 @@
         if (feedEl) {
           feedEl.innerHTML = '';
           if (contas.length === 0) {
-            feedEl.innerHTML = '<div class="alert-card"><div class="alert-hora">TELEMETRIA</div><div class="alert-desc">Nenhum aparelho com localização registrada ainda.</div></div>';
+            feedEl.innerHTML = '<div class="alert-card"><div class="alert-hora">Radar</div><div class="alert-desc">Nenhum aparelho com localização registrada ainda.</div></div>';
           } else {
             contas.forEach(c => {
               const card = document.createElement('div');
               card.className = 'alert-card' + (c.online ? ' critico' : '');
               card.innerHTML = `
-                <div class="alert-hora">${esc(c.cidade)} · ${esc(c.atividade || (c.online ? '🟢 CONECTADO' : 'STANDBY'))}</div>
+                <div class="alert-hora">${esc(c.cidade)} · ${esc(c.atividade || (c.online ? 'conectado' : 'parado'))}</div>
                 <div class="alert-desc"><b style="color:${esc(c.cor)};">${esc(c.nome)}</b> (${esc(c.cargo)}) — Veículo: ${esc(c.veiculo)}</div>
               `;
               card.style.cursor = 'pointer';
@@ -532,7 +540,7 @@
                 <b style="color:#0284c7; font-size:13px;">${esc(c.nome)}</b><br/>
                 <span style="color:#059669; font-weight:bold;">${esc(c.cargo)}</span><br/>
                 <b>Setor:</b> ${esc(c.cidade)}<br/>
-                <b>Status:</b> ${c.online ? '🟢 Operação Ativa' : '⚪ Standby'}<br/>
+                <b>Status:</b> ${c.online ? 'Conectado agora' : 'Parado'}<br/>
                 <b>Veículo:</b> ${esc(c.veiculo)}<br/>
                 <b>Dispositivo:</b> ${esc(c.dispositivo || 'Aparelho do Ecossistema')}
               </div>
