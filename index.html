@@ -485,6 +485,15 @@ button.pgi-item:focus-visible{outline:2px solid #9ad7ff;outline-offset:2px}
 .pgi-novo{font-size:.68rem;font-weight:700;color:#fff;padding:2px 7px;border-radius:999px}
 .pgi-seta{flex:none;display:flex}
 
+/* === CHAMADAS (26/11/2026) === */
+.pch-hero{display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;padding:32px 22px;max-width:640px;margin:0 auto;width:100%}
+.pch-ic{width:64px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--pbk-tinta);color:#0b0f17}
+.pch-estado{display:inline-flex;align-items:center;gap:8px;font-size:.86rem;font-weight:600;color:#f3c969;padding:6px 12px;border-radius:999px;border:1px solid rgba(243,201,105,.35);background:rgba(243,201,105,.08)}
+.pch-estado.ok{color:var(--pbk-pos);border-color:rgba(67,217,150,.35);background:rgba(67,217,150,.08)}
+.pch-ponto{width:8px;height:8px;border-radius:50%;background:currentColor}
+.pbk .pch-btn{max-width:320px}
+.pch-nota{font-size:.8rem}
+
 /* === POLARIS TELA CHEIA / ABA GRANDE (CINEMA, PLAY) === */
   .polaris-fundo-cinema,
   .polaris-folha-fundo.polaris-fundo-cinema {
@@ -1164,6 +1173,8 @@ const TELAS_DO_PAINEL = {
   chatprivado: ["Polaris", "Comunidade"],
   notificacoessociais: ["Polaris", "Comunidade"],
   comunidade: ["Polaris", "Comunidade"],
+  chamadas: ["Polaris", "Chamadas"],
+  chamadas_app: ["Polaris", "Chamadas"],
   cinema: ["Polaris Play", "Cinema, Séries & IPTV"],
   carteira: ["Polaris Bank", "Conta"],
   bank: ["Polaris Bank", "Conta"],
@@ -17820,163 +17831,25 @@ function JogosView({ T, token }) {
 function ChamadasView({ T, token, urlChamadas }) {
   // O endereço (host e porta) do serviço de chamadas vem do servidor, da constante
   // POLARIS_CHAMADAS_URL do config.php. Nada de porta fixa no front.
-  const getCallEndpoint = () => (urlChamadas || "");
-
+  // 26/11/2026: tela refeita no desenho do Bank. Saíram o selo "Serviço de chamadas online" (aparecia sempre, sem
+  // conferir nada), o segundo botão que fazia a mesma coisa ("Conectar Chamada Master", com o ↗ quebrado em "â†—"),
+  // o jargão (WebRTC, P2P, "WebRTC Core") e a promessa de "transcrição em tempo real", que esta tela não faz.
+  const h = React.createElement;
+  const endereco = urlChamadas || "";
   const abrirChamadaServico = () => {
-    if (!getCallEndpoint()) {
-      window.alert("Serviço de chamadas não configurado. Defina POLARIS_CHAMADAS_URL no config.php.");
-      return;
-    }
-    polarisAbrirComSessao(getCallEndpoint() + "?php=" + encodeURIComponent(POLARIS_API_URL), token);
+    if (!endereco) return;
+    polarisAbrirComSessao(endereco + "?php=" + encodeURIComponent(POLARIS_API_URL), token);
   };
-
-  return /*#__PURE__*/React.createElement("div", {
-    style: {
-      padding: T.esp.md,
-      background: "rgba(10, 15, 26, 0.90)",
-      backdropFilter: "blur(24px)",
-      WebkitBackdropFilter: "blur(24px)",
-      border: "1px solid rgba(0, 242, 254, 0.25)",
-      borderRadius: T.raio.lg,
-      color: "#e6edf3",
-      boxShadow: "0 16px 48px rgba(0,0,0,0.7)"
-    }
-  },
-    /*#__PURE__*/React.createElement("div", {
-      style: {
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        borderBottom: "1px solid rgba(255,255,255,0.08)",
-        paddingBottom: T.esp.md,
-        marginBottom: T.esp.lg,
-        flexWrap: "wrap",
-        gap: 12
-      }
-    },
-      /*#__PURE__*/React.createElement("div", null,
-        /*#__PURE__*/React.createElement("div", {
-          className: "polaris-mono",
-          style: { fontSize: T.tam.xs, color: "#00f2fe", fontWeight: 800, letterSpacing: 1.2 }
-        }, "Chamadas"),
-        /*#__PURE__*/React.createElement("div", {
-          style: { fontSize: T.tam.lg, fontWeight: 800, color: "#fff", marginTop: 2 }
-        }, "Vídeo e Voz em Tempo Real (WebRTC)")
-      ),
-      /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8 } },
-        /*#__PURE__*/React.createElement("div", {
-          style: {
-            background: "rgba(16, 185, 129, 0.15)",
-            border: "1px solid #10b981",
-            padding: "6px 14px",
-            borderRadius: 20,
-            fontSize: "0.8rem",
-            color: "#10b981",
-            fontWeight: 700,
-            display: "flex",
-            alignItems: "center",
-            gap: 6
-          }
-        },
-          /*#__PURE__*/React.createElement("span", { style: { width: 6, height: 6, borderRadius: "50%", background: "#10b981" } }),
-          "Serviço de chamadas online"
-        ),
-        /*#__PURE__*/React.createElement("button", {
-          onClick: abrirChamadaServico,
-          style: {
-            background: "linear-gradient(135deg, #00f2fe, #0284c7)",
-            color: "#03151f",
-            fontWeight: 800,
-            padding: "8px 16px",
-            borderRadius: 10,
-            border: "none",
-            cursor: "pointer",
-            fontSize: "0.8rem"
-          }
-        }, "Conectar Chamada Master â†—")
-      )
-    ),
-
-    // Card de Chamada
-    /*#__PURE__*/React.createElement("div", {
-      style: {
-        background: "rgba(15, 23, 42, 0.75)",
-        border: "1px solid rgba(255,255,255,0.08)",
-        borderRadius: 16,
-        padding: 24,
-        display: "flex",
-        flexDirection: "column",
-        gap: 16
-      }
-    },
-      /*#__PURE__*/React.createElement("div", {
-        style: {
-          width: "100%",
-          height: 240,
-          background: "radial-gradient(circle at 50% 50%, #1e293b 0%, #0b0f19 100%)",
-          borderRadius: 14,
-          border: "1px solid rgba(0, 242, 254, 0.2)",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 12,
-          position: "relative",
-          overflow: "hidden"
-        }
-      },
-        /*#__PURE__*/React.createElement("div", {
-          style: {
-            width: 72,
-            height: 72,
-            borderRadius: "50%",
-            background: "rgba(0, 242, 254, 0.15)",
-            border: "2px solid #00f2fe",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            fontSize: 32,
-            boxShadow: "0 0 24px rgba(0, 242, 254, 0.3)"
-          }
-        }, pbIcone("telefone", 22)),
-        /*#__PURE__*/React.createElement("div", {
-          style: { fontSize: "1rem", fontWeight: 700, color: "#fff" }
-        }, "Sala de Conferência Criptografada"),
-        /*#__PURE__*/React.createElement("div", {
-          style: { fontSize: "0.8rem", color: "#94a3b8" }
-        }, "Sala de conferência · WebRTC Core")
-      ),
-
-      /*#__PURE__*/React.createElement("div", {
-        style: {
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          borderTop: "1px solid rgba(255,255,255,0.06)",
-          paddingTop: 16,
-          flexWrap: "wrap",
-          gap: 10
-        }
-      },
-        /*#__PURE__*/React.createElement("div", { style: { fontSize: "0.8rem", color: "#94a3b8" } },
-          "Suporte a vídeo WebRTC P2P de ultra-baixa latência com transcrição em tempo real."
-        ),
-        /*#__PURE__*/React.createElement("button", {
-          onClick: abrirChamadaServico,
-          style: {
-            background: "linear-gradient(135deg, #10b981, #059669)",
-            color: "#fff",
-            fontWeight: 800,
-            padding: "10px 22px",
-            borderRadius: 10,
-            border: "none",
-            cursor: "pointer",
-            fontSize: "0.85rem",
-            boxShadow: "0 4px 16px rgba(16,185,129,0.3)"
-          }
-        }, "Iniciar chamada")
-      )
-    )
+  return h("div", { className: "pbk" },
+    h("section", { className: "pbk-hero pch-hero" },
+      h("span", { className: "pch-ic" }, pbIcone("telefone", 28)),
+      h("h3", { className: "pbk-subtitulo" }, "Chamadas de voz e vídeo"),
+      h("p", { className: "pbk-sub" }, "Converse por voz ou vídeo com as pessoas do Polaris. A chamada abre numa janela própria, com a sua conta já conectada."),
+      h("div", { className: "pch-estado" + (endereco ? " ok" : ""), role: "status" },
+        h("span", { className: "pch-ponto", "aria-hidden": "true" }),
+        endereco ? "Pronto para chamar" : "As chamadas ainda não foram ligadas neste site"),
+      h("button", { type: "button", className: "pbk-btn pch-btn", onClick: abrirChamadaServico, disabled: !endereco }, pbIcone("telefone", 18), "Abrir chamadas"),
+      !endereco && h("p", { className: "pbk-sub pch-nota" }, "Avise quem administra o site para ligar as chamadas."))
   );
 }
 
