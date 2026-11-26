@@ -7570,6 +7570,8 @@ if (($body['acao'] ?? '') === 'mart_catalogo') {
             'galeria' => polaris_mart_galeria_limpa($extP['galeria'] ?? []),
             'videos' => polaris_mart_videos_limpos($extP['videos'] ?? [], (string)$id),
         ];
+        // Vídeo de divulgação (estado do pedido no Studio): só o admin vê o pedido em andamento.
+        if ($currentUserIsAdmin) $itens[array_key_last($itens)]['video_divulgacao'] = $p['video_divulgacao'] ?? null;
     }
     $saldoMart = (float) polaris_saldo_extra_de($currentUserSlug);
     $planoClubMart = function_exists('polaris_plano_no_momento') ? polaris_plano_no_momento($currentUserSlug) : 'free';
