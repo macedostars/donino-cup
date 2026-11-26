@@ -33890,6 +33890,83 @@ function MartCatalogoView({
     });
     return polarisJson(resp);
   };
+  // --- Vídeo de divulgação (Visual Studio) — ações mart_pedir_video, mart_video_status, mart_video_decidir ---
+  const [videoInfo, setVideoInfo] = useState(null);
+  const [videoMsg, setVideoMsg] = useState("");
+  const [videoBusy, setVideoBusy] = useState(false);
+  const [videoInstrucao, setVideoInstrucao] = useState("");
+  const atualizarVideo = async pid => {
+    if (!pid) return;
+    setVideoBusy(true);
+    try {
+      const data = await chamar({ acao: "mart_video_status", pedido_id: pid });
+      if (data.ok) setVideoInfo(data.pedido);else setVideoMsg(data.erro || "Não consegui ler o vídeo.");
+    } catch (e) {
+      setVideoMsg("Falha ao falar com o servidor.");
+    }
+    setVideoBusy(false);
+  };
+  const pedirVideo = async () => {
+    if (!form.id) return;
+    setVideoBusy(true);
+    setVideoMsg("");
+    try {
+      const data = await chamar({ acao: "mart_pedir_video", produto_id: form.id });
+      if (data.ok) {
+        setVideoMsg("Pedido enviado. Acompanhe a situação aqui.");
+        await carregar();
+        await atualizarVideo(data.pedido_id);
+      } else setVideoMsg(data.erro || "Não consegui pedir o vídeo.");
+    } catch (e) {
+      setVideoMsg("Falha ao falar com o servidor.");
+    }
+    setVideoBusy(false);
+  };
+  const decidirVideo = async (decisao, extra) => {
+    if (!videoInfo) return;
+    setVideoBusy(true);
+    setVideoMsg("");
+    try {
+      const data = await chamar(Object.assign({ acao: "mart_video_decidir", pedido_id: videoInfo.pedido_id, decisao }, extra || {}));
+      if (data.ok) {
+        setVideoMsg(decisao === "aprovar" ? "Vídeo aprovado. Ele já aparece na ficha do produto." : decisao === "reprovar" ? "Vídeo reprovado." : "Nova versão pedida. Acompanhe a situação aqui.");
+        setVideoInstrucao("");
+        await carregar();
+        await atualizarVideo(videoInfo.pedido_id);
+      } else setVideoMsg(data.erro || "Não consegui registrar a decisão.");
+    } catch (e) {
+      setVideoMsg("Falha ao falar com o servidor.");
+    }
+    setVideoBusy(false);
+  };
+  const renderVideo = () => {
+    const ESTADOS = { na_fila: "Na fila", roteiro: "Escrevendo o roteiro", bloqueado_regra: "Bloqueado pelas regras de conteúdo", previa: "Prévia pronta", gerando_video: "Gerando o vídeo", aguardando_aprovacao: "Aguardando a sua aprovação", aprovado: "Aprovado", reprovado: "Reprovado", erro: "Deu erro", cancelado: "Cancelado" };
+    const estado = videoInfo ? videoInfo.estado : (form.id && editando && produtos ? ((produtos.find(x => x.id === form.id) || {}).video_divulgacao || {}).estado : null);
+    const versoes = videoInfo && Array.isArray(videoInfo.versoes) ? videoInfo.versoes : [];
+    const aguardando = estado === "aguardando_aprovacao";
+    const direitosOk = !!(videoInfo && videoInfo.direitos && videoInfo.direitos.status === "ok");
+    const emAndamento = !!estado && ["na_fila", "roteiro", "previa", "gerando_video", "aguardando_aprovacao", "aprovado"].includes(estado);
+    const secundario = { background: "none", border: `1px solid ${T.border}`, color: T.text, borderRadius: T.raio.pill, padding: "8px 14px", cursor: "pointer", fontSize: T.tam.sm };
+    const filhos = [];
+    filhos.push(React.createElement("div", { key: "tit", style: { fontSize: T.tam.sm, fontWeight: 600, color: T.text, marginBottom: T.esp.xs } }, "Vídeo de divulgação"));
+    filhos.push(React.createElement("div", { key: "txt", style: { fontSize: T.tam.xs, color: T.muted, lineHeight: 1.6, marginBottom: T.esp.sm } }, "Um vídeo curto deste produto, feito pelo Visual Studio. Nada vai à vitrine sem a sua aprovação."));
+    if (estado) filhos.push(React.createElement("div", { key: "est", style: { fontSize: T.tam.sm, color: T.text, marginBottom: T.esp.sm } }, "Situação: " + (ESTADOS[estado] || estado)));
+    if (aguardando && !direitosOk) filhos.push(React.createElement("div", { key: "dir", style: { fontSize: T.tam.xs, color: T.error, marginBottom: T.esp.sm } }, "Os direitos deste vídeo ainda não estão liberados. Não dá para aprovar agora."));
+    versoes.forEach(v => filhos.push(React.createElement("div", { key: "v" + v.versao_id, style: { display: "flex", gap: T.esp.sm, flexWrap: "wrap", alignItems: "center", marginBottom: T.esp.sm } },
+      React.createElement("a", { href: v.video_url, target: "_blank", rel: "noopener", style: { color: T.accent, fontSize: T.tam.sm } }, "Ver versão " + v.versao_id + " (" + v.duracao_s + " s, " + v.formato + ")"),
+      aguardando && direitosOk && React.createElement("button", { type: "button", disabled: videoBusy, onClick: () => decidirVideo("aprovar", { versao_id: v.versao_id }), style: { ...estiloBotaoPrincipal(T), cursor: "pointer" } }, "Aprovar esta versão"))));
+    if (aguardando) {
+      filhos.push(React.createElement("textarea", { key: "ins", value: videoInstrucao, onChange: e => setVideoInstrucao(e.target.value), rows: 2, placeholder: "O que mudar na nova versão (ex.: trocar a cena 2)", style: { width: "100%", marginBottom: T.esp.sm, padding: "8px 10px", borderRadius: T.raio.md, border: `1px solid ${T.border}`, background: T.panelAlt, color: T.text, fontSize: T.tam.sm } }));
+      filhos.push(React.createElement("div", { key: "acoes", style: { display: "flex", gap: T.esp.sm, flexWrap: "wrap", marginBottom: T.esp.sm } },
+        React.createElement("button", { type: "button", disabled: videoBusy || !videoInstrucao.trim(), onClick: () => decidirVideo("nova_versao", { instrucao: videoInstrucao.trim() }), style: secundario }, "Pedir outra versão"),
+        React.createElement("button", { type: "button", disabled: videoBusy, onClick: () => decidirVideo("reprovar", { motivo: videoInstrucao.trim() || "Reprovado pelo administrador" }), style: { ...secundario, color: T.error, borderColor: T.error } }, "Reprovar")));
+    }
+    filhos.push(React.createElement("div", { key: "botoes", style: { display: "flex", gap: T.esp.sm, flexWrap: "wrap" } },
+      !emAndamento && React.createElement("button", { type: "button", disabled: videoBusy, onClick: pedirVideo, style: { ...estiloBotaoPrincipal(T), cursor: "pointer" } }, estado ? "Criar outro vídeo" : "Criar vídeo de divulgação"),
+      estado && React.createElement("button", { type: "button", disabled: videoBusy, onClick: () => atualizarVideo(videoInfo ? videoInfo.pedido_id : (produtos.find(x => x.id === form.id) || {}).video_divulgacao?.pedido_id), style: secundario }, "Atualizar")));
+    if (videoMsg) filhos.push(React.createElement("div", { key: "msg", style: { fontSize: T.tam.xs, color: T.muted, marginTop: T.esp.sm } }, videoMsg));
+    return React.createElement("div", { key: "video", style: { background: T.panelAlt, border: `1px solid ${T.border}`, borderRadius: T.raio.md, padding: "12px 14px", marginBottom: T.esp.md } }, ...filhos);
+  };
   const carregar = async () => {
     try {
       const data = await chamar({
@@ -33935,6 +34012,10 @@ function MartCatalogoView({
       descricao: p.descricao || "",
       ativo: !!p.ativo
     });
+    setVideoInfo(null);
+    setVideoMsg("");
+    setVideoInstrucao("");
+    if (p.video_divulgacao && p.video_divulgacao.pedido_id) atualizarVideo(p.video_divulgacao.pedido_id);
     setEditando(true);
     setErrosForm({});
     setAviso("");
@@ -34083,7 +34164,7 @@ function MartCatalogoView({
     style: {
       color: p.ativo ? T.successDot : T.faint
     }
-  }, p.ativo ? "na vitrine" : "oculto")))), /*#__PURE__*/React.createElement("div", {
+  }, p.ativo ? "na vitrine" : "oculto")))), (editando ? renderVideo() : null), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: T.tam.xs,
       letterSpacing: "0.14em",

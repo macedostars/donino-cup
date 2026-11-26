@@ -151,6 +151,8 @@ const CONTEUDO = [
   // Entrada no Visual Studio e no Revenue Engine (fichas assinadas) e a ponte
   // do Bank com o Revenue Engine, chamada servidor a servidor (18/11/2026).
   ['studio-ficha.php',                 'api/studio-ficha.php',             'raiz E 3.0'],
+  // Vídeo de divulgação de produto (Mart → Visual Studio): o polaris.php faz require_once dele.
+  ['studio-mart.php',                  'api/studio-mart.php',              'raiz E 3.0'],
   ['revenue-ficha.php',                'api/revenue-ficha.php',            'raiz E 3.0'],
   ['revenue-bank.php',                 'api/revenue-bank.php',             'raiz E 3.0'],
   ['termos/index.html',                'termos/index.html',                'raiz do site, pasta termos/'],

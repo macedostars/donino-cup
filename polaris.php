@@ -175,6 +175,14 @@ if (($_GET['acao'] ?? '') === 'mart_video_proxy') {
     exit;
 }
 
+// Eventos do Stars Polaris Visual Studio (contrato em docs/CONTRATO-STUDIO-MART-COMMUNITY.md, seção 4).
+// Não usa token de usuário: a autenticidade é a assinatura HMAC, conferida dentro de studio-mart.php.
+if (($_GET['acao'] ?? '') === 'studio_video_evento') {
+    require_once __DIR__ . '/studio-mart.php';
+    polaris_studio_mart_receber_evento();
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
     exit;
@@ -1526,6 +1534,9 @@ $ACOES_NIVEL_MINIMO = [
     'reuniao_tarefa_marcar' => 'admin',
     'reuniao_apagar' => 'master',
     'mart_salvar_produto' => 'admin',
+    'mart_pedir_video' => 'admin',
+    'mart_video_status' => 'admin',
+    'mart_video_decidir' => 'admin',
 ];
 // Guarda o padrão do código separado, ANTES de aplicar as reclassificações
 // da tela — a tela mostra "padrão" e "atual" lado a lado, e a validação de
@@ -7504,6 +7515,16 @@ if (($body['acao'] ?? '') === 'meu_saldo_extra') {
 }
 
 // --- POLARIS MART: o catálogo. Aberto a qualquer pessoa autenticada.
+// Vídeo de divulgação de produto (contrato, seção 5). Só admin; a checagem está dentro de studio-mart.php.
+if (in_array($body['acao'] ?? '', ['mart_pedir_video', 'mart_video_status', 'mart_video_decidir'], true)) {
+    require_once __DIR__ . '/studio-mart.php';
+    $quemVideo = (string) $currentUserSlug;
+    if ($body['acao'] === 'mart_pedir_video') polaris_studio_mart_pedir($body, $quemVideo, $currentUserIsAdmin);
+    elseif ($body['acao'] === 'mart_video_status') polaris_studio_mart_status($body, $currentUserIsAdmin);
+    else polaris_studio_mart_decidir($body, $quemVideo, $currentUserIsAdmin);
+    exit;
+}
+
 if (($body['acao'] ?? '') === 'mart_catalogo') {
     // Produto oculto (ativo=false) só o admin enxerga, e só quando pede: a
     // tela de cadastro da Central precisa listar o que a vitrine esconde
@@ -7549,6 +7570,8 @@ if (($body['acao'] ?? '') === 'mart_catalogo') {
             'galeria' => polaris_mart_galeria_limpa($extP['galeria'] ?? []),
             'videos' => polaris_mart_videos_limpos($extP['videos'] ?? [], (string)$id),
         ];
+        // Vídeo de divulgação (estado do pedido no Studio): só o admin vê o pedido em andamento.
+        if ($currentUserIsAdmin) $itens[array_key_last($itens)]['video_divulgacao'] = $p['video_divulgacao'] ?? null;
     }
     $saldoMart = (float) polaris_saldo_extra_de($currentUserSlug);
     $planoClubMart = function_exists('polaris_plano_no_momento') ? polaris_plano_no_momento($currentUserSlug) : 'free';

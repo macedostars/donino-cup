@@ -96,3 +96,5 @@ pix_saque
 pix_saque_conciliar
 # mart_video_proxy (f7f3f9d): GET pela URL do vídeo que o mart_catalogo devolve (CJ externa), não por chamada de tela
 mart_video_proxy
+# studio_video_evento: webhook do Visual Studio (POST assinado por HMAC, sem token de usuário); não tem tela
+studio_video_evento
