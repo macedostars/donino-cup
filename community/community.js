@@ -958,7 +958,7 @@
     var pagina = 1, mais = el('button', { class: 'secundario', type: 'button', text: 'Ver mais', hidden: true, onclick: function () { pagina++; carregarHub(false); } });
     cont.appendChild(topo);
     cont.appendChild(el('h2', { text: 'Fila de envio ao fornecedor' })); cont.appendChild(fila);
-    cont.appendChild(el('h2', { text: 'Produtos com estoque no Brasil' }));
+    cont.appendChild(el('h2', { text: 'Produtos do hub (Brasil primeiro)' }));
     cont.appendChild(el('form', { class: 'linha drop-filtro', role: 'search', onsubmit: function (ev) { ev.preventDefault(); pagina = 1; carregarHub(true); } }, [busca, ordem, el('label', { for: 'drop-so-video', class: 'drop-check' }, [soVideo, ' Só com vídeo']), el('button', { class: 'chip', type: 'submit', text: 'Filtrar' })]));
     soVideo.addEventListener('change', function () { pagina = 1; carregarHub(true); });
     ordem.addEventListener('change', function () { pagina = 1; carregarHub(true); });
