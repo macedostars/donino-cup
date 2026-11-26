@@ -474,6 +474,18 @@
 .pcm-conta{min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#ff6b6b;color:#fff;font-size:.7rem;font-weight:700;line-height:18px;text-align:center}
 .pbk-chip[aria-pressed="true"] .pcm-conta{background:#d33}
 
+/* === LISTA DE TELAS DE CADA GRUPO (26/11/2026): linha inteira tocável, ícone próprio, texto normal. === */
+.pgi-item{display:flex;align-items:center;gap:14px;width:100%;padding:12px 4px;background:none;border:none;border-radius:12px;text-align:left;font:inherit;cursor:default}
+button.pgi-item{cursor:pointer;min-height:56px}
+button.pgi-item:hover{background:rgba(255,255,255,.04)}
+button.pgi-item:focus-visible{outline:2px solid #9ad7ff;outline-offset:2px}
+.pgi-ic{width:40px;height:40px;flex:none;border-radius:12px;border:1px solid;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.03)}
+.pgi-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.pgi-nome{font-size:.98rem;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pgi-desc{font-size:.84rem;line-height:1.45}
+.pgi-novo{font-size:.68rem;font-weight:700;color:#fff;padding:2px 7px;border-radius:999px}
+.pgi-seta{flex:none;display:flex}
+
 /* === POLARIS TELA CHEIA / ABA GRANDE (CINEMA, PLAY) === */
   .polaris-fundo-cinema,
   .polaris-folha-fundo.polaris-fundo-cinema {

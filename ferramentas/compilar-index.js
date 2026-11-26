@@ -89,6 +89,13 @@ const absolutos = [...new Set([
 if (absolutos.length) {
   erros.push('caminho de midia absoluto (quebra na instalacao /3.0/): ' + absolutos.join(', '));
 }
+// 26/11/2026: confere a sintaxe de cada <script> embutido. Um parêntese a mais ou a menos passava pelas
+// conferências acima e só aparecia no navegador, com o app inteiro em branco.
+(novo.match(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g) || []).forEach(function (tag, i) {
+  const corpo = tag.replace(/^<script[^>]*>/, '').replace(/<\/script>$/, '');
+  if (/^\s*\{/.test(corpo) && /application\/(ld\+)?json/.test(tag)) return;
+  try { new Function(corpo); } catch (e) { erros.push('script embutido #' + (i + 1) + ' com erro de sintaxe: ' + e.message); }
+});
 if (erros.length) { console.error('FALHOU:\n  ' + erros.join('\n  ')); process.exit(1); }
 
 console.log('compilado:', novo.length, 'bytes');
