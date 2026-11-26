@@ -342,13 +342,13 @@
   <!-- Modal de Consentimento de Localização GPS -->
   <div id="modal-consentimento">
     <div class="consentimento-card">
-      <div class="badge-privacidade">🔒 PRIVACIDADE & SEGURANÇA WGS84</div>
-      <h2 class="consentimento-titulo">Compartilhar Localização GPS</h2>
+      <div class="badge-privacidade">Sua localização</div>
+      <h2 class="consentimento-titulo">Compartilhar sua localização</h2>
       <p class="consentimento-texto">
-        O <b>Mundo Real — GPS Tático</b> utiliza os sensores do seu aparelho para sincronizar sua posição e telemetria na malha viária em tempo real junto aos demais operadores autorizados do Stars Polaris.
+        O <b>Mundo real</b> usa o GPS do seu aparelho para mostrar você no mapa, ao vivo, para as outras pessoas autorizadas na sala. Você pode sair quando quiser.
       </p>
       <button id="btnConcederGPS" class="btn-consentir">
-        🛰️ ATIVAR GPS DO APARELHO & ENTRAR
+        Ligar o GPS e entrar
       </button>
     </div>
   </div>
@@ -357,7 +357,7 @@
   <div id="top-hud">
     <div class="hud-box">
       <div class="hud-titulo">
-        <span style="font-size:16px;">🛰️</span> MUNDO REAL — GPS TÁTICO
+        Mundo real
       </div>
       <div style="width:1px; height:20px; background:rgba(0,242,254,0.25);"></div>
       <div class="hud-telemetria">
@@ -369,17 +369,17 @@
 
     <!-- Seletor de Camadas de Ruas -->
     <div class="camadas-bar">
-      <button id="btnCamadaOSM" class="btn-camada ativo" title="OpenStreetMap: Ruas, Avenidas e Bairros">🗺️ Ruas OSM</button>
-      <button id="btnCamadaSat" class="btn-camada" title="Satélite Real com Ruas e Cidades">🛰️ Satélite Híbrido</button>
-      <button id="btnCamadaDark" class="btn-camada" title="Modo Tático Noturno">🌃 Tático Noturno</button>
+      <button id="btnCamadaOSM" class="btn-camada ativo" title="Mapa de ruas">Ruas</button>
+      <button id="btnCamadaSat" class="btn-camada" title="Imagem de satélite com ruas">Satélite</button>
+      <button id="btnCamadaDark" class="btn-camada" title="Mapa escuro">Noturno</button>
     </div>
 
     <div style="display:flex; gap:10px;">
       <button id="btnAbrir360" class="btn-hud" title="Abrir Visão Panorâmica 360° do Local">
-        🌐 Panorama 360°
+        Panorama 360°
       </button>
       <button id="btnVoltarPortal" class="btn-hud" title="Retornar à Área de Jogos">
-        ◀ Voltar ao Portal
+        Voltar
       </button>
     </div>
   </div>
@@ -388,17 +388,17 @@
   <div id="painel-operadores">
     <button id="btnTogglePainel" title="Recolher / Expandir Painel">◀</button>
     <div class="painel-header">
-      <span class="painel-titulo">APARELHOS NO ECOSSISTEMA</span>
-      <span id="txt-badge-master" class="badge-master">🛡️ MASTER TOTAL</span>
+      <span class="painel-titulo">Pessoas no mapa</span>
+      <span id="txt-badge-master" class="badge-master">Master</span>
     </div>
     <div id="lista-ops" class="painel-corpo">
       <div style="font-family:'Share Tech Mono', monospace; font-size:11px; color:#94a3b8; text-align:center; padding:20px;">
-        Carregando operadores ativos...
+        Carregando quem está no mapa…
       </div>
     </div>
     <div style="padding:10px 14px; border-top:1px solid rgba(0,242,254,0.2); background:rgba(2,6,16,0.9);">
       <button id="btnVerTodos" style="width:100%; padding:9px; background:rgba(0,242,254,0.15); border:1px solid #00f2fe; border-radius:8px; color:#00f2fe; font-family:'Share Tech Mono', monospace; font-size:11px; font-weight:bold; cursor:pointer;">
-        🔍 ENQUADRAR TODOS NO MAPA
+        Mostrar todos no mapa
       </button>
     </div>
   </div>
@@ -428,8 +428,8 @@
       </div>
     </div>
 
-    <button id="btnRecenter" class="btn-recentralizar" title="Centralizar na sua posição">
-      🎯
+    <button id="btnRecenter" class="btn-recentralizar" title="Centralizar na sua posição" aria-label="Centralizar na sua posição">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
     </button>
   </div>
 
@@ -437,12 +437,12 @@
   <div id="container-360">
     <div class="hud-360-topo">
       <div class="hud-360-box">
-        <span>🌐 PANORAMA 360°</span>
+        <span>Panorama 360°</span>
         <span style="color:#94a3b8; font-size:11px;" id="lbl-360-coords">ÁGUAS DE SANTA BÁRBARA — LAT: -22.8576, LNG: -49.2536</span>
       </div>
       <div class="hud-360-controles">
-        <button id="btn360ModoEsfera" class="btn-360-acao ativo">🌐 ESFERA TÁTICA 360°</button>
-        <button id="btn360ModoRua" class="btn-360-acao">📷 STREET VIEW 360°</button>
+        <button id="btn360ModoEsfera" class="btn-360-acao ativo">Esfera 360°</button>
+        <button id="btn360ModoRua" class="btn-360-acao">Rua 360°</button>
         <button id="fechar-360" class="btn-360-acao" style="background:rgba(239,68,68,0.25); border-color:#ef4444; color:#fca5a5;">
           ◀ VOLTAR AO MAPA
         </button>
@@ -604,7 +604,7 @@
 
           document.getElementById('qtd-operadores').innerText = data.total_contas_ativas || data.total_aparelhos || contas.length;
           if (data.is_master) {
-            document.getElementById('txt-badge-master').innerText = '🛡️ MASTER: VISÃO TOTAL ATIVA';
+            document.getElementById('txt-badge-master').innerText = 'Master: vê todos';
           }
 
           const listaEl = document.getElementById('lista-ops');
@@ -634,7 +634,7 @@
                   <b>Local:</b> ${cidade}<br/>
                   <b>Coords:</b> ${lat.toFixed(5)}, ${lng.toFixed(5)}<br/>
                   <b>Veículo:</b> <span style="color:#7c3aed; font-weight:bold;">${veiculo}</span><br/>
-                  <b>Status:</b> ${online ? '🟢 Conectado' : '⚪ Ativo no Ecossistema'}<br/>
+                  <b>Status:</b> ${online ? 'Conectado agora' : 'Ativo no Polaris'}<br/>
                   <div style="margin-top:6px; font-size:10px; color:#64748b;">
                     Dispositivo: ${conta.dispositivo || 'Smartphone / PC'}
                   </div>
