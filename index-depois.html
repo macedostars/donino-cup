@@ -1208,10 +1208,10 @@ const TELAS_DO_PAINEL = {
   midias: ["Sistema", "Fotos e vídeos"],
   voz: ["Núcleo", "Escolher voz"],
   financeiro: ["Negócio", "Financeiro"],
-  dashboardExecutivo: ["Negócio", "Dashboard Executivo"],
+  dashboardExecutivo: ["Negócio", "Painel executivo"],
   publicarRedes: ["Negócio", "Publicar nas redes sociais"],
   vendasPlataforma: ["Negócio", "Vendas por plataforma"],
-  conectoresRisco: ["Negócio", "Conectores de risco (Governed Executor)"],
+  conectoresRisco: ["Negócio", "Conectores de risco"],
   aparencia: ["Ajustes", "Aparência"],
   diagnostico: ["Sistema", "Diagnóstico"],
   precadastros: ["Pessoas", "Pré-cadastros"],
@@ -1245,7 +1245,7 @@ const TELAS_DO_PAINEL = {
   auditoria: ["Sistema", "Auditoria"],
   controleSistema: ["Sistema", "Controle do Sistema"],
   gastosContinuos: ["Sistema", "Gastos contínuos"],
-  saldosApis: ["Sistema", "Saldos de API"],
+  saldosApis: ["Sistema", "Saldo dos serviços"],
   gestaoadmins: ["Pessoas", "Multiusuário"],
   gestaoperfissecretos: ["Pessoas", "Perfil secreto"]
 };
@@ -5628,6 +5628,7 @@ function DashboardExecutivoView({
         display: "flex",
         flexDirection: "column",
         gap: T.esp.sm,
+        minWidth: 0,
         opacity: semDadoReal ? 0.55 : 1
       }
     }, /*#__PURE__*/React.createElement("div", {
@@ -5635,7 +5636,8 @@ function DashboardExecutivoView({
         display: "flex",
         justifyContent: "space-between",
         alignItems: "flex-start",
-        gap: T.esp.sm
+        gap: T.esp.sm,
+        flexWrap: "wrap"
       }
     }, /*#__PURE__*/React.createElement("div", {
       style: {
@@ -5664,7 +5666,7 @@ function DashboardExecutivoView({
       }
     }, /*#__PURE__*/React.createElement("span", {
       "aria-hidden": "true"
-    }, "\u2298"), " Sem dado real") : /*#__PURE__*/React.createElement("span", {
+    }, "\u2298"), " Sem fonte") : /*#__PURE__*/React.createElement("span", {
       className: "polaris-mono",
       style: {
         fontSize: T.tam.xs,
@@ -5685,13 +5687,13 @@ function DashboardExecutivoView({
         fontWeight: 700,
         color: T.faint
       }
-    }, semDadoReal ? "Sem dado real" : "— —"), k.alerta && /*#__PURE__*/React.createElement("div", {
+    }, semDadoReal ? "Aguardando conexão" : "— —"), k.alerta && /*#__PURE__*/React.createElement("div", {
       className: "polaris-mono",
       style: {
         fontSize: T.tam.xs,
         color: T.accentTexto
       }
-    }, "Alerta configurado: ", k.alerta), /*#__PURE__*/React.createElement("div", {
+    }, "Alerta: ", k.alerta), /*#__PURE__*/React.createElement("div", {
       className: "polaris-mono",
       style: {
         fontSize: T.tam.xs,
@@ -5734,13 +5736,12 @@ function DashboardExecutivoView({
       color: T.text
     }
   }, "Fundo de Infra"), /*#__PURE__*/React.createElement("div", {
-    className: "polaris-mono",
     style: {
       fontSize: T.tam.xs,
       color: T.faint,
       marginTop: T.esp.xs
     }
-  }, fundoInfra.percentual_reservado, "% de todo pagamento aprovado, reservado automaticamente")), /*#__PURE__*/React.createElement("span", {
+  }, fundoInfra.percentual_reservado, "% de cada pagamento aprovado fica guardado aqui")), /*#__PURE__*/React.createElement("span", {
     className: "polaris-mono",
     style: {
       fontSize: T.tam.xs,
@@ -5828,7 +5829,7 @@ function DashboardExecutivoView({
       color: T.muted,
       lineHeight: 1.6
     }
-  }, "Nenhuma fonte externa est\xE1 plugada ainda (Bling, WooCommerce, Make.com) \u2014 nem credencial, nem a l\xF3gica de busca de cada uma. Por isso todo card abaixo mostra \"Aguardando conex\xE3o\", nunca um n\xFAmero. Assim que cada fonte for conectada de verdade, os cards passam a mostrar dado real automaticamente, sem trocar a tela."), /*#__PURE__*/React.createElement("div", {
+  }, "Nenhuma fonte externa est\xE1 conectada ainda. Por isso os indicadores abaixo aparecem vazios. Quando uma fonte for conectada, os n\xFAmeros aparecem aqui sozinhos."), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: T.esp.sm,
@@ -5845,7 +5846,7 @@ function DashboardExecutivoView({
       border: `1px solid ${T.border2}`,
       color: T.muted3
     }
-  }, "\u25CB ", f.fonte, " \u2014 n\xE3o conectado")))), /*#__PURE__*/React.createElement("div", {
+  }, f.fonte, ": n\xE3o conectado")))), /*#__PURE__*/React.createElement("div", {
     className: "polaris-mono",
     style: {
       fontSize: T.tam.xs,
@@ -5854,10 +5855,10 @@ function DashboardExecutivoView({
       letterSpacing: "0.06em",
       marginBottom: T.esp.sm
     }
-  }, "KPIs de alerta"), /*#__PURE__*/React.createElement("div", {
+  }, "Indicadores com alerta"), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "grid",
-      gridTemplateColumns: "1fr 1fr",
+      gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))",
       gap: T.esp.sm,
       marginBottom: T.esp.lg
     }
@@ -5881,7 +5882,7 @@ function DashboardExecutivoView({
   }, grupo), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "grid",
-      gridTemplateColumns: "1fr 1fr",
+      gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))",
       gap: T.esp.sm
     }
   }, kpis.filter(k => !k.alerta && k.grupo === grupo).map(k => /*#__PURE__*/React.createElement(CardKpi, {
@@ -6316,7 +6317,7 @@ function GastosContinuosView({
       marginBottom: T.esp.md,
       lineHeight: 1.7
     }
-  }, "Gasto por dia, n\xE3o s\xF3 o dia de hoje \u2014 mesmo registro de custo que j\xE1 alimenta \"Custo hoje\" e o Fundo de Infra, sem log paralelo novo. O filtro de provedor \xE9 o n\xEDvel de detalhe real que existe hoje; n\xE3o \xE9 o mesmo que categoria de uso (veja o aviso de metodologia abaixo do gr\xE1fico)."), /*#__PURE__*/React.createElement("div", {
+  }, "Quanto o Polaris gastou por dia com cada servi\xE7o. Os valores est\xE3o em d\xF3lar, a moeda em que os servi\xE7os cobram. Abaixo do gr\xE1fico est\xE1 o que \xE9 custo real e o que \xE9 estimativa."), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: T.esp.sm,
@@ -6354,7 +6355,7 @@ function GastosContinuosView({
     }
   }, /*#__PURE__*/React.createElement("option", {
     value: ""
-  }, "Todos os provedores"), dados.provedores_disponiveis.map(p => /*#__PURE__*/React.createElement("option", {
+  }, "Todos os servi\xE7os"), dados.provedores_disponiveis.map(p => /*#__PURE__*/React.createElement("option", {
     key: p,
     value: p
   }, p)))), carregando && /*#__PURE__*/React.createElement("div", {
@@ -6387,12 +6388,12 @@ function GastosContinuosView({
       fontWeight: 700,
       color: T.text
     }
-  }, "$", dados.total_periodo_usd.toFixed(3)), /*#__PURE__*/React.createElement("span", {
+  }, "US$ ", dados.total_periodo_usd.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 3 })), /*#__PURE__*/React.createElement("span", {
     style: {
       fontSize: T.tam.sm,
       color: T.muted
     }
-  }, "no per\xEDodo", provedorFiltro ? ` (só ${provedorFiltro})` : " (todos os provedores)")), serie.length === 0 && /*#__PURE__*/React.createElement("div", {
+  }, "no per\xEDodo", provedorFiltro ? ` (só ${provedorFiltro})` : " (todos os servi\xE7os)")), serie.length === 0 && /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: T.tam.xs,
       color: T.faint,
@@ -6453,7 +6454,7 @@ function GastosContinuosView({
       color: T.text,
       fontWeight: 600
     }
-  }, "$", d.total_usd.toFixed(3))))), dados.metodologia && /*#__PURE__*/React.createElement("div", {
+  }, "US$ ", d.total_usd.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 3 }))))), dados.metodologia && /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: T.esp.md,
       background: T.panelAlt,
@@ -6469,9 +6470,8 @@ function GastosContinuosView({
       letterSpacing: "0.05em",
       marginBottom: T.esp.sm
     }
-  }, "Precis\xE3o por provedor (n\xE3o inventado \u2014 o que \xE9 real vs. estimado)"), Object.entries(dados.metodologia).map(([prov, texto]) => /*#__PURE__*/React.createElement("div", {
+  }, "O que \xE9 real e o que \xE9 estimado"), Object.entries(dados.metodologia).map(([prov, texto]) => /*#__PURE__*/React.createElement("div", {
     key: prov,
-    className: "polaris-mono",
     style: {
       fontSize: T.tam.xs,
       color: T.faint,
@@ -6482,7 +6482,7 @@ function GastosContinuosView({
     style: {
       color: T.muted3
     }
-  }, prov, ":"), " ", texto)))));
+  }, NOMES_PROVEDOR_SALDO[prov] || (prov === "elevenlabs_voz" ? "ElevenLabs (voz)" : prov), ":"), " ", texto)))));
 }
 
 // --- Saldos de API (Master-only, Tarefa 3 da ORDEM DIRETA de
@@ -6564,7 +6564,7 @@ function SaldosApisView({
       marginBottom: T.esp.md,
       lineHeight: 1.7
     }
-  }, "Chamada real a cada provedor, na hora. Quando a API n\xE3o exp\xF5e endpoint de saldo/cr\xE9dito restante, mostra \"indispon\xEDvel\" com o motivo real \u2014 nunca um n\xFAmero aproximado que pare\xE7a saldo de verdade. Nenhuma chave \xE9 exibida aqui (mesma regra do Painel de Diagn\xF3stico)."), Object.entries(saldos).map(([prov, info]) => /*#__PURE__*/React.createElement("div", {
+  }, "Saldo consultado agora em cada servi\xE7o. Quando o servi\xE7o n\xE3o informa o saldo, aparece o motivo e onde consultar."), Object.entries(saldos).map(([prov, info]) => /*#__PURE__*/React.createElement("div", {
     key: prov,
     style: {
       background: T.panelAlt,
@@ -6589,7 +6589,7 @@ function SaldosApisView({
     }
   }, NOMES_PROVEDOR_SALDO[prov] || prov), /*#__PURE__*/React.createElement(SeloSaldo, {
     ok: !!info.disponivel,
-    texto: info.disponivel ? "saldo real" : "indisponível"
+    texto: info.disponivel ? "Saldo" : "Sem consulta"
   })), info.disponivel && info.tipo === "cota_caracteres" && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
@@ -6644,13 +6644,12 @@ function SaldosApisView({
   }, "+ ", info.moeda || "", " ", Number(info.saldo_indisponivel).toLocaleString("pt-BR", {
     minimumFractionDigits: 2
   }), " indispon\xEDvel (em processamento)")), !info.disponivel && /*#__PURE__*/React.createElement("div", {
-    className: "polaris-mono",
     style: {
       fontSize: T.tam.xs,
       color: T.faint,
       lineHeight: 1.6
     }
-  }, info.motivo, info.http_code ? ` (HTTP ${info.http_code})` : ""))));
+  }, info.motivo))));
 }
 const REDES_SOCIAIS_CONECTORES = [{
   chave: "whatsapp",
@@ -6730,7 +6729,7 @@ function PublicarRedesSociaisView({
       marginBottom: T.esp.md,
       lineHeight: 1.7
     }
-  }, "Publica direto na rede escolhida, via API oficial de cada plataforma. Se a credencial da rede n\xE3o estiver configurada no servidor, o retorno abaixo mostra exatamente isso \u2014 nunca finge que publicou."), /*#__PURE__*/React.createElement("div", {
+  }, "Publica direto na rede escolhida. Se a rede ainda n\xE3o estiver conectada, o aviso abaixo diz isso, e nada \xE9 publicado."), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: T.esp.sm,
@@ -6828,7 +6827,7 @@ function PublicarRedesSociaisView({
       color: resultado.ok ? T.success : T.error,
       marginBottom: T.esp.xs
     }
-  }, resultado.ok ? "Publicado ✓" : resultado.erro || "Falha ao publicar"), resultado.detalhe && /*#__PURE__*/React.createElement("pre", {
+  }, resultado.ok ? "Publicado" : resultado.erro || "Falha ao publicar"), resultado.detalhe && /*#__PURE__*/React.createElement("pre", {
     className: "polaris-mono",
     style: {
       fontSize: T.tam.xs,
@@ -6891,7 +6890,7 @@ function VendasPlataformaView({
       marginBottom: T.esp.md,
       lineHeight: 1.7
     }
-  }, "Consulta vendas dos \xFAltimos 30 dias direto na API oficial da plataforma escolhida. Sem credencial configurada no servidor, o retorno diz isso claramente \u2014 nunca mostra um n\xFAmero inventado."), /*#__PURE__*/React.createElement("div", {
+  }, "Mostra as vendas dos \xFAltimos 30 dias na plataforma escolhida. Se a plataforma ainda n\xE3o estiver conectada, o aviso abaixo diz isso."), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: T.esp.sm,
@@ -6937,7 +6936,7 @@ function VendasPlataformaView({
       color: resultado.ok ? T.success : T.error,
       marginBottom: T.esp.xs
     }
-  }, resultado.ok ? "Consulta OK" : resultado.erro || "Falha na consulta"), /*#__PURE__*/React.createElement("pre", {
+  }, resultado.ok ? "Consulta feita" : resultado.erro || "Falha na consulta"), /*#__PURE__*/React.createElement("pre", {
     className: "polaris-mono",
     style: {
       fontSize: T.tam.xs,
@@ -6978,7 +6977,7 @@ function ConectoresRiscoView({
     try {
       params = JSON.parse(paramsTexto || "{}");
     } catch (e) {
-      setErroParams("Params precisa ser um JSON válido.");
+      setErroParams("Os detalhes do pedido precisam estar no formato JSON.");
       return;
     }
     setErroParams("");
@@ -7015,7 +7014,7 @@ function ConectoresRiscoView({
       marginBottom: T.esp.md,
       lineHeight: 1.7
     }
-  }, "Estes 4 conectores s\xF3 rodam atrav\xE9s do Governed Executor (kernel de governan\xE7a separado, com aprova\xE7\xE3o/pol\xEDtica/kill-switch) \u2014 nunca direto. Enquanto esse kernel n\xE3o estiver instalado no servidor, toda execu\xE7\xE3o aqui retorna erro claro, mesmo com a credencial preenchida \u2014 \xE9 intencional (fail closed)."), /*#__PURE__*/React.createElement("div", {
+  }, "Estas 4 integra\xE7\xF5es mexem com dinheiro ou mensagens. Por seguran\xE7a, cada pedido passa pela fila de aprova\xE7\xE3o da Central Master antes de rodar. Enquanto essa fila n\xE3o estiver instalada no servidor, nenhum pedido \xE9 executado."), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: T.esp.sm,
@@ -7048,7 +7047,7 @@ function ConectoresRiscoView({
       color: T.muted,
       marginBottom: T.esp.xs
     }
-  }, "A\xE7\xE3o (ex: emitir_nota, criar_cobranca, enviar_mensagem)"), /*#__PURE__*/React.createElement("input", {
+  }, "A\xE7\xE3o (por exemplo: emitir_nota, criar_cobranca)"), /*#__PURE__*/React.createElement("input", {
     type: "text",
     value: acaoGe,
     onChange: e => setAcaoGe(e.target.value),
@@ -7074,7 +7073,7 @@ function ConectoresRiscoView({
       color: T.muted,
       marginBottom: T.esp.xs
     }
-  }, "Params (JSON)"), /*#__PURE__*/React.createElement("textarea", {
+  }, "Detalhes do pedido (formato JSON)"), /*#__PURE__*/React.createElement("textarea", {
     value: paramsTexto,
     onChange: e => setParamsTexto(e.target.value),
     rows: 4,
@@ -13283,7 +13282,7 @@ function ControleSistemaView({
       lineHeight: 1.7,
       marginBottom: T.esp.xs
     }
-  }, "Toda requisi\xE7\xE3o ao Polaris est\xE1 recebendo erro 503 agora, pra qualquer pessoa \u2014 s\xF3 voc\xEA (Master Admin) consegue ver este status ou desativar."), /*#__PURE__*/React.createElement("div", {
+  }, "O Polaris est\xE1 fora do ar para todo mundo agora. S\xF3 voc\xEA v\xEA esta tela e pode desligar a trava."), /*#__PURE__*/React.createElement("div", {
     className: "polaris-mono",
     style: {
       fontSize: T.tam.xs,
@@ -13314,7 +13313,7 @@ function ControleSistemaView({
       lineHeight: 1.7,
       marginBottom: T.esp.md
     }
-  }, "Ativar isso derruba o Polaris pra TODO MUNDO \u2014 toda requisi\xE7\xE3o recebe erro 503, exceto voc\xEA desativando de novo. Use s\xF3 em emerg\xEAncia real (ex: vazamento de dado, comportamento perigoso do sistema)."), !mostrarConfirmarAtivar ? /*#__PURE__*/React.createElement("button", {
+  }, "Ligar a trava geral tira o Polaris do ar para todo mundo, menos para voc\xEA, que pode deslig\xE1-la. Use s\xF3 em emerg\xEAncia, como um vazamento de dados."), !mostrarConfirmarAtivar ? /*#__PURE__*/React.createElement("button", {
     onClick: () => setMostrarConfirmarAtivar(true),
     className: "polaris-mono",
     style: {
@@ -13327,7 +13326,7 @@ function ControleSistemaView({
       fontWeight: 700,
       cursor: "pointer"
     }
-  }, "Ativar kill switch") : /*#__PURE__*/React.createElement("div", {
+  }, "Ativar trava geral") : /*#__PURE__*/React.createElement("div", {
     style: {
       background: "rgba(220,80,80,0.08)",
       border: `1px solid ${T.error}`,
@@ -13426,14 +13425,13 @@ function ControleSistemaView({
       marginBottom: T.esp.sm
     }
   }, "Modo do sistema"), /*#__PURE__*/React.createElement("div", {
-    className: "polaris-mono",
     style: {
       fontSize: T.tam.xs,
       color: T.muted,
       lineHeight: 1.7,
       marginBottom: T.esp.md
     }
-  }, "Em modo ", /*#__PURE__*/React.createElement("strong", null, "teste"), ", os conectores de risco (Bling, Mercado Pago, WhatsApp, WooCommerce) n\xE3o executam de verdade \u2014 a a\xE7\xE3o fica registrada como simulada, sem efeito real. Em modo ", /*#__PURE__*/React.createElement("strong", null, "produ\xE7\xE3o"), ", tudo executa de verdade."), modo === null ? /*#__PURE__*/React.createElement("div", {
+  }, "No modo ", /*#__PURE__*/React.createElement("strong", null, "teste"), ", as integra\xE7\xF5es de risco (Bling, Mercado Pago, WhatsApp, WooCommerce) s\xF3 registram o pedido, sem efeito real. No modo ", /*#__PURE__*/React.createElement("strong", null, "produ\xE7\xE3o"), ", tudo acontece de verdade."), modo === null ? /*#__PURE__*/React.createElement("div", {
     className: "polaris-mono",
     style: {
       color: T.muted,
@@ -19845,7 +19843,7 @@ function PainelStatus({
   }, {
     grupo: "negocio",
     Icon: IconFinanceiro,
-    nome: "Dashboard Executivo",
+    nome: "Painel executivo",
     detalhe: "Números do negócio: conversão, custo por cliente, produção e estoque",
     acao: () => setVista("dashboardExecutivo"),
     acaoLabel: "Ver dashboard",
@@ -20222,7 +20220,7 @@ function PainelStatus({
   // 26/11/2026: a lista antiga (agosto) marcava 25 telas como "NOVO" há mais de 3 meses. Ponha aqui só o que for
   // lançado de fato; o selo some sozinho depois do primeiro toque.
   const ITENS_NOVOS = [];
-  const ICONE_DO_ITEM = {"Biometria": "digital", "Voz": "microfone", "Memória": "cadeado", "Conversas": "balao", "Feed": "feed", "Amigos": "pessoas", "Chat privado": "balao", "Notificações da comunidade": "sino", "Extrato": "extrato", "Polaris Mart": "sacola", "Recompensas": "estrela", "Minha tarefa": "relogio", "Sobre mim": "perfil", "Busca na web": "globo", "Visão": "olho", "Versículo do dia": "livro", "Sugerir livro": "livro", "Ferramentas": "ferramenta", "Meus arquivos": "pasta", "Polaris Shield": "escudo", "Meu desempenho": "grafico", "Meu plano": "carteira", "Aparência": "paleta", "Segurança": "cadeado", "Suporte": "boia", "Financeiro": "moedas", "Dashboard Executivo": "grafico", "Publicar nas redes sociais": "megafone", "Vendas por plataforma": "sacola", "Cobranças (Mercado Pago)": "real", "Central de Monitoramento": "olho", "Conectores de risco": "escudo", "Multiusuário": "pessoas", "Perfil secreto": "cadeado", "Conectores das pessoas": "link", "Pedidos de livros": "livro", "Pré-cadastros": "perfil", "Falar com o admin": "envelope", "Mensagem pra todos": "megafone", "Criar acesso direto": "chave", "Blog": "feed", "Custo de todos": "moedas", "Caixa de feedback": "envelope", "Fotos e vídeos": "camera", "Localização": "pin", "Menções ao seu nome": "balao", "Painel de tarefas": "relogio", "Diagnóstico": "monitor", "Gastos contínuos": "grafico", "Saldo dos serviços": "carteira", "Controle do Sistema": "alerta", "Auditoria": "extrato", "Guias em vídeo": "play", "Polaris Play": "filme", "Acervo em domínio público": "filme", "Polaris Bank — Carteira": "carteira", "Polaris Mart — Marketplace": "sacola", "Extrato Bancário": "extrato", "Mapa Tático Stars Polaris (GPS)": "pin", "Radar & GPS ao Vivo": "antena", "Chamadas Stars Polaris": "telefone", "Área de Jogos (Mundo Simulado)": "controle", "Mundo Real (GPS)": "pin", "Área de Jogos": "controle", "Live Location": "pin", "Chamadas": "telefone"};
+  const ICONE_DO_ITEM = {"Biometria": "digital", "Voz": "microfone", "Memória": "cadeado", "Conversas": "balao", "Feed": "feed", "Amigos": "pessoas", "Chat privado": "balao", "Notificações da comunidade": "sino", "Extrato": "extrato", "Polaris Mart": "sacola", "Recompensas": "estrela", "Minha tarefa": "relogio", "Sobre mim": "perfil", "Busca na web": "globo", "Visão": "olho", "Versículo do dia": "livro", "Sugerir livro": "livro", "Ferramentas": "ferramenta", "Meus arquivos": "pasta", "Polaris Shield": "escudo", "Meu desempenho": "grafico", "Meu plano": "carteira", "Aparência": "paleta", "Segurança": "cadeado", "Suporte": "boia", "Financeiro": "moedas", "Painel executivo": "grafico", "Publicar nas redes sociais": "megafone", "Vendas por plataforma": "sacola", "Cobranças (Mercado Pago)": "real", "Central de Monitoramento": "olho", "Conectores de risco": "escudo", "Multiusuário": "pessoas", "Perfil secreto": "cadeado", "Conectores das pessoas": "link", "Pedidos de livros": "livro", "Pré-cadastros": "perfil", "Falar com o admin": "envelope", "Mensagem pra todos": "megafone", "Criar acesso direto": "chave", "Blog": "feed", "Custo de todos": "moedas", "Caixa de feedback": "envelope", "Fotos e vídeos": "camera", "Localização": "pin", "Menções ao seu nome": "balao", "Painel de tarefas": "relogio", "Diagnóstico": "monitor", "Gastos contínuos": "grafico", "Saldo dos serviços": "carteira", "Controle do Sistema": "alerta", "Auditoria": "extrato", "Guias em vídeo": "play", "Polaris Play": "filme", "Acervo em domínio público": "filme", "Polaris Bank — Carteira": "carteira", "Polaris Mart — Marketplace": "sacola", "Extrato Bancário": "extrato", "Mapa Tático Stars Polaris (GPS)": "pin", "Radar & GPS ao Vivo": "antena", "Chamadas Stars Polaris": "telefone", "Área de Jogos (Mundo Simulado)": "controle", "Mundo Real (GPS)": "pin", "Área de Jogos": "controle", "Live Location": "pin", "Chamadas": "telefone"};
   const [itensVistos, setItensVistos] = useState(() => {
     try {
       return new Set(JSON.parse(localStorage.getItem(polarisPrefKey("polaris_itens_vistos", token)) || "[]"));
@@ -22743,14 +22741,13 @@ function PainelStatus({
       cursor: "pointer"
     }
   }, "Falar com o admin"))), vista === "biometria" && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
-    className: "polaris-mono",
     style: {
       fontSize: T.tam.xs,
       color: T.muted,
       marginBottom: T.esp.md,
       lineHeight: 1.7
     }
-  }, biometriaAtiva ? "Biometria ativa nesse aparelho. Sessão agora dura até 60 minutos parado — depois disso, a tela trava e pede sua digital/rosto pra continuar, sem precisar redigitar o token." : "Ative pra usar digital/rosto do próprio celular como trava. Sua sessão passa de 15 pra 60 minutos, e em vez de deslogar, a tela só trava até você desbloquear com biometria — nenhum dado biométrico sai do seu aparelho, o Polaris nunca vê sua digital."), !biometriaAtiva && /*#__PURE__*/React.createElement("button", {
+  }, biometriaAtiva ? "Biometria ativa nesse aparelho. Sessão agora dura até 60 minutos parado — depois disso, a tela trava e pede sua digital/rosto pra continuar, sem precisar entrar de novo." : "Use a digital ou o rosto do seu celular para desbloquear o app. Com a biometria ativa, você fica conectado por até 60 minutos sem usar o app, em vez de 15. Sua digital nunca sai do aparelho."), !biometriaAtiva && /*#__PURE__*/React.createElement("button", {
     onClick: onAtivarBiometria,
     className: "polaris-mono",
     style: {
@@ -39520,7 +39517,7 @@ function PainelGlassView({
       fontSize: T.tam.xs,
       color: T.faint
     }
-  }, "Nenhuma conta com plano com limite."))), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(Rotulo, null, "Dashboard Executivo"), /*#__PURE__*/React.createElement(Fonte, {
+  }, "Nenhuma conta com plano com limite."))), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(Rotulo, null, "Painel executivo"), /*#__PURE__*/React.createElement(Fonte, {
     k: "kpis"
   }, () => /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(Medida, {
     valor: `${kpisLigados} de ${kpis.length}`,
@@ -39596,7 +39593,7 @@ const CENTRAL_MASTER_ABAS = [{
   Comp: DiagnosticoView
 }, {
   key: "dashboardExecutivo",
-  nome: "Dashboard Executivo",
+  nome: "Painel executivo",
   Icon: IconFinanceiro,
   Comp: DashboardExecutivoView
 }, {
