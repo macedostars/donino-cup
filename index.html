@@ -5948,7 +5948,7 @@ function DiagnosticoView({
       marginBottom: T.esp.md,
       lineHeight: 1.6
     }
-  }, "Cada bot\xE3o s\xF3 L\xCA o estado real do sistema agora \u2014 nada aqui altera nada. Nenhuma chave/senha/token real aparece na tela, s\xF3 se est\xE1 preenchida."), /*#__PURE__*/React.createElement("div", {
+  }, "Cada bot\xE3o s\xF3 L\xCA o estado real do sistema agora \u2014 nada aqui altera nada. Nenhuma senha ou chave real aparece na tela, s\xF3 se est\xE1 preenchida."), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: T.esp.sm,
@@ -7933,7 +7933,7 @@ function FormularioAcessoDireto({
       color: T.muted,
       marginBottom: T.esp.xs
     }
-  }, "Token de ", resultado.nome), /*#__PURE__*/React.createElement("div", {
+  }, "Chave de acesso de ", resultado.nome), /*#__PURE__*/React.createElement("div", {
     className: "polaris-mono",
     style: {
       fontSize: T.tam.sm,
@@ -7956,7 +7956,7 @@ function FormularioAcessoDireto({
       padding: `0 ${T.esp.md}px`,
       cursor: "pointer"
     }
-  }, "Copiar token")), resultado && !resultado.ok && /*#__PURE__*/React.createElement("div", {
+  }, "Copiar chave de acesso")), resultado && !resultado.ok && /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: T.esp.sm,
       color: T.error,
@@ -7969,7 +7969,7 @@ function FormularioAcessoDireto({
       marginTop: T.esp.md,
       lineHeight: 1.7
     }
-  }, "O acesso nasce aprovado \u2014 foi voc\xEA que decidiu na hora. A pessoa entra com o token, sem precisar criar senha."));
+  }, "O acesso nasce aprovado \u2014 foi voc\xEA que decidiu na hora. A pessoa entra com a chave de acesso, sem precisar criar senha."));
 }
 
 // A tela do menu (Pessoas -> Criar acesso direto). Era 62 linhas com o
@@ -7986,7 +7986,7 @@ function AcessoDiretoView({
       marginBottom: T.esp.md,
       lineHeight: 1.7
     }
-  }, "O acesso j\xE1 entra liberado (sem espera de aprova\xE7\xE3o) \u2014 o token \xE9 gerado por aqui, voc\xEA manda pronto pra pessoa usar"), /*#__PURE__*/React.createElement(FormularioAcessoDireto, {
+  }, "O acesso j\xE1 entra liberado (sem espera de aprova\xE7\xE3o) \u2014 a chave é gerada por aqui, você manda pronto pra pessoa usar"), /*#__PURE__*/React.createElement(FormularioAcessoDireto, {
     T: T,
     token: token
   }));
@@ -12777,7 +12777,7 @@ function GestaoAdminsView({
       marginBottom: T.esp.md,
       lineHeight: 1.7
     }
-  }, "Cria, renova e revoga o acesso de outros administradores. O token s\xF3 aparece uma vez, na hora da cria\xE7\xE3o \u2014 depois disso, nem o Master Admin v\xEA de novo, s\xF3 gerar um acesso novo."), /*#__PURE__*/React.createElement("div", {
+  }, "Cria, renova e revoga o acesso de outros administradores. A senha só aparece uma vez, na hora da cria\xE7\xE3o \u2014 depois disso, nem o Master Admin v\xEA de novo, s\xF3 gerar um acesso novo."), /*#__PURE__*/React.createElement("div", {
     style: {
       background: T.panelAlt,
       border: `1px solid ${T.border}`,
@@ -12855,7 +12855,7 @@ function GestaoAdminsView({
       marginBottom: T.esp.xs,
       fontWeight: 700
     }
-  }, "Token gerado pra ", tokenGerado.nome, " \u2014 copie agora, n\xE3o aparece de novo:"), /*#__PURE__*/React.createElement("div", {
+  }, "Chave de acesso gerada pra ", tokenGerado.nome, " \u2014 copie agora, n\xE3o aparece de novo:"), /*#__PURE__*/React.createElement("div", {
     className: "polaris-mono",
     style: {
       fontSize: T.tam.xs,
@@ -33182,7 +33182,7 @@ function PainelAcoesView({
     chave: "opcache",
     acao: "master_manutencao_opcache",
     nome: "Limpar o cache de código",
-    oQueFaz: "O PHP guarda o código já compilado na memória. Depois de subir um arquivo novo, o servidor pode continuar servindo a versão velha até o cache expirar sozinho.",
+    oQueFaz: "O servidor guarda uma cópia do código na memória para ficar mais rápido. Depois de enviar um arquivo novo, ele pode continuar usando a cópia antiga até ela expirar sozinha.",
     efeito: "Força o servidor a reler os arquivos do disco. O próximo acesso fica um pouco mais lento e pronto.",
     botao: "Limpar cache",
     perigo: false
@@ -33190,7 +33190,7 @@ function PainelAcoesView({
     chave: "log",
     acao: "master_manutencao_arquivar_log",
     nome: "Arquivar os logs de erro",
-    oQueFaz: "São três, não um. O log do aplicativo fica na pasta protegida; o PHP escreve os avisos dele num arquivo separado dentro de CADA pasta que roda código — api/, api/core/ e a pasta do site. Foi nesses últimos que caiu a enxurrada dos define() duplicados.",
+    oQueFaz: "São três arquivos de registro de erros, um em cada pasta que roda código: api/, api/core/ e a pasta do site. Foi nesses últimos que caíram os avisos repetidos de configuração.",
     efeito: "Varre os três, renomeia com a data quem tiver conteúdo e começa novos. Nada é apagado, e log vazio fica quieto — a primeira linha do arquivo novo passa a ser o próximo erro real.",
     botao: "Arquivar agora",
     perigo: false
@@ -33199,7 +33199,7 @@ function PainelAcoesView({
     acao: "master_manutencao_email_teste",
     nome: "Enviar um e-mail de teste",
     oQueFaz: "O Diagnóstico testa se a senha do Gmail é válida. Isso não responde se a mensagem chega de fato.",
-    efeito: "Manda um e-mail real para o endereço conectado nesta conta. É o mesmo caminho que envia o token de cadastro e as notificações de admin.",
+    efeito: "Manda um e-mail real para o endereço conectado nesta conta. É o mesmo caminho que envia a chave de cadastro e as notificações de admin.",
     botao: "Enviar para mim",
     perigo: false
   }];
@@ -33287,7 +33287,7 @@ function PainelAcoesView({
       lineHeight: 1.7,
       marginTop: T.esp.md
     }
-  }, "N\xE3o existe aqui, de prop\xF3sito: editar o config.php pelo navegador. Ele vive fora da pasta p\xFAblica justamente para que nada vindo da web o alcance. Para a\xE7\xE3o de risco de neg\xF3cio o caminho \xE9 outro \u2014 o Governed Executor, com pol\xEDtica, aprova\xE7\xE3o e log imut\xE1vel."));
+  }, "N\xE3o existe aqui, de prop\xF3sito: editar o config.php pelo navegador. Ele vive fora da pasta p\xFAblica justamente para que nada vindo da web o alcance. Para a\xE7\xE3o de risco de neg\xF3cio o caminho \xE9 outro \u2014 a fila de aprovação das integrações de risco, com regras, aprovação e registro que não pode ser alterado."));
 }
 
 // --- Governed Executor (Central Master): fila de aprovação e kill switch ---
@@ -33332,7 +33332,7 @@ function GovernedExecutorView({
       }
       if (ks.ok) setKill(ks);else {
         setKill(null);
-        setErro(ks.erro || "Não consegui carregar o kill switch.");
+        setErro(ks.erro || "Não consegui carregar a trava.");
       }
     } catch (e) {
       setPendentes([]);
@@ -33363,7 +33363,7 @@ function GovernedExecutorView({
         decisao,
         motivo: motivoDe(chave)
       });
-      if (!data.ok) setErro(data.erro || "Não consegui registrar a decisão.");else if (decisao === "rejeitar") setAviso("Pedido #" + item.id + " rejeitado.");else if (data.executado) setAviso("Pedido #" + item.id + " aprovado e executado.");else setAviso("Pedido #" + item.id + " aprovado, mas NÃO executou: " + (data.execucao && (data.execucao.reason || data.execucao.status) || "o kernel não confirmou") + ".");
+      if (!data.ok) setErro(data.erro || "Não consegui registrar a decisão.");else if (decisao === "rejeitar") setAviso("Pedido #" + item.id + " rejeitado.");else if (data.executado) setAviso("Pedido #" + item.id + " aprovado e executado.");else setAviso("Pedido #" + item.id + " aprovado, mas NÃO executou: " + (data.execucao && (data.execucao.reason || data.execucao.status) || "o sistema não confirmou") + ".");
       definirMotivo(chave, "");
     } catch (e) {
       setErro(e && e.message ? e.message : "Falha ao falar com o servidor.");
@@ -33374,7 +33374,7 @@ function GovernedExecutorView({
   const alterarKill = async (escopo, alvo, ligar) => {
     const chave = "ks" + escopo + (alvo ? alvo.id : "");
     if (motivoDe(chave).length < 3) {
-      setErro("Diga o motivo — ele fica no registro do kill switch.");
+      setErro("Diga o motivo — ele fica registrado.");
       return;
     }
     setProcessando(chave);
@@ -33388,8 +33388,8 @@ function GovernedExecutorView({
         ligar,
         motivo: motivoDe(chave)
       });
-      if (!data.ok) setErro(data.erro || "Não consegui alterar o kill switch.");else {
-        setAviso("Kill switch " + (escopo === "global" ? "global" : alvo.nome) + (ligar ? " LIGADO." : " desligado."));
+      if (!data.ok) setErro(data.erro || "Não consegui alterar a trava.");else {
+        setAviso("Trava " + (escopo === "global" ? "geral" : alvo.nome) + (ligar ? " LIGADO." : " desligado."));
         definirMotivo(chave, "");
       }
     } catch (e) {
@@ -33443,7 +33443,7 @@ function GovernedExecutorView({
       marginBottom: T.esp.md,
       lineHeight: 1.7
     }
-  }, "O Governed Executor \xE9 o kernel por onde passam os conectores de risco (Bling, Mercado Pago, Z-API, WooCommerce). A\xE7\xE3o de alto risco s\xF3 roda depois de aprovada aqui; aprovar executa o pedido exatamente como foi guardado. O kill switch corta tudo (ou s\xF3 um conector) na hora."), erro && /*#__PURE__*/React.createElement("div", {
+  }, "Estas integrações mexem com dinheiro ou mensagens: Bling, Mercado Pago, Z-API e WooCommerce. Ação de alto risco só roda depois de aprovada aqui, e aprovar executa exatamente o pedido guardado. A trava pode parar tudo, ou só uma integração, na hora."), erro && /*#__PURE__*/React.createElement("div", {
     role: "alert",
     style: {
       color: T.error,
@@ -33466,7 +33466,7 @@ function GovernedExecutorView({
       textTransform: "uppercase",
       margin: `${T.esp.md}px 0 ${T.esp.sm}px`
     }
-  }, "Kill switch"), kill === null && !erro && /*#__PURE__*/React.createElement("div", {
+  }, "Trava geral"), kill === null && !erro && /*#__PURE__*/React.createElement("div", {
     style: {
       color: T.muted,
       fontSize: T.tam.sm,
@@ -33500,7 +33500,7 @@ function GovernedExecutorView({
       flexWrap: "wrap",
       alignItems: "center"
     }
-  }, campoMotivo("ksglobal"), kill.global ? botao("Desligar", () => alterarKill("global", null, false), T.successDot, processando === "ksglobal") : botao("Ligar kill switch", () => alterarKill("global", null, true), T.error, processando === "ksglobal"))), (kill.conectores || []).map(c => /*#__PURE__*/React.createElement("div", {
+  }, campoMotivo("ksglobal"), kill.global ? botao("Desligar", () => alterarKill("global", null, false), T.successDot, processando === "ksglobal") : botao("Ligar trava", () => alterarKill("global", null, true), T.error, processando === "ksglobal"))), (kill.conectores || []).map(c => /*#__PURE__*/React.createElement("div", {
     key: c.id,
     style: {
       background: T.panelAlt,
@@ -33694,7 +33694,7 @@ function AlertasSegurancaView({
       marginBottom: T.esp.md,
       lineHeight: 1.7
     }
-  }, "Tentativas de entrada com token inv\xE1lido, vindas de um mesmo IP em pouco tempo. Elas n\xE3o aparecem mais no sino de ningu\xE9m: o aviso \xE9 lido s\xF3 aqui, s\xF3 pelo Master. O IP j\xE1 fica bloqueado por um per\xEDodo quando o alerta \xE9 gerado."), erro && /*#__PURE__*/React.createElement("div", {
+  }, "Tentativas de entrada com senha inválida, vindas de um mesmo IP em pouco tempo. Elas n\xE3o aparecem mais no sino de ningu\xE9m: o aviso \xE9 lido s\xF3 aqui, s\xF3 pelo Master. O IP j\xE1 fica bloqueado por um per\xEDodo quando o alerta \xE9 gerado."), erro && /*#__PURE__*/React.createElement("div", {
     role: "alert",
     style: {
       color: T.error,
@@ -33816,7 +33816,7 @@ function AlertasSegurancaView({
   }));
 }
 
-// --- Mart · Catálogo (Central Master) ---
+// --- Catálogo do Mart (Central Master) ---
 // O cadastro de produto do Mart (mart_salvar_produto) existia no backend e
 // nenhuma tela o chamava: o catálogo só mudava por curl. Aqui o Master lista
 // o que a vitrine tem (inclusive o que está oculto), cadastra e edita.
@@ -35085,7 +35085,7 @@ const VIGIA_ESTADO = {
   degradado: ["Com problema", "warn"],
   fora: ["Fora do ar", "error"],
   nao_configurado: ["Sem integração", "faint"],
-  sem_dados: ["Ainda não checado", "faint"]
+  sem_dados: ["Ainda não verificado", "faint"]
 };
 function VigiaServicos({
   T,
@@ -38412,7 +38412,7 @@ function AgentesView({
     style: {
       color: T.text
     }
-  }, "sob demanda"), " voc\xEA chama por voz ou comando. Quem ainda n\xE3o tem executor aparece como Planejado e n\xE3o pode ser ativado. A\xE7\xE3o externa (enviar, pagar, publicar) sempre espera a sua aprova\xE7\xE3o."), erro && /*#__PURE__*/React.createElement("div", {
+  }, "sob demanda"), " voc\xEA chama por voz ou comando. Quem ainda não está ligado aparece como Planejado e não pode ser ativado. A\xE7\xE3o externa (enviar, pagar, publicar) sempre espera a sua aprova\xE7\xE3o."), erro && /*#__PURE__*/React.createElement("div", {
     role: "alert",
     style: {
       color: T.error,
@@ -38852,7 +38852,7 @@ function AgentesView({
       fontSize: T.tam.xs,
       color: T.faint
     }
-  }, "Sem executor ainda"), a.implementado && /*#__PURE__*/React.createElement("button", {
+  }, "Ainda não está ligado"), a.implementado && /*#__PURE__*/React.createElement("button", {
     onClick: () => rodarAgora(a),
     disabled: rodando === a.id,
     style: botaoFino
@@ -39247,7 +39247,7 @@ function PainelGlassView({
       fontSize: T.tam.sm,
       color: T.text
     }
-  }, "Kill switch do sistema"), d.ativo ? /*#__PURE__*/React.createElement(Pilula, {
+  }, "Trava geral do sistema"), d.ativo ? /*#__PURE__*/React.createElement(Pilula, {
     tom: T.error
   }, "LIGADO \xB7 app fora para todos") : /*#__PURE__*/React.createElement(Pilula, {
     tom: T.success
@@ -39281,7 +39281,7 @@ function PainelGlassView({
       fontSize: T.tam.sm,
       color: T.text
     }
-  }, "Kill switch do Executor"), d.ativo ? /*#__PURE__*/React.createElement(Pilula, {
+  }, "Trava das integrações de risco"), d.ativo ? /*#__PURE__*/React.createElement(Pilula, {
     tom: T.error
   }, "LIGADO") : /*#__PURE__*/React.createElement(Pilula, {
     tom: T.success
@@ -39629,7 +39629,7 @@ const CENTRAL_MASTER_ABAS = [{
   Comp: GestaoPerfisSecretosView
 }, {
   key: "governedExecutor",
-  nome: "Governed Executor",
+  nome: "Integrações de risco",
   Icon: IconCadeado,
   Comp: GovernedExecutorView
 }, {
@@ -39639,7 +39639,7 @@ const CENTRAL_MASTER_ABAS = [{
   Comp: AlertasSegurancaView
 }, {
   key: "martCatalogo",
-  nome: "Mart · Catálogo",
+  nome: "Catálogo do Mart",
   Icon: IconFinanceiro,
   Comp: MartCatalogoView
 }, {
@@ -40363,7 +40363,7 @@ function App() {
         cursor: "pointer",
         marginTop: ESP.sm
       }
-    }, "Sair e digitar o token"));
+    }, "Sair e digitar a chave de acesso"));
   }
 
   // /master (ver master/index.html) redireciona pra cá com ?master=1 —

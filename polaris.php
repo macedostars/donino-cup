@@ -6019,7 +6019,7 @@ function polaris_ge_executar_processo($cliScript, $payloadJson, $timeoutSec = 20
 function polaris_ge_execute($currentUserSlug, $tokenGE, $connector, $acao, $params) {
     if (!file_exists(GE_CLI_PATH)) {
         polaris_log_error('Governed Executor não encontrado em ' . GE_CLI_PATH);
-        return ['ok' => false, 'erro' => 'Kernel de governança indisponível neste servidor.'];
+        return ['ok' => false, 'erro' => 'Este servidor ainda não tem o módulo de integrações de risco instalado.'];
     }
 
     $sessionId = bin2hex(random_bytes(16));
@@ -6090,7 +6090,7 @@ function polaris_ge_admin($entrada) {
     $cli = dirname(GE_CLI_PATH) . '/admin_ge.php';
     if (!file_exists($cli)) {
         polaris_log_error('Governed Executor (admin) não encontrado em ' . $cli);
-        return ['ok' => false, 'erro' => 'Kernel de governança indisponível neste servidor.'];
+        return ['ok' => false, 'erro' => 'Este servidor ainda não tem o módulo de integrações de risco instalado.'];
     }
     $exec = polaris_ge_executar_processo($cli, json_encode($entrada), 20);
     if (!$exec['iniciou']) {
