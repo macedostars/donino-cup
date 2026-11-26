@@ -34,7 +34,7 @@
       btn: 'Enviar PLC',
       confirmar: true,
       campos: [
-        { k: 'destinatario', lbl: 'Destinatário (usuário ou carteira)', req: true, ph: 'ex.: slug-usuario' },
+        { k: 'destinatario', lbl: 'Destinatário (usuário ou carteira)', req: true, ph: 'ex.: maria-silva' },
         { k: 'valor_plc', lbl: 'Quantidade (PLC)', tipo: 'number', step: '0.01', req: true, ph: '10.00' },
         { k: 'memo', lbl: 'Descrição (opcional)', ph: 'Pagamento, presente...' }
       ]
@@ -76,7 +76,7 @@
       btn: 'Confirmar Compra',
       confirmar: true,
       campos: [
-        { k: 'produto_id', lbl: 'ID do Produto', req: true, ph: 'ex.: prod-01' },
+        { k: 'produto_id', lbl: 'Código do produto', req: true, ph: 'ex.: prod-01' },
         { k: 'quantidade', lbl: 'Quantidade', tipo: 'number', val: '1', req: true }
       ]
     },
@@ -84,7 +84,7 @@
       titulo: 'Cadastrar / Atualizar Produto no Mart',
       btn: 'Salvar Produto',
       campos: [
-        { k: 'produto_id', lbl: 'ID único (sem espaços)', req: true, ph: 'ex.: pacote-ia-pro' },
+        { k: 'produto_id', lbl: 'Código (sem espaços)', req: true, ph: 'ex.: pacote-ia-pro' },
         { k: 'nome', lbl: 'Nome do produto', req: true, ph: 'Ex.: Consultoria Automação' },
         { k: 'preco_dolar', lbl: 'Preço em Dólar (US$)', tipo: 'number', step: '0.01', req: true, ph: '19.90' },
         { k: 'estoque', lbl: 'Estoque disponível', tipo: 'number', val: '10', req: true },
@@ -94,8 +94,8 @@
       ]
     },
     importar_iptv: {
-      titulo: 'Importar Canais IPTV (.m3u / .m3u8)',
-      btn: 'Importar Lista IPTV',
+      titulo: 'Importar lista de canais (.m3u)',
+      btn: 'Importar lista',
       campos: [
         { k: 'url', lbl: 'URL da lista M3U (padrão: TV Brasil)', val: 'https://iptv-org.github.io/iptv/countries/br.m3u', req: true, ph: 'https://...' }
       ]
@@ -170,7 +170,7 @@
       titulo: 'Iniciar Chamada',
       btn: 'Chamar agora',
       campos: [
-        { k: 'destinatario', lbl: 'Usuário (slug)', req: true, ph: 'ex.: usuario-destino' }
+        { k: 'destinatario', lbl: 'Nome de usuário', req: true, ph: 'ex.: usuario-destino' }
       ]
     },
     atualizar_localizacao: {
@@ -216,7 +216,7 @@
     },
     admin_criar_acesso_direto: {
       titulo: 'Criar Acesso Direto',
-      btn: 'Gerar Token',
+      btn: 'Gerar acesso',
       campos: [
         { k: 'nome', lbl: 'Nome do convidado/lead', req: true, ph: 'Nome completo' },
         { k: 'plano', lbl: 'Plano inicial', ph: 'free / pro / plus / premium' }
@@ -249,7 +249,7 @@
       hero: ['ver_sobre_mim', 'versiculo_do_dia'],
       blocos: [
         { id: 'Voz', titulo: 'Voz & Síntese', detalhe: 'Reconhecimento de voz ao vivo e geração de áudio.', acoes: ['gerar_voz'], form: 'gerar_voz', abrirApp: true, item: 'Voz' },
-        { id: 'Memória', titulo: 'Memória Criptografada', detalhe: 'Histórico entre sessões protegido com AES-256.', acoes: ['historico'], item: 'Memória' },
+        { id: 'Memória', titulo: 'Memória protegida', detalhe: 'Histórico entre sessões protegido com AES-256.', acoes: ['historico'], item: 'Memória' },
         { id: 'Conversas', titulo: 'Conversas & Gestão', detalhe: 'Listar, abrir, renomear, avaliar ou limpar conversas.', acoes: ['historico_conversas', 'ver_conversa', 'renomear_conversa', 'apagar_conversa', 'apagar_mensagem', 'avaliar_resposta'], item: 'Conversas' },
         { id: 'Sobre mim', titulo: 'Sobre mim & Perfil', detalhe: 'Memória privada e dados pessoais do seu perfil.', acoes: ['ver_sobre_mim'], form: 'salvar_sobre_mim', extraForms: ['salvar_meu_perfil'], item: 'Sobre mim' },
         { id: 'Busca na web', titulo: 'Busca na web & Visão', detalhe: 'Pesquisa em tempo real e análise de imagens no chat principal.', abrirApp: true, item: 'Busca na web' },
@@ -282,18 +282,18 @@
       desc: 'Cinema, séries, TV Brasil ao vivo (IPTV) e acervo em domínio público',
       hero: ['play_catalogo'],
       blocos: [
-        { id: 'Polaris Play — Cinema & IPTV', titulo: 'Cinema, Séries & IPTV', detalhe: 'Catálogo completo com abertura direta do player HLS/MP4 no app.', acoes: ['play_catalogo', 'play_marcar', 'verificar_video'], abrirApp: true, item: 'Polaris Play — Cinema & IPTV' },
+        { id: 'Polaris Play — Cinema & IPTV', titulo: 'Filmes, séries e TV', detalhe: 'O catálogo completo, com o player direto no app.', acoes: ['play_catalogo', 'play_marcar', 'verificar_video'], abrirApp: true, item: 'Polaris Play — Cinema & IPTV' },
         { id: 'Acervo em domínio público', titulo: 'Acervo & Biblioteca', detalhe: 'Obras em domínio público e registro de downloads.', acoes: ['acervo_listar', 'acervo_marcar', 'ver_biblioteca', 'registrar_download'], abrirApp: true, item: 'Acervo em domínio público' },
         { id: 'Guias em vídeo', titulo: 'Guias em vídeo', detalhe: 'Tutoriais passo a passo em vídeo.', acoes: ['play_listar', 'guias_disponiveis', 'guia_verificar_acesso'], abrirApp: true, item: 'Guias em vídeo' },
-        { id: 'Play-admin', titulo: 'Importar Canais IPTV & Catálogo (Admin)', detalhe: 'Carrega canais de TV Brasil IPTV (.m3u) e executa o seeder do catálogo no servidor.', acoes: ['play_seeder'], form: 'importar_iptv', admin: true }
+        { id: 'Play-admin', titulo: 'Importar canais e catálogo', detalhe: 'Carrega a lista de canais de TV do Brasil e monta o catálogo no servidor.', acoes: ['play_seeder'], form: 'importar_iptv', admin: true }
       ]
     },
     {
       nome: 'Radar Stars Polaris',
-      desc: 'Simulador tático 3D ultra-realista com telemetria e radar WGS84',
+      desc: 'Simulador tático 3D com radar em tempo real',
       hero: ['ver_localizacoes'],
       blocos: [
-        { id: 'Radar & GPS ao Vivo', titulo: 'Radar Tático 3D & GPS', detalhe: 'Abre o radar WGS84 ao vivo com telemetria em tempo real.', acoes: ['radar_stars_polaris', 'maps_chave_publica'], abrir: 'radar/index.html', abrirApp: true, item: 'Radar & GPS ao Vivo' }
+        { id: 'Radar & GPS ao Vivo', titulo: 'Radar Tático 3D & GPS', detalhe: 'Abre o radar com as posições em tempo real.', acoes: ['radar_stars_polaris', 'maps_chave_publica'], abrir: 'radar/index.html', abrirApp: true, item: 'Radar & GPS ao Vivo' }
       ]
     },
     {
@@ -319,7 +319,7 @@
       desc: 'Salas de voz e vídeo em tempo real entre membros e suporte',
       hero: ['chamadas_disponivel', 'chamada_listar_pessoas'],
       blocos: [
-        { id: 'Chamadas Stars Polaris', titulo: 'Contatos Online & Sala WebRTC', detalhe: 'Veja quem está disponível, gere token de chamada ou entre na sala ao vivo.', acoes: ['chamadas_disponivel', 'chamada_verificar_acesso', 'chamada_listar_pessoas', 'chamada_token_agora'], form: 'chamada_tocar', abrir: 'https://starspolaris.com/calls/?php={api}#token={token}', abrirApp: true, item: 'Chamadas Stars Polaris' }
+        { id: 'Chamadas Stars Polaris', titulo: 'Chamar alguém', detalhe: 'Veja quem está disponível e comece uma chamada de voz ou vídeo.', acoes: ['chamadas_disponivel', 'chamada_verificar_acesso', 'chamada_listar_pessoas', 'chamada_token_agora'], form: 'chamada_tocar', abrir: 'https://starspolaris.com/calls/?php={api}#token={token}', abrirApp: true, item: 'Chamadas Stars Polaris' }
       ]
     },
     {
@@ -384,7 +384,7 @@
         { id: 'Cobranças (Mercado Pago)', titulo: 'Cobranças (Mercado Pago)', detalhe: 'Links gerados, status de uso e criação de novas cobranças.', acoes: ['ver_status_uso', 'mp_listar_links_pagamento', 'mp_diagnosticar_link'], form: 'mp_criar_link_pagamento', admin: true, item: 'Cobranças (Mercado Pago)' },
         { id: 'Publicar nas redes sociais', titulo: 'Redes Sociais & Blog', detalhe: 'Publique nas redes sociais e gerencie posts do blog oficial.', acoes: ['listar_posts_blog_admin', 'editar_post_blog', 'excluir_post_blog'], form: 'postar_rede_social', extraForms: ['publicar_post_blog'], admin: true, item: 'Publicar nas redes sociais' },
         { id: 'Central de Monitoramento', titulo: 'Central de Monitoramento (Security)', detalhe: 'Checklist CFTV, câmeras, NVR, rede, vistoria e aceite.', acoes: ['monitoramento_status'], admin: true, abrirApp: true, item: 'Central de Monitoramento' },
-        { id: 'Conectores de risco (Governed Executor)', titulo: 'Governed Executor & Monitoramento', detalhe: 'Kill Switch de governança, fila de aprovações, conectores de risco e monitoramento.', acoes: ['ge_kill_switch_status', 'ge_kill_switch_alterar', 'ge_aprovacoes_listar', 'ge_aprovacao_decidir', 'executar_conector_risco', 'monitoramento_status'], admin: true, item: 'Conectores de risco (Governed Executor)' }
+        { id: 'Conectores de risco (Governed Executor)', titulo: 'Governed Executor & Monitoramento', detalhe: 'Trava geral, fila de aprovações, conectores de risco e monitoramento.', acoes: ['ge_kill_switch_status', 'ge_kill_switch_alterar', 'ge_aprovacoes_listar', 'ge_aprovacao_decidir', 'executar_conector_risco', 'monitoramento_status'], admin: true, item: 'Conectores de risco (Governed Executor)' }
       ]
     },
     {
@@ -396,17 +396,17 @@
         { id: 'Pré-cadastros', titulo: 'Pré-cadastros', detalhe: 'Aprovar, rejeitar, revogar ou restaurar solicitações de acesso.', acoes: ['ver_precadastros', 'aprovar_precadastro', 'rejeitar_precadastro', 'revogar_precadastro', 'restaurar_precadastro'], admin: true, item: 'Pré-cadastros' },
         { id: 'Perfil secreto', titulo: 'Perfis Secretos (Master)', detalhe: 'Listar, ler e apagar perfis criados por comando de voz.', acoes: ['listar_perfis_secretos', 'ver_perfil_secreto', 'apagar_perfil_secreto'], admin: true, item: 'Perfil secreto' },
         { id: 'Conectores das pessoas', titulo: 'Conectores & Pedidos de Livros', detalhe: 'Conectores conectados por usuário e respostas a pedidos de livros.', acoes: ['ver_conectores_todos', 'ver_pedidos_livros', 'responder_livro'], admin: true, item: 'Conectores das pessoas' },
-        { id: 'Mensagem pra todos', titulo: 'Comunicados & Acesso Direto', detalhe: 'Enviar recado global ou gerar token de acesso direto para lead.', form: 'enviar_mensagem_todos', extraForms: ['admin_criar_acesso_direto'], admin: true, item: 'Mensagem pra todos' }
+        { id: 'Mensagem pra todos', titulo: 'Comunicados & Acesso Direto', detalhe: 'Enviar um recado para todos ou gerar um acesso direto para um interessado.', form: 'enviar_mensagem_todos', extraForms: ['admin_criar_acesso_direto'], admin: true, item: 'Mensagem pra todos' }
       ]
     },
     {
       nome: 'Sistema',
-      desc: 'Diagnóstico, métricas, custos de API, feedback, mídia, notificações e auditoria',
+      desc: 'Diagnóstico, métricas, custos, opiniões, mídia, notificações e registro de ações',
       hero: ['diagnostico_saude', 'ver_metricas', 'saldos_apis'],
       blocos: [
         { id: 'Diagnóstico', titulo: 'Diagnóstico & Métricas', detalhe: 'Saúde, configuração, conexão, conectores e métricas em tempo real.', acoes: ['diagnostico_saude', 'diagnostico_configuracao', 'diagnostico_conexao', 'diagnostico_conectores', 'ver_metricas'], admin: true, item: 'Diagnóstico' },
-        { id: 'Saldos de API', titulo: 'Saldos de API & Gastos Contínuos', detalhe: 'Créditos disponíveis nos provedores e histórico de gastos por período.', acoes: ['saldos_apis', 'historico_gastos', 'adicionar_credito_extra'], admin: true, item: 'Saldos de API' },
-        { id: 'Controle do Sistema', titulo: 'Controle do Sistema & Segurança', detalhe: 'Kill switch de emergência, modo live/teste, alertas e auditoria.', acoes: ['master_kill_switch_status', 'master_modo_status', 'ver_alertas_seguranca', 'ver_auditoria'], admin: true, item: 'Controle do Sistema' },
+        { id: 'Saldos de API', titulo: 'Saldos e gastos dos serviços', detalhe: 'Créditos disponíveis nos provedores e histórico de gastos por período.', acoes: ['saldos_apis', 'historico_gastos', 'adicionar_credito_extra'], admin: true, item: 'Saldos de API' },
+        { id: 'Controle do Sistema', titulo: 'Controle do Sistema & Segurança', detalhe: 'Trava de emergência, modo real ou teste, alertas e registro de ações.', acoes: ['master_kill_switch_status', 'master_modo_status', 'ver_alertas_seguranca', 'ver_auditoria'], admin: true, item: 'Controle do Sistema' },
         { id: 'Caixa de feedback', titulo: 'Feedback, Notificações & Logs', detalhe: 'Caixa de feedback, menções, mídias, localizações e painel de tarefas.', acoes: ['ver_feedback_admin', 'marcar_feedback_lido', 'ver_notificacoes', 'marcar_notificacao_lida', 'ver_mencoes', 'usuarios', 'ver_midias', 'ver_localizacoes', 'tarefas_painel'], form: 'criar_notificacao', admin: true, item: 'Caixa de feedback' }
       ]
     },
@@ -424,15 +424,15 @@
       desc: 'Alertas de segurança, métricas de proteção e trilha de auditoria',
       hero: ['ver_alertas_seguranca', 'ver_metricas'],
       blocos: [
-        { id: 'Segurança-Alertas', titulo: 'Alertas & Auditoria', detalhe: 'Monitoramento de ameaças, kill switch e log de auditoria.', acoes: ['ver_alertas_seguranca', 'ver_metricas', 'ver_auditoria', 'master_kill_switch_status'], admin: true, abrirApp: true }
+        { id: 'Segurança-Alertas', titulo: 'Alertas & Auditoria', detalhe: 'Monitoramento de ameaças, trava geral e registro de ações.', acoes: ['ver_alertas_seguranca', 'ver_metricas', 'ver_auditoria', 'master_kill_switch_status'], admin: true, abrirApp: true }
       ]
     },
     {
       nome: 'Central Master',
-      desc: 'Comando supremo do ecossistema — Kill Switch, contas, certidões LGPD e diagnóstico',
+      desc: 'Controle do ecossistema: trava geral, contas, certidões LGPD e diagnóstico',
       hero: ['master_kill_switch_status', 'master_modo_status', 'diagnostico_saude'],
       blocos: [
-        { id: 'Master-Controle', titulo: 'Controle Master', detalhe: 'Kill switch global, modo de operação, contas e certidões.', acoes: ['master_kill_switch_status', 'master_modo_status', 'master_listar_contas', 'master_listar_certidoes', 'diagnostico_saude'], admin: true, abrirApp: true }
+        { id: 'Master-Controle', titulo: 'Controle Master', detalhe: 'Trava geral, modo de operação, contas e certidões.', acoes: ['master_kill_switch_status', 'master_modo_status', 'master_listar_contas', 'master_listar_certidoes', 'diagnostico_saude'], admin: true, abrirApp: true }
       ]
     }
   ];

@@ -1032,9 +1032,9 @@
 <link rel="stylesheet" href="polaris-carrossel.css?v=2026-11-21">
 <script src="polaris-carrossel.js?v=2026-11-21"></script>
 <link rel="stylesheet" href="polaris-portal.css?v=2026-11-21">
-<link rel="stylesheet" href="polaris-telas.css?v=2026-11-25b">
+<link rel="stylesheet" href="polaris-telas.css?v=2026-11-26">
 <script src="polaris-portal.js?v=2026-11-25b"></script>
-<script src="polaris-telas.js?v=2026-11-25b"></script>
+<script src="polaris-telas.js?v=2026-11-26"></script>
 <!-- SP-PORTAL:FIM -->
 <link rel="stylesheet" href="/cookies.css" />
 <script src="/cookies.js" defer></script>
@@ -4245,27 +4245,27 @@ function KpiFin({
   }, note));
 }
 const WEATHERCODE_DESCRICAO = {
-  0: ["☀️", "céu limpo"],
-  1: ["🌤️", "poucas nuvens"],
-  2: ["⛅", "parcialmente nublado"],
-  3: ["☁️", "nublado"],
-  45: ["🌫️", "neblina"],
-  48: ["🌫️", "neblina"],
-  51: ["🌦️", "garoa leve"],
-  53: ["🌦️", "garoa"],
-  55: ["🌧️", "garoa forte"],
-  61: ["🌧️", "chuva leve"],
-  63: ["🌧️", "chuva"],
-  65: ["🌧️", "chuva forte"],
-  71: ["🌨️", "neve leve"],
-  73: ["🌨️", "neve"],
-  75: ["❄️", "neve forte"],
-  80: ["🌦️", "pancada de chuva"],
-  81: ["🌧️", "pancada de chuva"],
-  82: ["⛈️", "pancada forte"],
-  95: ["⛈️", "trovoada"],
-  96: ["⛈️", "trovoada com granizo"],
-  99: ["⛈️", "trovoada forte"]
+  0: ["sol", "céu limpo"],
+  1: ["nuvemSol", "poucas nuvens"],
+  2: ["nuvemSol", "parcialmente nublado"],
+  3: ["nuvem", "nublado"],
+  45: ["neblina", "neblina"],
+  48: ["neblina", "neblina"],
+  51: ["chuva", "garoa leve"],
+  53: ["chuva", "garoa"],
+  55: ["chuva", "garoa forte"],
+  61: ["chuva", "chuva leve"],
+  63: ["chuva", "chuva"],
+  65: ["chuva", "chuva forte"],
+  71: ["neve", "neve leve"],
+  73: ["neve", "neve"],
+  75: ["neve", "neve forte"],
+  80: ["chuva", "pancada de chuva"],
+  81: ["chuva", "pancada de chuva"],
+  82: ["trovoada", "pancada forte"],
+  95: ["trovoada", "trovoada"],
+  96: ["trovoada", "trovoada com granizo"],
+  99: ["trovoada", "trovoada forte"]
 };
 function GloboFrio({
   T
@@ -4392,7 +4392,7 @@ function RelogioClima({
       timeout: 8000
     });
   }, []);
-  const [iconeClima, descClima] = clima ? WEATHERCODE_DESCRICAO[clima.weathercode] || ["🌡️", ""] : ["", ""];
+  const [iconeClima, descClima] = clima ? WEATHERCODE_DESCRICAO[clima.weathercode] || ["termometro", ""] : ["", ""];
   return /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
@@ -4440,7 +4440,7 @@ function RelogioClima({
     style: {
       fontSize: T.tam.lg
     }
-  }, iconeClima, " ", /*#__PURE__*/React.createElement("span", {
+  }, iconeClima ? pbIcone(iconeClima, 22) : null, " ", /*#__PURE__*/React.createElement("span", {
     className: "polaris-mono",
     style: {
       fontSize: T.tam.lg,
@@ -7123,10 +7123,10 @@ function AparenciaView({
     }
   }, [{
     chave: "sol",
-    nome: "☀️ Sol (claro)"
+    nome: "Claro"
   }, {
     chave: "lua",
-    nome: "🌙 Lua (escuro)"
+    nome: "Escuro"
   }].map(m => /*#__PURE__*/React.createElement("button", {
     key: m.chave,
     onClick: () => setModo(m.chave),
@@ -8082,7 +8082,7 @@ function MeusContatosView({
       cursor: "pointer",
       marginBottom: T.esp.sm
     }
-  }, importando ? "Importando..." : "📱 Importar contatos do celular"), msgImportacao && /*#__PURE__*/React.createElement("div", {
+  }, importando ? "Importando..." : "Importar contatos do celular"), msgImportacao && /*#__PURE__*/React.createElement("div", {
     className: "polaris-mono",
     style: {
       fontSize: T.tam.xs,
@@ -9097,9 +9097,9 @@ function NotificacoesView({
     urgente: T.error
   };
   const TIPO_ICONE = {
-    aviso: "📣",
-    upgrade: "🚀",
-    urgente: "⚠️"
+    aviso: "megafone",
+    upgrade: "foguete",
+    urgente: "alerta"
   };
   const publicar = async () => {
     if (!titulo.trim() || !mensagem.trim()) return;
@@ -9200,7 +9200,7 @@ function NotificacoesView({
       background: tipo === t ? TIPO_COR[t] + "22" : "transparent",
       color: tipo === t ? TIPO_COR[t] : T.muted
     }
-  }, TIPO_ICONE[t], " ", t))), /*#__PURE__*/React.createElement("button", {
+  }, pbIcone(TIPO_ICONE[t], 16), " ", t))), /*#__PURE__*/React.createElement("button", {
     onClick: publicar,
     disabled: publicando,
     className: "polaris-mono",
@@ -9238,7 +9238,7 @@ function NotificacoesView({
       alignItems: "center",
       gap: T.esp.sm
     }
-  }, /*#__PURE__*/React.createElement("span", null, TIPO_ICONE[n.tipo]), /*#__PURE__*/React.createElement("span", {
+  }, /*#__PURE__*/React.createElement("span", null, pbIcone(TIPO_ICONE[n.tipo], 16)), /*#__PURE__*/React.createElement("span", {
     style: {
       fontSize: T.tam.sm,
       fontWeight: n.lida ? 500 : 700,
@@ -11675,7 +11675,7 @@ function ChatPrivadoThread({
     // mesmo balão do rótulo "visualizada/enviada" — mesma regra de
     // "um estiloBalao só" que o resto do app já segue (chat, chat
     // privado, conversa salva).
-    const textoBalao = midiaUnicaFechada ? `👁 ${rotuloMidia} ${m.midia_visualizada ? "visualizada" : "enviada — visualização única"}${m.texto ? " · " + m.texto : ""}` : m.texto;
+    const textoBalao = midiaUnicaFechada ? `${rotuloMidia} ${m.midia_visualizada ? "visualizada" : "enviada — visualização única"}${m.texto ? " · " + m.texto : ""}` : m.texto;
     return /*#__PURE__*/React.createElement("div", {
       key: m.id,
       style: {
@@ -13247,7 +13247,7 @@ function ControleSistemaView({
       color: ativo ? T.error : T.text,
       marginBottom: T.esp.sm
     }
-  }, ativo ? "⚠ KILL SWITCH ATIVO" : "Kill switch — sistema operando normalmente"), statusKs === null ? /*#__PURE__*/React.createElement("div", {
+  }, ativo ? "Trava geral LIGADA: o app está fora para todos" : "Trava geral desligada: sistema funcionando"), statusKs === null ? /*#__PURE__*/React.createElement("div", {
     className: "polaris-mono",
     style: {
       color: T.muted,
@@ -14694,13 +14694,13 @@ function PolarisPlayView({
         const msg = r.total_imported !== undefined
           ? `Canais IPTV importados: ${r.total_imported} salva(s) no banco (${r.total_parsed || r.total_imported} lidos).`
           : (r.mensagem || "Catálogo atualizado no banco.");
-        setAvisoPlayAdmin("✅ " + msg);
+        setAvisoPlayAdmin(msg);
         await carregarCatalogo();
       } else {
-        setAvisoPlayAdmin("⚠️ " + ((r && (r.error || r.erro)) || "Não foi possível atualizar o catálogo."));
+        setAvisoPlayAdmin("Erro: " + ((r && (r.error || r.erro)) || "Não foi possível atualizar o catálogo."));
       }
     } catch (e) {
-      setAvisoPlayAdmin("⚠️ " + (e.message || "Falha ao atualizar canais IPTV."));
+      setAvisoPlayAdmin("Erro: " + (e.message || "Falha ao atualizar os canais."));
     } finally {
       setImportandoIptv(false);
     }
@@ -15015,23 +15015,23 @@ function PolarisPlayView({
     });
 
     const linhas = [];
-    if (filmesVodECanais.length > 0) linhas.push(["🎬 Catálogo de Filmes & Cinema", filmesVodECanais, "Filmes"]);
-    if (seriesVodECanais.length > 0) linhas.push(["📺 Séries & Episódios", seriesVodECanais, "Séries"]);
-    if (animacaoTodos.length > 0) linhas.push(["✨ Animação & Estúdios 3D", animacaoTodos, "Animação"]);
+    if (filmesVodECanais.length > 0) linhas.push(["Filmes", filmesVodECanais, "Filmes"]);
+    if (seriesVodECanais.length > 0) linhas.push(["Séries", seriesVodECanais, "Séries"]);
+    if (animacaoTodos.length > 0) linhas.push(["Animação", animacaoTodos, "Animação"]);
     if (canaisBrasil.length > 0) linhas.push(["🇧🇷 Canais do Brasil Ao Vivo", canaisBrasil, "TV Brasil"]);
 
     const mapaTitulos = {
-      "Esportes": "⚽ Esportes Ao Vivo",
-      "Música": "🎵 Música & Shows",
-      "Notícias": "📰 Notícias & Jornalismo",
-      "Infantil": "🧸 Infantil & Família",
-      "Documentários": "🌍 Documentários & Ciência",
-      "Educação & Cultura": "🎓 Educação & Cultura",
-      "Entretenimento": "🎭 Entretenimento & Variedades",
-      "Comédia": "😂 Comédia & Humor",
-      "Religioso": "🕊️ Fé & Espiritualidade",
-      "Público & Legislativo": "🏛️ Cidadania & TV Pública",
-      "TV Ao Vivo": "📡 TV Mundial Ao Vivo"
+      "Esportes": "Esportes",
+      "Música": "Música e shows",
+      "Notícias": "Notícias",
+      "Infantil": "Infantil",
+      "Documentários": "Documentários",
+      "Educação & Cultura": "Educação e cultura",
+      "Entretenimento": "Entretenimento",
+      "Comédia": "Comédia",
+      "Religioso": "Fé e espiritualidade",
+      "Público & Legislativo": "TV pública",
+      "TV Ao Vivo": "TV ao vivo"
     };
     const ordemExtras = ["Esportes", "Música", "Notícias", "Infantil", "Documentários", "Educação & Cultura", "Entretenimento", "Comédia", "Religioso", "Público & Legislativo", "TV Ao Vivo"];
     ordemExtras.forEach(c => {
@@ -15586,7 +15586,7 @@ function PolarisPlayView({
                 position: "absolute", left: 11, zIndex: 2,
                 fontSize: "0.82rem", cursor: "pointer", color: "#67d4ec", pointerEvents: "none"
               }
-            }, "🔍"),
+            }, pbIcone("busca", 18)),
             /*#__PURE__*/React.createElement("input", {
               ref: refBuscaInput,
               type: "text",
@@ -15615,7 +15615,7 @@ function PolarisPlayView({
               padding: "7px 13px", borderRadius: 10, fontSize: "0.75rem",
               fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap"
             }
-          }, adminAberto ? "✕ Admin" : "⚙ Admin"),
+          }, adminAberto ? "Fechar admin" : "Admin"),
           /*#__PURE__*/React.createElement("button", {
             type: "button",
             onClick: onFechar,
@@ -15627,7 +15627,7 @@ function PolarisPlayView({
               padding: "7px 14px", borderRadius: 10, fontSize: "0.76rem",
               fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap", transition: "all 0.2s"
             }
-          }, "✕ Sair")
+          }, "Sair")
         )
       ),
 
@@ -15694,7 +15694,7 @@ function PolarisPlayView({
               gap: 12, padding: 20, textAlign: "center"
             }
           },
-            /*#__PURE__*/React.createElement("div", { style: { fontSize: "2rem" } }, "📡"),
+            /*#__PURE__*/React.createElement("div", { style: { fontSize: "2rem" } }, pbIcone("antena", 32)),
             /*#__PURE__*/React.createElement("div", { style: { color: "#fca5a5", fontSize: "0.92rem", fontWeight: 700, maxWidth: 500 } }, erro || "Sinal indisponível no momento"),
             /*#__PURE__*/React.createElement("div", { style: { color: "#94a3b8", fontSize: "0.78rem", maxWidth: 460 } }, "Tente alternar a opção de sinal abaixo ou escolha outro canal."),
             /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center", marginTop: 4 } },
@@ -15705,7 +15705,7 @@ function PolarisPlayView({
                   background: gradientAccent, border: "none", color: "#fff",
                   padding: "8px 16px", borderRadius: 10, fontSize: "0.78rem", fontWeight: 700, cursor: "pointer"
                 }
-              }, "🔄 Tentar Sinal Estável"),
+              }, "Tentar de novo"),
               espelhoAtual?.url && /^https?:\/\//i.test(espelhoAtual.url) && /*#__PURE__*/React.createElement("a", {
                 href: espelhoAtual.url, target: "_blank", rel: "noopener noreferrer",
                 style: {
@@ -15760,7 +15760,7 @@ function PolarisPlayView({
                 borderRadius: 10, color: "#fca5a5", fontSize: "0.76rem", fontWeight: 700,
                 padding: "8px 14px", cursor: "pointer", whiteSpace: "nowrap"
               }
-            }, "✕ Fechar Player"),
+            }, "Fechar"),
             /*#__PURE__*/React.createElement("span", {
               style: { fontSize: "0.68rem", color: "#64748b", fontWeight: 800, letterSpacing: 0.6 }
             }, "SINAL:"),
@@ -15869,7 +15869,7 @@ function PolarisPlayView({
                   border: "none", color: "#fff", padding: "7px 14px", borderRadius: 9,
                   fontSize: "0.75rem", fontWeight: 800, cursor: importandoIptv ? "wait" : "pointer"
                 }
-              }, importandoIptv ? "Importando…" : "🌍 Grade Global (9.131 Canais)"),
+              }, importandoIptv ? "Importando…" : "Importar grade mundial de canais"),
               /*#__PURE__*/React.createElement("button", {
                 type: "button",
                 disabled: importandoIptv,
@@ -15879,7 +15879,7 @@ function PolarisPlayView({
                   color: "#e2e8f0", padding: "7px 14px", borderRadius: 9,
                   fontSize: "0.75rem", fontWeight: 700, cursor: importandoIptv ? "wait" : "pointer"
                 }
-              }, "🎬 Inicializar Tabela / Catálogo")
+              }, "Criar o catálogo")
             )
           ),
           /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
@@ -15906,7 +15906,7 @@ function PolarisPlayView({
             }, "Importar Lista M3U")
           ),
           avisoPlayAdmin && /*#__PURE__*/React.createElement("div", {
-            style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, fontSize: "0.78rem", color: avisoPlayAdmin.startsWith("⚠️") ? "#fca5a5" : "#6ee7b7", fontWeight: 600 }
+            style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, fontSize: "0.78rem", color: avisoPlayAdmin.startsWith("Erro:") ? "#fca5a5" : "#6ee7b7", fontWeight: 600 }
           },
             /*#__PURE__*/React.createElement("span", null, avisoPlayAdmin),
             /*#__PURE__*/React.createElement("button", {
@@ -15948,7 +15948,7 @@ function PolarisPlayView({
                   style: bannerItem.tipo === "canal"
                     ? { background: "rgba(16,185,129,0.20)", border: "1px solid rgba(52,211,153,0.45)", color: "#6ee7b7" }
                     : { background: "rgba(103,212,236,0.18)", border: "1px solid rgba(103,212,236,0.45)", color: "#bae6fd" }
-                }, bannerItem.tipo === "canal" ? "● TRANSMISSÃO AO VIVO" : "★ CATÁLOGO EM DESTAQUE"),
+                }, bannerItem.tipo === "canal" ? "Ao vivo" : "Em destaque"),
                 /*#__PURE__*/React.createElement("span", {
                   style: { fontSize: "0.75rem", color: "#94a3b8", fontWeight: 600 }
                 }, limparCategoriaPublica(bannerItem.categoria, bannerItem.tipo) + " · " + (bannerItem.ano || "2026") + " · " + String(bannerItem.pais || "Brasil").replace(/\s*\/\s*(?:Global|Open Movie|Animação 3D)/gi, ""))
@@ -16068,7 +16068,7 @@ function PolarisPlayView({
             fontSize: "0.84rem", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10
           }
         },
-          /*#__PURE__*/React.createElement("span", null, "⚠️ ", erro),
+          /*#__PURE__*/React.createElement("span", null, erro),
           /plano/i.test(erro) && /*#__PURE__*/React.createElement("a", {
             href: "planos.html",
             style: {
@@ -16086,7 +16086,7 @@ function PolarisPlayView({
         },
           /*#__PURE__*/React.createElement("span", {
             style: { fontSize: "0.72rem", fontWeight: 800, color: "#67d4ec", marginRight: 4, whiteSpace: "nowrap" }
-          }, "🌍 País:"),
+          }, "País"),
           paisesDisponiveis.map(p => /*#__PURE__*/React.createElement("button", {
             key: "pais-" + p.nome,
             type: "button",
@@ -16114,7 +16114,7 @@ function PolarisPlayView({
             style: { marginBottom: 32 }
           },
             /*#__PURE__*/React.createElement("div", { className: "pp-row-header" },
-              /*#__PURE__*/React.createElement("h3", { className: "pp-row-title" }, "🔥 TOP 10 · Filmes & Séries em Destaque"),
+              /*#__PURE__*/React.createElement("h3", { className: "pp-row-title" }, "Top 10"),
               /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6 } },
                 /*#__PURE__*/React.createElement("button", {
                   type: "button",
@@ -16198,7 +16198,7 @@ function PolarisPlayView({
               background: "rgba(12,18,32,0.55)", borderRadius: 16, border: "1px solid rgba(255,255,255,0.07)"
             }
           },
-            /*#__PURE__*/React.createElement("div", { style: { fontSize: "2.2rem", marginBottom: 10 } }, "🎬"),
+            /*#__PURE__*/React.createElement("div", { style: { fontSize: "2.2rem", marginBottom: 10 } }, pbIcone("filme", 36)),
             /*#__PURE__*/React.createElement("div", { style: { marginBottom: 14, fontSize: "0.9rem" } }, "Nenhum canal ou título encontrado para o filtro selecionado."),
             busca.trim() && /*#__PURE__*/React.createElement("button", {
               type: "button",
@@ -16218,7 +16218,7 @@ function PolarisPlayView({
                 border: "none", color: "#04101d", padding: "10px 20px", borderRadius: 10,
                 fontSize: "0.82rem", fontWeight: 800, cursor: "pointer"
               }
-            }, importandoIptv ? "Importando canais…" : "📡 Carregar Canais TV Brasil (IPTV) Agora")
+            }, importandoIptv ? "Importando canais…" : "Carregar canais do Brasil")
           ) : /*#__PURE__*/React.createElement(React.Fragment, null,
             /*#__PURE__*/React.createElement("div", { className: "pp-grid" },
               catalogoVisivel.slice(0, limiteGrid).map((item, i) => renderMidiaCard(item, i, false))
@@ -16389,10 +16389,10 @@ function PainelFaturamentoMasterView({ T, token }) {
       });
       const res = await polarisJson(resp);
       if (res && res.ok) {
-        setWebhookMsg(`✅ Webhook MercadoPago Liquidado: +R$ 250,00 creditados na carteira (Tx: ${res.tx_id})`);
+        setWebhookMsg(`Pix de teste creditado: +R$ 250,00 creditados na carteira (Tx: ${res.tx_id})`);
         carregarDados();
       } else {
-        setWebhookMsg("âŒ Falha na simulação: " + (res?.error || "Erro"));
+        setWebhookMsg("Simulação recusada: " + (res?.error || "erro") + " (só funciona com a simulação ligada no config.php).");
       }
     } catch (e) {
       setWebhookMsg("âŒ Erro de conexão com WebhookHandler.");
@@ -16447,7 +16447,7 @@ function PainelFaturamentoMasterView({ T, token }) {
       fontWeight: 800,
       letterSpacing: 1.2
     }
-  }, "⚡ STARS POLARIS 3.0 · POLARIS BANK OPERACIONAL"), /*#__PURE__*/React.createElement("div", {
+  }, "Faturamento"), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: T.tam.lg,
       fontWeight: 800,
@@ -16470,7 +16470,7 @@ function PainelFaturamentoMasterView({ T, token }) {
       fontWeight: 700,
       boxShadow: "0 0 16px rgba(0, 242, 254, 0.25)"
     }
-  }, simulandoWebhook ? "Liquidando…" : "⚡ Simular Webhook PIX (+R$ 250)"), /*#__PURE__*/React.createElement("button", {
+  }, simulandoWebhook ? "Simulando…" : "Simular Pix de teste (R$ 250)"), /*#__PURE__*/React.createElement("button", {
     onClick: carregarDados,
     style: {
       background: "rgba(255,255,255,0.06)",
@@ -16482,7 +16482,7 @@ function PainelFaturamentoMasterView({ T, token }) {
       cursor: "pointer",
       fontWeight: 600
     }
-  }, carregando ? "Atualizando…" : "🔄 Atualizar"))), webhookMsg && /*#__PURE__*/React.createElement("div", {
+  }, carregando ? "Atualizando…" : "Atualizar"))), webhookMsg && /*#__PURE__*/React.createElement("div", {
     style: {
       background: "rgba(16, 185, 129, 0.15)",
       border: "1px solid #10b981",
@@ -16593,7 +16593,7 @@ function PainelFaturamentoMasterView({ T, token }) {
       letterSpacing: 1,
       fontWeight: 700
     }
-  }, "📜 Extrato Vivo de Liquidações PIX & Carteira"), /*#__PURE__*/React.createElement("span", {
+  }, "Pix recebidos e carteira"), /*#__PURE__*/React.createElement("span", {
     style: { fontSize: "0.75rem", color: "#10b981" }
   }, "â— Conexão Webhook Ativa")), extrato.length === 0 ? /*#__PURE__*/React.createElement("div", {
     style: { padding: 20, textAlign: "center", color: "#94a3b8", fontSize: T.tam.sm }
@@ -17645,7 +17645,7 @@ function JogosView({ T, token }) {
             gap: 5,
             transition: "all 0.2s ease"
           }
-        }, "🏠 Portal"),
+        }, "Portal"),
         /*#__PURE__*/React.createElement("button", {
           onClick: () => { setModoAtivo("tatico"); setCarregando(true); },
           style: {
@@ -17662,7 +17662,7 @@ function JogosView({ T, token }) {
             gap: 5,
             transition: "all 0.2s ease"
           }
-        }, "🎯 Simulador Tático"),
+        }, "Simulador tático"),
         /*#__PURE__*/React.createElement("button", {
           onClick: () => { setModoAtivo("simulado"); setCarregando(true); },
           style: {
@@ -17679,7 +17679,7 @@ function JogosView({ T, token }) {
             gap: 5,
             transition: "all 0.2s ease"
           }
-        }, "🏎️ Mundo Simulado"),
+        }, "Mundo simulado"),
         /*#__PURE__*/React.createElement("button", {
           onClick: () => { setModoAtivo("real"); setCarregando(true); },
           style: {
@@ -17696,7 +17696,7 @@ function JogosView({ T, token }) {
             gap: 5,
             transition: "all 0.2s ease"
           }
-        }, "📍 Mundo Real GPS"),
+        }, "Mundo real (GPS)"),
         /*#__PURE__*/React.createElement("button", {
           onClick: () => { setModoAtivo("radar"); setCarregando(true); },
           style: {
@@ -17713,26 +17713,16 @@ function JogosView({ T, token }) {
             gap: 5,
             transition: "all 0.2s ease"
           }
-        }, "📡 Radar Tático")
+        }, "Radar tático")
       ),
       /*#__PURE__*/React.createElement("div", {
         style: { display: "flex", alignItems: "center", gap: 8 }
       },
-        /*#__PURE__*/React.createElement("div", {
-          className: "polaris-mono",
-          style: {
-            fontSize: "11px",
-            color: "#38bdf8",
-            background: "rgba(56, 189, 248, 0.10)",
-            border: "1px solid rgba(56, 189, 248, 0.25)",
-            padding: "4px 8px",
-            borderRadius: 6,
-            letterSpacing: "0.05em"
-          }
-        }, "🔒 SSO: " + (activeToken.length > 20 ? activeToken.substring(0, 16) + "..." : activeToken)),
+        /* 25/11/2026: saiu o selo "SSO: <começo do token de acesso>" — o token não aparece na tela */
         /*#__PURE__*/React.createElement("button", {
           onClick: recarregarIframe,
-          title: "Recarregar motor de jogo",
+          title: "Recarregar o jogo",
+          "aria-label": "Recarregar o jogo",
           style: {
             background: "transparent",
             border: "1px solid rgba(255, 255, 255, 0.15)",
@@ -17743,7 +17733,7 @@ function JogosView({ T, token }) {
             fontWeight: 600,
             cursor: "pointer"
           }
-        }, "🔄")
+        }, pbIcone("atualizar", 14))
       )
     ),
     /*#__PURE__*/React.createElement("div", {
@@ -17846,7 +17836,7 @@ function ChamadasView({ T, token, urlChamadas }) {
         /*#__PURE__*/React.createElement("div", {
           className: "polaris-mono",
           style: { fontSize: T.tam.xs, color: "#00f2fe", fontWeight: 800, letterSpacing: 1.2 }
-        }, "⚡ STARS POLARIS 3.0 · POLARIS CALLS"),
+        }, "Chamadas"),
         /*#__PURE__*/React.createElement("div", {
           style: { fontSize: T.tam.lg, fontWeight: 800, color: "#fff", marginTop: 2 }
         }, "Vídeo e Voz em Tempo Real (WebRTC)")
@@ -17926,7 +17916,7 @@ function ChamadasView({ T, token, urlChamadas }) {
             fontSize: 32,
             boxShadow: "0 0 24px rgba(0, 242, 254, 0.3)"
           }
-        }, "📞"),
+        }, pbIcone("telefone", 22)),
         /*#__PURE__*/React.createElement("div", {
           style: { fontSize: "1rem", fontWeight: 700, color: "#fff" }
         }, "Sala de Conferência Criptografada"),
@@ -17962,7 +17952,7 @@ function ChamadasView({ T, token, urlChamadas }) {
             fontSize: "0.85rem",
             boxShadow: "0 4px 16px rgba(16,185,129,0.3)"
           }
-        }, "Iniciar Chamada de Vídeo/Voz 🚀")
+        }, "Iniciar chamada")
       )
     )
   );
@@ -18428,7 +18418,27 @@ const PBK_ICONES = {
   sino: ["M6 16V11a6 6 0 0 1 12 0v5l2 2H4z", "M10 20a2 2 0 0 0 4 0"],
   perfil: [{ c: [12, 8, 4] }, "M4 21a8 8 0 0 1 16 0"],
   coracao: ["M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"],
-  envelope: [{ r: [3, 5, 18, 14, 2] }, "M3 7l9 6 9-6"]
+  envelope: [{ r: [3, 5, 18, 14, 2] }, "M3 7l9 6 9-6"],
+  sol: [{ c: [12, 12, 4] }, "M12 2v2", "M12 20v2", "M4.9 4.9l1.4 1.4", "M17.7 17.7l1.4 1.4", "M2 12h2", "M20 12h2", "M4.9 19.1l1.4-1.4", "M17.7 6.3l1.4-1.4"],
+  nuvem: ["M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.3 3.3 0 0 0 7 18z"],
+  nuvemSol: ["M8 4.5a4 4 0 0 1 6.9 2", "M4 9a4 4 0 0 1 1-2.4", "M8 19h9a3.5 3.5 0 0 0 .4-7 5 5 0 0 0-9.6 1.2A2.9 2.9 0 0 0 8 19z"],
+  chuva: ["M7 14h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.3 3.3 0 0 0 7 14z", "M8 17l-1 3", "M12 17l-1 3", "M16 17l-1 3"],
+  neve: ["M7 13h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.3 3.3 0 0 0 7 13z", "M8 17h.01", "M12 19h.01", "M16 17h.01", "M10 21h.01", "M14 21h.01"],
+  trovoada: ["M7 13h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.3 3.3 0 0 0 7 13z", "M12 13l-2 4h3l-2 4"],
+  neblina: ["M4 9h16", "M3 13h18", "M5 17h14"],
+  termometro: ["M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"],
+  megafone: ["M3 10v4h4l7 4V6L7 10z", "M17 9a4 4 0 0 1 0 6"],
+  foguete: ["M12 2c3 2 5 6 4 11l-4 3-4-3c-1-5 1-9 4-11z", { c: [12, 9, 1.5] }, "M8 13l-3 3 1 3 3-2", "M16 13l3 3-1 3-3-2"],
+  alerta: ["M12 3l10 18H2z", "M12 10v5", "M12 18h.01"],
+  antena: ["M12 12v9", { c: [12, 10, 2] }, "M7.8 6a6 6 0 0 0 0 8", "M16.2 6a6 6 0 0 1 0 8", "M4.9 3a10 10 0 0 0 0 14", "M19.1 3a10 10 0 0 1 0 14"],
+  filme: [{ r: [3, 4, 18, 16, 2] }, "M3 9h18", "M3 15h18", "M8 4v16", "M16 4v16"],
+  telefone: ["M5 4h4l2 5-3 2a12 12 0 0 0 5 5l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 6a2 2 0 0 1 2-2z"],
+  fabrica: ["M3 21V10l6 4V10l6 4V5h6v16z", "M7 17h2", "M12 17h2", "M17 17h2"],
+  grafico: ["M4 20V4", "M4 20h16", "M7 15l4-4 3 3 5-6"],
+  moedas: [{ c: [9, 9, 6] }, "M15.5 9.5a6 6 0 1 1-6 8.9"],
+  balanca: ["M12 3v18", "M7 21h10", "M5 7h14", "M5 7l-3 6a3 3 0 0 0 6 0z", "M19 7l-3 6a3 3 0 0 0 6 0z"],
+  peca: ["M9 4h6v3a2 2 0 1 0 0 4v0h3v6h-3a2 2 0 1 0-4 0H5v-6h3a2 2 0 1 0 0-4H5V4z"],
+  livro: ["M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z", "M4 19V5", "M8 7h7"]
 };
 // ============================================================================
 // STARS POLARIS — POLARIS MART FLUID EXPERIENCE (MÓDULO COMERCIAL AUTÔNOMO)
@@ -21649,7 +21659,7 @@ function PainelStatus({
     style: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 16px", background: "rgba(10,15,24,0.95)", borderBottom: "1px solid rgba(0,255,102,0.3)" }
   }, /*#__PURE__*/React.createElement("div", {
     className: "polaris-mono", style: { fontSize: "13px", fontWeight: 700, color: "#00ff66" }
-  }, "🛰️ RADAR STARS POLARIS — SIMULADOR TÁTICO 3D"), /*#__PURE__*/React.createElement("button", {
+  }, "Radar Stars Polaris"), /*#__PURE__*/React.createElement("button", {
     onClick: () => setVista("painelhome"),
     style: { background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.20)", color: "#fff", borderRadius: "6px", padding: "5px 12px", cursor: "pointer", fontSize: "12px", fontWeight: 700 }
   }, "✕ Fechar")), /*#__PURE__*/React.createElement("iframe", {
@@ -22612,7 +22622,7 @@ function PainelStatus({
       marginTop: T.esp.md,
       flexWrap: "wrap"
     }
-  }, [["imagem", "🖼️ Imagem"], ["video", "🎬 Vídeo"], ["conectores", "🔌 Conectores"]].map(([chave, rotulo]) => /*#__PURE__*/React.createElement("span", {
+  }, [["imagem", "Imagem"], ["video", "Vídeo"], ["conectores", "Conectores"]].map(([chave, rotulo]) => /*#__PURE__*/React.createElement("span", {
     key: chave,
     className: "polaris-mono",
     style: {
@@ -23640,27 +23650,27 @@ function Polaris({
   const AGENTES_SENIOR_UI = [{
     chave: "operacoes",
     nome: "Operações",
-    icone: "🏭"
+    icone: "fabrica"
   }, {
     chave: "growth",
     nome: "Growth",
-    icone: "📈"
+    icone: "grafico"
   }, {
     chave: "financeiro",
     nome: "Financeiro",
-    icone: "💰"
+    icone: "moedas"
   }, {
     chave: "juridico",
     nome: "Jurídico & PI",
-    icone: "⚖️"
+    icone: "balanca"
   }, {
     chave: "sistemas",
     nome: "Sistemas",
-    icone: "🧩"
+    icone: "peca"
   }, {
     chave: "teologia",
     nome: "Teologia",
-    icone: "📖"
+    icone: "livro"
   }];
   const [statusConectores, setStatusConectores] = useState(null);
   const [conectorEditando, setConectorEditando] = useState(null);
@@ -27422,7 +27432,7 @@ function Polaris({
       fontSize: T.tam.sm,
       textAlign: "left"
     }
-  }, /*#__PURE__*/React.createElement("span", null, a.icone), " ", a.nome))), showMaisMenu && showConectoresMenu && /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement("span", null, pbIcone(a.icone, 16)), " ", a.nome))), showMaisMenu && showConectoresMenu && /*#__PURE__*/React.createElement("div", {
     className: "polaris-mono",
     style: {
       position: "absolute",
