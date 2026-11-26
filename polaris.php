@@ -74,6 +74,7 @@ if (!file_exists(__DIR__ . '/estado.php')) {
     exit;
 }
 require_once __DIR__ . '/estado.php';
+require_once __DIR__ . '/agentes-vendas.php';
 
 // --- Nunca mostrar erro PHP na tela, mesmo que o php.ini do servidor
 // esteja com display_errors ligado — um erro exposto pode vazar caminho
@@ -10781,7 +10782,7 @@ const AGENTES_STATUS = ['planejado', 'ativo', 'pausado', 'erro'];
 const AGENTES_LOG_MAX = 50;
 // Ids dos agentes que já têm executor de verdade. Cada etapa de entrega
 // acrescenta o seu aqui; quem não está na lista fica "planejado".
-const AGENTES_COM_EXECUTOR = ['email-triagem', 'whatsapp-triagem', 'vigia-servicos', 'piloto-do-dia', 'rascunho-estilo', 'arquivador-comprovantes', 'fechamento-mensal', 'analisador-funil', 'radar-concorrentes', 'briefing-agenda', 'pos-reuniao'];
+const AGENTES_COM_EXECUTOR = ['vendas-rascunho', 'email-triagem', 'whatsapp-triagem', 'vigia-servicos', 'piloto-do-dia', 'rascunho-estilo', 'arquivador-comprovantes', 'fechamento-mensal', 'analisador-funil', 'radar-concorrentes', 'briefing-agenda', 'pos-reuniao'];
 function polaris_agentes_catalogo() {
     $a = function ($id, $nome, $dep, $tipo, $gatilho, $desc, $aprov = 'externas') {
         return ['id' => $id, 'nome' => $nome, 'departamento' => $dep, 'tipo' => $tipo, 'gatilho' => $gatilho,
@@ -10808,6 +10809,8 @@ function polaris_agentes_catalogo() {
             'Consolida pagamentos por peça, custos e vendas.', 'nenhuma'),
         $a('radar-concorrentes', 'Radar de concorrentes', 'marketing', 'sob_demanda', ['tipo' => 'voz', 'frase' => 'radar de concorrentes'],
             'Acompanha os concorrentes e traz o que mudou.', 'nenhuma'),
+        $a('vendas-rascunho', 'Agente de vendas (rascunho)', 'marketing', 'sob_demanda', ['tipo' => 'voz', 'frase' => 'prepara as vendas'],
+            'Escreve o texto de divulgação de um produto do Mart a partir do cadastro. NUNCA publica: cada texto espera a sua aprovação.', 'sempre'),
         $a('analisador-funil', 'Analisador de ganchos e funil', 'conteudo', 'sob_demanda', ['tipo' => 'voz', 'frase' => 'analisa o funil'],
             'O que segura o público nos primeiros segundos e onde o funil perde gente.', 'nenhuma'),
     ];
@@ -11346,6 +11349,7 @@ const APROVACAO_ENVIOS_POR_HORA = 30;
 const APROVACAO_ITENS_MAX = 500;
 function polaris_aprovacao_mascarar($canal, $destino) {
     $d = (string) $destino;
+    if ($canal === 'manual') return $d;
     if ($canal === 'email') { $p = explode('@', $d, 2); return (mb_substr($p[0], 0, 2)) . '***@' . ($p[1] ?? ''); }
     return strlen($d) > 6 ? substr($d, 0, 4) . str_repeat('*', strlen($d) - 8) . substr($d, -4) : '***';
 }
@@ -11376,6 +11380,8 @@ function polaris_agentes_enviar($canal, $destino, $assunto, $texto) {
         $r = polaris_gmail_enviar($dono, $destino, $assunto, $texto);
         return [!empty($r['ok']), !empty($r['ok']) ? (!empty($r['simulado']) ? 'Enviado em modo TESTE (simulado, nada saiu).' : 'Enviado pelo Gmail.') : (string) ($r['erro'] ?? 'O Gmail recusou o envio.')];
     }
+    // Publicação manual: aprovar só libera o texto para você publicar. Nada sai daqui.
+    if ($canal === 'manual') return [true, 'Aprovado para publicação manual. Nada foi publicado automaticamente.'];
     return [false, 'Canal desconhecido.'];
 }
 // Espelha a decisão no rascunho da caixa de triagem (o que a tela mostra).
@@ -12437,12 +12443,31 @@ function polaris_agente_exec_pos_reuniao() {
 
 // ---------- Motor: quem está vencido roda ----------
 function polaris_agentes_executores() {
-    return ['email-triagem' => 'polaris_agente_exec_email_triagem', 'whatsapp-triagem' => 'polaris_agente_exec_whatsapp_triagem',
+    return ['vendas-rascunho' => 'polaris_agente_exec_vendas_rascunho', 'email-triagem' => 'polaris_agente_exec_email_triagem', 'whatsapp-triagem' => 'polaris_agente_exec_whatsapp_triagem',
             'vigia-servicos' => 'polaris_agente_exec_vigia_servicos', 'piloto-do-dia' => 'polaris_agente_exec_piloto_do_dia',
             'rascunho-estilo' => 'polaris_agente_exec_rascunho_estilo', 'arquivador-comprovantes' => 'polaris_agente_exec_arquivador_comprovantes',
             'fechamento-mensal' => 'polaris_agente_exec_fechamento_mensal', 'analisador-funil' => 'polaris_agente_exec_analisador_funil',
             'radar-concorrentes' => 'polaris_agente_exec_radar_concorrentes', 'briefing-agenda' => 'polaris_agente_exec_briefing_agenda',
             'pos-reuniao' => 'polaris_agente_exec_pos_reuniao'];
+}
+// Agente de vendas (versão segura). Só roda quando pedido; cria um rascunho por produto na fila de aprovação.
+function polaris_agente_exec_vendas_rascunho() {
+    $catalogo = polaris_mart_catalogo(false);
+    $fila = is_file(APROVACOES_AGENTES_FILE) ? (json_decode((string) @file_get_contents(APROVACOES_AGENTES_FILE), true) ?: []) : [];
+    $jaRascunhados = [];
+    foreach ($fila as $it) {
+        if (($it['agente'] ?? '') !== 'vendas-rascunho') continue;
+        $origem = (string) ($it['origem_id'] ?? '');
+        if (strpos($origem, 'mart:') === 0) $jaRascunhados[] = substr($origem, 5);
+    }
+    $produto = polaris_vendas_escolher_produto($catalogo, $jaRascunhados);
+    if ($produto === null) {
+        return ['ok' => true, 'resumo' => 'Nenhum produto novo para divulgar: todos já têm rascunho, ou estão inativos, sem estoque ou são de afiliado.'];
+    }
+    $texto = polaris_vendas_texto_post($produto);
+    $pedido = polaris_aprovacao_pedir('vendas-rascunho', 'marketing', 'manual', 'community', (string) ($produto['nome'] ?? $produto['id']),
+        'Post de divulgação', $texto, 'mart:' . $produto['id']);
+    return ['ok' => true, 'resumo' => 'Rascunho criado para "' . ($produto['nome'] ?? $produto['id']) . '". Aguarda sua aprovação (pedido ' . $pedido . ').'];
 }
 // Vencido = ativo (ou com erro: tenta de novo no próximo intervalo), proativo, e passou o
 // intervalo (ou o horário diário) desde a última TENTATIVA. 30 s de folga: o cron roda por minuto.
