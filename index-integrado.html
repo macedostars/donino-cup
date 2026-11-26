@@ -18316,5 +18316,110 @@ if ("serviceWorker" in navigator) {
   });
 }
 </script>
+<!-- MODO TV: navegação por controle remoto (setas, OK, voltar). Ativa em TVs
+     pelo navegador (Tizen, webOS, Google TV, Fire TV, HbbTV) ou com ?tv=1.
+     Não altera nada quando não está em modo TV. -->
+<style>
+  html.tv-mode { zoom: 1.4; }
+  html.tv-mode .tv-foco {
+    outline: 4px solid #38BDF8 !important; outline-offset: 5px !important;
+    box-shadow: 0 0 0 10px rgba(56, 189, 248, 0.25) !important; border-radius: 12px;
+  }
+  html.tv-mode input, html.tv-mode textarea, html.tv-mode select { font-size: 16px; }
+</style>
+<script>
+(function () {
+  var ua = navigator.userAgent || '';
+  var pareceTV = /Tizen|Web0S|SmartTV|GoogleTV|AFTM|AFTT|AFTS|BRAVIA|HbbTV|NetCast|CrKey/i.test(ua);
+  var pedidoTV = /[?&]tv=1\b/.test(location.search);
+  if (!pareceTV && !pedidoTV) return;
+  document.documentElement.classList.add('tv-mode');
+
+  var SEL = 'button, a[href], input, select, textarea, [role="button"], [tabindex]:not([tabindex="-1"])';
+  var atual = null;
+
+  function visivel(el) {
+    if (el.disabled || el.getAttribute('aria-hidden') === 'true') return false;
+    var r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) return false;
+    // Contêiner grande (cenário, painel) não é alvo de foco: só botões e campos pequenos.
+    if (r.width * r.height > 0.3 * innerWidth * innerHeight && !/^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return false;
+    if (r.bottom < 0 || r.right < 0 || r.top > innerHeight * 3 || r.left > innerWidth) return false;
+    var st = getComputedStyle(el);
+    return st.visibility !== 'hidden' && st.display !== 'none' && parseFloat(st.opacity) > 0.05;
+  }
+  function candidatos() {
+    var lista = [];
+    document.querySelectorAll(SEL).forEach(function (el) { if (visivel(el)) lista.push(el); });
+    return lista;
+  }
+  function centro(el) { var r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
+
+  function marcar(el) {
+    if (atual) atual.classList.remove('tv-foco');
+    atual = el;
+    if (!el) return;
+    el.classList.add('tv-foco');
+    try { el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' }); } catch (e) { el.scrollIntoView(); }
+  }
+
+  function mover(dir) {
+    var lista = candidatos();
+    if (!lista.length) return;
+    if (!atual || lista.indexOf(atual) < 0) { marcar(lista[0]); return; }
+    var c = centro(atual), melhor = null, melhorPontos = Infinity;
+    lista.forEach(function (el) {
+      if (el === atual) return;
+      var p = centro(el), dx = p.x - c.x, dy = p.y - c.y;
+      var principal, secundario;
+      if (dir === 'dir') { principal = dx; secundario = Math.abs(dy); }
+      else if (dir === 'esq') { principal = -dx; secundario = Math.abs(dy); }
+      else if (dir === 'baixo') { principal = dy; secundario = Math.abs(dx); }
+      else { principal = -dy; secundario = Math.abs(dx); }
+      if (principal <= 4) return;
+      var pontos = principal + secundario * 2.2;
+      if (pontos < melhorPontos) { melhorPontos = pontos; melhor = el; }
+    });
+    if (melhor) marcar(melhor);
+  }
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.__tvRepasse) return; // evento que nós mesmos disparamos (Voltar)
+    var k = ev.keyCode;
+    var setas = { 37: 'esq', 38: 'cima', 39: 'dir', 40: 'baixo' };
+    if (setas[k]) {
+      var alvo = atual;
+      // Em campo de texto, esquerda/direita continuam editando o texto.
+      if (alvo && (alvo.tagName === 'INPUT' || alvo.tagName === 'TEXTAREA') && (k === 37 || k === 39)) return;
+      ev.preventDefault(); mover(setas[k]); return;
+    }
+    if (k === 13) { // OK do controle
+      if (atual && atual.tagName !== 'INPUT' && atual.tagName !== 'TEXTAREA' && atual.tagName !== 'SELECT') {
+        ev.preventDefault(); atual.click();
+      }
+      return;
+    }
+    // Voltar: Esc (teclado), 10009 (Samsung), 461 (LG), 8 e 27
+    if (k === 27 || k === 10009 || k === 461 || k === 8) {
+      if (atual && (atual.tagName === 'INPUT' || atual.tagName === 'TEXTAREA') && k === 8) return;
+      ev.preventDefault();
+      var esc = new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true });
+      esc.__tvRepasse = true; document.dispatchEvent(esc);
+    }
+  }, true);
+
+  // Ao abrir: primeiro item visível; e se o foco sumir (a tela mudou), pega o item mais próximo.
+  function garantir() {
+    if (atual && (!document.body.contains(atual) || !visivel(atual))) {
+      atual.classList.remove('tv-foco'); atual = null;
+    }
+    if (!atual) { var l = candidatos(); if (l.length) marcar(l[0]); }
+  }
+  var t = null;
+  new MutationObserver(function () { clearTimeout(t); t = setTimeout(garantir, 250); })
+    .observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+  setTimeout(garantir, 800);
+})();
+</script>
 </body>
 </html>
