@@ -5787,7 +5787,7 @@ function DashboardExecutivoView({
       color: T.error,
       marginBottom: T.esp.sm
     }
-  }, "\u26A0 Dispon\xEDvel abaixo do necess\xE1rio \u2014 a margem ainda n\xE3o est\xE1 cobrindo o custo real dos assinantes pagos."), /*#__PURE__*/React.createElement("div", {
+  }, "Dispon\xEDvel abaixo do necess\xE1rio \u2014 a margem ainda n\xE3o est\xE1 cobrindo o custo real dos assinantes pagos."), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: T.esp.sm,
@@ -7901,7 +7901,7 @@ function FormularioAcessoDireto({
     value: email,
     onChange: e => setEmail(e.target.value),
     type: "email",
-    placeholder: "E-mail (pra mandar o token)",
+    placeholder: "E-mail (para mandar o acesso)",
     style: campo
   }), /*#__PURE__*/React.createElement("select", {
     value: plano,
@@ -7923,7 +7923,7 @@ function FormularioAcessoDireto({
       marginBottom: T.esp.sm,
       lineHeight: 1.6
     }
-  }, email.trim() ? "O token vai pro e-mail acima." : "Sem e-mail, a pessoa fica sem como receber o token — passe na mão."), /*#__PURE__*/React.createElement("button", {
+  }, email.trim() ? "O acesso vai para o e-mail acima." : "Sem e-mail, a pessoa fica sem como receber o acesso — passe na mão."), /*#__PURE__*/React.createElement("button", {
     onClick: criar,
     disabled: criando || !nome.trim(),
     className: "polaris-mono",
@@ -7934,7 +7934,7 @@ function FormularioAcessoDireto({
       cursor: criando || !nome.trim() ? "default" : "pointer",
       opacity: criando || !nome.trim() ? 0.5 : 1
     }
-  }, criando ? "Gerando…" : "Gerar token agora"), resultado && resultado.ok && /*#__PURE__*/React.createElement("div", {
+  }, criando ? "Gerando…" : "Gerar acesso agora"), resultado && resultado.ok && /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: T.esp.sm,
       background: T.panelAlt,
@@ -8547,7 +8547,7 @@ function PainelHomeView({
         fontWeight: 600,
         marginBottom: T.esp.xs
       }
-    }, "\uD83D\uDE80 Conhe\xE7a os planos superiores"), /*#__PURE__*/React.createElement("div", {
+    }, "Conhe\xE7a os planos superiores"), /*#__PURE__*/React.createElement("div", {
       style: {
         fontSize: T.tam.xs,
         color: T.muted
@@ -9700,7 +9700,7 @@ function ConversasView({
       cursor: "pointer",
       fontSize: T.tam.sm
     }
-  }, "\uD83D\uDDD1")))));
+  }, pbIcone("lixeira", 16))))));
 }
 
 // ============================================================
@@ -11740,7 +11740,7 @@ function ChatPrivadoThread({
         color: T.muted,
         marginTop: 2
       }
-    }, "\uD83D\uDC41 Visualiza\xE7\xE3o \xFAnica")), textoBalao && /*#__PURE__*/React.createElement("div", {
+    }, "Visualiza\xE7\xE3o \xFAnica")), textoBalao && /*#__PURE__*/React.createElement("div", {
       style: {
         ...estiloBalao(T, ehUsuario, {
           compacto: true
@@ -11847,7 +11847,7 @@ function ChatPrivadoThread({
     type: "checkbox",
     checked: visualizacaoUnica,
     onChange: e => setVisualizacaoUnica(e.target.checked)
-  }), "\uD83D\uDC41 Visualiza\xE7\xE3o \xFAnica (some depois de aberta)"), /*#__PURE__*/React.createElement("button", {
+  }), "Visualiza\xE7\xE3o \xFAnica (some depois de aberta)"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     onClick: () => {
       setMidiaArquivo(null);
@@ -17101,7 +17101,7 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
   var modalHeader = function(icon, title, closeAction) {
     return /*#__PURE__*/React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 } },
       /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10 } },
-        /*#__PURE__*/React.createElement("span", { style: { fontSize: 22 } }, icon),
+        /*#__PURE__*/React.createElement("span", { style: { fontSize: 22, display: "flex" } }, emojiIcone(icon, 22)),
         /*#__PURE__*/React.createElement("span", { style: { fontSize: 17, fontWeight: 800, color: "#fff" } }, title)
       ),
       /*#__PURE__*/React.createElement("button", { onClick: closeAction, style: { background: "none", border: "none", color: "#94a3b8", fontSize: 18, cursor: "pointer" } }, "\u2715")
@@ -17114,7 +17114,7 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
       onClick: onClick,
       style: Object.assign({ display: "flex", alignItems: "center", gap: 14, padding: "11px 14px", borderRadius: 10, cursor: "pointer", background: "rgba(255,255,255,0.03)", transition: "all 0.15s ease" }, extraStyle || {})
     },
-      /*#__PURE__*/React.createElement("span", { style: { fontSize: 18 } }, icon),
+      /*#__PURE__*/React.createElement("span", { style: { fontSize: 18, display: "flex", color: "#cbd5e1" } }, emojiIcone(icon, 18)),
       /*#__PURE__*/React.createElement("div", { style: { flex: 1 } },
         /*#__PURE__*/React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: "#f1f5f9" } }, title),
         /*#__PURE__*/React.createElement("div", { style: { fontSize: 11, color: "#94a3b8" } }, subtitle)
@@ -17135,7 +17135,7 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
       }
     },
       /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10 } },
-        /*#__PURE__*/React.createElement("span", { style: { fontSize: 18 } }, icon),
+        /*#__PURE__*/React.createElement("span", { style: { fontSize: 18, display: "flex" } }, emojiIcone(icon, 18)),
         /*#__PURE__*/React.createElement("span", { style: { fontSize: 13, fontWeight: 600, color: "#f1f5f9" } }, label)
       ),
       /*#__PURE__*/React.createElement("div", {
@@ -17192,7 +17192,7 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
             else setAlertaMsg("");
           },
           style: glassBtn({ background: modoStreetView ? "rgba(245,158,11,0.28)" : "rgba(10,15,26,0.88)", border: modoStreetView ? "1.5px solid #f59e0b" : "1px solid rgba(255,255,255,0.14)", color: modoStreetView ? "#fbbf24" : "#eaf4fb", boxShadow: modoStreetView ? "0 0 20px rgba(245,158,11,0.55)" : "0 8px 24px rgba(0,0,0,0.7)" })
-        }, "\uD83D\uDC41\uFE0F " + (modoStreetView ? "Clique na Rua" : "Visao 360"))
+        }, "" + (modoStreetView ? "Clique na Rua" : "Visao 360"))
       )
     ),
 
@@ -17215,7 +17215,7 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
     // RADAR WIDGET
     camadaRadar && /*#__PURE__*/React.createElement("div", { style: { position: "absolute", top: 80, left: 20, display: "flex", flexDirection: "column", gap: 8, zIndex: 20 } },
       /*#__PURE__*/React.createElement("div", { style: { padding: "10px 16px", background: "rgba(10,20,38,0.90)", border: "1px solid rgba(59,130,246,0.6)", borderRadius: 14, backdropFilter: "blur(20px)", fontSize: 12, color: "#93c5fd", display: "flex", alignItems: "center", gap: 10, boxShadow: "0 8px 24px rgba(37,99,235,0.35)" } },
-        /*#__PURE__*/React.createElement("span", { style: { fontSize: 16 } }, "\uD83C\uDF21\uFE0F"),
+        /*#__PURE__*/React.createElement("span", { style: { fontSize: 16, display: "flex" } }, pbIcone("termometro", 16)),
         /*#__PURE__*/React.createElement("div", null,
           /*#__PURE__*/React.createElement("div", { style: { fontWeight: 800, color: "#fff" } }, "Radar Geoclimático Stars Polaris"),
           clima && /*#__PURE__*/React.createElement("div", { style: { fontSize: 11, color: "#60a5fa", marginTop: 2 } }, (clima.cidade || "SP") + " " + (clima.temperatura || "--") + "C Umidade " + (clima.umidade || "--") + " Vento " + (clima.vento || "--"))
@@ -17239,7 +17239,7 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
     menuAberto ? /*#__PURE__*/React.createElement("div", { style: { position: "absolute", top: 80, right: 24, width: 340, maxWidth: "92vw", background: "rgba(18,22,32,0.85)", backdropFilter: "blur(28px)", border: "1px solid rgba(255,255,255,0.14)", borderRadius: 24, padding: "22px 20px 24px", boxShadow: "0 24px 60px rgba(0,0,0,0.85)", zIndex: 25, display: "flex", flexDirection: "column", gap: 16 } },
       /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between" } },
         /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, fontWeight: 800, fontSize: 22, color: "#fff" } },
-          /*#__PURE__*/React.createElement("span", { style: { color: "#fbbf24" } }, "\u26A1"),
+          /*#__PURE__*/React.createElement("span", { style: { color: "#fbbf24", display: "inline-flex" } }, pbIcone("raio", 14)),
           /*#__PURE__*/React.createElement("span", null, "CAMADAS")
         ),
         /*#__PURE__*/React.createElement("button", { onClick: function() { setMenuAberto(false); }, style: { width: 40, height: 40, borderRadius: 12, background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.14)", color: "#fff", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18 } }, "\u2190")
@@ -17248,7 +17248,7 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
       toggleRow("Security Cameras", "\uD83D\uDCF9", camadaSecurity, "#ef4444", function() { dispararAcaoCamada("Security", camadaSecurity); setCamadaSecurity(function(v) { return !v; }); }),
       toggleRow("GPS Live Rastreamento", "\uD83D\uDCCD", camadaGps, "#06b6d4", function() { dispararAcaoCamada("GPS Live", camadaGps); setCamadaGps(function(v) { return !v; }); })
     ) : /*#__PURE__*/React.createElement("button", { onClick: function() { setMenuAberto(true); }, style: { position: "absolute", top: 80, right: 24, background: "rgba(18,22,32,0.88)", backdropFilter: "blur(20px)", border: "1px solid rgba(255,255,255,0.15)", color: "#fff", padding: "10px 18px", borderRadius: 14, cursor: "pointer", display: "flex", alignItems: "center", gap: 8, fontWeight: 800, fontSize: 13, boxShadow: "0 10px 30px rgba(0,0,0,0.7)", zIndex: 25 } },
-      /*#__PURE__*/React.createElement("span", { style: { color: "#fbbf24" } }, "\u26A1"), " CAMADAS"
+      /*#__PURE__*/React.createElement("span", { style: { color: "#fbbf24", display: "inline-flex" } }, pbIcone("raio", 14)), " CAMADAS"
     ),
 
     // ============================================================
@@ -17261,7 +17261,7 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
       /*#__PURE__*/React.createElement("div", { style: { padding: "20px 20px 16px", borderBottom: "1px solid rgba(255,255,255,0.08)", display: "flex", justifyContent: "space-between", alignItems: "flex-start", background: "linear-gradient(180deg, rgba(6,182,212,0.12) 0%, transparent 100%)" } },
         /*#__PURE__*/React.createElement("div", null,
           /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 16, fontWeight: 800, color: "#fff" } },
-            /*#__PURE__*/React.createElement("span", { style: { fontSize: 20 } }, "\uD83C\uDF10"),
+            /*#__PURE__*/React.createElement("span", { style: { fontSize: 20, display: "flex" } }, pbIcone("globo", 20)),
             "STARS POLARIS MAPS"
           ),
           /*#__PURE__*/React.createElement("div", { className: "polaris-mono", style: { fontSize: 10, color: "#38bdf8", marginTop: 4, letterSpacing: "0.08em" } }, "SISTEMA TATICO GEORREFERENCIADO 3.0")
@@ -17297,7 +17297,7 @@ function PolarisGlobalMapView({ T, token, onAbrirMenu, onVoltarNucleo }) {
           onClick: function() { setDrawerMapsAberto(false); setModoAdicionarLugar(true); setModoStreetView(false); setModoEditarMapa(false); setAlertaMsg("Clique no satelite para adicionar novo lugar"); },
           style: { display: "flex", alignItems: "center", gap: 14, padding: "11px 14px", borderRadius: 10, cursor: "pointer", background: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.25)" }
         },
-          /*#__PURE__*/React.createElement("span", { style: { fontSize: 18 } }, "\u2795"),
+          /*#__PURE__*/React.createElement("span", { style: { fontSize: 18, display: "flex" } }, pbIcone("mais", 18)),
           /*#__PURE__*/React.createElement("div", { style: { flex: 1 } },
             /*#__PURE__*/React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: "#a7f3d0" } }, "Adicionar um lugar que esta faltando"),
             /*#__PURE__*/React.createElement("div", { style: { fontSize: 11, color: "#6ee7b7" } }, "Marcar novo ponto no mapa")
@@ -18409,6 +18409,12 @@ function PolarisBankWalletView({ T, token, souAdmin, abaInicial = "saldo" }) {
           h("button", { type: "button", className: "pbk-btn-sec", onClick: () => setModalConfirmacao(null), disabled: sacando }, "Cancelar"),
           h("button", { type: "button", className: "pb-btn-primary pbk-btn", onClick: executarSaqueConfirmado, disabled: sacando }, sacando ? "Transferindo…" : "Confirmar")))));
 }
+// Emoji -> ícone de traço (26/11/2026). Onde o código passa um emoji como ícone (mapa do Live Location), troca pelo
+// desenho; o que não estiver na lista passa como veio.
+const EMOJI_PARA_ICONE = { "\uD83D\uDCCC": "pin", "\uD83D\uDD52": "relogio", "\u270D\uFE0F": "lapis", "\uD83D\uDCCD": "pin", "\uD83D\uDEE1\uFE0F": "escudo",
+  "\u2699\uFE0F": "engrenagem", "\uD83D\uDD17": "link", "\uD83D\uDDA8\uFE0F": "impressora", "\u2795": "mais", "\uD83C\uDFE2": "fabrica", "\uD83D\uDCF9": "camera",
+  "\uD83C\uDF10": "globo", "\uD83C\uDF21\uFE0F": "termometro", "\u26A1": "raio" };
+function emojiIcone(e, t) { return EMOJI_PARA_ICONE[e] ? pbIcone(EMOJI_PARA_ICONE[e], t || 18) : e; }
 // Ícones de traço do Polaris Bank (24×24, desenhados para esta tela): path "d", {c:[cx,cy,r]} ou {r:[x,y,w,h,rx]}.
 const PBK_ICONES = {
   olho: ["M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z", { c: [12, 12, 3] }],
@@ -18478,7 +18484,14 @@ const PBK_ICONES = {
   camera: ["M4 8h3l2-3h6l2 3h3v11H4z", { c: [12, 13, 3.5] }],
   monitor: [{ r: [3, 4, 18, 12, 2] }, "M8 20h8", "M12 16v4"],
   controle: ["M6 9h12a4 4 0 0 1 3.9 4.9l-.9 3.6a2 2 0 0 1-3.4.9L15 16H9l-2.6 2.4a2 2 0 0 1-3.4-.9l-.9-3.6A4 4 0 0 1 6 9z", "M8 12v3", "M6.5 13.5h3", "M15.5 13h.01", "M17.5 14.5h.01"],
-  seta: ["M9 6l6 6-6 6"]
+  seta: ["M9 6l6 6-6 6"],
+  lapis: ["M4 20h4L19 9l-4-4L4 16z", "M13 7l4 4"],
+  engrenagem: [{ c: [12, 12, 3] }, "M12 2v3", "M12 19v3", "M4.2 4.2l2.1 2.1", "M17.7 17.7l2.1 2.1", "M2 12h3", "M19 12h3", "M4.2 19.8l2.1-2.1", "M17.7 6.3l2.1-2.1"],
+  impressora: ["M6 9V3h12v6", { r: [3, 9, 18, 8, 2] }, "M7 14h10v7H7z"],
+  raio: ["M13 2L4 14h7l-1 8 9-12h-7z"],
+  joinha: ["M7 11v9H4v-9z", "M7 11l4-8a2 2 0 0 1 2 2v4h5a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 16.8 20H7"],
+  joinhaBaixo: ["M17 13V4h3v9z", "M17 13l-4 8a2 2 0 0 1-2-2v-4H6a2 2 0 0 1-2-2.3l1.2-7A2 2 0 0 1 7.2 4H17"],
+  lixeira: ["M4 7h16", "M9 7V4h6v3", "M6 7l1 13h10l1-13", "M10 11v6", "M14 11v6"]
 };
 // ============================================================================
 // STARS POLARIS — POLARIS MART FLUID EXPERIENCE (MÓDULO COMERCIAL AUTÔNOMO)
@@ -19828,7 +19841,7 @@ function PainelStatus({
     Icon: IconFinanceiro,
     nome: "Polaris Mart",
     detalhe: "Compre com o saldo do Polaris Bank, ou siga para a loja de um parceiro",
-    acao: () => setVista("mart"),
+    acao: () => setVista("mart_hub"),
     acaoLabel: "Abrir"
   }, {
     grupo: "saldo",
@@ -20814,7 +20827,7 @@ function PainelStatus({
       fontWeight: 700,
       color: T.warn
     }
-  }, "Oi, eu sou o Polaris \uD83D\uDC4B"), /*#__PURE__*/React.createElement("div", {
+  }, "Oi, eu sou o Polaris"), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: T.tam.xs,
       color: T.muted,
@@ -21500,7 +21513,7 @@ function PainelStatus({
         margin: "10px 0 22px",
         lineHeight: 1.5
       }
-    }, "Define o v\xEDdeo do n\xFAcleo exibido na tela de Chamada (\uD83D\uDCDE). Fica salvo s\xF3 nesse aparelho, mesmo padr\xE3o da voz abaixo."), /*#__PURE__*/React.createElement("div", {
+    }, "Define o v\xEDdeo do n\xFAcleo exibido na tela de Chamada. Fica salvo s\xF3 nesse aparelho, mesmo padr\xE3o da voz abaixo."), /*#__PURE__*/React.createElement("div", {
       className: "polaris-mono",
       style: {
         fontSize: T.tam.xs,
@@ -22750,7 +22763,7 @@ function PainelStatus({
       color: T.text,
       marginBottom: T.esp.xs
     }
-  }, "\uD83D\uDD11 Acesso por token"), /*#__PURE__*/React.createElement("div", {
+  }, "Acesso pessoal"), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: T.tam.xs,
       color: T.muted,
@@ -22770,13 +22783,13 @@ function PainelStatus({
       color: T.text,
       marginBottom: T.esp.xs
     }
-  }, "\uD83D\uDD12 Conversas criptografadas"), /*#__PURE__*/React.createElement("div", {
+  }, "Conversas protegidas"), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: T.tam.xs,
       color: T.muted,
       lineHeight: 1.6
     }
-  }, "O hist\xF3rico salvo fica criptografado (AES-256) no servidor \u2014 ningu\xE9m l\xEA direto no banco de dados.")), /*#__PURE__*/React.createElement("div", {
+  }, "O hist\xF3rico salvo fica criptografado no servidor \u2014 ningu\xE9m l\xEA direto no banco de dados.")), /*#__PURE__*/React.createElement("div", {
     style: {
       background: T.panelAlt,
       border: `1px solid ${T.border}`,
@@ -22790,7 +22803,7 @@ function PainelStatus({
       color: T.text,
       marginBottom: T.esp.xs
     }
-  }, "\uD83D\uDC46 Sess\xE3o e biometria"), /*#__PURE__*/React.createElement("div", {
+  }, "Sess\xE3o e biometria"), /*#__PURE__*/React.createElement("div", {
     className: "polaris-mono",
     style: {
       fontSize: T.tam.xs,
@@ -25846,7 +25859,7 @@ function Polaris({
       fontSize: 30,
       marginBottom: 8
     }
-  }, "\uD83D\uDDBC\uFE0F"), /*#__PURE__*/React.createElement("div", {
+  }, pbIcone("imagem", 30)), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: PALETA_GELO_POLAR_FIXA.tam.md,
       fontWeight: 600,
@@ -25924,7 +25937,7 @@ function Polaris({
       fontSize: T.tam.sm,
       fontWeight: 700
     }
-  }, "\u26A0 KILL SWITCH ATIVO \u2014 sistema fora do ar pra todo mundo, exceto voc\xEA"), /*#__PURE__*/React.createElement("button", {
+  }, "Trava geral LIGADA \u2014 o app est\xE1 fora do ar para todos, menos voc\xEA"), /*#__PURE__*/React.createElement("button", {
     onClick: async () => {
       try {
         await fetch(POLARIS_API_URL, {
@@ -26113,7 +26126,7 @@ function Polaris({
       fontWeight: 700,
       color: "#eaf4fb"
     }
-  }, "Oi, eu sou o Polaris \uD83D\uDC4B"), /*#__PURE__*/React.createElement("div", {
+  }, "Oi, eu sou o Polaris"), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: T.tam.xs,
       color: "#8ea3ba",
@@ -26387,7 +26400,7 @@ function Polaris({
       color: "#DCEAF5",
       cursor: "pointer"
     }
-  }, "\uD83D\uDCAC Voltar ao chat")), /*#__PURE__*/React.createElement("div", {
+  }, "Voltar ao chat")), /*#__PURE__*/React.createElement("div", {
     style: {
       flex: 1,
       width: "100%",
@@ -26895,7 +26908,7 @@ function Polaris({
       fontSize: T.tam.sm,
       cursor: "pointer"
     }
-  }, "\uD83D\uDDC2 Conversas anteriores")), /*#__PURE__*/React.createElement(RelogioClima, {
+  }, "Conversas anteriores")), /*#__PURE__*/React.createElement(RelogioClima, {
     T: T
   }), modo === "sol" && /*#__PURE__*/React.createElement(FamiliaUrsosNaNeve, null)), messages.map((m, i) => {
     const isUser = m.role === "user";
@@ -26996,7 +27009,7 @@ function Polaris({
         opacity: avaliacaoDesta && avaliacaoDesta !== "positiva" ? 0.4 : 1,
         borderColor: avaliacaoDesta === "positiva" ? T.success : T.border
       }
-    }, "\uD83D\uDC4D"), /*#__PURE__*/React.createElement("button", {
+    }, pbIcone("joinha", 16)), /*#__PURE__*/React.createElement("button", {
       onClick: () => avaliarResposta(i, "negativa"),
       disabled: !!avaliacaoDesta,
       title: "Resposta n\xE3o ajudou",
@@ -27006,7 +27019,7 @@ function Polaris({
         opacity: avaliacaoDesta && avaliacaoDesta !== "negativa" ? 0.4 : 1,
         borderColor: avaliacaoDesta === "negativa" ? T.error : T.border
       }
-    }, "\uD83D\uDC4E")), podeApagar && (confirmandoApagarMsg === i ? /*#__PURE__*/React.createElement("span", {
+    }, pbIcone("joinhaBaixo", 16))), podeApagar && (confirmandoApagarMsg === i ? /*#__PURE__*/React.createElement("span", {
       style: {
         display: "flex",
         alignItems: "center",
@@ -29980,7 +29993,7 @@ function CobrancasView({
       lineHeight: 1.7,
       marginBottom: T.esp.md
     }
-  }, "Gera um link da MercadoPago pra pessoa pagar um plano. Quando ela pagar, o webhook credita o saldo e troca o plano sozinho. Valor em branco usa o pre\xE7o fechado do plano. Prazo em branco = link sem expira\xE7\xE3o."), /*#__PURE__*/React.createElement("div", {
+  }, "Gera um link da MercadoPago pra pessoa pagar um plano. Quando ela pagar, o saldo entra e o plano muda sozinho. Valor em branco usa o pre\xE7o fechado do plano. Prazo em branco = link sem expira\xE7\xE3o."), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: T.esp.sm,
