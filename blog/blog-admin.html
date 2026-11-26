@@ -25,7 +25,7 @@
       gap: 16px; flex-wrap: wrap;
     }
     .brand-wrap { display: flex; align-items: center; gap: 14px; text-decoration: none; color: inherit; }
-    .brand-logo { width: 40px; height: 40px; border-radius: 10px; }
+    .brand-logo { width: 46px; height: 46px; object-fit: contain; }
     .brand-title { font-family: 'Orbitron', sans-serif; font-size: 18px; font-weight: 800; color: #38BDF8; }
     .btn-portal {
       padding: 10px 18px; border-radius: 12px; font-size: 13.5px; font-weight: 700;
@@ -121,11 +121,8 @@
 </head>
 <body>
   <header class="top-nav">
-    <a href="./" class="brand-wrap">
-      <div>
-        <div class="brand-title">STARS POLARIS</div>
-        <div style="font-size: 11px; color: #94A3B8;">Painel editorial</div>
-      </div>
+    <a href="./" class="brand-wrap" aria-label="Stars Polaris">
+      <img src="mascote/urso-real-principal-v1.png" alt="Stars Polaris" class="brand-logo" />
     </a>
     <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
       <span id="adminUserBadge" style="display: none; font-size: 12.5px; color: #38BDF8; font-weight: 700;"></span>
