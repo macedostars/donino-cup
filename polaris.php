@@ -6363,6 +6363,11 @@ if (($body['acao'] ?? '') === 'remover_contato') {
 function polaris_ler_perfis_publicos() {
     return polaris_json_ler(PERFIS_PUBLICOS_FILE);
 }
+function polaris_meu_avatar_url($slug) {
+    $perfis = polaris_ler_perfis_publicos();
+    $arq = $perfis[$slug]['avatar'] ?? '';
+    return $arq !== '' ? '/avatares/' . $arq : null;
+}
 function polaris_salvar_perfis_publicos($dados) {
     return polaris_json_escrever(PERFIS_PUBLICOS_FILE, $dados);
 }
@@ -7360,7 +7365,7 @@ if (($body['acao'] ?? '') === 'usuarios') {
                 $filhos[] = ['slug' => $infoUsuario['slug'], 'nome' => $infoUsuario['nome'] ?? $infoUsuario['slug']];
             }
         }
-        echo json_encode(['usuarios' => $filhos, 'admin' => false, 'responsavel' => count($filhos) > 0, 'meu_nome' => $meuNome, 'pode_escolher_modelo' => $podeEscolherModeloResp, 'plano' => $currentUser['plano'] ?? 'free']);
+        echo json_encode(['usuarios' => $filhos, 'admin' => false, 'responsavel' => count($filhos) > 0, 'meu_nome' => $meuNome, 'meu_avatar_url' => polaris_meu_avatar_url($currentUserSlug), 'pode_escolher_modelo' => $podeEscolherModeloResp, 'plano' => $currentUser['plano'] ?? 'free']);
         exit;
     }
     $lista = [];
@@ -7374,7 +7379,7 @@ if (($body['acao'] ?? '') === 'usuarios') {
     // de verdade é master, então "Painel de tarefas" ficava invisível
     // até pra ele. undefined vira false no frontend igual antes, então
     // isso não muda nada pra quem não é master.
-    echo json_encode(['usuarios' => $lista, 'admin' => true, 'master' => $currentUserIsMasterAdmin, 'meu_nome' => $meuNome, 'pode_escolher_modelo' => $podeEscolherModeloResp, 'plano' => 'admin']);
+    echo json_encode(['usuarios' => $lista, 'admin' => true, 'master' => $currentUserIsMasterAdmin, 'meu_nome' => $meuNome, 'meu_avatar_url' => polaris_meu_avatar_url($currentUserSlug), 'pode_escolher_modelo' => $podeEscolherModeloResp, 'plano' => 'admin']);
     exit;
 }
 

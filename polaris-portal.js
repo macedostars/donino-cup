@@ -19,6 +19,18 @@
 
   /* ---------- utilidades ---------- */
   function slug(s) { return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
+  // Foto de perfil quando a conta tem uma; sem foto (ou se a imagem falhar), a inicial do nome.
+  function avatarEl(cls, foto, nome, attrs) {
+    var inicial = String(nome || '?').trim().charAt(0).toUpperCase() || '?';
+    var e = el('span', cls, Object.assign({ 'aria-hidden': 'true' }, attrs || {}), foto ? null : inicial);
+    if (foto) {
+      var img = el('img', null, { src: foto, alt: '', width: '100%', height: '100%' });
+      img.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:50%;display:block';
+      img.onerror = function () { img.remove(); e.textContent = inicial; };
+      e.style.padding = '0'; e.style.overflow = 'hidden'; e.appendChild(img);
+    }
+    return e;
+  }
   function el(tag, cls, attrs, txt) { var e = doc.createElement(tag); if (cls) e.className = cls; if (attrs) for (var k in attrs) e.setAttribute(k, attrs[k]); if (txt != null) e.textContent = txt; return e; }
   function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } }
   function token() { return ls('polaris_access_token') || ''; }
@@ -454,7 +466,7 @@
     revisarEmBreve();
     if (!rz) return;
     var u = dados.usuarios || {}, n = nivel(), nome = u.meu_nome || '';
-    perfilEl.innerHTML = ''; var av = el('span', 'pp-avatar', { 'aria-hidden': 'true' }, (nome || '?').trim().charAt(0).toUpperCase());
+    perfilEl.innerHTML = ''; var av = avatarEl('pp-avatar', u.meu_avatar_url, nome || 'Você');
     var pt = el('span', 'pp-perfil-txt'); pt.appendChild(el('b', null, null, nome || 'Você')); pt.appendChild(el('span', 'pp-nivel ' + n.c, null, n.t));
     perfilEl.appendChild(av); perfilEl.appendChild(pt);
     var nt = dados.ver_notificacoes, cont = sino.querySelector('.pp-contagem');
@@ -482,7 +494,7 @@
     if (souAdmin()) {
       var on = dados.ver_quem_esta_online, b4 = bloco('Pessoas agora');
       if (on && Array.isArray(on.pessoas)) { var onl = on.pessoas.filter(function (p) { return p.online; }); b4.appendChild(linha('Online agora', String(onl.length), 'pp-destaque')); b4.appendChild(linha('Total de pessoas', String(on.pessoas.length)));
-        var fila = el('div', 'pp-rostos'); onl.slice(0, 6).forEach(function (p) { fila.appendChild(el('span', 'pp-avatar pp-mini', { title: p.nome }, (p.nome || '?').charAt(0).toUpperCase())); }); b4.appendChild(fila); }
+        var fila = el('div', 'pp-rostos'); onl.slice(0, 6).forEach(function (p) { fila.appendChild(avatarEl('pp-avatar pp-mini', p.avatar_url, p.nome || '?', { title: p.nome })); }); b4.appendChild(fila); }
       else b4.appendChild(el('p', 'pp-sem', null, on ? 'Sem informação agora.' : 'Carregando…'));
       painel.appendChild(b4);
     }
