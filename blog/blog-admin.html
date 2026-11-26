@@ -10,6 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    button, input, textarea, select { font-family: inherit; }
     html, body {
       min-height: 100vh;
       background: var(--sp-bg-deep, #020612);
@@ -121,10 +122,9 @@
 <body>
   <header class="top-nav">
     <a href="./" class="brand-wrap">
-      <img src="mascote/urso-real-principal-v1.png" alt="Stars Polaris" class="brand-logo" />
       <div>
         <div class="brand-title">STARS POLARIS</div>
-        <div style="font-size: 11px; color: #94A3B8;">Painel Editorial & Inteligência 6.0</div>
+        <div style="font-size: 11px; color: #94A3B8;">Painel editorial</div>
       </div>
     </a>
     <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
@@ -144,14 +144,14 @@
       <div id="authErro" class="auth-erro"></div>
 
       <div class="auth-tabs">
-        <button type="button" id="tabToken" class="auth-tab active" onclick="trocarAbaAuth('token')">Token Admin</button>
+        <button type="button" id="tabToken" class="auth-tab active" onclick="trocarAbaAuth('token')">Chave de acesso</button>
         <button type="button" id="tabEmail" class="auth-tab" onclick="trocarAbaAuth('email')">E-mail & Senha</button>
       </div>
 
       <form id="formAuthToken" onsubmit="entrarComToken(event)">
         <div class="form-group">
-          <label>Token Administrativo (`POLARIS_ADMIN_TOKEN` ou Sessão Master)</label>
-          <input type="password" id="inputAdminToken" class="form-control" placeholder="Cole seu token administrativo..." required autocomplete="off" />
+          <label>Chave de acesso de administrador (ou sessão Master)</label>
+          <input type="password" id="inputAdminToken" class="form-control" placeholder="Cole sua chave de acesso..." required autocomplete="off" />
         </div>
         <button type="submit" class="btn-portal btn-primary" style="width: 100%; justify-content: center;">Entrar no Painel</button>
       </form>
@@ -237,7 +237,7 @@
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
               <div class="form-group">
                 <label>Tags (separadas por vírgula)</label>
-                <input type="text" id="tags" class="form-control" placeholder="IA, Soberania, Finanças, 6.0" />
+                <input type="text" id="tags" class="form-control" placeholder="IA, Finanças, Tecnologia" />
               </div>
               <div class="form-group">
                 <label>Status de Publicação</label>
