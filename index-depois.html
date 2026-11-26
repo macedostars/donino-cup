@@ -476,6 +476,18 @@
 .pcm-conta{min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#ff6b6b;color:#fff;font-size:.7rem;font-weight:700;line-height:18px;text-align:center}
 .pbk-chip[aria-pressed="true"] .pcm-conta{background:#d33}
 
+/* === LISTA DE TELAS DE CADA GRUPO (26/11/2026): linha inteira tocável, ícone próprio, texto normal. === */
+.pgi-item{display:flex;align-items:center;gap:14px;width:100%;padding:12px 4px;background:none;border:none;border-radius:12px;text-align:left;font:inherit;cursor:default}
+button.pgi-item{cursor:pointer;min-height:56px}
+button.pgi-item:hover{background:rgba(255,255,255,.04)}
+button.pgi-item:focus-visible{outline:2px solid #9ad7ff;outline-offset:2px}
+.pgi-ic{width:40px;height:40px;flex:none;border-radius:12px;border:1px solid;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.03)}
+.pgi-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.pgi-nome{font-size:.98rem;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pgi-desc{font-size:.84rem;line-height:1.45}
+.pgi-novo{font-size:.68rem;font-weight:700;color:#fff;padding:2px 7px;border-radius:999px}
+.pgi-seta{flex:none;display:flex}
+
 /* === POLARIS TELA CHEIA / ABA GRANDE (CINEMA, PLAY) === */
   .polaris-fundo-cinema,
   .polaris-folha-fundo.polaris-fundo-cinema {
@@ -14140,7 +14152,7 @@ function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocati
   }, {
     key: "radar",
     nome: "Radar Stars Polaris",
-    desc: "Simulador tático 3D ultra-realista com telemetria e radar WGS84",
+    desc: "Simulador tático 3D com radar em tempo real",
     Icon: IconCromoRadar,
     apenasAdmin: false
   }, {
@@ -18452,7 +18464,21 @@ const PBK_ICONES = {
   moedas: [{ c: [9, 9, 6] }, "M15.5 9.5a6 6 0 1 1-6 8.9"],
   balanca: ["M12 3v18", "M7 21h10", "M5 7h14", "M5 7l-3 6a3 3 0 0 0 6 0z", "M19 7l-3 6a3 3 0 0 0 6 0z"],
   peca: ["M9 4h6v3a2 2 0 1 0 0 4v0h3v6h-3a2 2 0 1 0-4 0H5v-6h3a2 2 0 1 0 0-4H5V4z"],
-  livro: ["M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z", "M4 19V5", "M8 7h7"]
+  livro: ["M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z", "M4 19V5", "M8 7h7"],
+  digital: ["M12 11v3", "M8.5 7.5A5 5 0 0 1 17 11v2", "M7 11v1a9 9 0 0 0 1.5 5", "M12 3a8 8 0 0 1 8 8v1", "M4 9a8 8 0 0 1 4-5", "M10 11a2 2 0 0 1 4 0v2a7 7 0 0 1-1.5 4.5"],
+  microfone: [{ r: [9, 3, 6, 11, 3] }, "M5 11a7 7 0 0 0 14 0", "M12 18v3"],
+  cadeado: [{ r: [5, 10, 14, 11, 2] }, "M8 10V7a4 4 0 0 1 8 0v3"],
+  relogio: [{ c: [12, 12, 9] }, "M12 7v5l3 2"],
+  olho: ["M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z", { c: [12, 12, 3] }],
+  ferramenta: ["M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.8-.7-.7-2.8z"],
+  pasta: ["M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"],
+  paleta: ["M12 3a9 9 0 0 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.3A4.7 4.7 0 0 0 21 9.7C21 6 17 3 12 3z", "M7.5 11.5h.01", "M10 7.5h.01", "M14.5 7.5h.01"],
+  boia: [{ c: [12, 12, 9] }, { c: [12, 12, 4] }, "M5.6 5.6l3.6 3.6", "M14.8 14.8l3.6 3.6", "M18.4 5.6l-3.6 3.6", "M9.2 14.8l-3.6 3.6"],
+  pin: ["M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12z", { c: [12, 9, 2.5] }],
+  camera: ["M4 8h3l2-3h6l2 3h3v11H4z", { c: [12, 13, 3.5] }],
+  monitor: [{ r: [3, 4, 18, 12, 2] }, "M8 20h8", "M12 16v4"],
+  controle: ["M6 9h12a4 4 0 0 1 3.9 4.9l-.9 3.6a2 2 0 0 1-3.4.9L15 16H9l-2.6 2.4a2 2 0 0 1-3.4-.9l-.9-3.6A4 4 0 0 1 6 9z", "M8 12v3", "M6.5 13.5h3", "M15.5 13h.01", "M17.5 14.5h.01"],
+  seta: ["M9 6l6 6-6 6"]
 };
 // ============================================================================
 // STARS POLARIS — POLARIS MART FLUID EXPERIENCE (MÓDULO COMERCIAL AUTÔNOMO)
@@ -19752,7 +19778,7 @@ function PainelStatus({
     grupo: "nucleo",
     Icon: IconMemoria,
     nome: "Memória",
-    detalhe: "Histórico entre sessões, criptografado (AES-256)",
+    detalhe: "O que o Polaris lembra entre as conversas, guardado de forma protegida",
     acao: abrirHistorico,
     acaoLabel: "Ver histórico"
   }, {
@@ -19923,7 +19949,7 @@ function PainelStatus({
     grupo: "negocio",
     Icon: IconFinanceiro,
     nome: "Dashboard Executivo",
-    detalhe: "KPIs de Macedo Stars / Sentinel Premium — conversão, CAC, produção, estoque e mais",
+    detalhe: "Números do negócio: conversão, custo por cliente, produção e estoque",
     acao: () => setVista("dashboardExecutivo"),
     acaoLabel: "Ver dashboard",
     apenasAdmin: true
@@ -19962,8 +19988,8 @@ function PainelStatus({
   }, {
     grupo: "negocio",
     Icon: IconFinanceiro,
-    nome: "Conectores de risco (Governed Executor)",
-    detalhe: "Bling ERP, Mercado Pago, Z-API WhatsApp, WooCommerce — só via kernel de governança",
+    nome: "Conectores de risco",
+    detalhe: "Bling, Mercado Pago, WhatsApp e WooCommerce, sempre com aprovação antes de executar",
     acao: () => setVista("conectoresRisco"),
     acaoLabel: "Abrir",
     apenasAdmin: true
@@ -19971,7 +19997,7 @@ function PainelStatus({
     grupo: "pessoas",
     Icon: IconMultiusuario,
     nome: "Multiusuário",
-    detalhe: "Criar, renovar e revogar acesso de outros admins — restrito ao Master Admin",
+    detalhe: "Criar, renovar e revogar acesso de outros admins — só o Master",
     acao: () => setVista("gestaoadmins"),
     acaoLabel: "Gerenciar admins",
     apenasAdmin: true,
@@ -19980,7 +20006,7 @@ function PainelStatus({
     grupo: "pessoas",
     Icon: IconPerfilSecreto,
     nome: "Perfil secreto",
-    detalhe: "Perfis criados por voz ('Polaris, código...') — listar, ler e apagar, restrito ao Master Admin",
+    detalhe: "Perfis criados por voz ('Polaris, código...') — listar, ler e apagar — só o Master",
     acao: () => setVista("gestaoperfissecretos"),
     acaoLabel: "Gerenciar perfis",
     apenasAdmin: true,
@@ -20028,7 +20054,7 @@ function PainelStatus({
     grupo: "pessoas",
     Icon: IconMultiusuario,
     nome: "Criar acesso direto",
-    detalhe: "Gera um token pronto pra mandar pra cliente/lead — sem precisar dele criar senha",
+    detalhe: "Gera um acesso pronto para mandar a um cliente, sem ele precisar criar senha",
     acao: () => setVista("acessodireto"),
     acaoLabel: "Criar",
     apenasAdmin: true
@@ -20088,7 +20114,7 @@ function PainelStatus({
     grupo: "sistema",
     Icon: IconFinanceiro,
     nome: "Painel de tarefas",
-    detalhe: "Tarefas de todas as pessoas, com tempo total — restrito ao Master Admin",
+    detalhe: "Tarefas de todas as pessoas, com tempo total — só o Master",
     acao: () => setVista("tarefasadmin"),
     acaoLabel: "Ver painel",
     apenasAdmin: true,
@@ -20097,7 +20123,7 @@ function PainelStatus({
     grupo: "sistema",
     Icon: IconCusto,
     nome: "Diagnóstico",
-    detalhe: "Configuração, conexão, saúde geral e conectores — só leitura, restrito ao Master Admin",
+    detalhe: "Configuração, conexão, saúde geral e conectores — só leitura — só o Master",
     acao: () => setVista("diagnostico"),
     acaoLabel: "Ver diagnóstico",
     apenasAdmin: true,
@@ -20106,7 +20132,7 @@ function PainelStatus({
     grupo: "sistema",
     Icon: IconCusto,
     nome: "Gastos contínuos",
-    detalhe: "Gasto por dia (não só hoje), com filtro de período e provedor — restrito ao Master Admin",
+    detalhe: "Gasto por dia (não só hoje), com filtro de período e provedor — só o Master",
     acao: () => setVista("gastosContinuos"),
     acaoLabel: "Ver gastos",
     apenasAdmin: true,
@@ -20114,8 +20140,8 @@ function PainelStatus({
   }, {
     grupo: "sistema",
     Icon: IconCusto,
-    nome: "Saldos de API",
-    detalhe: "Saldo/crédito real por provedor, quando a API expõe isso — restrito ao Master Admin",
+    nome: "Saldo dos serviços",
+    detalhe: "Crédito que sobra em cada serviço contratado, quando o serviço informa — só o Master",
     acao: () => setVista("saldosApis"),
     acaoLabel: "Ver saldos",
     apenasAdmin: true,
@@ -20124,7 +20150,7 @@ function PainelStatus({
     grupo: "sistema",
     Icon: IconFinanceiro,
     nome: "Controle do Sistema",
-    detalhe: "Kill switch de emergência e modo teste/produção — restrito ao Master Admin",
+    detalhe: "Trava de emergência e modo teste ou real — só o Master",
     acao: () => setVista("controleSistema"),
     acaoLabel: "Abrir controle",
     apenasAdmin: true,
@@ -20133,7 +20159,7 @@ function PainelStatus({
     grupo: "sistema",
     Icon: IconMencao,
     nome: "Auditoria",
-    detalhe: "Log completo de ações administrativas, com filtro por pessoa e tipo de ação",
+    detalhe: "Tudo o que os administradores fizeram, com filtro por pessoa e tipo de ação",
     acao: () => setVista("auditoria"),
     acaoLabel: "Ver log",
     apenasAdmin: true
@@ -20160,8 +20186,8 @@ function PainelStatus({
   {
     grupo: "cinema",
     Icon: IconVisao,
-    nome: "Polaris Play — Cinema & IPTV",
-    detalhe: "Filmes em domínio público, séries e TV Brasil ao vivo (IPTV)",
+    nome: "Polaris Play",
+    detalhe: "Filmes em domínio público, séries e TV do Brasil ao vivo",
     acao: () => setVista("cinema"),
     acaoLabel: "Assistir"
   }, {
@@ -20214,7 +20240,7 @@ function PainelStatus({
     grupo: "radar",
     Icon: IconLocalizacao,
     nome: "Radar & GPS ao Vivo",
-    detalhe: "Simulador tático 3D ultra-realista com telemetria e radar WGS84",
+    detalhe: "Simulador tático 3D com radar em tempo real",
     acao: () => setVista("radar"),
     acaoLabel: "Abrir Radar"
   },
@@ -20296,7 +20322,10 @@ function PainelStatus({
 
   // --- Selo "NOVO" — marca o que foi lançado nessa leva de melhorias,
   // some sozinho depois que a pessoa clica no item pela primeira vez. ---
-  const ITENS_NOVOS = ["Meu Perfil", "Meus contatos", "Blog", "Painel", "Leads capturados", "Mensagem pra todos", "Caixa de feedback", "Notificações", "Uso & créditos", "Agente sênior", "Modelo de IA", "Falar com o admin", "Polaris Shield", "Conversas", "Minha tarefa", "Painel de tarefas", "Dashboard Executivo", "Publicar nas redes sociais", "Vendas por plataforma", "Conectores de risco (Governed Executor)", "Aparência", "Diagnóstico", "Feed", "Amigos", "Chat privado"];
+  // 26/11/2026: a lista antiga (agosto) marcava 25 telas como "NOVO" há mais de 3 meses. Ponha aqui só o que for
+  // lançado de fato; o selo some sozinho depois do primeiro toque.
+  const ITENS_NOVOS = [];
+  const ICONE_DO_ITEM = {"Biometria": "digital", "Voz": "microfone", "Memória": "cadeado", "Conversas": "balao", "Feed": "feed", "Amigos": "pessoas", "Chat privado": "balao", "Notificações da comunidade": "sino", "Extrato": "extrato", "Polaris Mart": "sacola", "Recompensas": "estrela", "Minha tarefa": "relogio", "Sobre mim": "perfil", "Busca na web": "globo", "Visão": "olho", "Versículo do dia": "livro", "Sugerir livro": "livro", "Ferramentas": "ferramenta", "Meus arquivos": "pasta", "Polaris Shield": "escudo", "Meu desempenho": "grafico", "Meu plano": "carteira", "Aparência": "paleta", "Segurança": "cadeado", "Suporte": "boia", "Financeiro": "moedas", "Dashboard Executivo": "grafico", "Publicar nas redes sociais": "megafone", "Vendas por plataforma": "sacola", "Cobranças (Mercado Pago)": "real", "Central de Monitoramento": "olho", "Conectores de risco": "escudo", "Multiusuário": "pessoas", "Perfil secreto": "cadeado", "Conectores das pessoas": "link", "Pedidos de livros": "livro", "Pré-cadastros": "perfil", "Falar com o admin": "envelope", "Mensagem pra todos": "megafone", "Criar acesso direto": "chave", "Blog": "feed", "Custo de todos": "moedas", "Caixa de feedback": "envelope", "Fotos e vídeos": "camera", "Localização": "pin", "Menções ao seu nome": "balao", "Painel de tarefas": "relogio", "Diagnóstico": "monitor", "Gastos contínuos": "grafico", "Saldo dos serviços": "carteira", "Controle do Sistema": "alerta", "Auditoria": "extrato", "Guias em vídeo": "play", "Polaris Play": "filme", "Acervo em domínio público": "filme", "Polaris Bank — Carteira": "carteira", "Polaris Mart — Marketplace": "sacola", "Extrato Bancário": "extrato", "Mapa Tático Stars Polaris (GPS)": "pin", "Radar & GPS ao Vivo": "antena", "Chamadas Stars Polaris": "telefone", "Área de Jogos (Mundo Simulado)": "controle", "Mundo Real (GPS)": "pin", "Área de Jogos": "controle", "Live Location": "pin", "Chamadas": "telefone"};
   const [itensVistos, setItensVistos] = useState(() => {
     try {
       return new Set(JSON.parse(localStorage.getItem(polarisPrefKey("polaris_itens_vistos", token)) || "[]"));
@@ -20907,71 +20936,37 @@ function PainelStatus({
       marginBottom: T.esp.md,
       padding: 0
     }
-  }, "\u2039 GRUPOS"), itens.filter(it => it.grupo === grupoAtivo).map((it, i, arr) => /*#__PURE__*/React.createElement("div", {
+  }, "\u2039 GRUPOS"), itens.filter(it => it.grupo === grupoAtivo).map((it, i, arr) => /*#__PURE__*/React.createElement(it.acao ? "button" : "div", {
     key: i,
-    style: {
-      display: "flex",
-      alignItems: "flex-start",
-      gap: T.esp.md,
-      padding: "12px 0",
-      borderBottom: i < arr.length - 1 ? `1px solid ${T.borderSoft}` : "none"
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      flexShrink: 0,
-      marginTop: T.esp.xs
-    }
-  }, /*#__PURE__*/React.createElement(it.Icon, {
-    color: T.textIcon
-  })), /*#__PURE__*/React.createElement("div", {
-    style: {
-      flex: 1
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      fontSize: T.tam.md,
-      fontWeight: 600,
-      color: T.text,
-      display: "flex",
-      alignItems: "center",
-      gap: T.esp.sm
-    }
-  }, it.nome, ITENS_NOVOS.includes(it.nome) && !itensVistos.has(it.nome) && /*#__PURE__*/React.createElement("span", {
-    className: "polaris-mono",
-    style: {
-      fontSize: T.tam.xs,
-      fontWeight: 700,
-      background: T.premium,
-      color: "#fff",
-      padding: "2px 6px",
-      borderRadius: T.raio.pill,
-      letterSpacing: "0.04em"
-    }
-  }, "NOVO")), /*#__PURE__*/React.createElement("div", {
-    className: "polaris-mono",
-    style: {
-      fontSize: T.tam.xs,
-      color: T.muted,
-      marginTop: T.esp.xs,
-      lineHeight: 1.5
-    }
-  }, it.detalhe), it.acao && /*#__PURE__*/React.createElement("button", {
-    onClick: () => {
+    type: it.acao ? "button" : undefined,
+    className: "pgi-item",
+    onClick: it.acao ? () => {
       marcarItemVisto(it.nome);
       it.acao();
-    },
-    className: "polaris-mono",
+    } : undefined,
     style: {
-      marginTop: T.esp.sm,
-      background: T.borderSoft,
-      border: `1px solid ${T.border}`,
-      borderRadius: T.raio.sm,
-      padding: "6px 10px",
-      color: T.accentTexto,
-      fontSize: T.tam.xs,
-      cursor: "pointer"
+      borderBottom: i < arr.length - 1 ? `1px solid ${T.borderSoft}` : "none",
+      color: T.text
     }
-  }, it.acaoLabel))))), vista === "historico" && /*#__PURE__*/React.createElement("div", null, usuarios.length > 0 && (souMasterAdmin || !souAdmin) && /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "pgi-ic",
+    style: { color: T.textIcon, borderColor: T.borderSoft }
+  }, ICONE_DO_ITEM[it.nome] ? pbIcone(ICONE_DO_ITEM[it.nome], 20) : /*#__PURE__*/React.createElement(it.Icon, { color: T.textIcon })), /*#__PURE__*/React.createElement("span", {
+    className: "pgi-txt"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "pgi-nome",
+    style: { color: T.text }
+  }, it.nome, ITENS_NOVOS.includes(it.nome) && !itensVistos.has(it.nome) && /*#__PURE__*/React.createElement("span", {
+    className: "pgi-novo",
+    style: { background: T.premium }
+  }, "Novo")), /*#__PURE__*/React.createElement("span", {
+    className: "pgi-desc",
+    style: { color: T.muted }
+  }, it.detalhe)), it.acao && /*#__PURE__*/React.createElement("span", {
+    className: "pgi-seta",
+    "aria-hidden": "true",
+    style: { color: T.faint }
+  }, pbIcone("seta", 18)))))), vista === "historico" && /*#__PURE__*/React.createElement("div", null, usuarios.length > 0 && (souMasterAdmin || !souAdmin) && /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: T.esp.sm,
@@ -39741,7 +39736,7 @@ const CENTRAL_MASTER_ABAS = [{
   Comp: GastosContinuosView
 }, {
   key: "saldosApis",
-  nome: "Saldos de API",
+  nome: "Saldo dos serviços",
   Icon: IconConector,
   Comp: SaldosApisView
 }, {
