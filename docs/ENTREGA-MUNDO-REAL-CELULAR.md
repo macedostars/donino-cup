@@ -21,3 +21,9 @@ repositório nem nas branches lidas. Por isso, este arquivo pode não ser o que 
 ## Pendências conhecidas
 - Letras muito pequenas (9 a 11 px) em outras partes da área de jogos, ainda não ajustadas.
 - O modo TV não foi ajustado nesta página.
+
+## Mundo Simulado (jogos/mundo-simulado/index.html), mesmo cuidado
+- Celular: a escolha de carro rola até o botão "Entrar na cidade" (antes ficava escondida).
+- Celular: some a descrição longa de cada carro (fica nome, destaque e ficha técnica), e o subtítulo do topo fica menor.
+- A tela enviada pelo usuário ("SELECIONE SEU VEÍCULO DE CONDUÇÃO 3D", "STARS POLARIS · MUNDO SIMULADO 3D") tem textos diferentes deste arquivo.
+  Antes de publicar, confirmar o arquivo que está no ar, como acima.

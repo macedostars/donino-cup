@@ -45,6 +45,10 @@
     @media (max-width: 640px) {
       #tela-garagem { padding: 18px 16px 28px; gap: 18px; height: 100%; }
       .seletor-carros-cards { gap: 14px; margin-top: 14px; }
+      /* Celular: sai a descrição longa do cartão; ficam nome, destaque e ficha técnica */
+      .card-veiculo .card-desc { display: none; }
+      .logo-texto p { letter-spacing: 0.04em; font-size: 10px; line-height: 1.4; }
+      .garagem-centro p { font-size: 12px; }
     }
     #tela-garagem.fechada {
       opacity: 0; visibility: hidden; pointer-events: none;
