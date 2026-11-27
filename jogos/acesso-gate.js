@@ -58,7 +58,7 @@
         'Accept': 'application/json',
         'X-Polaris-Token': token
       },
-      body: JSON.stringify({ action: 'jogo_verificar_acesso', jogo: 'mundo-simulado' })
+      body: JSON.stringify({ acao: 'jogo_verificar_acesso', jogo: 'mundo-simulado' })
     }).then(function (resp) {
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       return resp.json();
