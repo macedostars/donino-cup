@@ -335,6 +335,26 @@
       font-family: 'Share Tech Mono', monospace; font-size: 11px; color: #94a3b8;
       pointer-events: none; z-index: 51000; text-align: center;
     }
+
+    /* Celular (até 640 px): o mapa aparece; os painéis viram faixas e não passam da borda da tela */
+    @media (max-width: 640px) {
+      html, body { overflow-x: hidden; }
+      #top-hud { top: 8px; left: 8px; right: 8px; flex-wrap: wrap; gap: 8px; }
+      .hud-box { padding: 8px 12px; gap: 10px; min-width: 0; max-width: 100%; }
+      .hud-titulo { font-size: 12px; }
+      .hud-telemetria { font-size: 10px; flex-wrap: wrap; gap: 6px 10px; }
+      .camadas-bar { max-width: 100%; overflow-x: auto; }
+      #painel-operadores {
+        top: auto; left: 8px; right: 8px; bottom: 128px; width: auto;
+        max-height: 34vh;
+      }
+      #painel-operadores.recolhido { transform: translateY(calc(100% + 160px)); }
+      .telemetria-card {
+        left: 8px; right: 70px; bottom: 8px; padding: 10px 12px;
+        flex-wrap: wrap; gap: 8px 16px; max-width: calc(100vw - 78px);
+      }
+      .stat-valor { font-size: 13px; }
+    }
   </style>
 </head>
 <body>
