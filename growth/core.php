@@ -704,7 +704,7 @@ function cg_acao_buscar(CgPessoa $p, array $b): array
     if (in_array('produtos', $tipos, true)) {
         $r['produtos'] = [];
         foreach (cg_mart_catalogo() as $id => $prod) { if (!is_array($prod) || (isset($prod['ativo']) && !$prod['ativo'])) continue;
-            if (str_contains(mb_strtolower((string)($prod['nome'] ?? '') . ' ' . ($prod['descricao'] ?? '')), $norm)) { $r['produtos'][] = cg_mart_produto((string)$id); if (count($r['produtos']) >= 20) break; } }
+            if (str_contains(mb_strtolower((string)($prod['nome'] ?? '') . ' ' . ($prod['descricao'] ?? '')), $norm)) { $pr = cg_mart_produto((string)$id); if ($pr && !empty($pr['disponivel'])) { $r['produtos'][] = $pr; if (count($r['produtos']) >= 20) break; } } }
     }
     return $r;
 }

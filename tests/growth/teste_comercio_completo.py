@@ -87,7 +87,8 @@ def main():
         confere('nenhum erro 500 nas corridas', all(r['e500'] == 0 for r in rodadas), rodadas)
         confere('estoque do Mart = 6 − vendas do Mart, nunca negativo', all(r['arq'] == 6 - r['mart'] for r in rodadas), rodadas)
         confere('cobrança do Mart bate com as vendas (US$ 10 cada)', all(r['bruno'] == 1000 - 10 * r['mart'] for r in rodadas), rodadas)
-        confere('vitrine fica em 0 depois de cada rodada', all(r['vitrine'] == 0 for r in rodadas), rodadas)
+        # Esgotado sai da vitrine sozinho (mart-vitrine.php): o produto não aparece mais para a pessoa
+        confere('esgotado sai da vitrine depois de cada rodada', all(r['vitrine'] is None for r in rodadas), rodadas)
 
         print('== 3. pagar o pedido com o saldo do Polaris Bank')
         produto(P_PAGA, 20, preco=12.5)
