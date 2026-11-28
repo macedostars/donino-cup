@@ -75,6 +75,7 @@ if (!file_exists(__DIR__ . '/estado.php')) {
 }
 require_once __DIR__ . '/estado.php';
 require_once __DIR__ . '/agentes-vendas.php';
+require_once __DIR__ . '/mart-vitrine.php';
 
 // --- Nunca mostrar erro PHP na tela, mesmo que o php.ini do servidor
 // esteja com display_errors ligado — um erro exposto pode vazar caminho
@@ -7579,6 +7580,8 @@ if (($body['acao'] ?? '') === 'mart_catalogo') {
     $clubMart = function_exists('polaris_club_beneficios_de')
         ? polaris_club_beneficios_de($planoClubMart)
         : ['plano' => $planoClubMart, 'frete_gratis_acima_usd' => null, 'cashback_multiplicador' => 1.0, 'rotulo' => '', 'origem' => 'padrao'];
+    // Esgotado sai da vitrine sozinho (admin vê tudo no catálogo).
+    if (!$currentUserIsAdmin) $itens = polaris_mart_vitrine_publica($itens);
     echo json_encode([
         'ok' => true, 'itens' => $itens,
         'saldo_usd' => round($saldoMart, 4),

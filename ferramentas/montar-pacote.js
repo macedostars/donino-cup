@@ -155,6 +155,7 @@ const CONTEUDO = [
   ['studio-mart.php',                  'api/studio-mart.php',              'raiz E 3.0'],
   // Agente de vendas (versão segura): polaris.php faz require_once dele.
   ['agentes-vendas.php',               'api/agentes-vendas.php',           'raiz E 3.0'],
+  ['mart-vitrine.php',                 'api/mart-vitrine.php',             'raiz E 3.0'],
   ['revenue-ficha.php',                'api/revenue-ficha.php',            'raiz E 3.0'],
   ['revenue-bank.php',                 'api/revenue-bank.php',             'raiz E 3.0'],
   ['termos/index.html',                'termos/index.html',                'raiz do site, pasta termos/'],

@@ -438,6 +438,43 @@
 .pmk-card-acao{padding:10px 12px 12px}
 .pbk .pmk-btn{min-height:44px;font-size:.9rem}
 .pmk-card-acao .pbk-btn-sec{min-height:44px;font-size:.84rem;gap:6px;text-decoration:none}
+
+/* === MART ESTILO MARKETPLACE (28/11/2026): vitrine clara, cards brancos, preço em destaque, frete verde, botão amarelo. Só a área do Mart. === */
+.pmk{background:#ebebeb;border-radius:16px;padding:12px;color:#333;color-scheme:light;--pbk-tinta:#333;--pbk-fraco:#6b6b6b;--pbk-linha:#e6e6e6;--pbk-sup:#fff;--pbk-sup2:#f5f5f5;--pbk-acento:#3483fa}
+.pmk .pmk-busca .pbk-input{background:#fff;border:none;border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.12);color:#333;min-height:46px}
+.pmk .pmk-busca .pbk-input:focus{box-shadow:0 0 0 2px #3483fa}
+.pmk .pmk-busca-ic{color:#8a8a8a}
+.pmk .pmk-filtros .pbk-chip{background:#fff;color:#333;border:1px solid #dcdcdc;border-radius:6px;font-weight:500}
+.pmk .pmk-filtros .pbk-chip[aria-pressed="true"]{background:#fff;color:#3483fa;border:2px solid #3483fa}
+.pmk .pmk-grade{gap:8px}
+@media (min-width:700px){.pmk .pmk-grade{gap:12px}}
+.pmk .pmk-card{background:#fff;border:none;border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.08);transition:box-shadow .2s ease}
+.pmk .pmk-card:hover{box-shadow:0 6px 18px rgba(0,0,0,.14)}
+.pmk .pmk-card-foto{background:#f2f2f2}
+.pmk .pmk-card-foto img{padding:14px}
+.pmk .pmk-selo{background:#3483fa;top:0;left:0;border-radius:6px 0 6px 0}
+.pmk .pmk-card-corpo{padding:12px 12px 6px;gap:3px}
+.pmk .pmk-cat{color:#8a8a8a;font-size:.72rem}
+.pmk .pmk-nome{color:#333;font-size:.92rem;font-weight:400;min-height:2.7em}
+.pmk .pmk-preco{font-size:1.45rem;font-weight:500;color:#333;letter-spacing:-.02em;margin-top:4px}
+.pmk .pmk-preco + .pmk-meta{color:#00a650;font-weight:600;font-size:.8rem}
+.pmk .pmk-meta{color:#6b6b6b;font-size:.78rem}
+.pmk .pmk-esgotado{color:#d32f2f;font-weight:600}
+.pmk .pmk-card-acao{padding:8px 12px 12px}
+.pmk .pbk-btn.pmk-btn{background:#ffe600;color:#333;border-radius:6px;font-weight:600;box-shadow:none;min-height:44px}
+.pmk .pbk-btn.pmk-btn:hover{background:#f5dc00}
+.pmk .pbk-btn.pmk-btn:disabled{background:#e6e6e6;color:#8a8a8a}
+.pmk .pmk-card-acao .pbk-btn-sec{color:#3483fa;border:1px solid #3483fa;border-radius:6px;background:#fff}
+.pmk-fundo{background:rgba(0,0,0,.55)}
+.pmk .pmk-detalhe,.pmk-detalhe.pbk{background:#fff;border:none;border-radius:10px;color:#333;--pbk-tinta:#333;--pbk-fraco:#6b6b6b;--pbk-linha:#e6e6e6;--pbk-sup:#fff;--pbk-sup2:#f5f5f5}
+.pmk-det-midia{background:#fff;border:1px solid #eee}
+.pmk-det-midia.escuro{background:#000}
+.pmk-det-nome{color:#333;font-weight:400;font-size:1.25rem}
+.pmk .pmk-detalhe .pbk-saldo{color:#333;font-weight:500;font-size:1.9rem}
+.pmk .pmk-detalhe .pbk-bloco{background:#fff;border:none}
+.pmk .pmk-detalhe .pbk-linha{border-color:#eee}
+.pmk .pmk-detalhe .pbk-btn.pmk-btn{background:#ffe600;color:#333}
+.pmk .pmk-descricao{color:#444}
 .pmk-vazio{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:32px 18px}
 .pmk-painel-largo{max-width:none}
 .pmk-form-grade{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}

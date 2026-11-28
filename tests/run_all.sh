@@ -150,6 +150,7 @@ rodar "Registro de agentes" tests/agentes_registro_test.sh
 rodar "Agente de vendas (rascunho): escolha e texto" tests/vendas_rascunho_test.sh
 rodar "Agente de vendas (rascunho): fluxo completo" tests/vendas_rascunho_fluxo_test.sh
 rodar "Vídeo de divulgação: webhook, teto e entrada" tests/studio_mart_test.sh
+rodar "Vitrine do Mart: esgotado sai sozinho" tests/mart_vitrine_test.sh
 rodar "Agente de e-mail: triagem" tests/agentes_triagem_email_test.sh
 rodar "Agente de WhatsApp: triagem" tests/agentes_triagem_whatsapp_test.sh
 rodar "Caixa de triagem na Central" tests/agentes_triagem_tela_test.sh
