@@ -253,9 +253,9 @@
   /* ---------- 5) céu (partículas) em canvas 2D ---------- */
   function Ceu(canvas) {
     var c = canvas.getContext('2d'), est = [], W = 0, H = 0;
-    function gerar() { var r = canvas.getBoundingClientRect(), d = Math.min(window.devicePixelRatio || 1, 2); W = canvas.width = Math.round(r.width * d); H = canvas.height = Math.round(r.height * d); est = []; var n = Math.round(W * H / 5200); for (var i = 0; i < n; i++) est.push({ x: Math.random() * W, y: Math.random() * H, r: Math.random() * 1.3 * d + 0.2, a: Math.random() * 0.7 + 0.15, f: Math.random() * 6.28, z: Math.random() * 0.8 + 0.2 }); }
+    function gerar() { var r = canvas.getBoundingClientRect(), d = Math.min(window.devicePixelRatio || 1, 2); W = canvas.width = Math.round(r.width * d); H = canvas.height = Math.round(r.height * d); est = []; var n = Math.round(W * H / 5200); for (var i = 0; i < n; i++) var z = Math.random() * 0.8 + 0.2; est.push({ x: Math.random() * W, y: Math.random() * H, r: Math.random() * 1.3 * d + 0.2, a: Math.random() * 0.7 + 0.15, f: Math.random() * 6.28, z: z, v: (4 + 14 * z) * d }); }
     gerar();
-    return { gerar: gerar, quadro: function (t, px, py) { c.clearRect(0, 0, W, H); for (var i = 0; i < est.length; i++) { var s = est[i], a = s.a * (0.65 + 0.35 * Math.sin(t / 900 + s.f)); c.globalAlpha = a; c.fillStyle = s.z > 0.85 ? '#cfe6ff' : '#ffffff'; c.beginPath(); c.arc((s.x + px * s.z * 14 + W) % W, (s.y + py * s.z * 10 + H) % H, s.r, 0, 6.283); c.fill(); } c.globalAlpha = 1; } };
+    return { gerar: gerar, quadro: function (t, px, py) { c.clearRect(0, 0, W, H); for (var i = 0; i < est.length; i++) { var s = est[i], a = s.a * (0.65 + 0.35 * Math.sin(t / 900 + s.f)); c.globalAlpha = a; c.fillStyle = s.z > 0.85 ? '#cfe6ff' : '#ffffff'; c.beginPath(); c.arc((s.x + px * s.z * 14 + W) % W, ((s.y + t * s.v / 1000 + py * s.z * 10) % H + H) % H, s.r, 0, 6.283); c.fill(); } c.globalAlpha = 1; } };
   }
 
   /* ---------- 6) interface ---------- */
