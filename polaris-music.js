@@ -1,0 +1,713 @@
+/**
+ * Polaris Music & Polaris Radio Network — Frontend Module
+ * Macedo Stars / Stars Polaris Ecosystem (Premium Experience 4.0)
+ *
+ * Uses React.createElement (compatible with index.html without JSX build step).
+ */
+(function (global) {
+  "use strict";
+
+  const React = global.React;
+  if (!React) return;
+  const { useState, useEffect, useMemo } = React;
+
+  const API_BASE = "api/polaris_music.php";
+  const FALLBACK_COVER = "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=400&q=80";
+
+  function isSafeAudioUrl(url) {
+    try {
+      const u = new URL(String(url || "").trim());
+      return u.protocol === "https:" || u.protocol === "http:";
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function formatTime(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return m + ":" + (r < 10 ? "0" : "") + r;
+  }
+
+  // =========================================================================
+  // GLOBAL SHARED AUDIO STORE (persists across navigation)
+  // =========================================================================
+  const audio = new Audio();
+  audio.preload = "metadata";
+
+  const store = {
+    state: {
+      mode: "music", // "music" | "radio"
+      current: null,
+      queue: [],
+      queueIndex: -1,
+      playing: false,
+      loading: false,
+      error: null,
+      reconnecting: false,
+      currentTime: 0,
+      duration: 0,
+      volume: 0.85,
+      shuffle: false,
+      repeat: "off", // "off" | "one" | "all"
+      quality: "high", // "standard" | "high"
+      expanded: false,
+    },
+    listeners: new Set(),
+    reconnectTimer: null,
+    reconnectAttempts: 0,
+
+    subscribe(fn) {
+      this.listeners.add(fn);
+      return () => this.listeners.delete(fn);
+    },
+    emit() {
+      const snap = { ...this.state };
+      this.listeners.forEach((fn) => fn(snap));
+    },
+    setState(patch) {
+      Object.assign(this.state, patch);
+      this.emit();
+    },
+
+    playTrack(track, queueList) {
+      if (!track || !isSafeAudioUrl(track.stream_url)) {
+        this.setState({ error: "URL de áudio inválida ou não autorizada.", loading: false, playing: false });
+        return;
+      }
+      clearTimeout(this.reconnectTimer);
+      this.reconnectAttempts = 0;
+
+      const list = Array.isArray(queueList) && queueList.length ? queueList : [track];
+      const idx = list.findIndex((t) => t.id === track.id);
+
+      this.setState({
+        mode: "music",
+        current: track,
+        queue: list,
+        queueIndex: idx >= 0 ? idx : 0,
+        loading: true,
+        error: null,
+        reconnecting: false,
+        currentTime: 0,
+        duration: track.duration || 0,
+      });
+
+      audio.src = track.stream_url;
+      audio.volume = this.state.volume;
+      audio.play().catch((err) => {
+        this.setState({ loading: false, playing: false, error: "Erro ao reproduzir faixa: " + (err.message || "stream indisponível") });
+      });
+
+      fetch(API_BASE + "?action=history_add", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ item: { ...track, type: "music" } }),
+      }).catch(() => {});
+    },
+
+    playStation(station) {
+      if (!station || !isSafeAudioUrl(station.stream_url)) {
+        this.setState({ error: "Stream de rádio indisponível ou não autorizado.", loading: false, playing: false });
+        return;
+      }
+      clearTimeout(this.reconnectTimer);
+      this.reconnectAttempts = 0;
+
+      this.setState({
+        mode: "radio",
+        current: station,
+        loading: true,
+        error: null,
+        reconnecting: false,
+        currentTime: 0,
+        duration: 0,
+      });
+
+      audio.src = station.stream_url;
+      audio.volume = this.state.volume;
+      audio.play().catch(() => {
+        this.attemptRadioReconnect();
+      });
+
+      fetch(API_BASE + "?action=history_add", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ item: { ...station, type: "radio" } }),
+      }).catch(() => {});
+    },
+
+    attemptRadioReconnect() {
+      if (this.state.mode !== "radio" || !this.state.current) return;
+      if (this.reconnectAttempts >= 3) {
+        this.setState({
+          reconnecting: false,
+          loading: false,
+          playing: false,
+          error: "Transmissão indisponível no momento. Tente outra estação.",
+        });
+        return;
+      }
+      this.reconnectAttempts += 1;
+      this.setState({ reconnecting: true, loading: true, error: null });
+      this.reconnectTimer = setTimeout(() => {
+        if (this.state.mode === "radio" && this.state.current) {
+          audio.src = this.state.current.stream_url;
+          audio.play().catch(() => this.attemptRadioReconnect());
+        }
+      }, 2000 * this.reconnectAttempts);
+    },
+
+    togglePlay() {
+      if (!this.state.current) return;
+      if (audio.paused) {
+        audio.play().catch(() => {});
+      } else {
+        audio.pause();
+      }
+    },
+
+    next() {
+      if (this.state.mode !== "music" || !this.state.queue.length) return;
+      let nextIdx = this.state.queueIndex + 1;
+      if (this.state.shuffle) {
+        nextIdx = Math.floor(Math.random() * this.state.queue.length);
+      } else if (nextIdx >= this.state.queue.length) {
+        if (this.state.repeat === "all") nextIdx = 0;
+        else return;
+      }
+      this.playTrack(this.state.queue[nextIdx], this.state.queue);
+    },
+
+    prev() {
+      if (this.state.mode !== "music" || !this.state.queue.length) return;
+      const prevIdx = this.state.queueIndex > 0 ? this.state.queueIndex - 1 : 0;
+      this.playTrack(this.state.queue[prevIdx], this.state.queue);
+    },
+
+    seek(time) {
+      if (this.state.mode !== "music") return;
+      audio.currentTime = Number(time) || 0;
+    },
+
+    setVolume(v) {
+      const vol = Math.max(0, Math.min(1, Number(v)));
+      audio.volume = vol;
+      this.setState({ volume: vol });
+    },
+  };
+
+  audio.addEventListener("playing", () => store.setState({ playing: true, loading: false, reconnecting: false, error: null }));
+  audio.addEventListener("pause", () => store.setState({ playing: false }));
+  audio.addEventListener("waiting", () => store.setState({ loading: true }));
+  audio.addEventListener("timeupdate", () => {
+    if (store.state.mode === "music") {
+      store.setState({ currentTime: audio.currentTime, duration: audio.duration || store.state.duration });
+    }
+  });
+  audio.addEventListener("ended", () => {
+    if (store.state.mode === "music") {
+      if (store.state.repeat === "one") {
+        audio.currentTime = 0;
+        audio.play().catch(() => {});
+      } else {
+        store.next();
+      }
+    }
+  });
+  audio.addEventListener("error", () => {
+    if (store.state.mode === "radio") {
+      store.attemptRadioReconnect();
+    } else {
+      store.setState({ loading: false, playing: false, error: "Não foi possível carregar este áudio." });
+    }
+  });
+
+  global.PolarisMusicStore = store;
+
+  // =========================================================================
+  // GLOBAL PERSISTENT MINI-PLAYER + EXPANDED PLAYER
+  // =========================================================================
+  function PolarisMusicMiniPlayer() {
+    const [st, setSt] = useState(store.state);
+    useEffect(() => store.subscribe(setSt), []);
+
+    if (!st.current) return null;
+
+    const isRadio = st.mode === "radio";
+    const title = isRadio ? st.current.name : st.current.title;
+    const sub = isRadio ? (st.current.program || st.current.category) : st.current.artist;
+    const cover = (isRadio ? st.current.favicon : st.current.cover) || FALLBACK_COVER;
+
+    return React.createElement(
+      React.Fragment,
+      null,
+      React.createElement(
+        "div",
+        { className: "pm-mini-player", role: "region", "aria-label": "Player Global Polaris Music" },
+        React.createElement(
+          "div",
+          { className: "pm-mini-info", onClick: () => store.setState({ expanded: true }), style: { cursor: "pointer" } },
+          React.createElement("img", { src: cover, alt: title, className: "pm-mini-cover", onError: (e) => { e.target.src = FALLBACK_COVER; } }),
+          React.createElement(
+            "div",
+            { style: { minWidth: 0 } },
+            React.createElement("div", { className: "pm-card-title" }, title),
+            React.createElement(
+              "div",
+              { className: "pm-card-sub" },
+              isRadio && React.createElement("span", { className: "pm-badge pm-badge-live", style: { marginRight: 6 } }, st.reconnecting ? "RECONECTANDO..." : "AO VIVO"),
+              st.error ? React.createElement("span", { style: { color: "#ef4444" } }, st.error) : sub
+            )
+          )
+        ),
+        !isRadio &&
+          React.createElement(
+            "div",
+            { className: "pm-mini-progress" },
+            React.createElement("span", null, formatTime(st.currentTime)),
+            React.createElement("input", {
+              type: "range",
+              min: 0,
+              max: st.duration || 100,
+              value: st.currentTime,
+              onChange: (e) => store.seek(e.target.value),
+              "aria-label": "Progresso da música",
+            }),
+            React.createElement("span", null, formatTime(st.duration))
+          ),
+        React.createElement(
+          "div",
+          { className: "pm-mini-controls" },
+          !isRadio && React.createElement("button", { className: "pm-btn pm-btn-ghost", onClick: () => store.prev(), "aria-label": "Anterior" }, "⏮"),
+          React.createElement(
+            "button",
+            { className: "pm-btn", onClick: () => store.togglePlay(), "aria-label": st.playing ? "Pausar" : "Reproduzir" },
+            st.loading ? "⏳" : st.playing ? "⏸" : "▶"
+          ),
+          !isRadio && React.createElement("button", { className: "pm-btn pm-btn-ghost", onClick: () => store.next(), "aria-label": "Próxima" }, "⏭"),
+          React.createElement("input", {
+            type: "range",
+            min: 0,
+            max: 1,
+            step: 0.05,
+            value: st.volume,
+            onChange: (e) => store.setVolume(e.target.value),
+            style: { width: 70 },
+            "aria-label": "Volume",
+          }),
+          React.createElement("button", { className: "pm-btn pm-btn-ghost", onClick: () => store.setState({ expanded: true }), "aria-label": "Expandir player" }, "⤢")
+        )
+      ),
+      st.expanded &&
+        React.createElement(
+          "div",
+          { className: "pm-expanded-overlay", onClick: () => store.setState({ expanded: false }) },
+          React.createElement(
+            "div",
+            { className: "pm-expanded-card", onClick: (e) => e.stopPropagation() },
+            React.createElement("img", { src: cover, alt: title, className: "pm-expanded-cover", onError: (e) => { e.target.src = FALLBACK_COVER; } }),
+            React.createElement("h2", { style: { margin: "0 0 6px", fontFamily: "var(--pm-font-display)" } }, title),
+            React.createElement("p", { style: { margin: "0 0 16px", color: "var(--pm-text-muted)" } }, sub),
+            React.createElement(
+              "div",
+              { style: { display: "flex", justifyContent: "center", gap: 10, marginBottom: 16 } },
+              !isRadio &&
+                React.createElement(
+                  "button",
+                  { className: "pm-btn pm-btn-ghost", onClick: () => store.setState({ shuffle: !st.shuffle }) },
+                  st.shuffle ? "🔀 Aleatório: ON" : "🔀 Aleatório"
+                ),
+              !isRadio &&
+                React.createElement(
+                  "button",
+                  {
+                    className: "pm-btn pm-btn-ghost",
+                    onClick: () => store.setState({ repeat: st.repeat === "off" ? "all" : st.repeat === "all" ? "one" : "off" }),
+                  },
+                  "🔁 Repetir: " + st.repeat.toUpperCase()
+                ),
+              React.createElement(
+                "button",
+                { className: "pm-btn pm-btn-ghost", onClick: () => store.setState({ quality: st.quality === "high" ? "standard" : "high" }) },
+                "🎧 Qualidade: " + (st.quality === "high" ? "Alta" : "Padrão")
+              )
+            ),
+            React.createElement("button", { className: "pm-btn", onClick: () => store.setState({ expanded: false }) }, "Minimizar Player")
+          )
+        )
+    );
+  }
+
+  // =========================================================================
+  // MAIN POLARIS MUSIC & RADIO NETWORK VIEW
+  // =========================================================================
+  function PolarisMusicView() {
+    const [tab, setTab] = useState("home");
+    const [query, setQuery] = useState("");
+    const [tracks, setTracks] = useState([]);
+    const [stations, setStations] = useState([]);
+    const [categories, setCategories] = useState([]);
+    const [activeCat, setActiveCat] = useState("brasil");
+    const [ownStations, setOwnStations] = useState([]);
+    const [library, setLibrary] = useState({ favorites_tracks: [], favorites_stations: [], playlists: [], history: [] });
+    const [loading, setLoading] = useState(false);
+
+    // Indie submission form state
+    const [indieForm, setIndieForm] = useState({ title: "", artist: "", album: "", genre: "Independentes", stream_url: "", authorized: false });
+    const [indieMsg, setIndieMsg] = useState("");
+
+    // Own station form state
+    const [ownForm, setOwnForm] = useState({ name: "", slogan: "", category: "Brasil", visual_color: "#38bdf8", stream_url: "" });
+    const [ownMsg, setOwnMsg] = useState("");
+
+    useEffect(() => {
+      loadMusic("");
+      loadCategories();
+      loadStations("brasil", "");
+      loadOwnStations();
+      loadLibrary();
+    }, []);
+
+    function loadMusic(q) {
+      setLoading(true);
+      fetch(API_BASE + "?action=music_search&q=" + encodeURIComponent(q || ""))
+        .then((r) => r.json())
+        .then((d) => { if (d.ok) setTracks(d.tracks || []); })
+        .finally(() => setLoading(false));
+    }
+
+    function loadCategories() {
+      fetch(API_BASE + "?action=radio_categories")
+        .then((r) => r.json())
+        .then((d) => { if (d.ok) setCategories(d.categories || []); });
+    }
+
+    function loadStations(cat, q) {
+      setLoading(true);
+      fetch(API_BASE + "?action=radio_search&category=" + encodeURIComponent(cat) + "&q=" + encodeURIComponent(q || ""))
+        .then((r) => r.json())
+        .then((d) => { if (d.ok) setStations(d.stations || []); })
+        .finally(() => setLoading(false));
+    }
+
+    function loadOwnStations() {
+      fetch(API_BASE + "?action=own_stations_list")
+        .then((r) => r.json())
+        .then((d) => { if (d.ok) setOwnStations(d.stations || []); });
+    }
+
+    function loadLibrary() {
+      fetch(API_BASE + "?action=library_get")
+        .then((r) => r.json())
+        .then((d) => { if (d.ok && d.library) setLibrary(d.library); });
+    }
+
+    function toggleFavorite(type, item) {
+      fetch(API_BASE + "?action=favorite_toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type, item }),
+      })
+        .then((r) => r.json())
+        .then((d) => { if (d.ok && d.library) setLibrary(d.library); });
+    }
+
+    function submitIndie(e) {
+      e.preventDefault();
+      setIndieMsg("");
+      fetch(API_BASE + "?action=indie_submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(indieForm),
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.ok) {
+            setIndieMsg("Faixa independente autorizada adicionada ao catálogo!");
+            setIndieForm({ title: "", artist: "", album: "", genre: "Independentes", stream_url: "", authorized: false });
+            loadMusic("");
+          } else {
+            setIndieMsg(d.error || "Erro ao enviar faixa.");
+          }
+        });
+    }
+
+    function submitOwnStation(e) {
+      e.preventDefault();
+      setOwnMsg("");
+      fetch(API_BASE + "?action=own_stations_save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(ownForm),
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.ok) {
+            setOwnMsg("Emissora própria cadastrada com sucesso!");
+            setOwnForm({ name: "", slogan: "", category: "Brasil", visual_color: "#38bdf8", stream_url: "" });
+            loadOwnStations();
+          } else {
+            setOwnMsg(d.error || "Erro ao cadastrar emissora.");
+          }
+        });
+    }
+
+    function handleSearch(e) {
+      e.preventDefault();
+      if (tab === "radio") {
+        loadStations(activeCat, query);
+      } else {
+        setTab("catalog");
+        loadMusic(query);
+      }
+    }
+
+    const favTrackIds = useMemo(() => new Set((library.favorites_tracks || []).map((t) => t.id)), [library]);
+    const favStationIds = useMemo(() => new Set((library.favorites_stations || []).map((s) => s.id)), [library]);
+
+    return React.createElement(
+      "div",
+      { className: "pm-container" },
+      // Header
+      React.createElement(
+        "div",
+        { className: "pm-header" },
+        React.createElement(
+          "div",
+          { className: "pm-brand" },
+          React.createElement("h1", null, "Polaris Music & Radio Network"),
+          React.createElement("p", null, "Streaming Musical Autorizado & Rádios Ao Vivo — Macedo Stars")
+        ),
+        React.createElement(
+          "form",
+          { className: "pm-search-bar", onSubmit: handleSearch },
+          React.createElement("input", {
+            className: "pm-input",
+            placeholder: tab === "radio" ? "Buscar rádios..." : "Buscar música, artista, álbum ou gênero...",
+            value: query,
+            onChange: (e) => setQuery(e.target.value),
+          }),
+          React.createElement("button", { type: "submit", className: "pm-btn" }, "Buscar")
+        )
+      ),
+
+      // Navigation Tabs
+      React.createElement(
+        "div",
+        { className: "pm-tabs" },
+        [
+          ["home", "Início"],
+          ["catalog", "Catálogo Musical"],
+          ["radio", "Polaris Radio Network"],
+          ["own", "Emissoras Próprias"],
+          ["library", "Minha Biblioteca"],
+          ["ecosystem", "Ecossistema & Negócio"],
+        ].map(([id, label]) =>
+          React.createElement(
+            "button",
+            {
+              key: id,
+              className: "pm-tab" + (tab === id ? " active" : ""),
+              onClick: () => setTab(id),
+            },
+            label
+          )
+        )
+      ),
+
+      loading && React.createElement("p", { style: { color: "var(--pm-accent)" } }, "Carregando catálogo e metadados..."),
+
+      // TAB: HOME & CATALOG
+      (tab === "home" || tab === "catalog") &&
+        React.createElement(
+          "div",
+          null,
+          React.createElement("h2", { style: { fontFamily: "var(--pm-font-display)", marginBottom: 14 } }, tab === "home" ? "Lançamentos, Tendências & Acervo Autorizado" : "Catálogo Musical"),
+          React.createElement(
+            "div",
+            { className: "pm-grid" },
+            tracks.map((t) =>
+              React.createElement(
+                "div",
+                { key: t.id, className: "pm-card" },
+                React.createElement("img", { src: t.cover || FALLBACK_COVER, alt: t.title, className: "pm-cover", onError: (e) => { e.target.src = FALLBACK_COVER; } }),
+                React.createElement("div", { className: "pm-card-title", title: t.title }, t.title),
+                React.createElement("div", { className: "pm-card-sub" }, t.artist + " • " + t.album),
+                React.createElement("span", { className: "pm-badge" }, t.is_preview ? "Prévia 30s" : t.genre),
+                React.createElement(
+                  "div",
+                  { className: "pm-card-actions" },
+                  React.createElement("button", { className: "pm-btn", style: { flex: 1 }, onClick: () => store.playTrack(t, tracks) }, "▶ Tocar"),
+                  React.createElement(
+                    "button",
+                    { className: "pm-btn pm-btn-ghost", onClick: () => toggleFavorite("track", t), title: "Favoritar" },
+                    favTrackIds.has(t.id) ? "❤️" : "🤍"
+                  )
+                )
+              )
+            )
+          ),
+          tab === "catalog" &&
+            React.createElement(
+              "form",
+              { onSubmit: submitIndie, className: "pm-card", style: { marginTop: 28, maxWidth: 560 } },
+              React.createElement("h3", { style: { margin: 0 } }, "Enviar Música Própria / Independente Autorizada"),
+              React.createElement("input", { className: "pm-input", placeholder: "Título da música", value: indieForm.title, onChange: (e) => setIndieForm({ ...indieForm, title: e.target.value }), required: true }),
+              React.createElement("input", { className: "pm-input", placeholder: "Artista", value: indieForm.artist, onChange: (e) => setIndieForm({ ...indieForm, artist: e.target.value }), required: true }),
+              React.createElement("input", { className: "pm-input", placeholder: "URL do áudio (HTTPS autorizado)", value: indieForm.stream_url, onChange: (e) => setIndieForm({ ...indieForm, stream_url: e.target.value }), required: true }),
+              React.createElement(
+                "label",
+                { style: { fontSize: "0.82rem", display: "flex", gap: 8, alignItems: "center" } },
+                React.createElement("input", { type: "checkbox", checked: indieForm.authorized, onChange: (e) => setIndieForm({ ...indieForm, authorized: e.target.checked }) }),
+                "Declaro possuir autorização legal para distribuição desta faixa."
+              ),
+              React.createElement("button", { type: "submit", className: "pm-btn" }, "Publicar no Catálogo"),
+              indieMsg && React.createElement("p", { style: { margin: 0, fontSize: "0.85rem", color: "var(--pm-accent)" } }, indieMsg)
+            )
+        ),
+
+      // TAB: RADIO NETWORK
+      tab === "radio" &&
+        React.createElement(
+          "div",
+          null,
+          React.createElement(
+            "div",
+            { className: "pm-chips" },
+            categories.map((c) =>
+              React.createElement(
+                "button",
+                {
+                  key: c.id,
+                  className: "pm-chip" + (activeCat === c.id ? " active" : ""),
+                  onClick: () => { setActiveCat(c.id); loadStations(c.id, query); },
+                },
+                c.label
+              )
+            )
+          ),
+          React.createElement(
+            "div",
+            { className: "pm-grid" },
+            stations.map((s) =>
+              React.createElement(
+                "div",
+                { key: s.id, className: "pm-card" },
+                React.createElement("img", { src: s.favicon || FALLBACK_COVER, alt: s.name, className: "pm-cover", onError: (e) => { e.target.src = FALLBACK_COVER; } }),
+                React.createElement("div", { className: "pm-card-title", title: s.name }, s.name),
+                React.createElement("div", { className: "pm-card-sub" }, s.category + " • " + s.country + " • " + s.bitrate + "kbps"),
+                React.createElement("span", { className: "pm-badge pm-badge-live" }, "AO VIVO"),
+                React.createElement(
+                  "div",
+                  { className: "pm-card-actions" },
+                  React.createElement("button", { className: "pm-btn", style: { flex: 1 }, onClick: () => store.playStation(s) }, "📻 Sintonizar"),
+                  React.createElement(
+                    "button",
+                    { className: "pm-btn pm-btn-ghost", onClick: () => toggleFavorite("station", s) },
+                    favStationIds.has(s.id) ? "❤️" : "🤍"
+                  )
+                )
+              )
+            )
+          )
+        ),
+
+      // TAB: OWN STATIONS
+      tab === "own" &&
+        React.createElement(
+          "div",
+          null,
+          React.createElement("h2", { style: { fontFamily: "var(--pm-font-display)" } }, "Emissoras Próprias — Macedo Stars"),
+          React.createElement(
+            "div",
+            { className: "pm-grid", style: { marginBottom: 24 } },
+            ownStations.map((st) =>
+              React.createElement(
+                "div",
+                { key: st.id, className: "pm-card", style: { borderTop: "4px solid " + (st.visual_color || "#38bdf8") } },
+                React.createElement("div", { className: "pm-card-title" }, st.name),
+                React.createElement("div", { className: "pm-card-sub" }, st.slogan),
+                React.createElement(
+                  "span",
+                  { className: "pm-badge " + (st.stream_status === "planned" ? "pm-badge-planned" : "pm-badge-live") },
+                  st.stream_status === "planned" ? "Planejado (Sem servidor ativo)" : "Configurado"
+                ),
+                React.createElement("div", { className: "pm-card-sub" }, "Audiência: " + (st.audience ? st.audience.status : "Planejado"))
+              )
+            )
+          ),
+          React.createElement(
+            "form",
+            { onSubmit: submitOwnStation, className: "pm-card", style: { maxWidth: 520 } },
+            React.createElement("h3", { style: { margin: 0 } }, "Cadastrar Nova Emissora Própria"),
+            React.createElement("input", { className: "pm-input", placeholder: "Nome da Emissora", value: ownForm.name, onChange: (e) => setOwnForm({ ...ownForm, name: e.target.value }), required: true }),
+            React.createElement("input", { className: "pm-input", placeholder: "Slogan", value: ownForm.slogan, onChange: (e) => setOwnForm({ ...ownForm, slogan: e.target.value }) }),
+            React.createElement("input", { className: "pm-input", placeholder: "URL de Stream (opcional — deixe vazio se planejada)", value: ownForm.stream_url, onChange: (e) => setOwnForm({ ...ownForm, stream_url: e.target.value }) }),
+            React.createElement("button", { type: "submit", className: "pm-btn" }, "Salvar Emissora"),
+            ownMsg && React.createElement("p", { style: { margin: 0, color: "var(--pm-accent)" } }, ownMsg)
+          )
+        ),
+
+      // TAB: LIBRARY
+      tab === "library" &&
+        React.createElement(
+          "div",
+          null,
+          React.createElement("h2", { style: { fontFamily: "var(--pm-font-display)" } }, "Minha Biblioteca"),
+          React.createElement("h3", null, "Músicas Favoritas (" + (library.favorites_tracks || []).length + ")"),
+          React.createElement(
+            "div",
+            { className: "pm-grid", style: { marginBottom: 20 } },
+            (library.favorites_tracks || []).map((t) =>
+              React.createElement(
+                "div",
+                { key: t.id, className: "pm-card" },
+                React.createElement("div", { className: "pm-card-title" }, t.title),
+                React.createElement("div", { className: "pm-card-sub" }, t.artist),
+                React.createElement("button", { className: "pm-btn", onClick: () => store.playTrack(t, library.favorites_tracks) }, "▶ Tocar")
+              )
+            )
+          ),
+          React.createElement("h3", null, "Rádios Favoritas (" + (library.favorites_stations || []).length + ")"),
+          React.createElement(
+            "div",
+            { className: "pm-grid" },
+            (library.favorites_stations || []).map((s) =>
+              React.createElement(
+                "div",
+                { key: s.id, className: "pm-card" },
+                React.createElement("div", { className: "pm-card-title" }, s.name),
+                React.createElement("button", { className: "pm-btn", onClick: () => store.playStation(s) }, "📻 Sintonizar")
+              )
+            )
+          )
+        ),
+
+      // TAB: ECOSYSTEM & BUSINESS
+      tab === "ecosystem" &&
+        React.createElement(
+          "div",
+          { className: "pm-grid" },
+          [
+            ["Plano Gratuito", "Acesso completo ao catálogo autorizado e rádios abertas."],
+            ["Planos Premium (Futuro)", "Estrutura preparada para integração financeira homologada."],
+            ["Polaris Intelligence", "Hook preparado para recomendações por IA."],
+            ["Polaris Studio & Revenue", "Monetização de emissoras próprias e artistas independentes."],
+            ["Polaris Account, Play & Social", "Identidade unificada e compartilhamento social."],
+          ].map(([title, desc]) =>
+            React.createElement(
+              "div",
+              { key: title, className: "pm-card" },
+              React.createElement("div", { className: "pm-card-title" }, title),
+              React.createElement("div", { className: "pm-card-sub", style: { whiteSpace: "normal" } }, desc)
+            )
+          )
+        )
+    );
+  }
+
+  global.PolarisMusicView = PolarisMusicView;
+  global.PolarisMusicMiniPlayer = PolarisMusicMiniPlayer;
+})(window);

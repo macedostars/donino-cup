@@ -1,0 +1,608 @@
+<?php
+/**
+ * Polaris Music & Polaris Radio Network - Backend API
+ * Macedo Stars / Stars Polaris Ecosystem
+ *
+ * Provides authorized music catalog search, Radio Browser integration,
+ * own-station management, user library persistence, metadata caching,
+ * and strict stream URL security validation.
+ */
+
+header('Content-Type: application/json; charset=utf-8');
+header('X-Content-Type-Options: nosniff');
+
+$config = require __DIR__ . '/polaris_music_config.php';
+
+// Ensure data directories exist
+$dataDir  = $config['data_dir'];
+$cacheDir = $dataDir . '/cache';
+if (!is_dir($dataDir)) {
+    @mkdir($dataDir, 0755, true);
+}
+if (!is_dir($cacheDir)) {
+    @mkdir($cacheDir, 0755, true);
+}
+
+/**
+ * Send JSON response and exit.
+ */
+function json_out(array $payload, int $status = 200): void
+{
+    http_response_code($status);
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+/**
+ * Validate stream/audio URL against SSRF, local/private IPs, and unsafe schemes.
+ */
+function validate_stream_url(string $url, array $allowedSchemes = ['http', 'https']): array
+{
+    $url = trim($url);
+    if ($url === '' || strlen($url) > 2048) {
+        return ['valid' => false, 'reason' => 'URL vazia ou muito longa.'];
+    }
+    if (preg_match('/[\x00-\x1F\x7F]/', $url)) {
+        return ['valid' => false, 'reason' => 'Caracteres de controle inválidos na URL.'];
+    }
+
+    $parts = @parse_url($url);
+    if (!$parts || empty($parts['scheme']) || empty($parts['host'])) {
+        return ['valid' => false, 'reason' => 'URL malformada.'];
+    }
+
+    $scheme = strtolower($parts['scheme']);
+    if (!in_array($scheme, $allowedSchemes, true)) {
+        return ['valid' => false, 'reason' => 'Protocolo não permitido: ' . $scheme];
+    }
+
+    $host = strtolower($parts['host']);
+    $blockedHosts = ['localhost', '127.0.0.1', '::1', '0.0.0.0', 'metadata.google.internal'];
+    if (in_array($host, $blockedHosts, true) || str_ends_with($host, '.local') || str_ends_with($host, '.internal')) {
+        return ['valid' => false, 'reason' => 'Host local ou interno bloqueado por segurança.'];
+    }
+
+    if (filter_var($host, FILTER_VALIDATE_IP)) {
+        if (!filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            return ['valid' => false, 'reason' => 'Endereço IP privado ou reservado bloqueado.'];
+        }
+    }
+
+    return ['valid' => true, 'url' => $url];
+}
+
+/**
+ * Simple file-based metadata cache.
+ */
+function cache_get(string $cacheDir, string $key, int $ttl)
+{
+    $file = $cacheDir . '/' . md5($key) . '.json';
+    if (!is_file($file)) {
+        return null;
+    }
+    if ((time() - filemtime($file)) > $ttl) {
+        @unlink($file);
+        return null;
+    }
+    $raw = @file_get_contents($file);
+    return $raw !== false ? json_decode($raw, true) : null;
+}
+
+function cache_set(string $cacheDir, string $key, $data): void
+{
+    $file = $cacheDir . '/' . md5($key) . '.json';
+    @file_put_contents($file, json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+}
+
+/**
+ * HTTP GET helper with timeout and User-Agent.
+ */
+function http_get_json(string $url, int $timeout = 8): ?array
+{
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_TIMEOUT        => $timeout,
+            CURLOPT_CONNECTTIMEOUT => $timeout,
+            CURLOPT_USERAGENT      => 'StarsPolarisMusic/4.0 (MacedoStars)',
+            CURLOPT_HTTPHEADER     => ['Accept: application/json'],
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+        ]);
+        if (!ini_get('curl.cainfo') && is_file('C:\\php\\extras\\ssl\\cacert.pem')) {
+            curl_setopt($ch, CURLOPT_CAINFO, 'C:\\php\\extras\\ssl\\cacert.pem');
+        }
+        if (defined('CURLSSLOPT_NATIVE_CA')) {
+            curl_setopt($ch, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
+        }
+        $raw = curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($raw !== false && $code >= 200 && $code < 400) {
+            $decoded = json_decode($raw, true);
+            return is_array($decoded) ? $decoded : null;
+        }
+        return null;
+    }
+
+    $ctx = stream_context_create([
+        'http' => [
+            'method'  => 'GET',
+            'timeout' => $timeout,
+            'header'  => "User-Agent: StarsPolarisMusic/4.0 (MacedoStars)\r\nAccept: application/json\r\n",
+        ],
+        'ssl' => [
+            'verify_peer'      => true,
+            'verify_peer_name' => true,
+        ],
+    ]);
+    $raw = @file_get_contents($url, false, $ctx);
+    if ($raw === false) {
+        return null;
+    }
+    $decoded = json_decode($raw, true);
+    return is_array($decoded) ? $decoded : null;
+}
+
+/**
+ * Read/Write JSON store helper.
+ */
+function store_read(string $path, array $default = []): array
+{
+    if (!is_file($path)) {
+        return $default;
+    }
+    $raw = @file_get_contents($path);
+    $data = $raw !== false ? json_decode($raw, true) : null;
+    return is_array($data) ? $data : $default;
+}
+
+function store_write(string $path, array $data): bool
+{
+    return @file_put_contents($path, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) !== false;
+}
+
+/**
+ * Curated authorized independent & Creative Commons tracks (fallback + indie showcase).
+ */
+function get_curated_indie_tracks(string $dataDir): array
+{
+    $customFile = $dataDir . '/indie_tracks.json';
+    $custom = store_read($customFile, []);
+
+    $base = [
+        [
+            'id'           => 'indie-polaris-01',
+            'title'        => 'Aurora Boreal (Instrumental)',
+            'artist'       => 'Macedo Stars Studio',
+            'album'        => 'Horizontes Polaris Vol. 1',
+            'genre'        => 'Eletrônica',
+            'duration'     => 214,
+            'cover'        => 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=400&q=80',
+            'stream_url'   => 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3',
+            'license'      => 'Autorizado / Acervo Independente Macedo Stars',
+            'source'       => 'indie',
+            'is_preview'   => false,
+            'country'      => 'BR',
+        ],
+        [
+            'id'           => 'indie-polaris-02',
+            'title'        => 'Noite de Estrelas',
+            'artist'       => 'Coletivo Atlântico',
+            'album'        => 'Sessões Independentes',
+            'genre'        => 'Pop',
+            'duration'     => 198,
+            'cover'        => 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=400&q=80',
+            'stream_url'   => 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3',
+            'license'      => 'Creative Commons / Independente',
+            'source'       => 'indie',
+            'is_preview'   => false,
+            'country'      => 'BR',
+        ],
+        [
+            'id'           => 'indie-polaris-03',
+            'title'        => 'Sinfonia Orbital',
+            'artist'       => 'Orquestra Digital Polaris',
+            'album'        => 'Cosmos 4.0',
+            'genre'        => 'Cultura',
+            'duration'     => 245,
+            'cover'        => 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=400&q=80',
+            'stream_url'   => 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3',
+            'license'      => 'Creative Commons / Independente',
+            'source'       => 'indie',
+            'is_preview'   => false,
+            'country'      => 'INTL',
+        ],
+        [
+            'id'           => 'indie-polaris-04',
+            'title'        => 'Pulsar Elétrico',
+            'artist'       => 'Vega & Synth',
+            'album'        => 'Frequência Livre',
+            'genre'        => 'Eletrônica',
+            'duration'     => 230,
+            'cover'        => 'https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?auto=format&fit=crop&w=400&q=80',
+            'stream_url'   => 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3',
+            'license'      => 'Creative Commons / Independente',
+            'source'       => 'indie',
+            'is_preview'   => false,
+            'country'      => 'INTL',
+        ],
+    ];
+
+    return array_merge($custom, $base);
+}
+
+/**
+ * Official 12 Polaris Radio Network categories mapped to Radio Browser tags/countries.
+ */
+function get_radio_categories(): array
+{
+    return [
+        ['id' => 'brasil',       'label' => 'Brasil',          'tag' => 'brazil',      'country' => 'BR'],
+        ['id' => 'internacional','label' => 'Internacional',   'tag' => 'hits',        'country' => ''],
+        ['id' => 'sertanejo',    'label' => 'Sertanejo',       'tag' => 'sertanejo',   'country' => 'BR'],
+        ['id' => 'gospel',       'label' => 'Gospel',          'tag' => 'gospel',      'country' => ''],
+        ['id' => 'pop',          'label' => 'Pop',             'tag' => 'pop',         'country' => ''],
+        ['id' => 'rock',         'label' => 'Rock',            'tag' => 'rock',        'country' => ''],
+        ['id' => 'eletronica',   'label' => 'Eletrônica',      'tag' => 'electronic',  'country' => ''],
+        ['id' => 'samba',        'label' => 'Samba e pagode',  'tag' => 'samba',       'country' => 'BR'],
+        ['id' => 'noticias',     'label' => 'Notícias',        'tag' => 'news',        'country' => ''],
+        ['id' => 'cultura',      'label' => 'Cultura',         'tag' => 'classical',   'country' => ''],
+        ['id' => 'regional',     'label' => 'Regional',        'tag' => 'mpb',         'country' => 'BR'],
+        ['id' => 'independentes','label' => 'Independentes',   'tag' => 'indie',       'country' => ''],
+    ];
+}
+
+// Parse request
+$action = $_GET['action'] ?? ($_POST['action'] ?? 'health');
+$rawBody = file_get_contents('php://input');
+$jsonBody = $rawBody ? json_decode($rawBody, true) : [];
+if (!is_array($jsonBody)) {
+    $jsonBody = [];
+}
+
+$userId = preg_replace('/[^a-zA-Z0-9_-]/', '', $_GET['user_id'] ?? ($jsonBody['user_id'] ?? 'default_user'));
+if ($userId === '') {
+    $userId = 'default_user';
+}
+
+switch ($action) {
+    case 'health':
+        json_out([
+            'ok'      => true,
+            'module'  => 'Polaris Music & Polaris Radio Network',
+            'version' => '4.0.0',
+            'sources' => [
+                'indie_authorized' => true,
+                'itunes_previews'  => true,
+                'jamendo'          => $config['jamendo_client_id'] !== '',
+                'radio_browser'    => true,
+            ],
+        ]);
+
+    case 'music_search':
+        $query = trim($_GET['q'] ?? '');
+        $genre = trim($_GET['genre'] ?? '');
+        $cacheKey = 'music_' . $query . '_' . $genre;
+        $cached = cache_get($cacheDir, $cacheKey, $config['cache_ttl']);
+        if ($cached !== null) {
+            json_out(['ok' => true, 'cached' => true, 'tracks' => $cached]);
+        }
+
+        $tracks = [];
+        $indie = get_curated_indie_tracks($dataDir);
+        foreach ($indie as $t) {
+            $matchQ = $query === '' || stripos($t['title'] . ' ' . $t['artist'] . ' ' . $t['album'], $query) !== false;
+            $matchG = $genre === '' || strcasecmp($t['genre'], $genre) === 0;
+            if ($matchQ && $matchG) {
+                $tracks[] = $t;
+            }
+        }
+
+        // Jamendo API (if configured via env)
+        if ($config['jamendo_client_id'] !== '' && ($query !== '' || $genre !== '')) {
+            $jUrl = 'https://api.jamendo.com/v3.0/tracks/?client_id=' . urlencode($config['jamendo_client_id'])
+                  . '&format=json&limit=15&audioformat=mp32'
+                  . ($query !== '' ? '&search=' . urlencode($query) : '')
+                  . ($genre !== '' ? '&tags=' . urlencode(strtolower($genre)) : '');
+            $jRes = http_get_json($jUrl, $config['request_timeout']);
+            if (!empty($jRes['results'])) {
+                foreach ($jRes['results'] as $item) {
+                    $val = validate_stream_url($item['audio'] ?? '', $config['allowed_schemes']);
+                    if (!$val['valid']) {
+                        continue;
+                    }
+                    $tracks[] = [
+                        'id'         => 'jamendo-' . ($item['id'] ?? uniqid()),
+                        'title'      => $item['name'] ?? 'Sem título',
+                        'artist'     => $item['artist_name'] ?? 'Artista Independente',
+                        'album'      => $item['album_name'] ?? 'Single',
+                        'genre'      => $genre !== '' ? $genre : 'Independente',
+                        'duration'   => (int)($item['duration'] ?? 180),
+                        'cover'      => $item['album_image'] ?? '',
+                        'stream_url' => $val['url'],
+                        'license'    => $item['license_ccurl'] ?? 'Creative Commons (Jamendo)',
+                        'source'     => 'jamendo',
+                        'is_preview' => false,
+                        'country'    => 'INTL',
+                    ];
+                }
+            }
+        }
+
+        // iTunes Search API (30s legal previews + metadata)
+        $itunesTerm = $query !== '' ? $query : ($genre !== '' ? $genre : 'brasil hits');
+        $iUrl = $config['itunes_base'] . '/search?term=' . urlencode($itunesTerm) . '&media=music&entity=song&limit=18&country=BR';
+        $iRes = http_get_json($iUrl, $config['request_timeout']);
+        if (!empty($iRes['results'])) {
+            foreach ($iRes['results'] as $item) {
+                $preview = $item['previewUrl'] ?? '';
+                $val = validate_stream_url($preview, $config['allowed_schemes']);
+                if (!$val['valid']) {
+                    continue;
+                }
+                $cover = str_replace('100x100bb', '400x400bb', $item['artworkUrl100'] ?? '');
+                $tracks[] = [
+                    'id'         => 'itunes-' . ($item['trackId'] ?? uniqid()),
+                    'title'      => $item['trackName'] ?? 'Sem título',
+                    'artist'     => $item['artistName'] ?? 'Artista',
+                    'album'      => $item['collectionName'] ?? 'Álbum',
+                    'genre'      => $item['primaryGenreName'] ?? 'Pop',
+                    'duration'   => (int)round(($item['trackTimeMillis'] ?? 30000) / 1000),
+                    'cover'      => $cover,
+                    'stream_url' => $val['url'],
+                    'license'    => 'Prévia Oficial Autorizada (iTunes 30s)',
+                    'source'     => 'itunes_preview',
+                    'is_preview' => true,
+                    'country'    => $item['country'] ?? 'BR',
+                ];
+            }
+        }
+
+        cache_set($cacheDir, $cacheKey, $tracks);
+        json_out(['ok' => true, 'cached' => false, 'tracks' => $tracks]);
+
+    case 'indie_submit':
+        $title  = trim($jsonBody['title'] ?? '');
+        $artist = trim($jsonBody['artist'] ?? '');
+        $album  = trim($jsonBody['album'] ?? 'Single Independente');
+        $genre  = trim($jsonBody['genre'] ?? 'Independentes');
+        $url    = trim($jsonBody['stream_url'] ?? '');
+        $cover  = trim($jsonBody['cover'] ?? '');
+        $auth   = !empty($jsonBody['authorized']);
+
+        if ($title === '' || $artist === '' || !$auth) {
+            json_out(['ok' => false, 'error' => 'Título, artista e declaração de autorização são obrigatórios.'], 400);
+        }
+        $val = validate_stream_url($url, $config['allowed_schemes']);
+        if (!$val['valid']) {
+            json_out(['ok' => false, 'error' => 'URL de áudio inválida: ' . $val['reason']], 400);
+        }
+
+        $customFile = $dataDir . '/indie_tracks.json';
+        $custom = store_read($customFile, []);
+        $newTrack = [
+            'id'         => 'indie-' . uniqid(),
+            'title'      => $title,
+            'artist'     => $artist,
+            'album'      => $album,
+            'genre'      => $genre,
+            'duration'   => (int)($jsonBody['duration'] ?? 180),
+            'cover'      => $cover !== '' ? $cover : 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=400&q=80',
+            'stream_url' => $val['url'],
+            'license'    => 'Autorizado pelo Artista / Independente',
+            'source'     => 'indie',
+            'is_preview' => false,
+            'country'    => 'BR',
+        ];
+        array_unshift($custom, $newTrack);
+        store_write($customFile, $custom);
+        json_out(['ok' => true, 'track' => $newTrack]);
+
+    case 'radio_categories':
+        json_out(['ok' => true, 'categories' => get_radio_categories()]);
+
+    case 'radio_search':
+        $catId = trim($_GET['category'] ?? 'brasil');
+        $q     = trim($_GET['q'] ?? '');
+        $cacheKey = 'radio_' . $catId . '_' . $q;
+        $cached = cache_get($cacheDir, $cacheKey, $config['cache_ttl']);
+        if ($cached !== null) {
+            json_out(['ok' => true, 'cached' => true, 'stations' => $cached]);
+        }
+
+        $cats = get_radio_categories();
+        $selectedCat = $cats[0];
+        foreach ($cats as $c) {
+            if ($c['id'] === $catId) {
+                $selectedCat = $c;
+                break;
+            }
+        }
+
+        $params = [
+            'limit'      => 24,
+            'hidebroken' => 'true',
+            'order'      => 'clickcount',
+            'reverse'    => 'true',
+        ];
+        if ($q !== '') {
+            $params['name'] = $q;
+        } else {
+            if ($selectedCat['tag'] !== '') {
+                $params['tag'] = $selectedCat['tag'];
+            }
+            if ($selectedCat['country'] !== '') {
+                $params['countrycode'] = $selectedCat['country'];
+            }
+        }
+
+        $rbUrl = $config['radiobrowser_base'] . '/stations/search?' . http_build_query($params);
+        $rbRes = http_get_json($rbUrl, $config['request_timeout']);
+
+        $stations = [];
+        if (is_array($rbRes)) {
+            foreach ($rbRes as $st) {
+                $streamUrl = $st['url_resolved'] ?? ($st['url'] ?? '');
+                $val = validate_stream_url($streamUrl, $config['allowed_schemes']);
+                if (!$val['valid']) {
+                    continue;
+                }
+                $stations[] = [
+                    'id'         => 'rb-' . ($st['stationuuid'] ?? uniqid()),
+                    'name'       => $st['name'] ?? 'Rádio',
+                    'category'   => $selectedCat['label'],
+                    'country'    => $st['countrycode'] ?? 'INTL',
+                    'language'   => $st['language'] ?? '',
+                    'bitrate'    => (int)($st['bitrate'] ?? 128),
+                    'codec'      => $st['codec'] ?? 'MP3',
+                    'favicon'    => $st['favicon'] ?? '',
+                    'stream_url' => $val['url'],
+                    'program'    => $st['tags'] ? 'Tags: ' . $st['tags'] : 'Transmissão ao vivo',
+                    'schedule'   => '24h Ao Vivo (metadados fornecidos pela emissora)',
+                    'status'     => 'live',
+                ];
+            }
+        }
+
+        cache_set($cacheDir, $cacheKey, $stations);
+        json_out(['ok' => true, 'cached' => false, 'stations' => $stations]);
+
+    case 'own_stations_list':
+        $file = $dataDir . '/own_stations.json';
+        $defaultStations = [
+            [
+                'id'            => 'polaris-fm-01',
+                'name'          => 'Polaris Hits FM',
+                'slogan'        => 'A frequência oficial da Macedo Stars',
+                'category'      => 'Pop',
+                'visual_color'  => '#38bdf8',
+                'announcers'    => ['Equipe Macedo Stars'],
+                'schedule'      => [
+                    ['time' => '08:00 - 12:00', 'program' => 'Manhã Polaris', 'host' => 'Planejado'],
+                    ['time' => '14:00 - 18:00', 'program' => 'Conexão Internacional', 'host' => 'Planejado'],
+                ],
+                'playlist'      => ['Aurora Boreal (Instrumental)', 'Noite de Estrelas'],
+                'audience'      => ['listeners_now' => 0, 'status' => 'Planejado (aguardando servidor de streaming)'],
+                'stream_status' => 'planned',
+                'stream_url'    => '',
+            ],
+        ];
+        $stations = store_read($file, $defaultStations);
+        json_out(['ok' => true, 'stations' => $stations]);
+
+    case 'own_stations_save':
+        $file = $dataDir . '/own_stations.json';
+        $stations = store_read($file, []);
+        $name = trim($jsonBody['name'] ?? '');
+        if ($name === '') {
+            json_out(['ok' => false, 'error' => 'Nome da emissora é obrigatório.'], 400);
+        }
+        $streamUrl = trim($jsonBody['stream_url'] ?? '');
+        if ($streamUrl !== '') {
+            $val = validate_stream_url($streamUrl, $config['allowed_schemes']);
+            if (!$val['valid']) {
+                json_out(['ok' => false, 'error' => 'URL de stream inválida: ' . $val['reason']], 400);
+            }
+        }
+        $newStation = [
+            'id'            => $jsonBody['id'] ?? ('polaris-own-' . uniqid()),
+            'name'          => $name,
+            'slogan'        => trim($jsonBody['slogan'] ?? ''),
+            'category'      => trim($jsonBody['category'] ?? 'Brasil'),
+            'visual_color'  => trim($jsonBody['visual_color'] ?? '#6366f1'),
+            'announcers'    => is_array($jsonBody['announcers'] ?? null) ? $jsonBody['announcers'] : [],
+            'schedule'      => is_array($jsonBody['schedule'] ?? null) ? $jsonBody['schedule'] : [],
+            'playlist'      => is_array($jsonBody['playlist'] ?? null) ? $jsonBody['playlist'] : [],
+            'audience'      => ['listeners_now' => 0, 'status' => $streamUrl !== '' ? 'Configurado' : 'Planejado (sem servidor de áudio ativo)'],
+            'stream_status' => $streamUrl !== '' ? 'configured' : 'planned',
+            'stream_url'    => $streamUrl,
+        ];
+        $stations[] = $newStation;
+        store_write($file, $stations);
+        json_out(['ok' => true, 'station' => $newStation]);
+
+    case 'library_get':
+        $libFile = $dataDir . '/library_' . $userId . '.json';
+        $lib = store_read($libFile, [
+            'favorites_tracks'   => [],
+            'favorites_stations' => [],
+            'playlists'          => [
+                ['id' => 'pl-public-1', 'name' => 'Descobertas Polaris', 'public' => true, 'tracks' => []],
+            ],
+            'history'            => [],
+        ]);
+        json_out(['ok' => true, 'library' => $lib]);
+
+    case 'favorite_toggle':
+        $libFile = $dataDir . '/library_' . $userId . '.json';
+        $lib = store_read($libFile, ['favorites_tracks' => [], 'favorites_stations' => [], 'playlists' => [], 'history' => []]);
+        $type = ($jsonBody['type'] ?? 'track') === 'station' ? 'favorites_stations' : 'favorites_tracks';
+        $item = $jsonBody['item'] ?? null;
+        if (!is_array($item) || empty($item['id'])) {
+            json_out(['ok' => false, 'error' => 'Item inválido.'], 400);
+        }
+        $exists = false;
+        $filtered = [];
+        foreach ($lib[$type] as $existing) {
+            if (($existing['id'] ?? '') === $item['id']) {
+                $exists = true;
+            } else {
+                $filtered[] = $existing;
+            }
+        }
+        if (!$exists) {
+            array_unshift($filtered, $item);
+        }
+        $lib[$type] = $filtered;
+        store_write($libFile, $lib);
+        json_out(['ok' => true, 'favorited' => !$exists, 'library' => $lib]);
+
+    case 'playlist_save':
+        $libFile = $dataDir . '/library_' . $userId . '.json';
+        $lib = store_read($libFile, ['favorites_tracks' => [], 'favorites_stations' => [], 'playlists' => [], 'history' => []]);
+        $name = trim($jsonBody['name'] ?? '');
+        if ($name === '') {
+            json_out(['ok' => false, 'error' => 'Nome da playlist é obrigatório.'], 400);
+        }
+        $pl = [
+            'id'     => $jsonBody['id'] ?? ('pl-' . uniqid()),
+            'name'   => $name,
+            'public' => !empty($jsonBody['public']),
+            'tracks' => is_array($jsonBody['tracks'] ?? null) ? $jsonBody['tracks'] : [],
+        ];
+        $updated = false;
+        foreach ($lib['playlists'] as &$existing) {
+            if (($existing['id'] ?? '') === $pl['id']) {
+                $existing = $pl;
+                $updated = true;
+                break;
+            }
+        }
+        if (!$updated) {
+            $lib['playlists'][] = $pl;
+        }
+        store_write($libFile, $lib);
+        json_out(['ok' => true, 'playlist' => $pl, 'library' => $lib]);
+
+    case 'history_add':
+        $libFile = $dataDir . '/library_' . $userId . '.json';
+        $lib = store_read($libFile, ['favorites_tracks' => [], 'favorites_stations' => [], 'playlists' => [], 'history' => []]);
+        $item = $jsonBody['item'] ?? null;
+        if (is_array($item) && !empty($item['id'])) {
+            $item['played_at'] = date('c');
+            array_unshift($lib['history'], $item);
+            $lib['history'] = array_slice($lib['history'], 0, 50);
+            store_write($libFile, $lib);
+        }
+        json_out(['ok' => true]);
+
+    case 'validate_stream':
+        $url = $_GET['url'] ?? ($jsonBody['url'] ?? '');
+        json_out(validate_stream_url($url, $config['allowed_schemes']));
+
+    default:
+        json_out(['ok' => false, 'error' => 'Ação desconhecida.'], 404);
+}

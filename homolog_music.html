@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Homologação — Polaris Music & Radio Network</title>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <link rel="stylesheet" href="polaris-music.css?v=1" />
+  <script src="polaris-music.js?v=1"></script>
+  <style>
+    body { margin: 0; background: #0b0e14; color: #f8fafc; font-family: system-ui, sans-serif; }
+    .homolog-nav { display: flex; gap: 10px; padding: 12px 24px; background: rgba(255,255,255,0.04); border-bottom: 1px solid rgba(255,255,255,0.1); }
+    .homolog-nav button { padding: 8px 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.15); background: transparent; color: #f8fafc; cursor: pointer; }
+    .homolog-nav button.active { background: #38bdf8; color: #0b0e14; font-weight: 700; }
+    [data-theme="light"] .homolog-nav { background: rgba(15,23,42,0.05); border-bottom-color: rgba(15,23,42,0.12); }
+    [data-theme="light"] .homolog-nav button { color: #0f172a; border-color: rgba(15,23,42,0.25); }
+    [data-theme="light"] .homolog-nav button.active { background: #0284c7; color: #ffffff; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <script>
+    const { useState } = React;
+    function HomologApp() {
+      const [vista, setVista] = useState("musica");
+      const [tema, setTema] = useState("dark");
+      return React.createElement(
+        "div",
+        { "data-theme": tema, style: { minHeight: "100vh", background: tema === "light" ? "#f1f5f9" : "#0b0e14", color: tema === "light" ? "#0f172a" : "#f8fafc" } },
+        React.createElement(
+          "div",
+          { className: "homolog-nav" },
+          React.createElement("button", { className: vista === "musica" ? "active" : "", onClick: () => setVista("musica") }, "Polaris Music"),
+          React.createElement("button", { className: vista === "outra" ? "active" : "", onClick: () => setVista("outra") }, "Outra Tela (Simular Navegação)"),
+          React.createElement("button", { onClick: () => setTema(tema === "dark" ? "light" : "dark") }, "Tema: " + (tema === "dark" ? "Escuro" : "Claro"))
+        ),
+        vista === "musica"
+          ? React.createElement(window.PolarisMusicView, null)
+          : React.createElement("div", { style: { padding: 40 } },
+              React.createElement("h2", null, "Outra Tela do Stars Polaris"),
+              React.createElement("p", null, "O Mini-Player Global deve continuar visível e reproduzindo aqui embaixo.")
+            ),
+        React.createElement(window.PolarisMusicMiniPlayer, null)
+      );
+    }
+    ReactDOM.createRoot(document.getElementById("app")).render(React.createElement(HomologApp));
+  </script>
+</body>
+</html>

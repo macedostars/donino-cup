@@ -34,6 +34,8 @@
 <script defer src="vendor/leaflet.js?v=2" onerror="this.onerror=null;this.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'"></script>
 <script defer src="vendor/hls.js?v=2" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js'"></script>
 <script defer src="vendor/socket.io.js?v=2" onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js'"></script>
+<link rel="stylesheet" href="polaris-music.css?v=1" />
+<script defer src="polaris-music.js?v=1"></script>
 <link rel="preconnect" href="https://unpkg.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1213,6 +1215,7 @@ const TELAS_DO_PAINEL = {
   chamadas: ["Polaris", "Chamadas"],
   chamadas_app: ["Polaris", "Chamadas"],
   cinema: ["Polaris Play", "Cinema, Séries & IPTV"],
+  musica: ["Polaris Music", "Streaming Musical & Rádio"],
   carteira: ["Polaris Bank", "Conta"],
   bank: ["Polaris Bank", "Conta"],
   bank_wallet: ["Polaris Bank", "Conta"],
@@ -14202,6 +14205,12 @@ function polarisGruposMenu(souAdmin, guiasDisponiveis, jogosLiberado, liveLocati
     Icon: IconCromoCinema,
     apenasAdmin: false
   }, {
+    key: "musica",
+    nome: "Polaris Music",
+    desc: "Streaming musical autorizado e Polaris Radio Network ao vivo",
+    Icon: IconCromoCinema,
+    apenasAdmin: false
+  }, {
     key: "radar",
     nome: "Radar Stars Polaris",
     desc: "Simulador tático 3D com radar em tempo real",
@@ -20798,6 +20807,9 @@ function PainelStatus({
       } else if (g.key === "cinema" || g.key === "play") {
         marcarItemVisto("Polaris Play — Cinema & IPTV");
         setVista("cinema");
+      } else if (g.key === "musica") {
+        marcarItemVisto("Polaris Music & Radio Network");
+        setVista("musica");
       } else {
         setGrupoAtivo(g.key);
       }
@@ -21560,6 +21572,8 @@ function PainelStatus({
     T: T,
     token: token
   }),
+  vista === "musica" && window.PolarisMusicView && /*#__PURE__*/React.createElement(window.PolarisMusicView, null),
+  window.PolarisMusicMiniPlayer && /*#__PURE__*/React.createElement(window.PolarisMusicMiniPlayer, null),
   vista === "cinema" && /*#__PURE__*/React.createElement(PolarisPlayView, {
     T: T,
     token: token,
@@ -23694,6 +23708,8 @@ function Polaris({
       setShowPainel(true);
     } else if (chaveGrupo === "cinema" || chaveGrupo === "play") {
       setVistaAoAbrirPainel("cinema");
+    } else if (chaveGrupo === "musica") {
+      setVistaAoAbrirPainel("musica");
       setGrupoAoAbrirPainel(null);
       setShowPainel(true);
     } else if (chaveGrupo === "bank") {
