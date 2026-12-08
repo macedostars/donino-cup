@@ -363,13 +363,46 @@
     const [ownForm, setOwnForm] = useState({ name: "", slogan: "", category: "Brasil", visual_color: "#38bdf8", stream_url: "" });
     const [ownMsg, setOwnMsg] = useState("");
 
+    // Polaris Music Video state
+    const [videos, setVideos] = useState([]);
+    const [activeVideo, setActiveVideo] = useState(null);
+    const [videoMsg, setVideoMsg] = useState("");
+
     useEffect(() => {
       loadMusic("");
       loadCategories();
       loadStations("brasil", "");
       loadOwnStations();
       loadLibrary();
+      loadVideos("");
     }, []);
+
+    function loadVideos(q) {
+      fetch(API_BASE + "?action=video_search&q=" + encodeURIComponent(q || ""))
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.ok) {
+            setVideos(d.videos || []);
+            setVideoMsg(d.message || "");
+            if (!activeVideo && d.videos && d.videos.length) {
+              setActiveVideo(d.videos[0]);
+            }
+          }
+        })
+        .catch(() => {});
+    }
+
+    function playVideoSynced(v) {
+      if (!audio.paused) {
+        audio.pause();
+      }
+      setActiveVideo(v);
+      fetch(API_BASE + "?action=history_add", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ item: { id: "yt-" + v.video_id, title: v.title, artist: v.channel, type: "video" } }),
+      }).catch(() => {});
+    }
 
     function loadMusic(q) {
       setLoading(true);
@@ -459,6 +492,8 @@
       e.preventDefault();
       if (tab === "radio") {
         loadStations(activeCat, query);
+      } else if (tab === "video") {
+        loadVideos(query);
       } else {
         setTab("catalog");
         loadMusic(query);
@@ -501,6 +536,7 @@
         [
           ["home", "Início"],
           ["catalog", "Catálogo Musical"],
+          ["video", "Polaris Music Video"],
           ["radio", "Polaris Radio Network"],
           ["own", "Emissoras Próprias"],
           ["library", "Minha Biblioteca"],
@@ -681,6 +717,53 @@
                 { key: s.id, className: "pm-card" },
                 React.createElement("div", { className: "pm-card-title" }, s.name),
                 React.createElement("button", { className: "pm-btn", onClick: () => store.playStation(s) }, "📻 Sintonizar")
+              )
+            )
+          )
+        ),
+
+      // TAB: POLARIS MUSIC VIDEO
+      tab === "video" &&
+        React.createElement(
+          "div",
+          null,
+          React.createElement("h2", { style: { fontFamily: "var(--pm-font-display)", marginBottom: 10 } }, "Polaris Music Video"),
+          videoMsg && React.createElement("p", { style: { fontSize: "0.85rem", color: "var(--pm-text-muted)", marginBottom: 14 } }, videoMsg),
+          activeVideo &&
+            React.createElement(
+              "div",
+              { className: "pm-card", style: { marginBottom: 20 } },
+              React.createElement(
+                "div",
+                { style: { position: "relative", paddingBottom: "56.25%", height: 0, overflow: "hidden", borderRadius: 12 } },
+                React.createElement("iframe", {
+                  src: "https://www.youtube.com/embed/" + encodeURIComponent(activeVideo.video_id) + "?enablejsapi=1&rel=0",
+                  title: activeVideo.title,
+                  style: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%", border: 0 },
+                  allow: "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture",
+                  allowFullScreen: true,
+                })
+              ),
+              React.createElement("div", { className: "pm-card-title", style: { marginTop: 10 } }, activeVideo.title),
+              React.createElement("div", { className: "pm-card-sub" }, activeVideo.channel + " • " + activeVideo.source),
+              React.createElement(
+                "div",
+                { style: { display: "flex", gap: 8, marginTop: 8 } },
+                React.createElement("button", { className: "pm-btn pm-btn-ghost", onClick: () => { setActiveVideo(null); setTab("catalog"); } }, "Voltar ao Modo Música")
+              )
+            ),
+          React.createElement(
+            "div",
+            { className: "pm-grid" },
+            videos.map((v) =>
+              React.createElement(
+                "div",
+                { key: v.video_id, className: "pm-card" },
+                React.createElement("img", { src: v.thumbnail || FALLBACK_COVER, alt: v.title, className: "pm-cover" }),
+                React.createElement("div", { className: "pm-card-title", title: v.title }, v.title),
+                React.createElement("div", { className: "pm-card-sub" }, v.channel),
+                React.createElement("span", { className: "pm-badge" }, v.source),
+                React.createElement("button", { className: "pm-btn", onClick: () => playVideoSynced(v) }, "🎬 Assistir")
               )
             )
           )

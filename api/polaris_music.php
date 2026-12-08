@@ -13,6 +13,7 @@ header('X-Content-Type-Options: nosniff');
 
 $config = require __DIR__ . '/polaris_music_config.php';
 require_once __DIR__ . '/polaris_music_audius.php';
+require_once __DIR__ . '/polaris_music_video.php';
 
 // Ensure data directories exist
 $dataDir  = $config['data_dir'];
@@ -628,6 +629,11 @@ switch ($action) {
     case 'validate_stream':
         $url = $_GET['url'] ?? ($jsonBody['url'] ?? '');
         json_out(validate_stream_url($url, $config['allowed_schemes']));
+
+    case 'video_search':
+        $q = trim($_GET['q'] ?? '');
+        $res = polaris_video_search($q, fn(string $u, int $to) => http_get_json($u, $to), $config['request_timeout']);
+        json_out($res);
 
     default:
         json_out(['ok' => false, 'error' => 'Ação desconhecida.'], 404);
