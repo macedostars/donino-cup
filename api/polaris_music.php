@@ -12,6 +12,7 @@ header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
 
 $config = require __DIR__ . '/polaris_music_config.php';
+require_once __DIR__ . '/polaris_music_audius.php';
 
 // Ensure data directories exist
 $dataDir  = $config['data_dir'];
@@ -297,8 +298,23 @@ switch ($action) {
             $matchQ = $query === '' || stripos($t['title'] . ' ' . $t['artist'] . ' ' . $t['album'], $query) !== false;
             $matchG = $genre === '' || strcasecmp($t['genre'], $genre) === 0;
             if ($matchQ && $matchG) {
+                $t['content_type'] = 'Música completa';
+                $t['source_label'] = 'Acervo Independente';
+                $t['available']    = true;
                 $tracks[] = $t;
             }
+        }
+
+        // Audius API (full authorized independent tracks)
+        $audiusTracks = polaris_audius_search(
+            $query,
+            $genre,
+            fn(string $u, int $to) => http_get_json($u, $to),
+            fn(string $u) => validate_stream_url($u, $config['allowed_schemes']),
+            $config['request_timeout']
+        );
+        foreach ($audiusTracks as $at) {
+            $tracks[] = $at;
         }
 
         // Jamendo API (if configured via env)
@@ -314,19 +330,24 @@ switch ($action) {
                     if (!$val['valid']) {
                         continue;
                     }
+                    $ccUrl = $item['license_ccurl'] ?? '';
+                    $isNc  = stripos($ccUrl, 'nc') !== false;
                     $tracks[] = [
-                        'id'         => 'jamendo-' . ($item['id'] ?? uniqid()),
-                        'title'      => $item['name'] ?? 'Sem título',
-                        'artist'     => $item['artist_name'] ?? 'Artista Independente',
-                        'album'      => $item['album_name'] ?? 'Single',
-                        'genre'      => $genre !== '' ? $genre : 'Independente',
-                        'duration'   => (int)($item['duration'] ?? 180),
-                        'cover'      => $item['album_image'] ?? '',
-                        'stream_url' => $val['url'],
-                        'license'    => $item['license_ccurl'] ?? 'Creative Commons (Jamendo)',
-                        'source'     => 'jamendo',
-                        'is_preview' => false,
-                        'country'    => 'INTL',
+                        'id'           => 'jamendo-' . ($item['id'] ?? uniqid()),
+                        'title'        => $item['name'] ?? 'Sem título',
+                        'artist'       => $item['artist_name'] ?? 'Artista Independente',
+                        'album'        => $item['album_name'] ?? 'Single',
+                        'genre'        => $genre !== '' ? $genre : 'Independente',
+                        'duration'     => (int)($item['duration'] ?? 180),
+                        'cover'        => $item['album_image'] ?? '',
+                        'stream_url'   => $val['url'],
+                        'license'      => $isNc ? 'Creative Commons Não-Comercial (Jamendo)' : 'Creative Commons / Jamendo (verificar contrato comercial)',
+                        'source'       => 'jamendo',
+                        'source_label' => 'Jamendo (CC)',
+                        'content_type' => 'Música completa',
+                        'is_preview'   => false,
+                        'available'    => true,
+                        'country'      => 'INTL',
                     ];
                 }
             }
@@ -353,10 +374,13 @@ switch ($action) {
                     'duration'   => (int)round(($item['trackTimeMillis'] ?? 30000) / 1000),
                     'cover'      => $cover,
                     'stream_url' => $val['url'],
-                    'license'    => 'Prévia Oficial Autorizada (iTunes 30s)',
-                    'source'     => 'itunes_preview',
-                    'is_preview' => true,
-                    'country'    => $item['country'] ?? 'BR',
+                    'license'      => 'Prévia Oficial Autorizada (iTunes 30s)',
+                    'source'       => 'itunes_preview',
+                    'source_label' => 'iTunes (Prévia 30s)',
+                    'content_type' => 'Prévia oficial (30s)',
+                    'is_preview'   => true,
+                    'available'    => true,
+                    'country'      => $item['country'] ?? 'BR',
                 ];
             }
         }
@@ -461,8 +485,10 @@ switch ($action) {
                     'favicon'    => $st['favicon'] ?? '',
                     'stream_url' => $val['url'],
                     'program'    => $st['tags'] ? 'Tags: ' . $st['tags'] : 'Transmissão ao vivo',
-                    'schedule'   => '24h Ao Vivo (metadados fornecidos pela emissora)',
-                    'status'     => 'live',
+                    'schedule'     => '24h Ao Vivo (metadados fornecidos pela emissora)',
+                    'source_label' => 'Radio Browser',
+                    'content_type' => 'Rádio ao vivo',
+                    'status'       => 'live',
                 ];
             }
         }

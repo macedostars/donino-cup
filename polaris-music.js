@@ -257,8 +257,9 @@
             React.createElement(
               "div",
               { className: "pm-card-sub" },
-              isRadio && React.createElement("span", { className: "pm-badge pm-badge-live", style: { marginRight: 6 } }, st.reconnecting ? "RECONECTANDO..." : "AO VIVO"),
-              st.error ? React.createElement("span", { style: { color: "#ef4444" } }, st.error) : sub
+              isRadio && React.createElement("span", { className: "pm-badge pm-badge-live", style: { marginRight: 6 } }, st.reconnecting ? "RECONECTANDO..." : "Rádio ao vivo"),
+              !isRadio && st.current.content_type && React.createElement("span", { className: "pm-badge", style: { marginRight: 6 } }, st.current.content_type),
+              st.error ? React.createElement("span", { style: { color: "#ef4444" } }, st.error) : (sub + (st.current.source_label ? " • " + st.current.source_label : ""))
             )
           )
         ),
@@ -535,11 +536,11 @@
                 React.createElement("img", { src: t.cover || FALLBACK_COVER, alt: t.title, className: "pm-cover", onError: (e) => { e.target.src = FALLBACK_COVER; } }),
                 React.createElement("div", { className: "pm-card-title", title: t.title }, t.title),
                 React.createElement("div", { className: "pm-card-sub" }, t.artist + " • " + t.album),
-                React.createElement("span", { className: "pm-badge" }, t.is_preview ? "Prévia 30s" : t.genre),
+                React.createElement("span", { className: "pm-badge" + (t.content_type === "Indisponível na região" ? " pm-badge-planned" : "") }, (t.content_type || (t.is_preview ? "Prévia oficial (30s)" : "Música completa")) + (t.source_label ? " • " + t.source_label : "")),
                 React.createElement(
                   "div",
                   { className: "pm-card-actions" },
-                  React.createElement("button", { className: "pm-btn", style: { flex: 1 }, onClick: () => store.playTrack(t, tracks) }, "▶ Tocar"),
+                  React.createElement("button", { className: "pm-btn", style: { flex: 1 }, disabled: t.available === false || t.content_type === "Indisponível na região", onClick: () => store.playTrack(t, tracks) }, (t.available === false || t.content_type === "Indisponível na região") ? "Indisponível" : "▶ Tocar"),
                   React.createElement(
                     "button",
                     { className: "pm-btn pm-btn-ghost", onClick: () => toggleFavorite("track", t), title: "Favoritar" },
