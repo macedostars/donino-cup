@@ -368,6 +368,9 @@
     const [activeVideo, setActiveVideo] = useState(null);
     const [videoMsg, setVideoMsg] = useState("");
 
+    // Central de Downloads state
+    const [downloads, setDownloads] = useState([]);
+
     useEffect(() => {
       loadMusic("");
       loadCategories();
@@ -402,6 +405,37 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ item: { id: "yt-" + v.video_id, title: v.title, artist: v.channel, type: "video" } }),
       }).catch(() => {});
+    }
+
+    function startAuthorizedDownload(track) {
+      const dlId = track.id + "-" + Date.now();
+      setDownloads((prev) => [{ id: dlId, track, status: "aguardando", progress: 0, error: null }, ...prev]);
+
+      fetch(API_BASE + "?action=download_authorize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source: track.source, stream_url: track.stream_url }),
+      })
+        .then((r) => r.json().then((d) => ({ status: r.status, data: d })))
+        .then(({ status, data }) => {
+          if (!data.ok || !data.allowed) {
+            setDownloads((prev) => prev.map((d) => (d.id === dlId ? { ...d, status: "falhou", error: data.reason || "Não autorizado (" + status + ")" } : d)));
+            return;
+          }
+          setDownloads((prev) => prev.map((d) => (d.id === dlId ? { ...d, status: "baixando", progress: 45 } : d)));
+          const a = document.createElement("a");
+          a.href = data.download_url;
+          a.download = (track.title || "faixa") + ".mp3";
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setDownloads((prev) => prev.map((d) => (d.id === dlId ? { ...d, status: "concluído", progress: 100 } : d)));
+        })
+        .catch(() => {
+          setDownloads((prev) => prev.map((d) => (d.id === dlId ? { ...d, status: "falhou", error: "Erro de conexão ao autorizar download." } : d)));
+        });
     }
 
     function loadMusic(q) {
@@ -540,6 +574,7 @@
           ["radio", "Polaris Radio Network"],
           ["own", "Emissoras Próprias"],
           ["library", "Minha Biblioteca"],
+          ["downloads", "Meus Downloads"],
           ["ecosystem", "Ecossistema & Negócio"],
         ].map(([id, label]) =>
           React.createElement(
@@ -577,6 +612,16 @@
                   "div",
                   { className: "pm-card-actions" },
                   React.createElement("button", { className: "pm-btn", style: { flex: 1 }, disabled: t.available === false || t.content_type === "Indisponível na região", onClick: () => store.playTrack(t, tracks) }, (t.available === false || t.content_type === "Indisponível na região") ? "Indisponível" : "▶ Tocar"),
+                  React.createElement(
+                    "button",
+                    {
+                      className: "pm-btn pm-btn-ghost",
+                      disabled: !t.download_allowed,
+                      title: t.download_allowed ? "Download autorizado" : (t.download_reason || "Download não permitido para esta origem"),
+                      onClick: () => startAuthorizedDownload(t),
+                    },
+                    t.download_allowed ? "⬇" : "🔒"
+                  ),
                   React.createElement(
                     "button",
                     { className: "pm-btn pm-btn-ghost", onClick: () => toggleFavorite("track", t), title: "Favoritar" },
@@ -735,11 +780,10 @@
               { className: "pm-card", style: { marginBottom: 20 } },
               React.createElement(
                 "div",
-                { style: { position: "relative", paddingBottom: "56.25%", height: 0, overflow: "hidden", borderRadius: 12 } },
+                { className: "pm-video-wrapper" },
                 React.createElement("iframe", {
                   src: "https://www.youtube.com/embed/" + encodeURIComponent(activeVideo.video_id) + "?enablejsapi=1&rel=0",
                   title: activeVideo.title,
-                  style: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%", border: 0 },
                   allow: "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture",
                   allowFullScreen: true,
                 })
@@ -764,6 +808,35 @@
                 React.createElement("div", { className: "pm-card-sub" }, v.channel),
                 React.createElement("span", { className: "pm-badge" }, v.source),
                 React.createElement("button", { className: "pm-btn", onClick: () => playVideoSynced(v) }, "🎬 Assistir")
+              )
+            )
+          )
+        ),
+
+      // TAB: MEUS DOWNLOADS
+      tab === "downloads" &&
+        React.createElement(
+          "div",
+          null,
+          React.createElement("h2", { style: { fontFamily: "var(--pm-font-display)", marginBottom: 12 } }, "Meus Downloads (Somente Conteúdo Autorizado)"),
+          !downloads.length && React.createElement("p", { style: { color: "var(--pm-text-muted)" } }, "Nenhum download iniciado. Clique em ⬇ nas faixas autorizadas do catálogo para baixar."),
+          React.createElement(
+            "div",
+            { className: "pm-grid" },
+            downloads.map((d) =>
+              React.createElement(
+                "div",
+                { key: d.id, className: "pm-card" },
+                React.createElement("div", { className: "pm-card-title" }, d.track.title),
+                React.createElement("div", { className: "pm-card-sub" }, d.track.artist + " • " + (d.track.source_label || d.track.source)),
+                React.createElement("span", { className: "pm-badge" }, d.status.toUpperCase() + " (" + d.progress + "%)"),
+                d.error && React.createElement("div", { style: { color: "#ef4444", fontSize: "0.8rem" } }, d.error),
+                React.createElement(
+                  "div",
+                  { className: "pm-card-actions" },
+                  d.status === "falhou" && React.createElement("button", { className: "pm-btn", onClick: () => startAuthorizedDownload(d.track) }, "Tentar Novamente"),
+                  React.createElement("button", { className: "pm-btn pm-btn-ghost", onClick: () => setDownloads((prev) => prev.filter((x) => x.id !== d.id)) }, "Remover")
+                )
               )
             )
           )

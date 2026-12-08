@@ -35,6 +35,9 @@
   color: var(--pm-text);
   padding: 20px 24px 110px;
   max-width: 1400px;
+  width: 100%;
+  box-sizing: border-box;
+  overflow-x: hidden;
   margin: 0 auto;
   animation: pmFadeIn 0.3s ease-out;
 }
@@ -145,8 +148,9 @@
 
 .pm-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
   gap: 16px;
+  min-width: 0;
 }
 
 .pm-card {
@@ -158,7 +162,30 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   transition: transform 0.2s, background 0.2s;
+}
+
+.pm-video-wrapper {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  padding-bottom: 56.25%;
+  height: 0;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.pm-video-wrapper iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 100% !important;
+  border: 0;
 }
 
 .pm-card:hover {

@@ -258,6 +258,27 @@ function get_radio_categories(): array
 }
 
 // Parse request
+function polaris_download_policy(string $source): array
+{
+    switch ($source) {
+        case 'indie':
+            return ['allowed' => true, 'reason' => 'Download autorizado pelo detentor dos direitos (Macedo Stars / Independente).'];
+        case 'itunes_preview':
+            return ['allowed' => false, 'reason' => 'Prévias oficiais de 30s do iTunes não permitem download.'];
+        case 'audius':
+            return ['allowed' => false, 'reason' => 'Audius: streaming autorizado; download requer permissão expressa da faixa.'];
+        case 'jamendo':
+            return ['allowed' => false, 'reason' => 'Jamendo: requer contrato/licença de download verificada.'];
+        case 'radio':
+            return ['allowed' => false, 'reason' => 'Gravação de rádio ao vivo não permitida.'];
+        case 'youtube':
+        case 'video':
+            return ['allowed' => false, 'reason' => 'Extração ou conversão de vídeos do YouTube não permitida.'];
+        default:
+            return ['allowed' => false, 'reason' => 'Origem sem autorização de download comprovada.'];
+    }
+}
+
 $action = $_GET['action'] ?? ($_POST['action'] ?? 'health');
 $rawBody = file_get_contents('php://input');
 $jsonBody = $rawBody ? json_decode($rawBody, true) : [];
@@ -299,9 +320,11 @@ switch ($action) {
             $matchQ = $query === '' || stripos($t['title'] . ' ' . $t['artist'] . ' ' . $t['album'], $query) !== false;
             $matchG = $genre === '' || strcasecmp($t['genre'], $genre) === 0;
             if ($matchQ && $matchG) {
-                $t['content_type'] = 'Música completa';
-                $t['source_label'] = 'Acervo Independente';
-                $t['available']    = true;
+                $t['content_type']     = 'Música completa';
+                $t['source_label']     = 'Acervo Independente';
+                $t['available']        = true;
+                $t['download_allowed'] = true;
+                $t['download_reason']  = 'Download autorizado pelo detentor dos direitos.';
                 $tracks[] = $t;
             }
         }
@@ -634,6 +657,19 @@ switch ($action) {
         $q = trim($_GET['q'] ?? '');
         $res = polaris_video_search($q, fn(string $u, int $to) => http_get_json($u, $to), $config['request_timeout']);
         json_out($res);
+
+    case 'download_authorize':
+        $source    = trim($jsonBody['source'] ?? ($_GET['source'] ?? ''));
+        $streamUrl = trim($jsonBody['stream_url'] ?? ($_GET['stream_url'] ?? ''));
+        $policy    = polaris_download_policy($source);
+        if (!$policy['allowed']) {
+            json_out(['ok' => false, 'allowed' => false, 'reason' => $policy['reason']], 403);
+        }
+        $val = validate_stream_url($streamUrl, $config['allowed_schemes']);
+        if (!$val['valid']) {
+            json_out(['ok' => false, 'allowed' => false, 'reason' => 'URL inválida: ' . $val['reason']], 400);
+        }
+        json_out(['ok' => true, 'allowed' => true, 'download_url' => $val['url'], 'reason' => $policy['reason']]);
 
     default:
         json_out(['ok' => false, 'error' => 'Ação desconhecida.'], 404);
