@@ -547,8 +547,8 @@
         React.createElement(
           "div",
           { className: "pm-brand" },
-          React.createElement("h1", null, "Polaris Music & Radio Network"),
-          React.createElement("p", null, "Streaming Musical Autorizado & Rádios Ao Vivo — Macedo Stars")
+          React.createElement("h1", null, "POLARIS MUSIC"),
+          React.createElement("p", null, "Streaming musical, rádios e videoclipes — Stars Polaris")
         ),
         React.createElement(
           "form",
@@ -569,13 +569,10 @@
         { className: "pm-tabs" },
         [
           ["home", "Início"],
-          ["catalog", "Catálogo Musical"],
-          ["video", "Polaris Music Video"],
-          ["radio", "Polaris Radio Network"],
-          ["own", "Emissoras Próprias"],
-          ["library", "Minha Biblioteca"],
-          ["downloads", "Meus Downloads"],
-          ["ecosystem", "Ecossistema & Negócio"],
+          ["catalog", "Música"],
+          ["radio", "Rádio"],
+          ["video", "Vídeos"],
+          ["library", "Biblioteca"],
         ].map(([id, label]) =>
           React.createElement(
             "button",
