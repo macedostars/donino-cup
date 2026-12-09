@@ -17,6 +17,7 @@ require_once __DIR__ . '/polaris_music_video.php';
 require_once __DIR__ . '/polaris_music_lyrics.php';
 require_once __DIR__ . '/polaris_music_archive.php';
 require_once __DIR__ . '/polaris_music_indexer.php';
+require_once __DIR__ . '/polaris_music_open_sources.php';
 
 // Ensure data directories exist
 $dataDir  = $config['data_dir'];
@@ -357,7 +358,32 @@ switch ($action) {
             1
         );
         foreach ($archiveTracks as $art) {
+            $art['rights_status'] = polaris_classify_license($art['license'] ?? '');
             $tracks[] = $art;
+        }
+
+        // Wikimedia Commons Audio (CC/PD verified per file)
+        $wikiTracks = polaris_wikimedia_search(
+            $query !== '' ? $query : $genre,
+            fn(string $u, int $to) => http_get_json($u, $to),
+            fn(string $u) => validate_stream_url($u, $config['allowed_schemes']),
+            $config['request_timeout'],
+            20
+        );
+        foreach ($wikiTracks as $wt) {
+            $tracks[] = $wt;
+        }
+
+        // ccMixter API (CC full tracks)
+        $ccTracks = polaris_ccmixter_search(
+            $query !== '' ? $query : $genre,
+            fn(string $u, int $to) => http_get_json($u, $to),
+            fn(string $u) => validate_stream_url($u, $config['allowed_schemes']),
+            $config['request_timeout'],
+            20
+        );
+        foreach ($ccTracks as $ct) {
+            $tracks[] = $ct;
         }
 
         // Jamendo API (if configured via env)
@@ -744,6 +770,12 @@ switch ($action) {
         $stats = polaris_catalog_build_batch($dataDir, $catsBatch, function (string $cat) use ($config, $pageNum): array {
             $a = polaris_audius_search($cat, '', fn(string $u, int $to) => http_get_json($u, $to), fn(string $u) => validate_stream_url($u, $config['allowed_schemes']), 8, 50, ($pageNum - 1) * 50);
             $ar = polaris_archive_search($cat, '', fn(string $u, int $to) => http_get_json($u, $to), fn(string $u) => validate_stream_url($u, $config['allowed_schemes']), 10, 80, $pageNum);
+            foreach ($ar as &$art) {
+                $art['rights_status'] = polaris_classify_license($art['license'] ?? '');
+            }
+            unset($art);
+            $wk = polaris_wikimedia_search($cat, fn(string $u, int $to) => http_get_json($u, $to), fn(string $u) => validate_stream_url($u, $config['allowed_schemes']), 8, 25);
+            $cc = polaris_ccmixter_search($cat, fn(string $u, int $to) => http_get_json($u, $to), fn(string $u) => validate_stream_url($u, $config['allowed_schemes']), 8, 25);
             $iUrl = $config['itunes_base'] . '/search?term=' . urlencode($cat) . '&media=music&entity=song&limit=200&country=BR';
             $iRes = http_get_json($iUrl, 8);
             $it = [];
@@ -770,7 +802,7 @@ switch ($action) {
                     ];
                 }
             }
-            return array_merge($a, $ar, $it);
+            return array_merge($a, $ar, $wk, $cc, $it);
         });
         json_out(['ok' => true, 'done' => false, 'batch' => $batchIdx, 'categories_processed' => $catsBatch, 'stats' => $stats]);
 

@@ -21,26 +21,40 @@ function polaris_catalog_stats(array $tracks): array
 {
     $fullPlayback = 0;
     $commercialVerified = 0;
+    $commercialAttr = 0;
+    $commercialSa = 0;
+    $nonCommercial = 0;
+    $publicDomain = 0;
+    $pendingVerif = 0;
     $previews = 0;
-    $unavailable = 0;
-    $blocked = 0;
+    $blockedOrUnavail = 0;
     $byCat = [];
     $bySource = [];
 
     foreach ($tracks as $t) {
         $ct = $t['content_type'] ?? '';
-        $isPrev = !empty($t['is_preview']) || $ct === 'Prévia oficial (30s)';
-        $isBlocked = $ct === 'Indisponível na região' || ($t['available'] ?? true) === false;
-        $isComm = !empty($t['commercial_verified']);
+        $rs = $t['rights_status'] ?? '';
+        $isPrev = !empty($t['is_preview']) || $ct === 'Prévia oficial (30s)' || $rs === 'preview_only';
+        $isBlocked = $ct === 'Indisponível na região' || ($t['available'] ?? true) === false || $rs === 'blocked' || $rs === 'territory_restricted';
 
         if ($isBlocked) {
-            $blocked++;
+            $blockedOrUnavail++;
         } elseif ($isPrev) {
             $previews++;
         } else {
             $fullPlayback++;
-            if ($isComm) {
+            if ($rs === 'commercial_verified' || !empty($t['commercial_verified'])) {
                 $commercialVerified++;
+            } elseif ($rs === 'commercial_attribution') {
+                $commercialAttr++;
+            } elseif ($rs === 'commercial_sharealike') {
+                $commercialSa++;
+            } elseif ($rs === 'public_domain_verified') {
+                $publicDomain++;
+            } elseif ($rs === 'non_commercial') {
+                $nonCommercial++;
+            } else {
+                $pendingVerif++;
             }
         }
 
@@ -53,17 +67,21 @@ function polaris_catalog_stats(array $tracks): array
 
     $total = count($tracks);
     return [
-        'total_unique'                     => $total,
-        'total_full_playback'              => $fullPlayback,
-        'total_commercial_verified'        => $commercialVerified,
-        'total_previews'                   => $previews,
-        'total_unavailable'                => $unavailable,
-        'total_blocked_territory_or_license' => $blocked,
-        'by_category'                      => $byCat,
-        'by_source'                        => $bySource,
-        'target_unique'                    => 100000,
-        'target_commercial_verified'       => 50000,
-        'meets_launch_target'              => ($total >= 100000 && $commercialVerified >= 50000),
+        'total_unique'                   => $total,
+        'total_full_playback'            => $fullPlayback,
+        'total_commercial_verified'      => $commercialVerified,
+        'total_commercial_attribution'   => $commercialAttr,
+        'total_commercial_sharealike'    => $commercialSa,
+        'total_public_domain_verified'   => $publicDomain,
+        'total_non_commercial'           => $nonCommercial,
+        'total_pending_verification'     => $pendingVerif,
+        'total_previews'                 => $previews,
+        'total_unavailable_or_blocked'   => $blockedOrUnavail,
+        'by_category'                    => $byCat,
+        'by_source'                      => $bySource,
+        'target_unique'                  => 100000,
+        'target_commercial_verified'     => 50000,
+        'meets_launch_target'            => ($total >= 100000 && $commercialVerified >= 50000),
     ];
 }
 
