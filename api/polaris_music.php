@@ -14,6 +14,7 @@ header('X-Content-Type-Options: nosniff');
 $config = require __DIR__ . '/polaris_music_config.php';
 require_once __DIR__ . '/polaris_music_audius.php';
 require_once __DIR__ . '/polaris_music_video.php';
+require_once __DIR__ . '/polaris_music_lyrics.php';
 
 // Ensure data directories exist
 $dataDir  = $config['data_dir'];
@@ -409,8 +410,26 @@ switch ($action) {
             }
         }
 
+        // Deduplicate by normalized title + artist
+        $seen = [];
+        $deduped = [];
+        foreach ($tracks as $tr) {
+            $sig = mb_strtolower(trim(($tr['title'] ?? '') . '|' . ($tr['artist'] ?? '')));
+            if ($sig !== '|' && isset($seen[$sig])) {
+                continue;
+            }
+            $seen[$sig] = true;
+            $deduped[] = $tr;
+        }
+        $tracks = $deduped;
+
+        $page  = max(1, (int)($_GET['page'] ?? 1));
+        $limit = max(1, min(50, (int)($_GET['limit'] ?? 24)));
+        $total = count($tracks);
+        $paged = array_slice($tracks, ($page - 1) * $limit, $limit);
+
         cache_set($cacheDir, $cacheKey, $tracks);
-        json_out(['ok' => true, 'cached' => false, 'tracks' => $tracks]);
+        json_out(['ok' => true, 'cached' => false, 'total' => $total, 'page' => $page, 'has_more' => ($page * $limit) < $total, 'tracks' => $paged]);
 
     case 'indie_submit':
         $title  = trim($jsonBody['title'] ?? '');
@@ -656,6 +675,12 @@ switch ($action) {
     case 'video_search':
         $q = trim($_GET['q'] ?? '');
         $res = polaris_video_search($q, fn(string $u, int $to) => http_get_json($u, $to), $config['request_timeout']);
+        json_out($res);
+
+    case 'lyrics':
+        $artist = trim($_GET['artist'] ?? '');
+        $title  = trim($_GET['title'] ?? '');
+        $res    = polaris_lyrics_fetch($artist, $title, fn(string $u, int $to) => http_get_json($u, $to), $config['request_timeout']);
         json_out($res);
 
     case 'download_authorize':

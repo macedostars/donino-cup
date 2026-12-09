@@ -79,13 +79,17 @@
 
 .pm-search-bar {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  flex: 1;
-  max-width: 460px;
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .pm-input {
-  flex: 1;
+  flex: 1 1 160px;
+  min-width: 0;
+  max-width: 100%;
   background: var(--pm-surface);
   border: 1px solid var(--pm-border);
   color: var(--pm-text);
@@ -94,6 +98,7 @@
   font-size: 0.9rem;
   outline: none;
   transition: border-color 0.2s;
+  box-sizing: border-box;
 }
 
 .pm-input:focus {
@@ -307,8 +312,52 @@
 
 .pm-mini-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
+}
+
+@media (max-width: 768px) {
+  .pm-container { padding: 14px 12px 120px; }
+  .pm-header { padding: 14px; }
+  .pm-mini-progress { display: none; }
+  .pm-mini-player {
+    padding: 8px 10px;
+    width: calc(100% - 16px);
+    left: 8px;
+    transform: none;
+    box-sizing: border-box;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .pm-mini-controls input[type="range"] { width: 54px !important; }
+}
+
+.pm-lyrics-box {
+  max-height: 260px;
+  overflow-y: auto;
+  text-align: left;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--pm-surface);
+  border: 1px solid var(--pm-border);
+  margin: 12px 0;
+  line-height: 1.7;
+  font-size: 0.92rem;
+}
+
+.pm-lyric-line {
+  padding: 3px 6px;
+  border-radius: 6px;
+  color: var(--pm-text-muted);
+  transition: color 0.2s, background 0.2s;
+}
+
+.pm-lyric-line.active {
+  color: var(--pm-accent);
+  background: rgba(56, 189, 248, 0.12);
+  font-weight: 700;
 }
 
 .pm-mini-progress {

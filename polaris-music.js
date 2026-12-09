@@ -30,6 +30,18 @@
     return m + ":" + (r < 10 ? "0" : "") + r;
   }
 
+  function parseLrc(lrcText) {
+    if (!lrcText) return [];
+    const lines = [];
+    String(lrcText).split(/\r?\n/).forEach((row) => {
+      const m = row.match(/^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/);
+      if (m) {
+        lines.push({ time: parseInt(m[1], 10) * 60 + parseFloat(m[2]), text: m[3] || "♪" });
+      }
+    });
+    return lines;
+  }
+
   // =========================================================================
   // GLOBAL SHARED AUDIO STORE (persists across navigation)
   // =========================================================================
@@ -231,7 +243,18 @@
   // =========================================================================
   function PolarisMusicMiniPlayer() {
     const [st, setSt] = useState(store.state);
+    const [showLyrics, setShowLyrics] = useState(false);
+    const [lyrics, setLyrics] = useState(null);
     useEffect(() => store.subscribe(setSt), []);
+
+    useEffect(() => {
+      if (!showLyrics || !st.current || st.mode !== "music") return;
+      setLyrics({ loading: true });
+      fetch(API_BASE + "?action=lyrics&artist=" + encodeURIComponent(st.current.artist || "") + "&title=" + encodeURIComponent(st.current.title || ""))
+        .then((r) => r.json())
+        .then((d) => setLyrics(d))
+        .catch(() => setLyrics({ found: false, message: "Erro ao buscar letra." }));
+    }, [showLyrics, st.current && st.current.id]);
 
     if (!st.current) return null;
 
@@ -333,8 +356,35 @@
                 "button",
                 { className: "pm-btn pm-btn-ghost", onClick: () => store.setState({ quality: st.quality === "high" ? "standard" : "high" }) },
                 "🎧 Qualidade: " + (st.quality === "high" ? "Alta" : "Padrão")
-              )
+              ),
+              !isRadio &&
+                React.createElement(
+                  "button",
+                  { className: "pm-btn pm-btn-ghost", onClick: () => setShowLyrics(!showLyrics) },
+                  showLyrics ? "🎤 Ocultar Letra" : "🎤 Letra"
+                )
             ),
+            showLyrics && !isRadio &&
+              React.createElement(
+                "div",
+                { className: "pm-lyrics-box" },
+                !lyrics || lyrics.loading
+                  ? "Buscando letra..."
+                  : !lyrics.found
+                  ? (lyrics.message || "Letra não disponível para esta faixa.")
+                  : lyrics.synced
+                  ? (() => {
+                      const lines = parseLrc(lyrics.syncedLyrics);
+                      let activeIdx = -1;
+                      for (let i = 0; i < lines.length; i++) {
+                        if (lines[i].time <= st.currentTime) activeIdx = i;
+                      }
+                      return lines.map((ln, idx) =>
+                        React.createElement("div", { key: idx, className: "pm-lyric-line" + (idx === activeIdx ? " active" : "") }, ln.text)
+                      );
+                    })()
+                  : React.createElement("pre", { style: { whiteSpace: "pre-wrap", fontFamily: "inherit", margin: 0 } }, lyrics.plainLyrics)
+              ),
             React.createElement("button", { className: "pm-btn", onClick: () => store.setState({ expanded: false }) }, "Minimizar Player")
           )
         )
@@ -348,6 +398,8 @@
     const [tab, setTab] = useState("home");
     const [query, setQuery] = useState("");
     const [tracks, setTracks] = useState([]);
+    const [musicPage, setMusicPage] = useState(1);
+    const [hasMoreMusic, setHasMoreMusic] = useState(false);
     const [stations, setStations] = useState([]);
     const [categories, setCategories] = useState([]);
     const [activeCat, setActiveCat] = useState("brasil");
@@ -438,11 +490,17 @@
         });
     }
 
-    function loadMusic(q) {
+    function loadMusic(q, pageNum = 1, append = false) {
       setLoading(true);
-      fetch(API_BASE + "?action=music_search&q=" + encodeURIComponent(q || ""))
+      fetch(API_BASE + "?action=music_search&q=" + encodeURIComponent(q || "") + "&page=" + pageNum + "&limit=24")
         .then((r) => r.json())
-        .then((d) => { if (d.ok) setTracks(d.tracks || []); })
+        .then((d) => {
+          if (d.ok) {
+            setTracks((prev) => (append ? prev.concat(d.tracks || []) : (d.tracks || [])));
+            setMusicPage(pageNum);
+            setHasMoreMusic(!!d.has_more);
+          }
+        })
         .finally(() => setLoading(false));
     }
 
@@ -628,6 +686,12 @@
               )
             )
           ),
+          hasMoreMusic &&
+            React.createElement(
+              "div",
+              { style: { textAlign: "center", marginTop: 18 } },
+              React.createElement("button", { className: "pm-btn pm-btn-ghost", onClick: () => loadMusic(query, musicPage + 1, true) }, "Carregar mais músicas")
+            ),
           tab === "catalog" &&
             React.createElement(
               "form",
