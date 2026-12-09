@@ -400,6 +400,8 @@
     const [tracks, setTracks] = useState([]);
     const [musicPage, setMusicPage] = useState(1);
     const [hasMoreMusic, setHasMoreMusic] = useState(false);
+    const [musicCategories, setMusicCategories] = useState([]);
+    const [activeMusicCat, setActiveMusicCat] = useState("");
     const [stations, setStations] = useState([]);
     const [categories, setCategories] = useState([]);
     const [activeCat, setActiveCat] = useState("brasil");
@@ -425,6 +427,7 @@
 
     useEffect(() => {
       loadMusic("");
+      loadMusicCategories();
       loadCategories();
       loadStations("brasil", "");
       loadOwnStations();
@@ -502,6 +505,13 @@
           }
         })
         .finally(() => setLoading(false));
+    }
+
+    function loadMusicCategories() {
+      fetch(API_BASE + "?action=music_categories")
+        .then((r) => r.json())
+        .then((d) => { if (d.ok) setMusicCategories(d.categories || []); })
+        .catch(() => {});
     }
 
     function loadCategories() {
@@ -652,6 +662,22 @@
           "div",
           null,
           React.createElement("h2", { style: { fontFamily: "var(--pm-font-display)", marginBottom: 14 } }, tab === "home" ? "Lançamentos, Tendências & Acervo Autorizado" : "Catálogo Musical"),
+          tab === "catalog" && musicCategories.length > 0 &&
+            React.createElement(
+              "div",
+              { className: "pm-chips" },
+              musicCategories.map((mc) =>
+                React.createElement(
+                  "button",
+                  {
+                    key: mc,
+                    className: "pm-chip" + (activeMusicCat === mc ? " active" : ""),
+                    onClick: () => { setActiveMusicCat(mc); setQuery(mc); loadMusic(mc, 1, false); },
+                  },
+                  mc
+                )
+              )
+            ),
           React.createElement(
             "div",
             { className: "pm-grid" },

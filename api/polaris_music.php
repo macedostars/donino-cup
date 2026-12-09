@@ -378,9 +378,9 @@ switch ($action) {
             }
         }
 
-        // iTunes Search API (30s legal previews + metadata)
+        // iTunes Search API (30s legal previews + metadata, up to 50 per query)
         $itunesTerm = $query !== '' ? $query : ($genre !== '' ? $genre : 'brasil hits');
-        $iUrl = $config['itunes_base'] . '/search?term=' . urlencode($itunesTerm) . '&media=music&entity=song&limit=18&country=BR';
+        $iUrl = $config['itunes_base'] . '/search?term=' . urlencode($itunesTerm) . '&media=music&entity=song&limit=50&country=BR';
         $iRes = http_get_json($iUrl, $config['request_timeout']);
         if (!empty($iRes['results'])) {
             foreach ($iRes['results'] as $item) {
@@ -467,6 +467,17 @@ switch ($action) {
         array_unshift($custom, $newTrack);
         store_write($customFile, $custom);
         json_out(['ok' => true, 'track' => $newTrack]);
+
+    case 'music_categories':
+        json_out([
+            'ok' => true,
+            'categories' => [
+                'Sertanejo', 'Funk brasileiro', 'Pagode', 'Samba', 'MPB', 'Gospel',
+                'Forró', 'Pop nacional', 'Pop internacional', 'Rock', 'Eletrônica',
+                'Rap e Hip-Hop', 'Reggae', 'Jazz e Blues', 'Música clássica',
+                'Infantil', 'Trilhas sonoras', 'Instrumental', 'Música internacional',
+            ],
+        ]);
 
     case 'radio_categories':
         json_out(['ok' => true, 'categories' => get_radio_categories()]);

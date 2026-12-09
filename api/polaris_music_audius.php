@@ -6,11 +6,11 @@
  * Never downloads or redistributes audio files; streams directly with attribution.
  */
 
-function polaris_audius_search(string $query, string $genre, callable $httpGetJson, callable $validateUrl, int $timeout = 8): array
+function polaris_audius_search(string $query, string $genre, callable $httpGetJson, callable $validateUrl, int $timeout = 8, int $limit = 30, int $offset = 0): array
 {
     $term = trim($query !== '' ? $query : ($genre !== '' ? $genre : 'electronic'));
     $base = getenv('AUDIUS_API_BASE') ?: 'https://discoveryprovider.audius.co/v1';
-    $url  = rtrim($base, '/') . '/tracks/search?query=' . urlencode($term) . '&app_name=StarsPolarisMusic&limit=12';
+    $url  = rtrim($base, '/') . '/tracks/search?query=' . urlencode($term) . '&app_name=StarsPolarisMusic&limit=' . $limit . '&offset=' . $offset;
 
     $res = $httpGetJson($url, $timeout);
     if (!is_array($res) || empty($res['data']) || !is_array($res['data'])) {
