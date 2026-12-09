@@ -733,6 +733,7 @@ switch ($action) {
         @set_time_limit(120);
         $allCats = polaris_all_categories();
         $batchIdx = max(0, (int)($_GET['batch'] ?? 0));
+        $pageNum  = max(1, (int)($_GET['page'] ?? 1));
         $batchSize = 5;
         $catsBatch = array_slice($allCats, $batchIdx * $batchSize, $batchSize);
         if (empty($catsBatch)) {
@@ -740,10 +741,9 @@ switch ($action) {
             $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];
             json_out(['ok' => true, 'done' => true, 'stats' => polaris_catalog_stats($indexed)]);
         }
-        $stats = polaris_catalog_build_batch($dataDir, $catsBatch, function (string $cat) use ($config): array {
-            $res = [];
-            $a = polaris_audius_search($cat, '', fn(string $u, int $to) => http_get_json($u, $to), fn(string $u) => validate_stream_url($u, $config['allowed_schemes']), 8, 50, 0);
-            $ar = polaris_archive_search($cat, '', fn(string $u, int $to) => http_get_json($u, $to), fn(string $u) => validate_stream_url($u, $config['allowed_schemes']), 10, 80, 1);
+        $stats = polaris_catalog_build_batch($dataDir, $catsBatch, function (string $cat) use ($config, $pageNum): array {
+            $a = polaris_audius_search($cat, '', fn(string $u, int $to) => http_get_json($u, $to), fn(string $u) => validate_stream_url($u, $config['allowed_schemes']), 8, 50, ($pageNum - 1) * 50);
+            $ar = polaris_archive_search($cat, '', fn(string $u, int $to) => http_get_json($u, $to), fn(string $u) => validate_stream_url($u, $config['allowed_schemes']), 10, 80, $pageNum);
             $iUrl = $config['itunes_base'] . '/search?term=' . urlencode($cat) . '&media=music&entity=song&limit=200&country=BR';
             $iRes = http_get_json($iUrl, 8);
             $it = [];
