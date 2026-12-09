@@ -19,18 +19,31 @@ function polaris_all_categories(): array
 
 function polaris_catalog_stats(array $tracks): array
 {
-    $full = 0;
+    $fullPlayback = 0;
+    $commercialVerified = 0;
     $previews = 0;
+    $unavailable = 0;
+    $blocked = 0;
     $byCat = [];
     $bySource = [];
 
     foreach ($tracks as $t) {
-        $isPrev = !empty($t['is_preview']) || ($t['content_type'] ?? '') === 'Prévia oficial (30s)';
-        if ($isPrev) {
+        $ct = $t['content_type'] ?? '';
+        $isPrev = !empty($t['is_preview']) || $ct === 'Prévia oficial (30s)';
+        $isBlocked = $ct === 'Indisponível na região' || ($t['available'] ?? true) === false;
+        $isComm = !empty($t['commercial_verified']);
+
+        if ($isBlocked) {
+            $blocked++;
+        } elseif ($isPrev) {
             $previews++;
         } else {
-            $full++;
+            $fullPlayback++;
+            if ($isComm) {
+                $commercialVerified++;
+            }
         }
+
         $cat = $t['category'] ?? ($t['genre'] ?? 'Outros');
         $byCat[$cat] = ($byCat[$cat] ?? 0) + 1;
 
@@ -40,12 +53,17 @@ function polaris_catalog_stats(array $tracks): array
 
     $total = count($tracks);
     return [
-        'total_unique'          => $total,
-        'total_full_authorized' => $full,
-        'total_previews'        => $previews,
-        'by_category'           => $byCat,
-        'by_source'             => $bySource,
-        'meets_launch_target'   => ($total >= 5000 && $full >= 1000),
+        'total_unique'                     => $total,
+        'total_full_playback'              => $fullPlayback,
+        'total_commercial_verified'        => $commercialVerified,
+        'total_previews'                   => $previews,
+        'total_unavailable'                => $unavailable,
+        'total_blocked_territory_or_license' => $blocked,
+        'by_category'                      => $byCat,
+        'by_source'                        => $bySource,
+        'target_unique'                    => 100000,
+        'target_commercial_verified'       => 50000,
+        'meets_launch_target'              => ($total >= 100000 && $commercialVerified >= 50000),
     ];
 }
 
