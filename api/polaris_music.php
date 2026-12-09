@@ -15,6 +15,8 @@ $config = require __DIR__ . '/polaris_music_config.php';
 require_once __DIR__ . '/polaris_music_audius.php';
 require_once __DIR__ . '/polaris_music_video.php';
 require_once __DIR__ . '/polaris_music_lyrics.php';
+require_once __DIR__ . '/polaris_music_archive.php';
+require_once __DIR__ . '/polaris_music_indexer.php';
 
 // Ensure data directories exist
 $dataDir  = $config['data_dir'];
@@ -330,16 +332,32 @@ switch ($action) {
             }
         }
 
-        // Audius API (full authorized independent tracks)
+        // Audius API (full authorized independent tracks, up to 30)
         $audiusTracks = polaris_audius_search(
             $query,
             $genre,
             fn(string $u, int $to) => http_get_json($u, $to),
             fn(string $u) => validate_stream_url($u, $config['allowed_schemes']),
-            $config['request_timeout']
+            $config['request_timeout'],
+            30,
+            0
         );
         foreach ($audiusTracks as $at) {
             $tracks[] = $at;
+        }
+
+        // Internet Archive Open Source / Netlabels (full CC/PD tracks, up to 50)
+        $archiveTracks = polaris_archive_search(
+            $query,
+            $genre,
+            fn(string $u, int $to) => http_get_json($u, $to),
+            fn(string $u) => validate_stream_url($u, $config['allowed_schemes']),
+            $config['request_timeout'],
+            50,
+            1
+        );
+        foreach ($archiveTracks as $art) {
+            $tracks[] = $art;
         }
 
         // Jamendo API (if configured via env)
@@ -378,9 +396,9 @@ switch ($action) {
             }
         }
 
-        // iTunes Search API (30s legal previews + metadata, up to 50 per query)
+        // iTunes Search API (30s legal previews + metadata, up to 100 per query)
         $itunesTerm = $query !== '' ? $query : ($genre !== '' ? $genre : 'brasil hits');
-        $iUrl = $config['itunes_base'] . '/search?term=' . urlencode($itunesTerm) . '&media=music&entity=song&limit=50&country=BR';
+        $iUrl = $config['itunes_base'] . '/search?term=' . urlencode($itunesTerm) . '&media=music&entity=song&limit=100&country=BR';
         $iRes = http_get_json($iUrl, $config['request_timeout']);
         if (!empty($iRes['results'])) {
             foreach ($iRes['results'] as $item) {
@@ -407,6 +425,18 @@ switch ($action) {
                     'available'    => true,
                     'country'      => $item['country'] ?? 'BR',
                 ];
+            }
+        }
+
+        // Merge matching tracks from local 19-category catalog index (if built)
+        $indexFile = $dataDir . '/catalog_index.json';
+        if (is_file($indexFile)) {
+            $indexed = json_decode((string)@file_get_contents($indexFile), true) ?: [];
+            foreach ($indexed as $idxTrack) {
+                $hay = ($idxTrack['title'] ?? '') . ' ' . ($idxTrack['artist'] ?? '') . ' ' . ($idxTrack['album'] ?? '') . ' ' . ($idxTrack['category'] ?? '');
+                if ($query === '' || stripos($hay, $query) !== false) {
+                    $tracks[] = $idxTrack;
+                }
             }
         }
 
@@ -693,6 +723,56 @@ switch ($action) {
         $title  = trim($_GET['title'] ?? '');
         $res    = polaris_lyrics_fetch($artist, $title, fn(string $u, int $to) => http_get_json($u, $to), $config['request_timeout']);
         json_out($res);
+
+    case 'catalog_stats':
+        $indexFile = $dataDir . '/catalog_index.json';
+        $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];
+        json_out(['ok' => true, 'stats' => polaris_catalog_stats($indexed)]);
+
+    case 'catalog_build':
+        @set_time_limit(120);
+        $allCats = polaris_all_categories();
+        $batchIdx = max(0, (int)($_GET['batch'] ?? 0));
+        $batchSize = 5;
+        $catsBatch = array_slice($allCats, $batchIdx * $batchSize, $batchSize);
+        if (empty($catsBatch)) {
+            $indexFile = $dataDir . '/catalog_index.json';
+            $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];
+            json_out(['ok' => true, 'done' => true, 'stats' => polaris_catalog_stats($indexed)]);
+        }
+        $stats = polaris_catalog_build_batch($dataDir, $catsBatch, function (string $cat) use ($config): array {
+            $res = [];
+            $a = polaris_audius_search($cat, '', fn(string $u, int $to) => http_get_json($u, $to), fn(string $u) => validate_stream_url($u, $config['allowed_schemes']), 8, 50, 0);
+            $ar = polaris_archive_search($cat, '', fn(string $u, int $to) => http_get_json($u, $to), fn(string $u) => validate_stream_url($u, $config['allowed_schemes']), 10, 80, 1);
+            $iUrl = $config['itunes_base'] . '/search?term=' . urlencode($cat) . '&media=music&entity=song&limit=200&country=BR';
+            $iRes = http_get_json($iUrl, 8);
+            $it = [];
+            if (!empty($iRes['results'])) {
+                foreach ($iRes['results'] as $item) {
+                    $val = validate_stream_url($item['previewUrl'] ?? '', $config['allowed_schemes']);
+                    if (!$val['valid']) continue;
+                    $it[] = [
+                        'id'           => 'itunes-' . ($item['trackId'] ?? uniqid()),
+                        'title'        => $item['trackName'] ?? 'Sem título',
+                        'artist'       => $item['artistName'] ?? 'Artista',
+                        'album'        => $item['collectionName'] ?? 'Álbum',
+                        'genre'        => $item['primaryGenreName'] ?? $cat,
+                        'duration'     => (int)round(($item['trackTimeMillis'] ?? 30000) / 1000),
+                        'cover'        => str_replace('100x100bb', '400x400bb', $item['artworkUrl100'] ?? ''),
+                        'stream_url'   => $val['url'],
+                        'license'      => 'Prévia Oficial Autorizada (iTunes 30s)',
+                        'source'       => 'itunes_preview',
+                        'source_label' => 'iTunes (Prévia 30s)',
+                        'content_type' => 'Prévia oficial (30s)',
+                        'is_preview'   => true,
+                        'available'    => true,
+                        'country'      => $item['country'] ?? 'BR',
+                    ];
+                }
+            }
+            return array_merge($a, $ar, $it);
+        });
+        json_out(['ok' => true, 'done' => false, 'batch' => $batchIdx, 'categories_processed' => $catsBatch, 'stats' => $stats]);
 
     case 'download_authorize':
         $source    = trim($jsonBody['source'] ?? ($_GET['source'] ?? ''));
