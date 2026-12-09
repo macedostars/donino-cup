@@ -146,3 +146,62 @@ function polaris_ccmixter_search(string $query, callable $httpGetJson, callable 
 
     return $tracks;
 }
+
+function polaris_openverse_search(string $query, callable $httpGetJson, callable $validateUrl, int $timeout = 8, int $pageSize = 20, int $page = 1): array
+{
+    $term = trim($query !== '' ? $query : 'music');
+    $url = 'https://api.openverse.org/v1/audio/?' . http_build_query([
+        'q'         => $term,
+        'category'  => 'music',
+        'page_size' => $pageSize,
+        'page'      => $page,
+        'format'    => 'json',
+    ]);
+
+    $res = $httpGetJson($url, $timeout);
+    if (!is_array($res) || empty($res['results'])) {
+        return [];
+    }
+
+    $tracks = [];
+    foreach ($res['results'] as $item) {
+        if (!is_array($item) || empty($item['id']) || empty($item['url'])) {
+            continue;
+        }
+        // Exclude Freesound sound effects
+        $provider = strtolower($item['source'] ?? ($item['provider'] ?? ''));
+        if ($provider === 'freesound') {
+            continue;
+        }
+        $val = $validateUrl($item['url']);
+        if (empty($val['valid'])) {
+            continue;
+        }
+        $licUrl = $item['license_url'] ?? '';
+        $licShort = trim(($item['license'] ?? '') . ' ' . ($item['license_version'] ?? ''));
+        $rights = polaris_classify_license($licUrl, $licShort);
+
+        $tracks[] = [
+            'id'               => 'openverse-' . $item['id'],
+            'title'            => $item['title'] ?? 'Sem título',
+            'artist'           => $item['creator'] ?? 'Openverse',
+            'album'            => 'Openverse (' . ($item['source'] ?? 'CC') . ')',
+            'genre'            => $term,
+            'duration'         => (int)round(($item['duration'] ?? 0) / 1000),
+            'cover'            => $item['thumbnail'] ?? '',
+            'stream_url'       => $val['url'],
+            'license'          => $licShort ?: 'Creative Commons',
+            'license_url'      => $licUrl,
+            'rights_status'    => $rights,
+            'source'           => 'openverse',
+            'source_label'     => 'Openverse',
+            'content_type'     => 'Música completa',
+            'is_preview'       => false,
+            'available'        => $rights !== 'blocked',
+            'download_allowed' => false,
+            'country'          => 'INTL',
+        ];
+    }
+
+    return $tracks;
+}

@@ -386,6 +386,19 @@ switch ($action) {
             $tracks[] = $ct;
         }
 
+        // Openverse Audio API (category=music, excluding Freesound)
+        $ovTracks = polaris_openverse_search(
+            $query !== '' ? $query : $genre,
+            fn(string $u, int $to) => http_get_json($u, $to),
+            fn(string $u) => validate_stream_url($u, $config['allowed_schemes']),
+            $config['request_timeout'],
+            20,
+            1
+        );
+        foreach ($ovTracks as $ov) {
+            $tracks[] = $ov;
+        }
+
         // Jamendo API (if configured via env)
         if ($config['jamendo_client_id'] !== '' && ($query !== '' || $genre !== '')) {
             $jUrl = 'https://api.jamendo.com/v3.0/tracks/?client_id=' . urlencode($config['jamendo_client_id'])
@@ -755,6 +768,26 @@ switch ($action) {
         $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];
         json_out(['ok' => true, 'stats' => polaris_catalog_stats($indexed)]);
 
+    case 'catalog_audit_rights':
+        $indexFile = $dataDir . '/catalog_index.json';
+        $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];
+        $before    = polaris_catalog_stats($indexed);
+        foreach ($indexed as &$tr) {
+            $src = $tr['source'] ?? '';
+            if ($src === 'itunes_preview') {
+                $tr['rights_status'] = 'preview_only';
+            } elseif ($src === 'audius') {
+                // Audius without explicit CC commercial contract -> non_commercial
+                $tr['rights_status'] = 'non_commercial';
+            } elseif ($src === 'archive' || $src === 'wikimedia' || $src === 'ccmixter' || $src === 'openverse') {
+                $tr['rights_status'] = polaris_classify_license($tr['license_url'] ?? ($tr['license'] ?? ''), $tr['license'] ?? '');
+            }
+        }
+        unset($tr);
+        @file_put_contents($indexFile, json_encode($indexed, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        $after = polaris_catalog_stats($indexed);
+        json_out(['ok' => true, 'before' => $before, 'after' => $after]);
+
     case 'catalog_build':
         @set_time_limit(120);
         $allCats = polaris_all_categories();
@@ -776,6 +809,7 @@ switch ($action) {
             unset($art);
             $wk = polaris_wikimedia_search($cat, fn(string $u, int $to) => http_get_json($u, $to), fn(string $u) => validate_stream_url($u, $config['allowed_schemes']), 8, 25);
             $cc = polaris_ccmixter_search($cat, fn(string $u, int $to) => http_get_json($u, $to), fn(string $u) => validate_stream_url($u, $config['allowed_schemes']), 8, 25);
+            $ov = polaris_openverse_search($cat, fn(string $u, int $to) => http_get_json($u, $to), fn(string $u) => validate_stream_url($u, $config['allowed_schemes']), 8, 20, $pageNum);
             $iUrl = $config['itunes_base'] . '/search?term=' . urlencode($cat) . '&media=music&entity=song&limit=200&country=BR';
             $iRes = http_get_json($iUrl, 8);
             $it = [];
@@ -802,7 +836,7 @@ switch ($action) {
                     ];
                 }
             }
-            return array_merge($a, $ar, $wk, $cc, $it);
+            return array_merge($a, $ar, $wk, $cc, $ov, $it);
         });
         json_out(['ok' => true, 'done' => false, 'batch' => $batchIdx, 'categories_processed' => $catsBatch, 'stats' => $stats]);
 
