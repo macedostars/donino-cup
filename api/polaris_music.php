@@ -23,6 +23,7 @@ require_once __DIR__ . '/polaris_music_radar.php';
 require_once __DIR__ . '/polaris_music_quality.php';
 require_once __DIR__ . '/polaris_music_consolidation.php';
 require_once __DIR__ . '/polaris_music_br.php';
+require_once __DIR__ . '/polaris_music_2_0.php';
 
 // Ensure data directories exist
 $dataDir  = $config['data_dir'];
@@ -684,20 +685,20 @@ switch ($action) {
 
     case 'library_get':
         $libFile = $dataDir . '/library_' . $userId . '.json';
-        $lib = store_read($libFile, [
-            'favorites_tracks'   => [],
-            'favorites_stations' => [],
-            'playlists'          => [
-                ['id' => 'pl-public-1', 'name' => 'Descobertas Polaris', 'public' => true, 'tracks' => []],
-            ],
-            'history'            => [],
-        ]);
+        $lib = polaris_2_0_normalize_library(store_read($libFile, polaris_2_0_default_library()));
         json_out(['ok' => true, 'library' => $lib]);
 
     case 'favorite_toggle':
         $libFile = $dataDir . '/library_' . $userId . '.json';
-        $lib = store_read($libFile, ['favorites_tracks' => [], 'favorites_stations' => [], 'playlists' => [], 'history' => []]);
-        $type = ($jsonBody['type'] ?? 'track') === 'station' ? 'favorites_stations' : 'favorites_tracks';
+        $lib = polaris_2_0_normalize_library(store_read($libFile, polaris_2_0_default_library()));
+        $rawType = $jsonBody['type'] ?? 'track';
+        $typeMap = [
+            'track'   => 'favorites_tracks',
+            'station' => 'favorites_stations',
+            'album'   => 'favorites_albums',
+            'artist'  => 'favorites_artists',
+        ];
+        $type = $typeMap[$rawType] ?? 'favorites_tracks';
         $item = $jsonBody['item'] ?? null;
         if (!is_array($item) || empty($item['id'])) {
             json_out(['ok' => false, 'error' => 'Item inválido.'], 400);
@@ -720,7 +721,7 @@ switch ($action) {
 
     case 'playlist_save':
         $libFile = $dataDir . '/library_' . $userId . '.json';
-        $lib = store_read($libFile, ['favorites_tracks' => [], 'favorites_stations' => [], 'playlists' => [], 'history' => []]);
+        $lib = polaris_2_0_normalize_library(store_read($libFile, polaris_2_0_default_library()));
         $name = trim($jsonBody['name'] ?? '');
         if ($name === '') {
             json_out(['ok' => false, 'error' => 'Nome da playlist é obrigatório.'], 400);
@@ -739,11 +740,60 @@ switch ($action) {
                 break;
             }
         }
+        unset($existing);
         if (!$updated) {
             $lib['playlists'][] = $pl;
         }
         store_write($libFile, $lib);
         json_out(['ok' => true, 'playlist' => $pl, 'library' => $lib]);
+
+    case 'playlist_delete':
+        $libFile = $dataDir . '/library_' . $userId . '.json';
+        $lib = polaris_2_0_normalize_library(store_read($libFile, polaris_2_0_default_library()));
+        $plId = trim($jsonBody['id'] ?? ($_GET['id'] ?? ''));
+        if ($plId === '') {
+            json_out(['ok' => false, 'error' => 'ID da playlist é obrigatório.'], 400);
+        }
+        $lib['playlists'] = array_values(array_filter($lib['playlists'], fn($p) => ($p['id'] ?? '') !== $plId));
+        store_write($libFile, $lib);
+        json_out(['ok' => true, 'library' => $lib]);
+
+    case 'playlist_add_track':
+        $libFile = $dataDir . '/library_' . $userId . '.json';
+        $lib = polaris_2_0_normalize_library(store_read($libFile, polaris_2_0_default_library()));
+        $plId = trim($jsonBody['playlist_id'] ?? '');
+        $track = $jsonBody['track'] ?? null;
+        if ($plId === '' || !is_array($track) || empty($track['id'])) {
+            json_out(['ok' => false, 'error' => 'Playlist e faixa são obrigatórios.'], 400);
+        }
+        foreach ($lib['playlists'] as &$pl) {
+            if (($pl['id'] ?? '') === $plId) {
+                $exists = false;
+                foreach ($pl['tracks'] as $t) {
+                    if (($t['id'] ?? '') === $track['id']) { $exists = true; break; }
+                }
+                if (!$exists) $pl['tracks'][] = $track;
+                break;
+            }
+        }
+        unset($pl);
+        store_write($libFile, $lib);
+        json_out(['ok' => true, 'library' => $lib]);
+
+    case 'playlist_remove_track':
+        $libFile = $dataDir . '/library_' . $userId . '.json';
+        $lib = polaris_2_0_normalize_library(store_read($libFile, polaris_2_0_default_library()));
+        $plId = trim($jsonBody['playlist_id'] ?? '');
+        $trackId = trim($jsonBody['track_id'] ?? '');
+        foreach ($lib['playlists'] as &$pl) {
+            if (($pl['id'] ?? '') === $plId) {
+                $pl['tracks'] = array_values(array_filter($pl['tracks'], fn($t) => ($t['id'] ?? '') !== $trackId));
+                break;
+            }
+        }
+        unset($pl);
+        store_write($libFile, $lib);
+        json_out(['ok' => true, 'library' => $lib]);
 
     case 'history_add':
         $libFile = $dataDir . '/library_' . $userId . '.json';
@@ -790,6 +840,9 @@ switch ($action) {
         $rankings   = polaris_internal_rankings($dataDir);
         $trending   = array_values(array_filter($indexed, fn($t) => ($t['source'] ?? '') === 'audius'));
         $brRecent   = array_values(array_filter($recent, fn($t) => polaris_is_brazilian_track($t)));
+        $libFile    = $dataDir . '/library_' . $userId . '.json';
+        $userLib    = polaris_2_0_normalize_library(store_read($libFile, polaris_2_0_default_library()));
+        $recs       = polaris_2_0_personalized_recommendations($indexed, $userLib, 12);
         json_out([
             'ok'               => true,
             'recent_releases'  => array_slice($recent, 0, 12),
@@ -798,6 +851,7 @@ switch ($action) {
             'albums_recent'    => array_slice($albumsRec, 0, 12),
             'singles_eps'      => array_slice($singlesEps, 0, 12),
             'trending'         => array_slice($trending, 0, 12),
+            'recommendations'  => $recs,
             'featured'         => array_slice(array_filter($indexed, fn($t) => empty($t['is_preview'])), 0, 12),
             'new_artists'      => array_slice($artists, 0, 12),
             'most_played'      => $rankings['most_played_tracks'],

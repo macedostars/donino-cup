@@ -215,6 +215,14 @@
       audio.currentTime = Number(time) || 0;
     },
 
+    removeFromQueue(idx) {
+      if (idx < 0 || idx >= this.state.queue.length) return;
+      const q = this.state.queue.slice();
+      q.splice(idx, 1);
+      const newIdx = idx < this.state.queueIndex ? this.state.queueIndex - 1 : this.state.queueIndex;
+      this.setState({ queue: q, queueIndex: Math.max(0, Math.min(newIdx, q.length - 1)) });
+    },
+
     setVolume(v) {
       const vol = Math.max(0, Math.min(1, Number(v)));
       audio.volume = vol;
@@ -256,6 +264,7 @@
   function PolarisMusicMiniPlayer() {
     const [st, setSt] = useState(store.state);
     const [showLyrics, setShowLyrics] = useState(false);
+    const [showQueue, setShowQueue] = useState(false);
     const [lyrics, setLyrics] = useState(null);
     useEffect(() => store.subscribe(setSt), []);
 
@@ -374,8 +383,29 @@
                   "button",
                   { className: "pm-btn pm-btn-ghost", onClick: () => setShowLyrics(!showLyrics) },
                   showLyrics ? "🎤 Ocultar Letra" : "🎤 Letra"
+                ),
+              !isRadio &&
+                React.createElement(
+                  "button",
+                  { className: "pm-btn pm-btn-ghost", onClick: () => setShowQueue(!showQueue) },
+                  "📋 Fila (" + (st.queue || []).length + ")"
                 )
             ),
+            showQueue && !isRadio &&
+              React.createElement(
+                "div",
+                { className: "pm-lyrics-box", style: { maxHeight: 180 } },
+                !(st.queue || []).length
+                  ? "Fila vazia."
+                  : st.queue.map((qt, idx) =>
+                      React.createElement(
+                        "div",
+                        { key: (qt.id || idx) + "-" + idx, className: "pm-lyric-line" + (idx === st.queueIndex ? " active" : ""), style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 } },
+                        React.createElement("span", { style: { cursor: "pointer", flex: 1 }, onClick: () => store.playTrack(qt, st.queue) }, (idx + 1) + ". " + qt.title + " — " + qt.artist),
+                        React.createElement("button", { className: "pm-btn pm-btn-ghost", style: { padding: "2px 8px", fontSize: "0.75rem" }, onClick: () => store.removeFromQueue(idx) }, "✕")
+                      )
+                    )
+              ),
             showLyrics && !isRadio &&
               React.createElement(
                 "div",
@@ -418,7 +448,9 @@
     const [categories, setCategories] = useState([]);
     const [activeCat, setActiveCat] = useState("brasil");
     const [ownStations, setOwnStations] = useState([]);
-    const [library, setLibrary] = useState({ favorites_tracks: [], favorites_stations: [], playlists: [], history: [] });
+    const [library, setLibrary] = useState({ favorites_tracks: [], favorites_stations: [], favorites_albums: [], favorites_artists: [], playlists: [], history: [] });
+    const [newPlaylistName, setNewPlaylistName] = useState("");
+    const [newPlaylistPublic, setNewPlaylistPublic] = useState(false);
     const [loading, setLoading] = useState(false);
 
     // Indie submission form state
@@ -608,6 +640,45 @@
         .then((d) => { if (d.ok && d.library) setLibrary(d.library); });
     }
 
+    function createPlaylist(e) {
+      e.preventDefault();
+      if (!newPlaylistName.trim()) return;
+      fetch(API_BASE + "?action=playlist_save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newPlaylistName.trim(), public: newPlaylistPublic, tracks: [] }),
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.ok && d.library) {
+            setLibrary(d.library);
+            setNewPlaylistName("");
+          }
+        });
+    }
+
+    function deletePlaylist(plId) {
+      fetch(API_BASE + "?action=playlist_delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: plId }),
+      })
+        .then((r) => r.json())
+        .then((d) => { if (d.ok && d.library) setLibrary(d.library); });
+    }
+
+    function addTrackToFirstPlaylist(track) {
+      const pls = library.playlists || [];
+      if (!pls.length) return;
+      fetch(API_BASE + "?action=playlist_add_track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ playlist_id: pls[0].id, track }),
+      })
+        .then((r) => r.json())
+        .then((d) => { if (d.ok && d.library) setLibrary(d.library); });
+    }
+
     function submitIndie(e) {
       e.preventDefault();
       setIndieMsg("");
@@ -671,6 +742,7 @@
 
     const favTrackIds = useMemo(() => new Set((library.favorites_tracks || []).map((t) => t.id)), [library]);
     const favStationIds = useMemo(() => new Set((library.favorites_stations || []).map((s) => s.id)), [library]);
+    const favArtistIds = useMemo(() => new Set((library.favorites_artists || []).map((a) => a.id)), [library]);
 
     return React.createElement(
       "div",
@@ -955,6 +1027,28 @@
               )
             ),
 
+          // 8b. Recomendações Personalizadas
+          homeSections && homeSections.recommendations && homeSections.recommendations.length > 0 &&
+            React.createElement(
+              "div",
+              { style: { marginBottom: 24 } },
+              React.createElement("h2", { style: { fontFamily: "var(--pm-font-display)", marginBottom: 12 } }, "Recomendações Personalizadas"),
+              React.createElement(
+                "div",
+                { className: "pm-grid" },
+                homeSections.recommendations.slice(0, 6).map((t) =>
+                  React.createElement(
+                    "div",
+                    { key: "rec-" + t.id, className: "pm-card" },
+                    React.createElement("img", { src: safeCover(t.cover), alt: t.title, className: "pm-cover", onError: (e) => handleCoverError(e, t.cover) }),
+                    React.createElement("div", { className: "pm-card-title" }, t.title),
+                    React.createElement("div", { className: "pm-card-sub", style: { cursor: "pointer" }, onClick: () => openArtist(t.artist) }, t.artist),
+                    React.createElement("button", { className: "pm-btn", onClick: () => store.playTrack(t, homeSections.recommendations) }, "▶ Tocar")
+                  )
+                )
+              )
+            ),
+
           // 9. Explorar Todo o Catálogo
           React.createElement(
             "div",
@@ -1068,7 +1162,19 @@
                     React.createElement("p", { style: { margin: "4px 0 0", color: "var(--pm-text-muted)" } }, (selectedArtist.genres || []).join(" • ") + " • " + (selectedArtist.tracks || []).length + " faixas")
                   )
                 ),
-                React.createElement("button", { className: "pm-btn pm-btn-ghost", onClick: () => setCatalogSubView("artists") }, "← Voltar aos Artistas")
+                React.createElement(
+                  "div",
+                  { style: { display: "flex", gap: 8 } },
+                  React.createElement(
+                    "button",
+                    {
+                      className: "pm-btn pm-btn-ghost",
+                      onClick: () => toggleFavorite("artist", { id: "art-" + selectedArtist.name, name: selectedArtist.name, cover: selectedArtist.cover }),
+                    },
+                    favArtistIds.has("art-" + selectedArtist.name) ? "❤️ Artista Favorito" : "🤍 Favoritar Artista"
+                  ),
+                  React.createElement("button", { className: "pm-btn pm-btn-ghost", onClick: () => setCatalogSubView("artists") }, "← Voltar aos Artistas")
+                )
               ),
               (selectedArtist.albums || []).length > 0 &&
                 React.createElement(
@@ -1188,6 +1294,11 @@
                   ),
                   React.createElement(
                     "button",
+                    { className: "pm-btn pm-btn-ghost", onClick: () => addTrackToFirstPlaylist(t), title: "Adicionar à playlist" },
+                    "➕"
+                  ),
+                  React.createElement(
+                    "button",
                     { className: "pm-btn pm-btn-ghost", onClick: () => toggleFavorite("track", t), title: "Favoritar" },
                     favTrackIds.has(t.id) ? "❤️" : "🤍"
                   )
@@ -1302,12 +1413,57 @@
           )
         ),
 
-      // TAB: LIBRARY
+      // TAB: LIBRARY (2.0 Playlists, Artists, Tracks, Stations & Downloads)
       tab === "library" &&
         React.createElement(
           "div",
           null,
           React.createElement("h2", { style: { fontFamily: "var(--pm-font-display)" } }, "Minha Biblioteca"),
+          React.createElement(
+            "form",
+            { onSubmit: createPlaylist, className: "pm-card", style: { marginBottom: 20, maxWidth: 520 } },
+            React.createElement("h3", { style: { margin: 0 } }, "Criar Nova Playlist"),
+            React.createElement("input", { className: "pm-input", placeholder: "Nome da playlist", value: newPlaylistName, onChange: (e) => setNewPlaylistName(e.target.value), required: true }),
+            React.createElement(
+              "label",
+              { style: { fontSize: "0.82rem", display: "flex", gap: 8, alignItems: "center" } },
+              React.createElement("input", { type: "checkbox", checked: newPlaylistPublic, onChange: (e) => setNewPlaylistPublic(e.target.checked) }),
+              "Playlist pública"
+            ),
+            React.createElement("button", { type: "submit", className: "pm-btn" }, "Criar Playlist")
+          ),
+          React.createElement("h3", null, "Playlists Pessoais (" + (library.playlists || []).length + ")"),
+          React.createElement(
+            "div",
+            { className: "pm-grid", style: { marginBottom: 20 } },
+            (library.playlists || []).map((pl) =>
+              React.createElement(
+                "div",
+                { key: pl.id, className: "pm-card" },
+                React.createElement("div", { className: "pm-card-title" }, pl.name),
+                React.createElement("div", { className: "pm-card-sub" }, (pl.tracks || []).length + " faixas • " + (pl.public ? "Pública" : "Privada")),
+                React.createElement(
+                  "div",
+                  { className: "pm-card-actions" },
+                  (pl.tracks || []).length > 0 && React.createElement("button", { className: "pm-btn", onClick: () => store.playTrack(pl.tracks[0], pl.tracks) }, "▶ Tocar"),
+                  React.createElement("button", { className: "pm-btn pm-btn-ghost", onClick: () => deletePlaylist(pl.id) }, "Excluir")
+                )
+              )
+            )
+          ),
+          (library.favorites_artists || []).length > 0 &&
+            React.createElement(
+              "div",
+              { style: { marginBottom: 20 } },
+              React.createElement("h3", null, "Artistas Favoritos (" + library.favorites_artists.length + ")"),
+              React.createElement(
+                "div",
+                { className: "pm-chips" },
+                library.favorites_artists.map((a) =>
+                  React.createElement("button", { key: a.id, className: "pm-chip", onClick: () => openArtist(a.name) }, a.name)
+                )
+              )
+            ),
           React.createElement("h3", null, "Músicas Favoritas (" + (library.favorites_tracks || []).length + ")"),
           React.createElement(
             "div",
