@@ -175,3 +175,47 @@ function polaris_merge_catalog_safe(string $dataDir, string $sourceIndexFile, ca
         'after_count'          => count($existing),
     ];
 }
+
+function polaris_reconcile_audit(string $prodIndexFile, string $homologIndexFile): array
+{
+    if (!is_file($prodIndexFile) || !is_file($homologIndexFile)) {
+        return ['ok' => false, 'error' => 'Arquivos de índice não encontrados.'];
+    }
+    $prod    = json_decode((string)@file_get_contents($prodIndexFile), true) ?: [];
+    $homolog = json_decode((string)@file_get_contents($homologIndexFile), true) ?: [];
+
+    $prodBySig = [];
+    foreach ($prod as $t) {
+        $sig = polaris_lower(polaris_norm_whitespace($t['title'] ?? '') . '|' . polaris_norm_whitespace($t['artist'] ?? ''));
+        $prodBySig[$sig] = $t;
+    }
+    $homBySig = [];
+    foreach ($homolog as $t) {
+        $sig = polaris_lower(polaris_norm_whitespace($t['title'] ?? '') . '|' . polaris_norm_whitespace($t['artist'] ?? ''));
+        $homBySig[$sig] = $t;
+    }
+
+    $inHomNotProd = [];
+    foreach ($homBySig as $sig => $t) {
+        if (!isset($prodBySig[$sig])) {
+            $inHomNotProd[] = ['id' => $t['id'] ?? '', 'title' => $t['title'] ?? '', 'artist' => $t['artist'] ?? '', 'album' => $t['album'] ?? '', 'source' => $t['source'] ?? ''];
+        }
+    }
+
+    $inProdNotHom = [];
+    foreach ($prodBySig as $sig => $t) {
+        if (!isset($homBySig[$sig])) {
+            $inProdNotHom[] = ['id' => $t['id'] ?? '', 'title' => $t['title'] ?? '', 'artist' => $t['artist'] ?? '', 'album' => $t['album'] ?? '', 'source' => $t['source'] ?? ''];
+        }
+    }
+
+    return [
+        'ok'                       => true,
+        'prod_count'               => count($prod),
+        'homolog_count'            => count($homolog),
+        'in_homolog_not_in_prod'   => array_slice($inHomNotProd, 0, 20),
+        'in_homolog_not_in_prod_n' => count($inHomNotProd),
+        'in_prod_not_in_homolog'   => array_slice($inProdNotHom, 0, 20),
+        'in_prod_not_in_homolog_n' => count($inProdNotHom),
+    ];
+}

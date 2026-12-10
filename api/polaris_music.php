@@ -837,6 +837,12 @@ switch ($action) {
         }
         json_out($res, !empty($res['ok']) ? 200 : 404);
 
+    case 'reconcile_audit':
+        $prodIndex    = $dataDir . '/catalog_index.json';
+        $homologIndex = '/home2/serg6465/homolog.starspolaris.com/data/polaris_music/catalog_index.json';
+        $res          = polaris_reconcile_audit($prodIndex, $homologIndex);
+        json_out($res, !empty($res['ok']) ? 200 : 404);
+
     case 'br_stats':
         $indexFile = $dataDir . '/catalog_index.json';
         $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];
