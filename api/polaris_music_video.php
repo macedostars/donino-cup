@@ -10,20 +10,20 @@
 
 function polaris_video_classify_format(string $title, string $channel): string
 {
-    $hay = strtolower($title . ' ' . $channel);
-    if (preg_match('/\b(ao vivo|live|show|turn[êe])\b/i', $hay)) {
+    $hay = $title . ' ' . $channel;
+    if (preg_match('/\b(ao vivo|live|show|turn[êe])\b/iu', $hay)) {
         return 'ao_vivo';
     }
-    if (preg_match('/\b(ac[úu]stico|acoustic|unplugged)\b/i', $hay)) {
+    if (preg_match('/\b(ac[úu]stico|acoustic|unplugged)\b/iu', $hay)) {
         return 'acustico';
     }
-    if (preg_match('/\b(lyric|letra)\b/i', $hay)) {
+    if (preg_match('/\b(lyric|letra)\b/iu', $hay)) {
         return 'lyric_video';
     }
-    if (preg_match('/\b(cover)\b/i', $hay)) {
+    if (preg_match('/\b(cover)\b/iu', $hay)) {
         return 'cover';
     }
-    if (preg_match('/\b(official|oficial|vevo|topic)\b/i', $hay)) {
+    if (preg_match('/\b(official|oficial|vevo|topic)\b/iu', $hay)) {
         return 'oficial';
     }
     return 'outros';
