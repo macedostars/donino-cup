@@ -31,7 +31,7 @@ function polaris_video_classify_format(string $title, string $channel): string
 
 function polaris_video_search(string $query, callable $httpGetJson, int $timeout = 8, string $formatFilter = 'all'): array
 {
-    $apiKey = getenv('YOUTUBE_API_KEY') ?: '';
+    $apiKey = getenv('YOUTUBE_API_KEY') ?: (defined('YOUTUBE_API_KEY') ? (string)YOUTUBE_API_KEY : '');
     $q = trim($query);
 
     if ($apiKey === '') {
