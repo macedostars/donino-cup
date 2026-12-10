@@ -802,7 +802,31 @@
               )
             ),
 
-          // 5. Artistas em Destaque
+          // 5. Em alta (Audius Trending — separado de Lançamentos recentes)
+          homeSections && homeSections.trending && homeSections.trending.length > 0 &&
+            React.createElement(
+              "div",
+              { style: { marginBottom: 24 } },
+              React.createElement("h2", { style: { fontFamily: "var(--pm-font-display)", marginBottom: 4 } }, "Em alta"),
+              React.createElement("p", { style: { margin: "0 0 12px", fontSize: "0.8rem", color: "var(--pm-text-muted)" } }, "Tendências Audius • não classificado automaticamente como lançamento recente"),
+              React.createElement(
+                "div",
+                { className: "pm-grid" },
+                homeSections.trending.slice(0, 6).map((t) =>
+                  React.createElement(
+                    "div",
+                    { key: "tr-" + t.id, className: "pm-card" },
+                    React.createElement("img", { src: t.cover || FALLBACK_COVER, alt: t.title, className: "pm-cover", onError: (e) => { e.target.src = FALLBACK_COVER; } }),
+                    React.createElement("div", { className: "pm-card-title" }, t.title),
+                    React.createElement("div", { className: "pm-card-sub", style: { cursor: "pointer" }, onClick: () => openArtist(t.artist) }, t.artist),
+                    React.createElement("span", { className: "pm-badge" }, "Em alta • Audius"),
+                    React.createElement("button", { className: "pm-btn", onClick: () => store.playTrack(t, homeSections.trending) }, "▶ Tocar")
+                  )
+                )
+              )
+            ),
+
+          // 6. Artistas em Destaque
           homeSections && homeSections.new_artists && homeSections.new_artists.length > 0 &&
             React.createElement(
               "div",

@@ -20,6 +20,7 @@ require_once __DIR__ . '/polaris_music_indexer.php';
 require_once __DIR__ . '/polaris_music_open_sources.php';
 require_once __DIR__ . '/polaris_music_catalog.php';
 require_once __DIR__ . '/polaris_music_radar.php';
+require_once __DIR__ . '/polaris_music_quality.php';
 
 // Ensure data directories exist
 $dataDir  = $config['data_dir'];
@@ -785,12 +786,14 @@ switch ($action) {
         $singlesEps = array_values(array_filter($indexed, fn($t) => in_array(polaris_infer_release_type($t), ['single', 'ep'], true)));
         $albumsRec  = array_values(array_filter($recent, fn($t) => polaris_infer_release_type($t) === 'album'));
         $rankings   = polaris_internal_rankings($dataDir);
+        $trending   = array_values(array_filter($indexed, fn($t) => ($t['source'] ?? '') === 'audius'));
         json_out([
             'ok'               => true,
             'recent_releases'  => array_slice($recent, 0, 12),
             'week_releases'    => array_slice($week, 0, 12),
             'albums_recent'    => array_slice($albumsRec, 0, 12),
             'singles_eps'      => array_slice($singlesEps, 0, 12),
+            'trending'         => array_slice($trending, 0, 12),
             'featured'         => array_slice(array_filter($indexed, fn($t) => empty($t['is_preview'])), 0, 12),
             'new_artists'      => array_slice($artists, 0, 12),
             'most_played'      => $rankings['most_played_tracks'],
@@ -798,6 +801,17 @@ switch ($action) {
             'radar_summary'    => polaris_radar_summary($indexed),
             'categories'       => polaris_all_categories(),
         ]);
+
+    case 'quality_report':
+        $indexFile = $dataDir . '/catalog_index.json';
+        $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];
+        json_out(['ok' => true, 'report' => polaris_quality_report($dataDir, $indexed)]);
+
+    case 'enrich_batch':
+        @set_time_limit(60);
+        $limit = max(1, min(30, (int)($_GET['limit'] ?? 15)));
+        $res   = polaris_enrich_batch($dataDir, fn(string $u, int $to) => http_get_json($u, $to), $limit);
+        json_out(array_merge(['ok' => true], $res));
 
     case 'radar_update':
         $state = polaris_radar_update(
