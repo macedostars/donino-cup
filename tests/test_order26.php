@@ -3,7 +3,7 @@ require_once __DIR__ . '/../api/polaris_music_catalog.php';
 
 $sample = [
     ['id' => '1', 'title' => 'Recent Single', 'artist' => 'Artist A', 'album' => 'Recent Single', 'track_count' => 1, 'release_date' => date('Y-m-d', strtotime('-5 days')), 'genre' => 'Pop'],
-    ['id' => '2', 'title' => 'Undated Track', 'artist' => 'Artist B', 'album' => 'Unknown', 'release_date' => '', 'genre' => 'Rock'],
+    ['id' => '2', 'title' => 'Undated Track', 'artist' => 'Band B', 'album' => 'Unknown', 'release_date' => '', 'genre' => 'Rock'],
     ['id' => '3', 'title' => 'Old Album Track', 'artist' => 'Artist A', 'album' => 'First LP', 'track_count' => 10, 'release_date' => '2020-05-01', 'genre' => 'Pop'],
 ];
 
