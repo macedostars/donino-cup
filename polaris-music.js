@@ -13,6 +13,18 @@
 
   const API_BASE = "api/polaris_music.php";
   const FALLBACK_COVER = "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=400&q=80";
+  const failedCovers = new Set();
+
+  function safeCover(url) {
+    return (!url || failedCovers.has(url)) ? FALLBACK_COVER : url;
+  }
+
+  function handleCoverError(e, origUrl) {
+    if (origUrl) failedCovers.add(origUrl);
+    if (e && e.target && e.target.src !== FALLBACK_COVER) {
+      e.target.src = FALLBACK_COVER;
+    }
+  }
 
   function isSafeAudioUrl(url) {
     try {
@@ -989,6 +1001,46 @@
                 ),
                 React.createElement("button", { className: "pm-btn pm-btn-ghost", onClick: () => setCatalogSubView("artists") }, "← Voltar aos Artistas")
               ),
+              (selectedArtist.albums || []).length > 0 &&
+                React.createElement(
+                  "div",
+                  { style: { marginBottom: 20 } },
+                  React.createElement("h3", null, "Álbuns (" + selectedArtist.albums.length + ")"),
+                  React.createElement(
+                    "div",
+                    { className: "pm-grid" },
+                    selectedArtist.albums.map((alb) =>
+                      React.createElement(
+                        "div",
+                        { key: alb.name, className: "pm-card" },
+                        React.createElement("img", { src: safeCover(alb.cover), alt: alb.name, className: "pm-cover", onError: (e) => handleCoverError(e, alb.cover) }),
+                        React.createElement("div", { className: "pm-card-title" }, alb.name),
+                        React.createElement("div", { className: "pm-card-sub" }, (alb.tracks || []).length + " faixas" + (alb.release_date ? " • " + alb.release_date : "")),
+                        (alb.tracks || []).length > 0 && React.createElement("button", { className: "pm-btn", onClick: () => store.playTrack(alb.tracks[0], alb.tracks) }, "▶ Tocar Álbum")
+                      )
+                    )
+                  )
+                ),
+              (selectedArtist.singles || []).length > 0 &&
+                React.createElement(
+                  "div",
+                  { style: { marginBottom: 20 } },
+                  React.createElement("h3", null, "Singles (" + selectedArtist.singles.length + ")"),
+                  React.createElement(
+                    "div",
+                    { className: "pm-grid" },
+                    selectedArtist.singles.map((t) =>
+                      React.createElement(
+                        "div",
+                        { key: "sg-" + t.id, className: "pm-card" },
+                        React.createElement("div", { className: "pm-card-title" }, t.title),
+                        React.createElement("div", { className: "pm-card-sub" }, t.release_date || "Single"),
+                        React.createElement("button", { className: "pm-btn", onClick: () => store.playTrack(t, selectedArtist.singles) }, "▶ Tocar")
+                      )
+                    )
+                  )
+                ),
+              React.createElement("h3", null, "Todas as Músicas (" + (selectedArtist.tracks || []).length + ")"),
               React.createElement(
                 "div",
                 { className: "pm-grid" },
@@ -996,7 +1048,7 @@
                   React.createElement(
                     "div",
                     { key: t.id, className: "pm-card" },
-                    React.createElement("img", { src: t.cover || FALLBACK_COVER, alt: t.title, className: "pm-cover", onError: (e) => { e.target.src = FALLBACK_COVER; } }),
+                    React.createElement("img", { src: safeCover(t.cover), alt: t.title, className: "pm-cover", onError: (e) => handleCoverError(e, t.cover) }),
                     React.createElement("div", { className: "pm-card-title" }, t.title),
                     React.createElement("div", { className: "pm-card-sub" }, t.album + (t.release_date ? " (" + t.release_date + ")" : "")),
                     React.createElement("span", { className: "pm-badge" }, (t.content_type || "Música completa") + (t.source_label ? " • " + t.source_label : "")),

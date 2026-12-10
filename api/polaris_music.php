@@ -21,6 +21,7 @@ require_once __DIR__ . '/polaris_music_open_sources.php';
 require_once __DIR__ . '/polaris_music_catalog.php';
 require_once __DIR__ . '/polaris_music_radar.php';
 require_once __DIR__ . '/polaris_music_quality.php';
+require_once __DIR__ . '/polaris_music_consolidation.php';
 
 // Ensure data directories exist
 $dataDir  = $config['data_dir'];
@@ -811,6 +812,11 @@ switch ($action) {
         @set_time_limit(60);
         $limit = max(1, min(30, (int)($_GET['limit'] ?? 15)));
         $res   = polaris_enrich_batch($dataDir, fn(string $u, int $to) => http_get_json($u, $to), $limit);
+        json_out(array_merge(['ok' => true], $res));
+
+    case 'consolidate_catalog':
+        $dryRun = ($_GET['dry_run'] ?? '1') !== '0';
+        $res    = polaris_consolidate_catalog($dataDir, $dryRun);
         json_out(array_merge(['ok' => true], $res));
 
     case 'radar_update':
