@@ -500,10 +500,14 @@
 
     function loadVideos(q, fmt) {
       const f = fmt || videoFormat || "all";
-      fetch(API_BASE + "?action=video_search&q=" + encodeURIComponent(q || "") + "&format=" + encodeURIComponent(f))
+      const term = String(q || "").trim();
+      const endpoint = term === ""
+        ? (API_BASE + "?action=video_catalog_list&format=" + encodeURIComponent(f) + "&page=1")
+        : (API_BASE + "?action=video_search&q=" + encodeURIComponent(term) + "&format=" + encodeURIComponent(f));
+      fetch(endpoint)
         .then((r) => r.json())
         .then((d) => {
-          setVideoKeyConfigured(d.key_configured !== false);
+          setVideoKeyConfigured(term === "" ? true : (d.key_configured !== false));
           setVideos(d.videos || []);
           setVideoMsg(d.message || d.error || "");
           if (d.videos && d.videos.length) {
@@ -1252,6 +1256,26 @@
                         React.createElement("div", { className: "pm-card-title" }, t.title),
                         React.createElement("div", { className: "pm-card-sub" }, t.release_date || "Single"),
                         React.createElement("button", { className: "pm-btn", onClick: () => store.playTrack(t, selectedArtist.singles) }, "▶ Tocar")
+                      )
+                    )
+                  )
+                ),
+              (selectedArtist.videos || []).length > 0 &&
+                React.createElement(
+                  "div",
+                  { style: { marginBottom: 20 } },
+                  React.createElement("h3", null, "Vídeos de " + selectedArtist.name + " (" + selectedArtist.videos.length + ")"),
+                  React.createElement(
+                    "div",
+                    { className: "pm-grid" },
+                    selectedArtist.videos.slice(0, 6).map((v) =>
+                      React.createElement(
+                        "div",
+                        { key: "av-" + v.video_id, className: "pm-card" },
+                        React.createElement("img", { src: safeCover(v.thumbnail), alt: v.title, className: "pm-cover", onError: (e) => handleCoverError(e, v.thumbnail) }),
+                        React.createElement("div", { className: "pm-card-title", title: v.title }, v.title),
+                        React.createElement("div", { className: "pm-card-sub" }, v.channel),
+                        React.createElement("button", { className: "pm-btn", onClick: () => { setTab("video"); setVideos(selectedArtist.videos); playVideoSynced(v); } }, "🎬 Assistir")
                       )
                     )
                   )
