@@ -18,6 +18,7 @@ require_once __DIR__ . '/polaris_music_lyrics.php';
 require_once __DIR__ . '/polaris_music_archive.php';
 require_once __DIR__ . '/polaris_music_indexer.php';
 require_once __DIR__ . '/polaris_music_open_sources.php';
+require_once __DIR__ . '/polaris_music_catalog.php';
 
 // Ensure data directories exist
 $dataDir  = $config['data_dir'];
@@ -772,6 +773,55 @@ switch ($action) {
         $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];
         json_out(['ok' => true, 'stats' => polaris_catalog_stats($indexed)]);
 
+    case 'home_sections':
+        $indexFile = $dataDir . '/catalog_index.json';
+        $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];
+        $period    = trim($_GET['period'] ?? '90d');
+        $year      = trim($_GET['year'] ?? '');
+        $recent    = polaris_filter_releases_by_period($indexed, $period, $year);
+        $artists   = polaris_build_artists_directory($indexed);
+        $singles   = array_values(array_filter($indexed, fn($t) => polaris_infer_release_type($t) === 'single'));
+        json_out([
+            'ok'               => true,
+            'recent_releases'  => array_slice($recent, 0, 12),
+            'featured'         => array_slice(array_filter($indexed, fn($t) => empty($t['is_preview'])), 0, 12),
+            'new_artists'      => array_slice($artists, 0, 12),
+            'singles'          => array_slice($singles, 0, 12),
+            'categories'       => polaris_all_categories(),
+        ]);
+
+    case 'artists_list':
+        $indexFile = $dataDir . '/catalog_index.json';
+        $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];
+        $q         = trim($_GET['q'] ?? '');
+        $letter    = trim($_GET['letter'] ?? '');
+        $page      = max(1, (int)($_GET['page'] ?? 1));
+        $limit     = 24;
+        $all       = polaris_build_artists_directory($indexed, $q, $letter);
+        json_out([
+            'ok'       => true,
+            'total'    => count($all),
+            'page'     => $page,
+            'has_more' => ($page * $limit) < count($all),
+            'artists'  => array_slice($all, ($page - 1) * $limit, $limit),
+        ]);
+
+    case 'artist_detail':
+        $indexFile = $dataDir . '/catalog_index.json';
+        $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];
+        $name      = trim($_GET['name'] ?? '');
+        if ($name === '') {
+            json_out(['ok' => false, 'error' => 'Nome do artista é obrigatório.'], 400);
+        }
+        json_out(['ok' => true, 'artist' => polaris_artist_detail($indexed, $name)]);
+
+    case 'smart_search':
+        $indexFile = $dataDir . '/catalog_index.json';
+        $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];
+        $q         = trim($_GET['q'] ?? '');
+        $sort      = trim($_GET['sort'] ?? 'relevance');
+        json_out(array_merge(['ok' => true], polaris_smart_search($indexed, $q, $sort)));
+
     case 'catalog_audit_rights':
         $indexFile = $dataDir . '/catalog_index.json';
         $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];
@@ -828,6 +878,10 @@ switch ($action) {
                         'album'        => $item['collectionName'] ?? 'Álbum',
                         'genre'        => $item['primaryGenreName'] ?? $cat,
                         'duration'     => (int)round(($item['trackTimeMillis'] ?? 30000) / 1000),
+                        'track_count'  => (int)($item['trackCount'] ?? 0),
+                        'track_number' => (int)($item['trackNumber'] ?? 0),
+                        'release_date' => !empty($item['releaseDate']) ? substr($item['releaseDate'], 0, 10) : '',
+                        'release_type' => ((int)($item['trackCount'] ?? 0) === 1) ? 'single' : (((int)($item['trackCount'] ?? 0) <= 6 && (int)($item['trackCount'] ?? 0) >= 2) ? 'ep' : 'album'),
                         'cover'        => str_replace('100x100bb', '400x400bb', $item['artworkUrl100'] ?? ''),
                         'stream_url'   => $val['url'],
                         'license'      => 'Prévia Oficial Autorizada (iTunes 30s)',

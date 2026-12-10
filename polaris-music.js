@@ -425,9 +425,21 @@
     // Central de Downloads state
     const [downloads, setDownloads] = useState([]);
 
+    // Organized Discovery, Artists & Smart Search state (Order 26)
+    const [homeSections, setHomeSections] = useState(null);
+    const [releasePeriod, setReleasePeriod] = useState("90d");
+    const [catalogSubView, setCatalogSubView] = useState("tracks"); // "tracks" | "artists" | "artist_detail"
+    const [artistsList, setArtistsList] = useState([]);
+    const [artistLetter, setArtistLetter] = useState("");
+    const [selectedArtist, setSelectedArtist] = useState(null);
+    const [smartResults, setSmartResults] = useState(null);
+    const [searchSort, setSearchSort] = useState("relevance");
+
     useEffect(() => {
       loadMusic("");
       loadMusicCategories();
+      loadHomeSections("90d");
+      loadArtists("", "");
       loadCategories();
       loadStations("brasil", "");
       loadOwnStations();
@@ -511,6 +523,29 @@
       fetch(API_BASE + "?action=music_categories")
         .then((r) => r.json())
         .then((d) => { if (d.ok) setMusicCategories(d.categories || []); })
+        .catch(() => {});
+    }
+
+    function loadHomeSections(period) {
+      fetch(API_BASE + "?action=home_sections&period=" + encodeURIComponent(period || "90d"))
+        .then((r) => r.json())
+        .then((d) => { if (d.ok) setHomeSections(d); })
+        .catch(() => {});
+    }
+
+    function loadArtists(q, letter) {
+      fetch(API_BASE + "?action=artists_list&q=" + encodeURIComponent(q || "") + "&letter=" + encodeURIComponent(letter || ""))
+        .then((r) => r.json())
+        .then((d) => { if (d.ok) setArtistsList(d.artists || []); })
+        .catch(() => {});
+    }
+
+    function openArtist(name) {
+      setTab("catalog");
+      setCatalogSubView("artist_detail");
+      fetch(API_BASE + "?action=artist_detail&name=" + encodeURIComponent(name))
+        .then((r) => r.json())
+        .then((d) => { if (d.ok) setSelectedArtist(d.artist); })
         .catch(() => {});
     }
 
@@ -598,7 +633,16 @@
         loadVideos(query);
       } else {
         setTab("catalog");
+        setCatalogSubView("tracks");
         loadMusic(query);
+        if (query.trim()) {
+          fetch(API_BASE + "?action=smart_search&q=" + encodeURIComponent(query) + "&sort=" + encodeURIComponent(searchSort))
+            .then((r) => r.json())
+            .then((d) => { if (d.ok) setSmartResults(d); })
+            .catch(() => {});
+        } else {
+          setSmartResults(null);
+        }
       }
     }
 
@@ -656,13 +700,195 @@
 
       loading && React.createElement("p", { style: { color: "var(--pm-accent)" } }, "Carregando catálogo e metadados..."),
 
-      // TAB: HOME & CATALOG
-      (tab === "home" || tab === "catalog") &&
+      // TAB: HOME (Organized Discovery)
+      tab === "home" &&
         React.createElement(
           "div",
           null,
-          React.createElement("h2", { style: { fontFamily: "var(--pm-font-display)", marginBottom: 14 } }, tab === "home" ? "Lançamentos, Tendências & Acervo Autorizado" : "Catálogo Musical"),
-          tab === "catalog" && musicCategories.length > 0 &&
+          React.createElement(
+            "div",
+            { style: { display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 12 } },
+            React.createElement("h2", { style: { fontFamily: "var(--pm-font-display)", margin: 0 } }, "Lançamentos Recentes"),
+            React.createElement(
+              "div",
+              { className: "pm-chips", style: { marginBottom: 0 } },
+              [["7d", "7 dias"], ["30d", "30 dias"], ["90d", "90 dias"], ["year", "Este ano"]].map(([p, lbl]) =>
+                React.createElement("button", { key: p, className: "pm-chip" + (releasePeriod === p ? " active" : ""), onClick: () => { setReleasePeriod(p); loadHomeSections(p); } }, lbl)
+              )
+            )
+          ),
+          homeSections && homeSections.recent_releases && homeSections.recent_releases.length > 0
+            ? React.createElement(
+                "div",
+                { className: "pm-grid", style: { marginBottom: 24 } },
+                homeSections.recent_releases.map((t) =>
+                  React.createElement(
+                    "div",
+                    { key: t.id, className: "pm-card" },
+                    React.createElement("img", { src: t.cover || FALLBACK_COVER, alt: t.title, className: "pm-cover", onError: (e) => { e.target.src = FALLBACK_COVER; } }),
+                    React.createElement("div", { className: "pm-card-title", title: t.title }, t.title),
+                    React.createElement("div", { className: "pm-card-sub", style: { cursor: "pointer", textDecoration: "underline" }, onClick: () => openArtist(t.artist) }, t.artist),
+                    React.createElement("span", { className: "pm-badge" }, (t.release_date || "") + " • " + (t.content_type || "Faixa")),
+                    React.createElement("button", { className: "pm-btn", onClick: () => store.playTrack(t, homeSections.recent_releases) }, "▶ Tocar")
+                  )
+                )
+              )
+            : React.createElement("p", { style: { color: "var(--pm-text-muted)", marginBottom: 24 } }, "Nenhum lançamento com data confirmada neste período."),
+
+          homeSections && homeSections.new_artists && homeSections.new_artists.length > 0 &&
+            React.createElement(
+              "div",
+              { style: { marginBottom: 24 } },
+              React.createElement(
+                "div",
+                { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 } },
+                React.createElement("h2", { style: { fontFamily: "var(--pm-font-display)", margin: 0 } }, "Artistas"),
+                React.createElement("button", { className: "pm-btn pm-btn-ghost", onClick: () => { setTab("catalog"); setCatalogSubView("artists"); } }, "Ver todos os Artistas")
+              ),
+              React.createElement(
+                "div",
+                { className: "pm-grid" },
+                homeSections.new_artists.slice(0, 6).map((a) =>
+                  React.createElement(
+                    "div",
+                    { key: a.name, className: "pm-card", style: { cursor: "pointer" }, onClick: () => openArtist(a.name) },
+                    React.createElement("img", { src: a.cover || FALLBACK_COVER, alt: a.name, className: "pm-cover", onError: (e) => { e.target.src = FALLBACK_COVER; } }),
+                    React.createElement("div", { className: "pm-card-title" }, a.name),
+                    React.createElement("div", { className: "pm-card-sub" }, a.track_count + " faixas disponíveis")
+                  )
+                )
+              )
+            ),
+
+          (library.history || []).length > 0 &&
+            React.createElement(
+              "div",
+              { style: { marginBottom: 24 } },
+              React.createElement("h2", { style: { fontFamily: "var(--pm-font-display)", marginBottom: 12 } }, "Continue Ouvindo"),
+              React.createElement(
+                "div",
+                { className: "pm-grid" },
+                library.history.slice(0, 4).map((h, i) =>
+                  React.createElement(
+                    "div",
+                    { key: (h.id || i) + "-" + i, className: "pm-card" },
+                    React.createElement("div", { className: "pm-card-title" }, h.title || h.name),
+                    React.createElement("div", { className: "pm-card-sub" }, h.artist || h.category || ""),
+                    h.stream_url && React.createElement("button", { className: "pm-btn", onClick: () => (h.type === "radio" ? store.playStation(h) : store.playTrack(h, library.history)) }, "▶ Retomar")
+                  )
+                )
+              )
+            ),
+
+          React.createElement("h2", { style: { fontFamily: "var(--pm-font-display)", marginBottom: 14 } }, "Em Destaque — Acervo Autorizado"),
+          React.createElement(
+            "div",
+            { className: "pm-grid" },
+            tracks.slice(0, 12).map((t) =>
+              React.createElement(
+                "div",
+                { key: t.id, className: "pm-card" },
+                React.createElement("img", { src: t.cover || FALLBACK_COVER, alt: t.title, className: "pm-cover", onError: (e) => { e.target.src = FALLBACK_COVER; } }),
+                React.createElement("div", { className: "pm-card-title", title: t.title }, t.title),
+                React.createElement("div", { className: "pm-card-sub", style: { cursor: "pointer" }, onClick: () => openArtist(t.artist) }, t.artist + " • " + t.album),
+                React.createElement("span", { className: "pm-badge" }, (t.content_type || "Música completa") + (t.source_label ? " • " + t.source_label : "")),
+                React.createElement("button", { className: "pm-btn", onClick: () => store.playTrack(t, tracks) }, "▶ Tocar")
+              )
+            )
+          )
+        ),
+
+      // TAB: CATALOG (Tracks, Artists Directory & Artist Detail)
+      tab === "catalog" &&
+        React.createElement(
+          "div",
+          null,
+          React.createElement(
+            "div",
+            { className: "pm-chips", style: { marginBottom: 16 } },
+            React.createElement("button", { className: "pm-chip" + (catalogSubView === "tracks" ? " active" : ""), onClick: () => setCatalogSubView("tracks") }, "Músicas & Gêneros"),
+            React.createElement("button", { className: "pm-chip" + (catalogSubView === "artists" ? " active" : ""), onClick: () => setCatalogSubView("artists") }, "Central de Artistas"),
+            selectedArtist && React.createElement("button", { className: "pm-chip" + (catalogSubView === "artist_detail" ? " active" : ""), onClick: () => setCatalogSubView("artist_detail") }, "Artista: " + selectedArtist.name)
+          ),
+
+          catalogSubView === "artists" &&
+            React.createElement(
+              "div",
+              null,
+              React.createElement(
+                "div",
+                { className: "pm-chips" },
+                ["", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("")].map((ltr) =>
+                  React.createElement("button", { key: ltr || "ALL", className: "pm-chip" + (artistLetter === ltr ? " active" : ""), onClick: () => { setArtistLetter(ltr); loadArtists(query, ltr); } }, ltr || "Todos")
+                )
+              ),
+              React.createElement(
+                "div",
+                { className: "pm-grid" },
+                artistsList.map((a) =>
+                  React.createElement(
+                    "div",
+                    { key: a.name, className: "pm-card", style: { cursor: "pointer" }, onClick: () => openArtist(a.name) },
+                    React.createElement("img", { src: a.cover || FALLBACK_COVER, alt: a.name, className: "pm-cover", onError: (e) => { e.target.src = FALLBACK_COVER; } }),
+                    React.createElement("div", { className: "pm-card-title" }, a.name),
+                    React.createElement("div", { className: "pm-card-sub" }, a.track_count + " faixas • " + (a.genres || []).slice(0, 2).join(", "))
+                  )
+                )
+              )
+            ),
+
+          catalogSubView === "artist_detail" && selectedArtist &&
+            React.createElement(
+              "div",
+              null,
+              React.createElement(
+                "div",
+                { className: "pm-header", style: { marginBottom: 20 } },
+                React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 16 } },
+                  React.createElement("img", { src: selectedArtist.cover || FALLBACK_COVER, alt: selectedArtist.name, className: "pm-mini-cover", style: { width: 72, height: 72 }, onError: (e) => { e.target.src = FALLBACK_COVER; } }),
+                  React.createElement("div", null,
+                    React.createElement("h2", { style: { margin: 0, fontFamily: "var(--pm-font-display)" } }, selectedArtist.name),
+                    React.createElement("p", { style: { margin: "4px 0 0", color: "var(--pm-text-muted)" } }, (selectedArtist.genres || []).join(" • ") + " • " + (selectedArtist.tracks || []).length + " faixas")
+                  )
+                ),
+                React.createElement("button", { className: "pm-btn pm-btn-ghost", onClick: () => setCatalogSubView("artists") }, "← Voltar aos Artistas")
+              ),
+              React.createElement(
+                "div",
+                { className: "pm-grid" },
+                (selectedArtist.tracks || []).map((t) =>
+                  React.createElement(
+                    "div",
+                    { key: t.id, className: "pm-card" },
+                    React.createElement("img", { src: t.cover || FALLBACK_COVER, alt: t.title, className: "pm-cover", onError: (e) => { e.target.src = FALLBACK_COVER; } }),
+                    React.createElement("div", { className: "pm-card-title" }, t.title),
+                    React.createElement("div", { className: "pm-card-sub" }, t.album + (t.release_date ? " (" + t.release_date + ")" : "")),
+                    React.createElement("span", { className: "pm-badge" }, (t.content_type || "Música completa") + (t.source_label ? " • " + t.source_label : "")),
+                    React.createElement("button", { className: "pm-btn", onClick: () => store.playTrack(t, selectedArtist.tracks) }, "▶ Tocar")
+                  )
+                )
+              )
+            ),
+
+          catalogSubView === "tracks" &&
+            React.createElement(
+              "div",
+              null,
+              smartResults && smartResults.artists && smartResults.artists.length > 0 &&
+                React.createElement(
+                  "div",
+                  { style: { marginBottom: 20 } },
+                  React.createElement("h3", null, "Artistas Encontrados"),
+                  React.createElement(
+                    "div",
+                    { className: "pm-chips" },
+                    smartResults.artists.map((a) =>
+                      React.createElement("button", { key: a.name, className: "pm-chip", onClick: () => openArtist(a.name) }, a.name + " (" + a.track_count + ")")
+                    )
+                  )
+                ),
+              React.createElement("h2", { style: { fontFamily: "var(--pm-font-display)", marginBottom: 14 } }, "Catálogo Musical"),
+              musicCategories.length > 0 &&
             React.createElement(
               "div",
               { className: "pm-chips" },
@@ -687,7 +913,7 @@
                 { key: t.id, className: "pm-card" },
                 React.createElement("img", { src: t.cover || FALLBACK_COVER, alt: t.title, className: "pm-cover", onError: (e) => { e.target.src = FALLBACK_COVER; } }),
                 React.createElement("div", { className: "pm-card-title", title: t.title }, t.title),
-                React.createElement("div", { className: "pm-card-sub" }, t.artist + " • " + t.album),
+                React.createElement("div", { className: "pm-card-sub", style: { cursor: "pointer" }, onClick: () => openArtist(t.artist) }, t.artist + " • " + t.album),
                 React.createElement("span", { className: "pm-badge" + (t.content_type === "Indisponível na região" ? " pm-badge-planned" : "") }, (t.content_type || (t.is_preview ? "Prévia oficial (30s)" : "Música completa")) + (t.source_label ? " • " + t.source_label : "")),
                 React.createElement(
                   "div",
@@ -718,7 +944,6 @@
               { style: { textAlign: "center", marginTop: 18 } },
               React.createElement("button", { className: "pm-btn pm-btn-ghost", onClick: () => loadMusic(query, musicPage + 1, true) }, "Carregar mais músicas")
             ),
-          tab === "catalog" &&
             React.createElement(
               "form",
               { onSubmit: submitIndie, className: "pm-card", style: { marginTop: 28, maxWidth: 560 } },
@@ -735,6 +960,7 @@
               React.createElement("button", { type: "submit", className: "pm-btn" }, "Publicar no Catálogo"),
               indieMsg && React.createElement("p", { style: { margin: 0, fontSize: "0.85rem", color: "var(--pm-accent)" } }, indieMsg)
             )
+          )
         ),
 
       // TAB: RADIO NETWORK
