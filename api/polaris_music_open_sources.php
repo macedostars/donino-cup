@@ -27,7 +27,7 @@ function polaris_classify_license(string $licenseUrl, string $shortName = ''): s
     return 'pending_verification';
 }
 
-function polaris_wikimedia_search(string $query, callable $httpGetJson, callable $validateUrl, int $timeout = 8, int $limit = 30): array
+function polaris_wikimedia_search(string $query, callable $httpGetJson, callable $validateUrl, int $timeout = 8, int $limit = 30, int $offset = 0): array
 {
     $term = trim($query !== '' ? $query : 'music');
     $url = 'https://commons.wikimedia.org/w/api.php?' . http_build_query([
@@ -36,6 +36,7 @@ function polaris_wikimedia_search(string $query, callable $httpGetJson, callable
         'gsrnamespace' => 6,
         'gsrsearch'    => 'filetype:audio ' . $term,
         'gsrlimit'     => $limit,
+        'gsroffset'    => $offset,
         'prop'         => 'imageinfo',
         'iiprop'       => 'url|extmetadata|mime',
         'format'       => 'json',
@@ -94,13 +95,14 @@ function polaris_wikimedia_search(string $query, callable $httpGetJson, callable
     return $tracks;
 }
 
-function polaris_ccmixter_search(string $query, callable $httpGetJson, callable $validateUrl, int $timeout = 8, int $limit = 30): array
+function polaris_ccmixter_search(string $query, callable $httpGetJson, callable $validateUrl, int $timeout = 8, int $limit = 30, int $offset = 0): array
 {
     $term = trim($query !== '' ? $query : 'electronic');
     $url = 'https://ccmixter.org/api/query?' . http_build_query([
-        'tags'  => strtolower(preg_replace('/\s+/', '_', $term)),
-        'f'     => 'json',
-        'limit' => $limit,
+        'tags'   => strtolower(preg_replace('/\s+/', '_', $term)),
+        'f'      => 'json',
+        'limit'  => $limit,
+        'offset' => $offset,
     ]);
 
     $res = $httpGetJson($url, $timeout);

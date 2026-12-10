@@ -811,8 +811,8 @@ switch ($action) {
                 $art['rights_status'] = polaris_classify_license($art['license'] ?? '');
             }
             unset($art);
-            $wk = polaris_wikimedia_search($cat, fn(string $u, int $to) => http_get_json($u, $to), fn(string $u) => validate_stream_url($u, $config['allowed_schemes']), 8, 25);
-            $cc = polaris_ccmixter_search($cat, fn(string $u, int $to) => http_get_json($u, $to), fn(string $u) => validate_stream_url($u, $config['allowed_schemes']), 8, 25);
+            $wk = polaris_wikimedia_search($cat, fn(string $u, int $to) => http_get_json($u, $to), fn(string $u) => validate_stream_url($u, $config['allowed_schemes']), 8, 30, ($pageNum - 1) * 30);
+            $cc = polaris_ccmixter_search($cat, fn(string $u, int $to) => http_get_json($u, $to), fn(string $u) => validate_stream_url($u, $config['allowed_schemes']), 8, 30, ($pageNum - 1) * 30);
             $ov = polaris_openverse_search($cat, fn(string $u, int $to) => http_get_json($u, $to), fn(string $u) => validate_stream_url($u, $config['allowed_schemes']), 8, 20, $pageNum);
             $iUrl = $config['itunes_base'] . '/search?term=' . urlencode($cat) . '&media=music&entity=song&limit=200&country=BR';
             $iRes = http_get_json($iUrl, 8);

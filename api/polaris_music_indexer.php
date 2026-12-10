@@ -80,6 +80,9 @@ function polaris_catalog_stats(array $tracks): array
         'by_category'                    => $byCat,
         'by_source'                      => $bySource,
         'target_unique'                  => 100000,
+        'target_intermediate'            => 10000,
+        'progress_10k_pct'               => round(min(100, ($total / 10000) * 100), 2),
+        'progress_100k_pct'              => round(min(100, ($total / 100000) * 100), 2),
         'target_commercial_verified'     => 50000,
         'meets_launch_target'            => ($total >= 100000 && $commercialVerified >= 50000),
     ];
