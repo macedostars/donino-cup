@@ -841,8 +841,23 @@ switch ($action) {
         json_out(validate_stream_url($url, $config['allowed_schemes']));
 
     case 'video_search':
-        $q = trim($_GET['q'] ?? '');
-        $res = polaris_video_search($q, fn(string $u, int $to) => http_get_json($u, $to), $config['request_timeout']);
+        $q      = trim($_GET['q'] ?? '');
+        $format = trim($_GET['format'] ?? 'all');
+        $cacheKey = 'video_' . $q . '_' . $format;
+        $cached = cache_get($cacheDir, $cacheKey, $config['cache_ttl']);
+        if ($cached !== null) {
+            json_out(array_merge($cached, ['cached' => true]));
+        }
+        $res = polaris_video_search($q, fn(string $u, int $to) => http_get_json($u, $to), $config['request_timeout'], $format);
+        if (!empty($res['ok']) && !empty($res['key_configured'])) {
+            cache_set($cacheDir, $cacheKey, $res);
+        }
+        json_out($res);
+
+    case 'video_for_track':
+        $artist = trim($_GET['artist'] ?? '');
+        $title  = trim($_GET['title'] ?? '');
+        $res = polaris_video_for_track($artist, $title, fn(string $u, int $to) => http_get_json($u, $to), $config['request_timeout']);
         json_out($res);
 
     case 'lyrics':
