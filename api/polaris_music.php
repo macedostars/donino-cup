@@ -822,6 +822,21 @@ switch ($action) {
         $res    = polaris_consolidate_catalog($dataDir, $dryRun);
         json_out(array_merge(['ok' => true], $res));
 
+    case 'sync_from_homolog':
+        @set_time_limit(120);
+        $homologIndex = '/home2/serg6465/homolog.starspolaris.com/data/polaris_music/catalog_index.json';
+        $res = polaris_merge_catalog_safe(
+            $dataDir,
+            $homologIndex,
+            fn(string $u) => validate_stream_url($u, $config['allowed_schemes'])
+        );
+        if (!empty($res['ok'])) {
+            $indexed = json_decode((string)@file_get_contents($dataDir . '/catalog_index.json'), true) ?: [];
+            $res['br_stats'] = polaris_br_stats($indexed);
+            $res['catalog_stats'] = polaris_catalog_stats($indexed);
+        }
+        json_out($res, !empty($res['ok']) ? 200 : 404);
+
     case 'br_stats':
         $indexFile = $dataDir . '/catalog_index.json';
         $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];

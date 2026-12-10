@@ -108,3 +108,70 @@ function polaris_consolidate_catalog(string $dataDir, bool $dryRun = true): arra
         'sample_album_merges'     => array_slice($albumsConsolidated, 0, 10),
     ];
 }
+
+function polaris_merge_catalog_safe(string $dataDir, string $sourceIndexFile, callable $validateUrl): array
+{
+    $targetFile = $dataDir . '/catalog_index.json';
+    if (!is_file($sourceIndexFile)) {
+        return ['ok' => false, 'error' => 'Arquivo de origem da homologação não encontrado: ' . $sourceIndexFile];
+    }
+
+    $existing = is_file($targetFile) ? (json_decode((string)@file_get_contents($targetFile), true) ?: []) : [];
+    $source   = json_decode((string)@file_get_contents($sourceIndexFile), true) ?: [];
+
+    $backupPath = null;
+    if (is_file($targetFile)) {
+        $backupPath = $dataDir . '/catalog_index.json.bak.order31.' . date('Ymd_His');
+        @copy($targetFile, $backupPath);
+    }
+
+    $seen = [];
+    foreach ($existing as $i => $tr) {
+        $sig = polaris_lower(polaris_norm_whitespace($tr['title'] ?? '') . '|' . polaris_norm_whitespace($tr['artist'] ?? ''));
+        if ($sig !== '|') $seen[$sig] = $i;
+    }
+
+    $added = 0; $updated = 0; $dups = 0; $rejected = 0;
+    foreach ($source as $tr) {
+        $title  = trim($tr['title'] ?? '');
+        $artist = trim($tr['artist'] ?? '');
+        $val    = $validateUrl($tr['stream_url'] ?? '');
+        if ($title === '' || $artist === '' || empty($val['valid'])) {
+            $rejected++;
+            continue;
+        }
+        $sig = polaris_lower(polaris_norm_whitespace($title) . '|' . polaris_norm_whitespace($artist));
+        if (isset($seen[$sig])) {
+            $idx = $seen[$sig];
+            $changed = false;
+            if (empty($existing[$idx]['release_date']) && !empty($tr['release_date'])) {
+                $existing[$idx]['release_date'] = $tr['release_date'];
+                $changed = true;
+            }
+            if (empty($existing[$idx]['artist_id']) && !empty($tr['artist_id'])) {
+                $existing[$idx]['artist_id'] = $tr['artist_id'];
+                $changed = true;
+            }
+            if ($changed) $updated++;
+            else $dups++;
+            continue;
+        }
+        $seen[$sig] = count($existing);
+        $existing[] = $tr;
+        $added++;
+    }
+
+    @file_put_contents($targetFile, json_encode($existing, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+    return [
+        'ok'                   => true,
+        'backup_path'          => $backupPath ? basename($backupPath) : null,
+        'before_count'         => count($existing) - $added,
+        'source_count'         => count($source),
+        'migrated_added'       => $added,
+        'updated_count'        => $updated,
+        'duplicates_discarded' => $dups,
+        'rejected_count'       => $rejected,
+        'after_count'          => count($existing),
+    ];
+}
