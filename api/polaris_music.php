@@ -296,9 +296,37 @@ if (!is_array($jsonBody)) {
     $jsonBody = [];
 }
 
-$userId = preg_replace('/[^a-zA-Z0-9_-]/', '', $_GET['user_id'] ?? ($jsonBody['user_id'] ?? 'default_user'));
+// Server-side session isolation (prevents IDOR across accounts)
+if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+    @session_set_cookie_params([
+        'httponly' => true,
+        'samesite' => 'Lax',
+        'secure'   => $isHttps,
+    ]);
+    @session_start();
+}
+
+$sessionUid = $_SESSION['polaris_user_id']
+    ?? ($_SESSION['user_id']
+    ?? ($_SESSION['usuario_id']
+    ?? ($_SESSION['polaris_music_uid'] ?? '')));
+
+if ($sessionUid === '') {
+    $sessionUid = 'sess_' . substr(hash('sha256', session_id() ?: uniqid('', true)), 0, 16);
+    $_SESSION['polaris_music_uid'] = $sessionUid;
+}
+
+$userId = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)$sessionUid);
 if ($userId === '') {
     $userId = 'default_user';
+}
+
+// Reject cross-account IDOR attempts on personal library/mutation endpoints
+$protectedActions = ['library_get', 'favorite_toggle', 'playlist_save', 'playlist_delete', 'playlist_add_track', 'playlist_remove_track', 'history_add'];
+$requestedUid = trim((string)($_GET['user_id'] ?? ($jsonBody['user_id'] ?? '')));
+if ($requestedUid !== '' && $requestedUid !== $userId && in_array($action, $protectedActions, true)) {
+    json_out(['ok' => false, 'error' => 'Acesso negado: isolamento entre contas ativo (IDOR bloqueado).'], 403);
 }
 
 switch ($action) {
@@ -686,7 +714,7 @@ switch ($action) {
     case 'library_get':
         $libFile = $dataDir . '/library_' . $userId . '.json';
         $lib = polaris_2_0_normalize_library(store_read($libFile, polaris_2_0_default_library()));
-        json_out(['ok' => true, 'library' => $lib]);
+        json_out(['ok' => true, 'session_scope' => $userId, 'library' => $lib]);
 
     case 'favorite_toggle':
         $libFile = $dataDir . '/library_' . $userId . '.json';
