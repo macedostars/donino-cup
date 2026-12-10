@@ -493,7 +493,7 @@ switch ($action) {
             if ($rightsFilter !== '' && ($tr['rights_status'] ?? '') !== $rightsFilter) {
                 continue;
             }
-            $sig = mb_strtolower(trim(($tr['title'] ?? '') . '|' . ($tr['artist'] ?? '')));
+            $sig = polaris_lower(trim(($tr['title'] ?? '') . '|' . ($tr['artist'] ?? '')));
             if ($sig !== '|' && isset($seen[$sig])) {
                 continue;
             }
