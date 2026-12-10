@@ -476,6 +476,7 @@
     const [artistsList, setArtistsList] = useState([]);
     const [artistLetter, setArtistLetter] = useState("");
     const [artistOrigin, setArtistOrigin] = useState("all");
+    const [artistSort, setArtistSort] = useState("name");
     const [albumsList, setAlbumsList] = useState([]);
     const [albumType, setAlbumType] = useState("all");
     const [selectedArtist, setSelectedArtist] = useState(null);
@@ -581,8 +582,8 @@
         .catch(() => {});
     }
 
-    function loadArtists(q, letter, origin) {
-      fetch(API_BASE + "?action=artists_list&q=" + encodeURIComponent(q || "") + "&letter=" + encodeURIComponent(letter || "") + "&origin=" + encodeURIComponent(origin || "all"))
+    function loadArtists(q, letter, origin, sortBy) {
+      fetch(API_BASE + "?action=artists_list&q=" + encodeURIComponent(q || "") + "&letter=" + encodeURIComponent(letter || "") + "&origin=" + encodeURIComponent(origin || "all") + "&sort=" + encodeURIComponent(sortBy || "name"))
         .then((r) => r.json())
         .then((d) => { if (d.ok) setArtistsList(d.artists || []); })
         .catch(() => {});
@@ -1123,7 +1124,10 @@
                 "div",
                 { className: "pm-chips" },
                 [["all", "Todos"], ["br", "Artistas Brasileiros"], ["intl", "Internacionais"]].map(([orig, lbl]) =>
-                  React.createElement("button", { key: orig, className: "pm-chip" + (artistOrigin === orig ? " active" : ""), onClick: () => { setArtistOrigin(orig); loadArtists(query, artistLetter, orig); } }, lbl)
+                  React.createElement("button", { key: orig, className: "pm-chip" + (artistOrigin === orig ? " active" : ""), onClick: () => { setArtistOrigin(orig); loadArtists(query, artistLetter, orig, artistSort); } }, lbl)
+                ),
+                [["name", "Ordenar: A-Z"], ["tracks", "Ordenar: Mais Faixas"]].map(([srt, lbl]) =>
+                  React.createElement("button", { key: srt, className: "pm-chip" + (artistSort === srt ? " active" : ""), onClick: () => { setArtistSort(srt); loadArtists(query, artistLetter, artistOrigin, srt); } }, lbl)
                 )
               ),
               React.createElement(
@@ -1159,7 +1163,7 @@
                   React.createElement("img", { src: selectedArtist.cover || FALLBACK_COVER, alt: selectedArtist.name, className: "pm-mini-cover", style: { width: 72, height: 72 }, onError: (e) => { e.target.src = FALLBACK_COVER; } }),
                   React.createElement("div", null,
                     React.createElement("h2", { style: { margin: 0, fontFamily: "var(--pm-font-display)" } }, selectedArtist.name),
-                    React.createElement("p", { style: { margin: "4px 0 0", color: "var(--pm-text-muted)" } }, (selectedArtist.genres || []).join(" • ") + " • " + (selectedArtist.tracks || []).length + " faixas")
+                    React.createElement("p", { style: { margin: "4px 0 0", color: "var(--pm-text-muted)" } }, (selectedArtist.genres || []).join(" • ") + " • " + (selectedArtist.tracks || []).length + " faixas • Discografia: " + (selectedArtist.discography_status || "verificada"))
                   )
                 ),
                 React.createElement(
@@ -1211,6 +1215,25 @@
                         React.createElement("div", { className: "pm-card-title" }, t.title),
                         React.createElement("div", { className: "pm-card-sub" }, t.release_date || "Single"),
                         React.createElement("button", { className: "pm-btn", onClick: () => store.playTrack(t, selectedArtist.singles) }, "▶ Tocar")
+                      )
+                    )
+                  )
+                ),
+              (selectedArtist.collaborations || []).length > 0 &&
+                React.createElement(
+                  "div",
+                  { style: { marginBottom: 20 } },
+                  React.createElement("h3", null, "Participações e Colaborações (" + selectedArtist.collaborations.length + ")"),
+                  React.createElement(
+                    "div",
+                    { className: "pm-grid" },
+                    selectedArtist.collaborations.slice(0, 6).map((t) =>
+                      React.createElement(
+                        "div",
+                        { key: "col-" + t.id, className: "pm-card" },
+                        React.createElement("div", { className: "pm-card-title" }, t.title),
+                        React.createElement("div", { className: "pm-card-sub", style: { cursor: "pointer" }, onClick: () => openArtist(t.artist) }, t.artist),
+                        React.createElement("button", { className: "pm-btn", onClick: () => store.playTrack(t, selectedArtist.collaborations) }, "▶ Tocar")
                       )
                     )
                   )

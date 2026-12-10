@@ -24,6 +24,7 @@ require_once __DIR__ . '/polaris_music_quality.php';
 require_once __DIR__ . '/polaris_music_consolidation.php';
 require_once __DIR__ . '/polaris_music_br.php';
 require_once __DIR__ . '/polaris_music_2_0.php';
+require_once __DIR__ . '/polaris_music_discovery_2_0.php';
 
 // Ensure data directories exist
 $dataDir  = $config['data_dir'];
@@ -985,14 +986,22 @@ switch ($action) {
         $q         = trim($_GET['q'] ?? '');
         $letter    = trim($_GET['letter'] ?? '');
         $origin    = trim($_GET['origin'] ?? 'all'); // all | br | intl
+        $genreF    = trim($_GET['genre'] ?? '');
+        $sortBy    = trim($_GET['sort'] ?? 'name'); // name | tracks
         if ($origin === 'br') {
             $indexed = array_values(array_filter($indexed, fn($t) => polaris_is_brazilian_track($t)));
         } elseif ($origin === 'intl') {
             $indexed = array_values(array_filter($indexed, fn($t) => !polaris_is_brazilian_track($t)));
         }
+        if ($genreF !== '') {
+            $indexed = array_values(array_filter($indexed, fn($t) => stripos(($t['category'] ?? '') . ' ' . ($t['genre'] ?? ''), $genreF) !== false));
+        }
         $page      = max(1, (int)($_GET['page'] ?? 1));
         $limit     = 24;
         $all       = polaris_build_artists_directory($indexed, $q, $letter);
+        if ($sortBy === 'tracks') {
+            usort($all, fn($a, $b) => $b['track_count'] <=> $a['track_count']);
+        }
         json_out([
             'ok'       => true,
             'total'    => count($all),
@@ -1008,7 +1017,12 @@ switch ($action) {
         if ($name === '') {
             json_out(['ok' => false, 'error' => 'Nome do artista é obrigatório.'], 400);
         }
-        json_out(['ok' => true, 'artist' => polaris_artist_detail($indexed, $name)]);
+        json_out(['ok' => true, 'artist' => polaris_discovery_artist_profile($indexed, $name)]);
+
+    case 'discovery_overview':
+        $indexFile = $dataDir . '/catalog_index.json';
+        $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];
+        json_out(['ok' => true, 'discovery' => polaris_discovery_overview($indexed)]);
 
     case 'smart_search':
         $indexFile = $dataDir . '/catalog_index.json';
