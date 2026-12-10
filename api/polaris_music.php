@@ -19,6 +19,7 @@ require_once __DIR__ . '/polaris_music_archive.php';
 require_once __DIR__ . '/polaris_music_indexer.php';
 require_once __DIR__ . '/polaris_music_open_sources.php';
 require_once __DIR__ . '/polaris_music_catalog.php';
+require_once __DIR__ . '/polaris_music_radar.php';
 
 // Ensure data directories exist
 $dataDir  = $config['data_dir'];
@@ -779,15 +780,43 @@ switch ($action) {
         $period    = trim($_GET['period'] ?? '90d');
         $year      = trim($_GET['year'] ?? '');
         $recent    = polaris_filter_releases_by_period($indexed, $period, $year);
+        $week      = polaris_filter_releases_by_period($indexed, '7d');
         $artists   = polaris_build_artists_directory($indexed);
-        $singles   = array_values(array_filter($indexed, fn($t) => polaris_infer_release_type($t) === 'single'));
+        $singlesEps = array_values(array_filter($indexed, fn($t) => in_array(polaris_infer_release_type($t), ['single', 'ep'], true)));
+        $albumsRec  = array_values(array_filter($recent, fn($t) => polaris_infer_release_type($t) === 'album'));
+        $rankings   = polaris_internal_rankings($dataDir);
         json_out([
             'ok'               => true,
             'recent_releases'  => array_slice($recent, 0, 12),
+            'week_releases'    => array_slice($week, 0, 12),
+            'albums_recent'    => array_slice($albumsRec, 0, 12),
+            'singles_eps'      => array_slice($singlesEps, 0, 12),
             'featured'         => array_slice(array_filter($indexed, fn($t) => empty($t['is_preview'])), 0, 12),
             'new_artists'      => array_slice($artists, 0, 12),
-            'singles'          => array_slice($singles, 0, 12),
+            'most_played'      => $rankings['most_played_tracks'],
+            'most_played_artists' => $rankings['most_played_artists'],
+            'radar_summary'    => polaris_radar_summary($indexed),
             'categories'       => polaris_all_categories(),
+        ]);
+
+    case 'radar_update':
+        $state = polaris_radar_update(
+            $dataDir,
+            fn(string $u, int $to) => http_get_json($u, $to),
+            fn(string $u) => validate_stream_url($u, $config['allowed_schemes'])
+        );
+        json_out(['ok' => true, 'radar' => $state]);
+
+    case 'radar_status':
+        $indexFile = $dataDir . '/catalog_index.json';
+        $stateFile = $dataDir . '/radar_state.json';
+        $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];
+        $state     = is_file($stateFile) ? (json_decode((string)@file_get_contents($stateFile), true) ?: []) : null;
+        json_out([
+            'ok'       => true,
+            'state'    => $state,
+            'summary'  => polaris_radar_summary($indexed),
+            'rankings' => polaris_internal_rankings($dataDir),
         ]);
 
     case 'artists_list':
