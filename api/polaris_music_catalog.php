@@ -6,6 +6,11 @@
  * Never invents release dates, biographies, nationalities, or fake albums.
  */
 
+function polaris_lower(string $s): string
+{
+    return function_exists('mb_strtolower') ? mb_strtolower($s, 'UTF-8') : strtolower($s);
+}
+
 function polaris_infer_release_type(array $t): string
 {
     if (!empty($t['release_type'])) {
@@ -74,7 +79,7 @@ function polaris_build_artists_directory(array $tracks, string $q = '', string $
         if ($name === '') {
             continue;
         }
-        $key = mb_strtolower($name);
+        $key = polaris_lower($name);
         if (!isset($artists[$key])) {
             $artists[$key] = [
                 'name'         => $name,
@@ -109,7 +114,7 @@ function polaris_build_artists_directory(array $tracks, string $q = '', string $
     }
     if ($letter !== '') {
         $ltr = strtoupper($letter);
-        $list = array_values(array_filter($list, fn($a) => strtoupper(mb_substr($a['name'], 0, 1)) === $ltr));
+        $list = array_values(array_filter($list, fn($a) => strtoupper(substr($a['name'], 0, 1)) === $ltr));
     }
     usort($list, fn($a, $b) => strcasecmp($a['name'], $b['name']));
     return $list;
@@ -117,7 +122,7 @@ function polaris_build_artists_directory(array $tracks, string $q = '', string $
 
 function polaris_artist_detail(array $tracks, string $artistName): array
 {
-    $target = mb_strtolower(trim($artistName));
+    $target = polaris_lower(trim($artistName));
     $matched = [];
     $genres = [];
     $cover = '';
@@ -126,7 +131,7 @@ function polaris_artist_detail(array $tracks, string $artistName): array
     $singles = [];
 
     foreach ($tracks as $t) {
-        if (mb_strtolower(trim($t['artist'] ?? '')) !== $target) {
+        if (polaris_lower(trim($t['artist'] ?? '')) !== $target) {
             continue;
         }
         $matched[] = $t;
@@ -192,7 +197,7 @@ function polaris_smart_search(array $tracks, string $q, string $sort = 'relevanc
     foreach ($matched as $t) {
         $alb = trim($t['album'] ?? '');
         if ($alb === '') continue;
-        $k = mb_strtolower($alb . '|' . ($t['artist'] ?? ''));
+        $k = polaris_lower($alb . '|' . ($t['artist'] ?? ''));
         if (!isset($albumsMap[$k])) {
             $albumsMap[$k] = [
                 'name'         => $alb,
