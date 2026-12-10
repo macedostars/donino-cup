@@ -443,6 +443,9 @@
     const [catalogSubView, setCatalogSubView] = useState("tracks"); // "tracks" | "artists" | "artist_detail"
     const [artistsList, setArtistsList] = useState([]);
     const [artistLetter, setArtistLetter] = useState("");
+    const [artistOrigin, setArtistOrigin] = useState("all");
+    const [albumsList, setAlbumsList] = useState([]);
+    const [albumType, setAlbumType] = useState("all");
     const [selectedArtist, setSelectedArtist] = useState(null);
     const [smartResults, setSmartResults] = useState(null);
     const [searchSort, setSearchSort] = useState("relevance");
@@ -451,7 +454,8 @@
       loadMusic("");
       loadMusicCategories();
       loadHomeSections("90d");
-      loadArtists("", "");
+      loadArtists("", "", "all");
+      loadAlbums("", "all");
       loadCategories();
       loadStations("brasil", "");
       loadOwnStations();
@@ -545,10 +549,17 @@
         .catch(() => {});
     }
 
-    function loadArtists(q, letter) {
-      fetch(API_BASE + "?action=artists_list&q=" + encodeURIComponent(q || "") + "&letter=" + encodeURIComponent(letter || ""))
+    function loadArtists(q, letter, origin) {
+      fetch(API_BASE + "?action=artists_list&q=" + encodeURIComponent(q || "") + "&letter=" + encodeURIComponent(letter || "") + "&origin=" + encodeURIComponent(origin || "all"))
         .then((r) => r.json())
         .then((d) => { if (d.ok) setArtistsList(d.artists || []); })
+        .catch(() => {});
+    }
+
+    function loadAlbums(q, type) {
+      fetch(API_BASE + "?action=albums_list&q=" + encodeURIComponent(q || "") + "&type=" + encodeURIComponent(type || "all"))
+        .then((r) => r.json())
+        .then((d) => { if (d.ok) setAlbumsList(d.albums || []); })
         .catch(() => {});
     }
 
@@ -747,6 +758,28 @@
                 )
               )
             : React.createElement("p", { style: { color: "var(--pm-text-muted)", marginBottom: 24 } }, "Nenhum lançamento com data confirmada neste período."),
+
+          // 1b. Novidades brasileiras
+          homeSections && homeSections.br_releases && homeSections.br_releases.length > 0 &&
+            React.createElement(
+              "div",
+              { style: { marginBottom: 24 } },
+              React.createElement("h2", { style: { fontFamily: "var(--pm-font-display)", marginBottom: 12 } }, "Novidades Brasileiras"),
+              React.createElement(
+                "div",
+                { className: "pm-grid" },
+                homeSections.br_releases.slice(0, 6).map((t) =>
+                  React.createElement(
+                    "div",
+                    { key: "br-" + t.id, className: "pm-card" },
+                    React.createElement("img", { src: safeCover(t.cover), alt: t.title, className: "pm-cover", onError: (e) => handleCoverError(e, t.cover) }),
+                    React.createElement("div", { className: "pm-card-title" }, t.title),
+                    React.createElement("div", { className: "pm-card-sub", style: { cursor: "pointer" }, onClick: () => openArtist(t.artist) }, t.artist + " • " + (t.release_date || "")),
+                    React.createElement("button", { className: "pm-btn", onClick: () => store.playTrack(t, homeSections.br_releases) }, "▶ Tocar")
+                  )
+                )
+              )
+            ),
 
           // 2. Lançamentos da Semana
           homeSections && homeSections.week_releases && homeSections.week_releases.length > 0 &&
@@ -956,8 +989,37 @@
             { className: "pm-chips", style: { marginBottom: 16 } },
             React.createElement("button", { className: "pm-chip" + (catalogSubView === "tracks" ? " active" : ""), onClick: () => setCatalogSubView("tracks") }, "Músicas & Gêneros"),
             React.createElement("button", { className: "pm-chip" + (catalogSubView === "artists" ? " active" : ""), onClick: () => setCatalogSubView("artists") }, "Central de Artistas"),
+            React.createElement("button", { className: "pm-chip" + (catalogSubView === "albums" ? " active" : ""), onClick: () => setCatalogSubView("albums") }, "Álbuns"),
             selectedArtist && React.createElement("button", { className: "pm-chip" + (catalogSubView === "artist_detail" ? " active" : ""), onClick: () => setCatalogSubView("artist_detail") }, "Artista: " + selectedArtist.name)
           ),
+
+          catalogSubView === "albums" &&
+            React.createElement(
+              "div",
+              null,
+              React.createElement(
+                "div",
+                { className: "pm-chips" },
+                [["all", "Todos"], ["album", "Álbuns"], ["live", "Ao Vivo"], ["deluxe", "Edições Especiais"], ["ep", "EPs"], ["single", "Singles"]].map(([tp, lbl]) =>
+                  React.createElement("button", { key: tp, className: "pm-chip" + (albumType === tp ? " active" : ""), onClick: () => { setAlbumType(tp); loadAlbums(query, tp); } }, lbl)
+                )
+              ),
+              React.createElement(
+                "div",
+                { className: "pm-grid" },
+                albumsList.map((alb) =>
+                  React.createElement(
+                    "div",
+                    { key: alb.name + "-" + alb.artist, className: "pm-card" },
+                    React.createElement("img", { src: safeCover(alb.cover), alt: alb.name, className: "pm-cover", onError: (e) => handleCoverError(e, alb.cover) }),
+                    React.createElement("div", { className: "pm-card-title" }, alb.name),
+                    React.createElement("div", { className: "pm-card-sub", style: { cursor: "pointer" }, onClick: () => openArtist(alb.artist) }, alb.artist + (alb.year ? " (" + alb.year + ")" : "")),
+                    React.createElement("span", { className: "pm-badge" }, (alb.edition_type || "album").toUpperCase() + " • " + (alb.tracks || []).length + " faixas"),
+                    (alb.tracks || []).length > 0 && React.createElement("button", { className: "pm-btn", onClick: () => store.playTrack(alb.tracks[0], alb.tracks) }, "▶ Tocar Álbum")
+                  )
+                )
+              )
+            ),
 
           catalogSubView === "artists" &&
             React.createElement(
@@ -966,8 +1028,15 @@
               React.createElement(
                 "div",
                 { className: "pm-chips" },
+                [["all", "Todos"], ["br", "Artistas Brasileiros"], ["intl", "Internacionais"]].map(([orig, lbl]) =>
+                  React.createElement("button", { key: orig, className: "pm-chip" + (artistOrigin === orig ? " active" : ""), onClick: () => { setArtistOrigin(orig); loadArtists(query, artistLetter, orig); } }, lbl)
+                )
+              ),
+              React.createElement(
+                "div",
+                { className: "pm-chips" },
                 ["", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("")].map((ltr) =>
-                  React.createElement("button", { key: ltr || "ALL", className: "pm-chip" + (artistLetter === ltr ? " active" : ""), onClick: () => { setArtistLetter(ltr); loadArtists(query, ltr); } }, ltr || "Todos")
+                  React.createElement("button", { key: ltr || "ALL", className: "pm-chip" + (artistLetter === ltr ? " active" : ""), onClick: () => { setArtistLetter(ltr); loadArtists(query, ltr, artistOrigin); } }, ltr || "Todos")
                 )
               ),
               React.createElement(

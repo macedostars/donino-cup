@@ -22,6 +22,7 @@ require_once __DIR__ . '/polaris_music_catalog.php';
 require_once __DIR__ . '/polaris_music_radar.php';
 require_once __DIR__ . '/polaris_music_quality.php';
 require_once __DIR__ . '/polaris_music_consolidation.php';
+require_once __DIR__ . '/polaris_music_br.php';
 
 // Ensure data directories exist
 $dataDir  = $config['data_dir'];
@@ -788,9 +789,11 @@ switch ($action) {
         $albumsRec  = array_values(array_filter($recent, fn($t) => polaris_infer_release_type($t) === 'album'));
         $rankings   = polaris_internal_rankings($dataDir);
         $trending   = array_values(array_filter($indexed, fn($t) => ($t['source'] ?? '') === 'audius'));
+        $brRecent   = array_values(array_filter($recent, fn($t) => polaris_is_brazilian_track($t)));
         json_out([
             'ok'               => true,
             'recent_releases'  => array_slice($recent, 0, 12),
+            'br_releases'      => array_slice($brRecent, 0, 12),
             'week_releases'    => array_slice($week, 0, 12),
             'albums_recent'    => array_slice($albumsRec, 0, 12),
             'singles_eps'      => array_slice($singlesEps, 0, 12),
@@ -819,6 +822,40 @@ switch ($action) {
         $res    = polaris_consolidate_catalog($dataDir, $dryRun);
         json_out(array_merge(['ok' => true], $res));
 
+    case 'br_stats':
+        $indexFile = $dataDir . '/catalog_index.json';
+        $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];
+        json_out(['ok' => true, 'br_stats' => polaris_br_stats($indexed)]);
+
+    case 'br_discography_enrich':
+        @set_time_limit(60);
+        $limit = max(1, min(15, (int)($_GET['limit'] ?? 8)));
+        $res   = polaris_br_discography_enrich(
+            $dataDir,
+            fn(string $u, int $to) => http_get_json($u, $to),
+            fn(string $u) => validate_stream_url($u, $config['allowed_schemes']),
+            $limit
+        );
+        json_out(array_merge(['ok' => true], $res));
+
+    case 'albums_list':
+        $indexFile = $dataDir . '/catalog_index.json';
+        $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];
+        $q         = trim($_GET['q'] ?? '');
+        $artist    = trim($_GET['artist'] ?? '');
+        $year      = trim($_GET['year'] ?? '');
+        $type      = trim($_GET['type'] ?? 'all');
+        $page      = max(1, (int)($_GET['page'] ?? 1));
+        $limit     = 24;
+        $all       = polaris_build_albums_directory($indexed, $q, $artist, $year, $type);
+        json_out([
+            'ok'       => true,
+            'total'    => count($all),
+            'page'     => $page,
+            'has_more' => ($page * $limit) < count($all),
+            'albums'   => array_slice($all, ($page - 1) * $limit, $limit),
+        ]);
+
     case 'radar_update':
         $state = polaris_radar_update(
             $dataDir,
@@ -844,6 +881,12 @@ switch ($action) {
         $indexed   = is_file($indexFile) ? (json_decode((string)@file_get_contents($indexFile), true) ?: []) : [];
         $q         = trim($_GET['q'] ?? '');
         $letter    = trim($_GET['letter'] ?? '');
+        $origin    = trim($_GET['origin'] ?? 'all'); // all | br | intl
+        if ($origin === 'br') {
+            $indexed = array_values(array_filter($indexed, fn($t) => polaris_is_brazilian_track($t)));
+        } elseif ($origin === 'intl') {
+            $indexed = array_values(array_filter($indexed, fn($t) => !polaris_is_brazilian_track($t)));
+        }
         $page      = max(1, (int)($_GET['page'] ?? 1));
         $limit     = 24;
         $all       = polaris_build_artists_directory($indexed, $q, $letter);
