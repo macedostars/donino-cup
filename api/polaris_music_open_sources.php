@@ -12,7 +12,7 @@ function polaris_classify_license(string $licenseUrl, string $shortName = ''): s
     if ($u === '') {
         return 'pending_verification';
     }
-    if (str_contains($u, 'publicdomain/zero') || str_contains($u, 'cc0') || str_contains($u, 'publicdomain/mark')) {
+    if (str_contains($u, 'publicdomain/zero') || str_contains($u, 'cc0') || str_contains($u, 'publicdomain/mark') || str_contains($u, 'no known copyright')) {
         return 'public_domain_verified';
     }
     if (str_contains($u, '-nc') || str_contains($u, 'non-commercial') || str_contains($u, 'noncommercial')) {
@@ -21,7 +21,7 @@ function polaris_classify_license(string $licenseUrl, string $shortName = ''): s
     if (str_contains($u, 'by-sa')) {
         return 'commercial_sharealike';
     }
-    if (str_contains($u, 'licenses/by/') || str_contains($u, 'cc-by') || str_contains($u, 'cc by')) {
+    if (str_contains($u, 'licenses/by') || str_contains($u, 'cc-by') || str_contains($u, 'cc by')) {
         return 'commercial_attribution';
     }
     return 'pending_verification';

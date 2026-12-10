@@ -310,9 +310,10 @@ switch ($action) {
         ]);
 
     case 'music_search':
-        $query = trim($_GET['q'] ?? '');
-        $genre = trim($_GET['genre'] ?? '');
-        $cacheKey = 'music_' . $query . '_' . $genre;
+        $query  = trim($_GET['q'] ?? '');
+        $genre  = trim($_GET['genre'] ?? '');
+        $rightsFilter = trim($_GET['rights_status'] ?? '');
+        $cacheKey = 'music_' . $query . '_' . $genre . '_' . $rightsFilter;
         $cached = cache_get($cacheDir, $cacheKey, $config['cache_ttl']);
         if ($cached !== null) {
             json_out(['ok' => true, 'cached' => true, 'tracks' => $cached]);
@@ -483,6 +484,9 @@ switch ($action) {
         $seen = [];
         $deduped = [];
         foreach ($tracks as $tr) {
+            if ($rightsFilter !== '' && ($tr['rights_status'] ?? '') !== $rightsFilter) {
+                continue;
+            }
             $sig = mb_strtolower(trim(($tr['title'] ?? '') . '|' . ($tr['artist'] ?? '')));
             if ($sig !== '|' && isset($seen[$sig])) {
                 continue;
