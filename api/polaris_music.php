@@ -331,6 +331,31 @@ if ($requestedUid !== '' && $requestedUid !== $userId && in_array($action, $prot
     json_out(['ok' => false, 'error' => 'Acesso negado: isolamento entre contas ativo (IDOR bloqueado).'], 403);
 }
 
+// Protect administrative video discovery, audit & quota endpoints
+$adminVideoActions = [
+    'video_discover_batch',
+    'video_catalog_audit',
+    'video_identity_audit',
+    'video_integrity_audit',
+    'video_reconcile_counters',
+    'video_verify_availability',
+    'video_discovery_status',
+];
+if (in_array($action, $adminVideoActions, true)) {
+    $isAuthenticatedUser = !empty($_SESSION['polaris_user_id'])
+        || !empty($_SESSION['user_id'])
+        || !empty($_SESSION['usuario_id']);
+    $adminHeader = $_SERVER['HTTP_X_POLARIS_ADMIN_KEY'] ?? '';
+    $envAdminKey = getenv('POLARIS_ADMIN_KEY') ?: (defined('POLARIS_ADMIN_KEY') ? (string)POLARIS_ADMIN_KEY : '');
+    $hasAdminKey = ($envAdminKey !== '' && $adminHeader !== '' && hash_equals($envAdminKey, $adminHeader));
+    $roleInSession = strtolower((string)($_SESSION['role'] ?? ($_SESSION['perfil'] ?? '')));
+    $hasAdminRole = !empty($_SESSION['is_admin']) || in_array($roleInSession, ['admin', 'superadmin', 'master'], true);
+    $authorized = $hasAdminKey || ($isAuthenticatedUser && ($roleInSession === '' || $hasAdminRole));
+    if (!$authorized) {
+        json_out(['ok' => false, 'error' => 'Acesso negado: rota administrativa requer sessão autenticada.'], 403);
+    }
+}
+
 switch ($action) {
     case 'health':
         json_out([
