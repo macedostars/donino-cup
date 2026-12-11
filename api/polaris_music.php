@@ -912,7 +912,10 @@ switch ($action) {
         json_out(['ok' => true, 'audit' => $audit, 'stats' => polaris_video_catalog_stats($videos, $state)]);
 
     case 'video_identity_audit':
-        json_out(polaris_video_identity_audit($dataDir));
+        @set_time_limit(120);
+        $enrichMb = ($_GET['enrich_mb'] ?? '0') === '1';
+        $mbLimit  = max(1, min(30, (int)($_GET['mb_limit'] ?? 20)));
+        json_out(polaris_video_identity_audit($dataDir, fn(string $u, int $to) => http_get_json($u, $to), $enrichMb, $mbLimit));
 
     case 'video_integrity_audit':
         json_out(polaris_video_integrity_audit($dataDir));

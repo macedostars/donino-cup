@@ -9,8 +9,8 @@ putenv('YOUTUBE_API_KEY='); // Ensure zero YouTube API dependency
 
 file_put_contents($tmp . '/catalog_index.json', json_encode([
     // Confirmed BR (MPB + 2 albums)
-    ['title' => 'Zero', 'artist' => 'Liniker', 'album' => 'Indigo', 'genre' => 'MPB', 'country' => 'BR', 'source' => 'itunes_preview'],
-    ['title' => 'Baby 95', 'artist' => 'Liniker', 'album' => 'Indigo', 'genre' => 'MPB', 'country' => 'BR', 'source' => 'itunes_preview'],
+    ['title' => 'Zero (Ao Vivo)', 'artist' => 'Liniker', 'album' => 'Indigo Borboleta', 'genre' => 'MPB', 'country' => 'BR', 'source' => 'itunes_preview'],
+    ['title' => 'Coração', 'artist' => 'Liniker', 'album' => 'Caju (Ao Vivo)', 'genre' => 'MPB', 'country' => 'BR', 'source' => 'itunes_preview'],
     // Candidate BR (1 single, no album)
     ['title' => 'Nova Voz', 'artist' => 'Cantor Local', 'album' => '', 'genre' => 'Sertanejo', 'country' => 'BR', 'source' => 'audius'],
     // Storefront BR only without BR genre -> needs_manual_review
@@ -52,7 +52,7 @@ assert($audit['brazilian_artist_confirmed'] === 1, 'Liniker confirmed BR');
 assert($audit['brazilian_artist_candidate'] === 1, 'Cantor Local candidate BR');
 assert($audit['library_or_archive'] === 1, 'Wikimedia Commons -> library_or_archive');
 assert($audit['production_channel'] === 1, 'Infraction -> production_channel');
-assert($audit['music_project'] === 2, 'Kevin MacLeod & Alexi Action -> music_project');
+assert($audit['composer_or_producer_count'] === 2, 'Kevin MacLeod & Alexi Action -> composer_or_producer');
 assert($audit['label_or_distributor'] === 1, 'Work Show Gravadora -> label_or_distributor');
 assert($audit['international_artist'] === 1, 'Coldplay -> international_artist');
 assert($audit['needs_manual_review'] === 2, 'Loja BR Only & Marcel coenders -> needs_manual_review');

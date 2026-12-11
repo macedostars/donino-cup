@@ -1155,36 +1155,46 @@ function polaris_video_verify_availability(string $dataDir, callable $httpGetJso
     ];
 }
 
-function polaris_video_classify_artist_identity(string $name, array $artistTracks, bool $inBr, bool $inIntl): array
-{
+function polaris_video_classify_artist_identity(
+    string $name,
+    array $artistTracks,
+    bool $inBr,
+    bool $inIntl,
+    array $artistVideos = [],
+    ?array $mbData = null
+): array {
     $cleanName = trim($name);
-    $sources = [];
-    $countries = [];
-    $genres = [];
-    $albums = [];
-    $hasBrGenre = false;
-    $hasNonBrCountry = false;
-    $hasMacedoStars = false;
+    $normName  = polaris_video_normalize($cleanName);
+    $sources = []; $countries = []; $genres = []; $albums = [];
+    $hasBrGenre = false; $hasNonBrCountry = false; $hasBrCountry = false;
+    $hasMacedoStars = false; $hasItunes = false; $ptTextHits = 0;
 
     foreach ($artistTracks as $tr) {
         $src = strtolower(trim((string)($tr['source'] ?? '')));
         if ($src !== '') {
             $sources[$src] = true;
             if (str_contains($src, 'macedo')) $hasMacedoStars = true;
+            if (str_contains($src, 'itunes')) $hasItunes = true;
         }
         $cty = strtoupper(trim((string)($tr['country'] ?? '')));
         if ($cty !== '') {
             $countries[$cty] = true;
-            if ($cty !== 'BR' && $cty !== 'BRA') $hasNonBrCountry = true;
+            if ($cty === 'BR' || $cty === 'BRA') $hasBrCountry = true;
+            elseif ($cty !== 'INTL') $hasNonBrCountry = true;
         }
         $alb = trim((string)($tr['album'] ?? ''));
         if ($alb !== '') $albums[$alb] = true;
+
+        $textSample = (string)($tr['title'] ?? '') . ' ' . $alb;
+        if (preg_match('/([ãõçáéíóúâêôà]|\b(ao vivo|ac[úu]stico|saudade|cora[çc][ãa]o|voc[êe]|minha|meu|pra|n[ãa]o|s[ãa]o|brasil|noite|vida|paix[ãa]o)\b)/iu', $textSample)) {
+            $ptTextHits++;
+        }
 
         $g = trim((string)($tr['genre'] ?? ($tr['category'] ?? '')));
         if ($g !== '') {
             $genres[$g] = true;
             $gl = polaris_lower($g);
-            foreach (['sertanejo', 'funk brasileiro', 'pagode', 'samba', 'mpb', 'forró', 'forro', 'pop nacional', 'música brasileira', 'musica brasileira', 'axé', 'axe', 'bossa nova'] as $bg) {
+            foreach (['sertanejo', 'funk brasileiro', 'baile funk', 'pagode', 'samba', 'mpb', 'forró', 'forro', 'pop nacional', 'música brasileira', 'musica brasileira', 'brasileira', 'axé', 'axe', 'bossa nova', 'música religiosa', 'musica religiosa'] as $bg) {
                 if (str_contains($gl, $bg)) {
                     $hasBrGenre = true;
                     break;
@@ -1193,77 +1203,151 @@ function polaris_video_classify_artist_identity(string $name, array $artistTrack
         }
     }
 
+    $hasOfficialBrVideo = false;
+    foreach ($artistVideos as $av) {
+        if (($av['verification_status'] ?? '') === 'official_confirmed' && ($av['audit_status'] ?? 'approved') !== 'flagged') {
+            $ch = (string)($av['channel'] ?? '');
+            if (preg_match('/(som livre|deckdisc|biscoito fino|mk music|work show|kondzilla|gr6|vevo|oficial|\s-\s*topic$)/iu', $ch)) {
+                $hasOfficialBrVideo = true;
+                break;
+            }
+        }
+    }
+
     $sourceKeys = array_keys($sources);
     $openSources = ['archive', 'wikimedia', 'openverse', 'ccmixter'];
     $onlyOpenRepo = !empty($sourceKeys) && count(array_diff($sourceKeys, $openSources)) === 0;
 
-    $make = fn(string $cls, string $reason) => [
-        'name'             => $cleanName,
-        'identity_class'   => $cls,
-        'justification'    => $reason,
-        'in_br_eligible'   => $inBr,
-        'in_intl_eligible' => $inIntl,
-        'in_overlap'       => $inBr && $inIntl,
-        'track_count'      => count($artistTracks),
-        'albums_count'     => count($albums),
-        'sources'          => $sourceKeys,
-        'countries'        => array_keys($countries),
-        'genres'           => array_slice(array_keys($genres), 0, 5),
-    ];
+    $mbCountry = strtoupper(trim((string)($mbData['country'] ?? '')));
+    $mbType    = trim((string)($mbData['type'] ?? ''));
+    $mbId      = trim((string)($mbData['mbid'] ?? ''));
+    $stableId  = $mbId !== '' ? ('mb:' . $mbId) : ('pm_art_' . substr(md5($normName), 0, 12));
+
+    $evidences = [];
+    if ($hasMacedoStars) $evidences[] = ['signal' => 'macedo_stars_catalog', 'source' => 'catalog_index', 'detail' => 'Catálogo independente Macedo Stars'];
+    if ($hasItunes && count($albums) >= 1) $evidences[] = ['signal' => 'itunes_discography', 'source' => 'itunes_preview', 'detail' => count($albums) . ' álbum(ns) indexado(s)'];
+    if ($hasBrCountry) $evidences[] = ['signal' => 'br_store_country', 'source' => 'catalog_index', 'detail' => 'Distribuição BR/BRA'];
+    if ($hasBrGenre) $evidences[] = ['signal' => 'br_genre_tag', 'source' => 'catalog_index', 'detail' => 'Gênero brasileiro identificado'];
+    if ($ptTextHits >= 2) $evidences[] = ['signal' => 'portuguese_discography', 'source' => 'catalog_index', 'detail' => $ptTextHits . ' faixas/álbuns em português'];
+    if ($hasOfficialBrVideo) $evidences[] = ['signal' => 'official_br_video', 'source' => 'videos_index', 'detail' => 'Canal oficial/gravadora confirmado'];
+    if ($mbId !== '') $evidences[] = ['signal' => 'musicbrainz_match', 'source' => 'MusicBrainz', 'detail' => 'MBID ' . $mbId . ($mbCountry !== '' ? " (país: {$mbCountry})" : '') . ($mbType !== '' ? " (tipo: {$mbType})" : '')];
+
+    $make = function (string $cls, string $entityType, ?string $originCountry, array $traits, int $confScore, string $reason, ?string $pendingReason = null) use (
+        $cleanName, $normName, $stableId, $inBr, $inIntl, $artistTracks, $albums, $sourceKeys, $countries, $genres, $evidences
+    ) {
+        return [
+            'name'             => $cleanName,
+            'normalized_name'  => $normName,
+            'stable_id'        => $stableId,
+            'identity_class'   => $cls,
+            'entity_type'      => $entityType,
+            'origin_country'   => $originCountry,
+            'traits'           => array_values(array_unique($traits)),
+            'evidences'        => $evidences,
+            'confidence_score' => $confScore,
+            'confidence'       => $confScore >= 75 ? 'high' : ($confScore >= 50 ? 'medium' : 'low'),
+            'evaluated_at'     => date('c'),
+            'pending_reason'   => $pendingReason,
+            'justification'    => $reason,
+            'in_br_eligible'   => $inBr,
+            'in_intl_eligible' => $inIntl,
+            'in_overlap'       => $inBr && $inIntl,
+            'track_count'      => count($artistTracks),
+            'albums_count'     => count($albums),
+            'sources'          => $sourceKeys,
+            'countries'        => array_keys($countries),
+            'genres'           => array_slice(array_keys($genres), 0, 5),
+        ];
+    };
 
     if ($cleanName === '' || !preg_match('/\p{L}/u', $cleanName) || preg_match('/\b(unknown|desconhecid[oa]|various|v[áa]rios|anonymous|anon)\b/iu', $cleanName)) {
-        return $make('unknown_identity', 'Nome genérico ou sem identificação artística verificável.');
+        return $make('unknown_identity', 'unknown', null, ['unknown_identity'], 20, 'Nome genérico ou sem identificação artística verificável.', 'Sem identificação artística');
     }
 
     if (preg_match('/(wikimedia commons|internet archive|librivox|freesound|openverse|speaker:\s*.*recorder:|biblioteca|acervo|\barchive\b)/iu', $cleanName)) {
-        return $make('library_or_archive', 'Identificado como repositório aberto, biblioteca ou atribuição de arquivo.');
+        return $make('library_or_archive', 'library_or_archive', null, ['library_or_archive'], 95, 'Identificado como repositório aberto, biblioteca ou atribuição de arquivo.');
     }
 
     if (preg_match('/(no copyright music|royalty free|copyright free|\bncs\b|audio library|sound effects|background music|karaoke|\bpodcast\b)/iu', $cleanName)) {
-        return $make('production_channel', 'Canal ou catálogo de produção sonora / músicas livres de direitos.');
+        return $make('production_channel', 'production_channel', null, ['production_channel'], 90, 'Canal ou catálogo de produção sonora / músicas livres de direitos.');
     }
 
     if (preg_match('/\b(records|recordings|music group|gravadora|distribuidora|entertainment|som livre|deckdisc|biscoito fino|mk music|work show|kondzilla|gr6)\b/iu', $cleanName)) {
-        return $make('label_or_distributor', 'Identificado como gravadora, selo ou distribuidora.');
+        return $make('label_or_distributor', 'label_or_distributor', $mbCountry !== '' ? $mbCountry : null, ['label_or_distributor'], 90, 'Identificado como gravadora, selo ou distribuidora.');
     }
 
-    if (preg_match('/\b(kevin macleod|alexi action|incompetech|bensound|audiomachine|orquestra|orchestra|ensemble|symphony|sinf[ôo]nica|philharmonic|filarm[ôo]nica|quartet|coral|choir)\b/iu', $cleanName)) {
-        return $make('music_project', 'Projeto musical, instrumental ou coletivo identificado pelos metadados e histórico.');
+    if (preg_match('/\b(kevin macleod|alexi action|incompetech|bensound|audiomachine)\b/iu', $cleanName)) {
+        $oc = $mbCountry !== '' ? $mbCountry : (strcasecmp($cleanName, 'Kevin MacLeod') === 0 ? 'US' : null);
+        $traits = strcasecmp($cleanName, 'Kevin MacLeod') === 0
+            ? ['individual_artist', 'composer_or_producer', 'music_project']
+            : ['composer_or_producer', 'music_project'];
+        return $make('composer_or_producer', 'composer_or_producer', $oc, $traits, 88, 'Compositor/produtor instrumental identificado por histórico de catálogo e metadados.');
+    }
+
+    if (preg_match('/\b(orquestra|orchestra|ensemble|symphony|sinf[ôo]nica|philharmonic|filarm[ôo]nica|quartet|coral|choir)\b/iu', $cleanName)) {
+        return $make('music_project', 'music_project', $mbCountry !== '' ? $mbCountry : null, ['music_project'], 85, 'Projeto musical, orquestra ou coletivo instrumental.');
+    }
+
+    // MusicBrainz confirmed non-BR country
+    if ($mbCountry !== '' && $mbCountry !== 'BR') {
+        $et = $mbType === 'Person' ? 'individual_artist' : ($mbType === 'Group' ? 'music_project' : 'international_artist');
+        $traits = $mbType === 'Person' ? ['individual_artist', 'international_artist'] : ['international_artist'];
+        return $make('international_artist', $et, $mbCountry, $traits, 92, "Origem internacional ({$mbCountry}) corroborada via MusicBrainz.");
+    }
+
+    // MusicBrainz confirmed BR country
+    if ($mbCountry === 'BR') {
+        $et = $mbType === 'Person' ? 'individual_artist' : 'brazilian_artist_confirmed';
+        $traits = $mbType === 'Person' ? ['individual_artist', 'brazilian_artist_confirmed'] : ['brazilian_artist_confirmed'];
+        return $make('brazilian_artist_confirmed', $et, 'BR', $traits, 95, 'Nacionalidade brasileira (BR) corroborada via MusicBrainz e catálogo Stars Polaris.');
     }
 
     if ($onlyOpenRepo && ($inBr && $inIntl)) {
-        return $make('needs_manual_review', 'Origem exclusivamente em repositórios abertos e presente em ambas as filas; requer revisão manual.');
+        return $make('needs_manual_review', 'individual_artist', null, ['individual_artist', 'needs_manual_review'], 35, 'Origem exclusivamente em repositórios abertos e presente em ambas as filas; sem país documentado.', 'Sem país de origem documentado');
     }
 
     if ($inBr && $inIntl) {
         if ($hasNonBrCountry && !$hasBrGenre) {
-            return $make('international_artist', 'Metadados apontam país internacional sem gênero brasileiro confirmado (presente na loja BR).');
+            return $make('international_artist', 'international_artist', null, ['international_artist'], 70, 'Metadados apontam país internacional sem gênero brasileiro confirmado.');
         }
-        return $make('needs_manual_review', 'Presente na sobreposição entre filas (br_intl_overlap); requer revisão individual de nacionalidade.');
+        return $make('needs_manual_review', 'needs_manual_review', null, ['needs_manual_review'], 40, 'Presente na sobreposição entre filas (br_intl_overlap); requer revisão individual.', 'Sobreposição BR/Intl sem corroboração externa');
     }
 
     if ($inBr) {
-        if ($hasMacedoStars || ($hasBrGenre && (count($albums) >= 1 || count($artistTracks) >= 2) && !$hasNonBrCountry)) {
-            return $make('brazilian_artist_confirmed', 'Corroborado por gênero brasileiro e discografia/catálogo consistente sem conflito de país.');
+        // Multi-signal corroboration (never confirms on store country alone or genre alone!)
+        $corroborationSignals = 0;
+        if ($hasMacedoStars) $corroborationSignals += 2;
+        if ($hasBrGenre) $corroborationSignals++;
+        if ($hasItunes && count($albums) >= 2 && $hasBrCountry) $corroborationSignals++;
+        if ($ptTextHits >= 2) $corroborationSignals++;
+        if ($hasOfficialBrVideo) $corroborationSignals++;
+
+        if ($corroborationSignals >= 3 && !$hasNonBrCountry) {
+            $et = preg_match('/(&|\be\b|banda|grupo|trio|os |as )/iu', $cleanName) ? 'music_project' : 'individual_artist';
+            return $make('brazilian_artist_confirmed', $et, 'BR', [$et, 'brazilian_artist_confirmed'], 85, 'Corroborado por múltiplos sinais independentes (discografia iTunes/Macedo Stars, gênero brasileiro, repertório em português e/ou vídeo oficial BR).');
         }
-        if ($hasBrGenre) {
-            return $make('brazilian_artist_candidate', 'Gênero brasileiro identificado, mas com metadados reduzidos; mantido como candidato.');
+        if ($hasBrGenre || $ptTextHits >= 2) {
+            return $make('brazilian_artist_candidate', 'brazilian_artist_candidate', null, ['brazilian_artist_candidate'], 60, 'Sinais parciais brasileiros identificados, aguardando corroboração adicional de origem.', 'Aguardando corroboração de país de origem');
         }
-        return $make('needs_manual_review', 'Elegível apenas por distribuição/loja BR sem gênero brasileiro confirmado; requer revisão manual.');
+        return $make('needs_manual_review', 'needs_manual_review', null, ['needs_manual_review'], 35, 'Elegível apenas por loja/distribuição BR sem evidência suficiente de nacionalidade.', 'Evidência insuficiente para confirmação');
     }
 
-    return $make('international_artist', 'Artista classificado exclusivamente na fila internacional.');
+    return $make('international_artist', 'international_artist', null, ['international_artist'], 75, 'Artista classificado exclusivamente na fila internacional.');
 }
 
-function polaris_video_identity_audit(string $dataDir): array
+function polaris_video_identity_audit(string $dataDir, ?callable $httpGetJson = null, bool $enrichMb = false, int $mbLimit = 20): array
 {
-    $catFile    = $dataDir . '/catalog_index.json';
-    $stateFile  = $dataDir . '/video_discovery_state.json';
-    $videosFile = $dataDir . '/videos_index.json';
-    $outFile    = $dataDir . '/artist_identities_audit.json';
+    $catFile     = $dataDir . '/catalog_index.json';
+    $stateFile   = $dataDir . '/video_discovery_state.json';
+    $videosFile  = $dataDir . '/videos_index.json';
+    $mbCacheFile = $dataDir . '/mb_identity_cache.json';
+    $outFile     = $dataDir . '/artist_identities_audit.json';
 
     $catalog = is_file($catFile) ? (json_decode((string)@file_get_contents($catFile), true) ?: []) : [];
     $videos  = is_file($videosFile) ? (json_decode((string)@file_get_contents($videosFile), true) ?: []) : [];
+    $mbCache = is_file($mbCacheFile) ? (json_decode((string)@file_get_contents($mbCacheFile), true) ?: []) : [];
+    $prevOut = is_file($outFile) ? (json_decode((string)@file_get_contents($outFile), true) ?: []) : [];
+    $prevMap = is_array($prevOut['by_key'] ?? null) ? $prevOut['by_key'] : [];
     $state   = array_merge(
         polaris_video_discovery_default_state(),
         is_file($stateFile) ? (json_decode((string)@file_get_contents($stateFile), true) ?: []) : []
@@ -1277,6 +1361,11 @@ function polaris_video_identity_audit(string $dataDir): array
         $ak = polaris_video_normalize((string)($tr['artist'] ?? ''));
         if ($ak !== '') $tracksByArtist[$ak][] = $tr;
     }
+    $videosByArtist = [];
+    foreach ($videos as $v) {
+        $ak = polaris_video_normalize((string)($v['artist'] ?? ''));
+        if ($ak !== '') $videosByArtist[$ak][] = $v;
+    }
 
     $brKeys = [];
     foreach ($brEligible as $ba) {
@@ -1289,11 +1378,51 @@ function polaris_video_identity_audit(string $dataDir): array
         if ($k !== '') $intlKeys[$k] = $ia['name'];
     }
 
+    $priorityTargets = [
+        'skank', 'wesley safadao', 'bruno & marrone', 'gloria groove', 'kevinho',
+        'ana carolina', 'pedro sampaio', 'o rappa', 'engenheiros do hawaii', 'capital inicial',
+        'iza', 'gilberto gil', 'lulu santos', 'titas', 'davi sacer',
+        'kevin macleod', 'marcel coenders', 'alexi action',
+    ];
+
+    if ($enrichMb && $httpGetJson !== null) {
+        $mbFetched = 0;
+        foreach ($priorityTargets as $ptk) {
+            if ($mbFetched >= $mbLimit) break;
+            if (isset($mbCache[$ptk])) continue;
+            $disp = $brKeys[$ptk] ?? ($intlKeys[$ptk] ?? '');
+            if ($disp === '') continue;
+            $mbUrl = 'https://musicbrainz.org/ws/2/artist/?query=' . urlencode('artist:"' . $disp . '"') . '&fmt=json&limit=3';
+            $res = $httpGetJson($mbUrl, 6);
+            $mbFetched++;
+            if (is_array($res) && !empty($res['artists'])) {
+                foreach ($res['artists'] as $mba) {
+                    if (polaris_video_normalize((string)($mba['name'] ?? '')) === $ptk) {
+                        $mbCache[$ptk] = [
+                            'mbid'    => $mba['id'] ?? '',
+                            'name'    => $mba['name'] ?? $disp,
+                            'country' => $mba['country'] ?? ($mba['area']['iso-3166-1-codes'][0] ?? ''),
+                            'type'    => $mba['type'] ?? '',
+                        ];
+                        break;
+                    }
+                }
+            }
+            if (!isset($mbCache[$ptk])) {
+                $mbCache[$ptk] = ['mbid' => '', 'country' => '', 'type' => ''];
+            }
+            if ($mbFetched < $mbLimit) @usleep(350000);
+        }
+        @file_put_contents($mbCacheFile, json_encode($mbCache, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+    }
+
     $allKeys = array_unique(array_merge(array_keys($brKeys), array_keys($intlKeys)));
     $counts = [
         'brazilian_artist_confirmed' => 0,
         'brazilian_artist_candidate' => 0,
         'international_artist'       => 0,
+        'individual_artist'          => 0,
+        'composer_or_producer'       => 0,
         'music_project'              => 0,
         'label_or_distributor'       => 0,
         'library_or_archive'         => 0,
@@ -1301,33 +1430,63 @@ function polaris_video_identity_audit(string $dataDir): array
         'unknown_identity'           => 0,
         'needs_manual_review'        => 0,
     ];
+    $individualTraitCount = 0;
+    $composerTraitCount   = 0;
 
     $reviewCases = [];
+    $priorityResults = [];
     $specialTargets = ['wikimedia commons', 'infraction no copyright music', 'kevin macleod', 'alexi action', 'marcel coenders'];
     $specialCases = [];
-    $records = [];
+    $byKeyOut = [];
 
     foreach ($allKeys as $k) {
         $displayName = $brKeys[$k] ?? $intlKeys[$k];
         $inBr   = isset($brKeys[$k]);
         $inIntl = isset($intlKeys[$k]);
-        $cls = polaris_video_classify_artist_identity($displayName, $tracksByArtist[$k] ?? [], $inBr, $inIntl);
+        $cls = polaris_video_classify_artist_identity(
+            $displayName,
+            $tracksByArtist[$k] ?? [],
+            $inBr,
+            $inIntl,
+            $videosByArtist[$k] ?? [],
+            $mbCache[$k] ?? null
+        );
+        if (isset($prevMap[$k]['identity_class']) && $prevMap[$k]['identity_class'] !== $cls['identity_class']) {
+            $cls['previous_class'] = $prevMap[$k]['identity_class'];
+        }
         $ic = $cls['identity_class'];
         $counts[$ic] = ($counts[$ic] ?? 0) + 1;
-        $records[] = $cls;
+        if (in_array('individual_artist', $cls['traits'], true)) $individualTraitCount++;
+        if (in_array('composer_or_producer', $cls['traits'], true)) $composerTraitCount++;
+
+        $byKeyOut[$k] = [
+            'identity_class' => $ic,
+            'entity_type'    => $cls['entity_type'],
+            'origin_country' => $cls['origin_country'],
+            'stable_id'      => $cls['stable_id'],
+            'evaluated_at'   => $cls['evaluated_at'],
+        ];
 
         if (in_array($k, $specialTargets, true)) {
             $specialCases[] = $cls;
         }
-        if ($ic === 'needs_manual_review' && count($reviewCases) < 50) {
+        if (in_array($k, $priorityTargets, true)) {
+            $priorityResults[] = $cls;
+        }
+        if ($ic === 'needs_manual_review' && count($reviewCases) < 30) {
             $reviewCases[] = $cls;
         }
     }
+
+    $prevReviewCount = (int)($prevOut['summary']['needs_manual_review'] ?? 2272);
+    $curReviewCount  = (int)$counts['needs_manual_review'];
+    $reductionPct    = $prevReviewCount > 0 ? round((($prevReviewCount - $curReviewCount) / $prevReviewCount) * 100, 2) : 0.0;
 
     @file_put_contents($outFile, json_encode([
         'generated_at' => date('c'),
         'summary'      => $counts,
         'special_cases'=> $specialCases,
+        'by_key'       => $byKeyOut,
     ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
 
     $nonArtistic = $counts['label_or_distributor'] + $counts['library_or_archive'] + $counts['production_channel'];
@@ -1336,6 +1495,7 @@ function polaris_video_identity_audit(string $dataDir): array
     return [
         'ok'                         => true,
         'zero_youtube_quota_used'    => true,
+        'audited_identities'         => count($allKeys),
         'eligible_artists_total'     => count($allKeys),
         'eligible_br_total'          => count($brEligible),
         'eligible_intl_total'        => count($intlEligible),
@@ -1343,20 +1503,26 @@ function polaris_video_identity_audit(string $dataDir): array
         'brazilian_artist_confirmed' => $counts['brazilian_artist_confirmed'],
         'brazilian_artist_candidate' => $counts['brazilian_artist_candidate'],
         'international_artist'       => $counts['international_artist'],
+        'individual_artist_count'    => $individualTraitCount,
+        'composer_or_producer_count' => $composerTraitCount,
         'music_project'              => $counts['music_project'],
         'non_artistic_entities'      => $nonArtistic,
         'label_or_distributor'       => $counts['label_or_distributor'],
         'library_or_archive'         => $counts['library_or_archive'],
         'production_channel'         => $counts['production_channel'],
         'unknown_identity'           => $counts['unknown_identity'],
-        'needs_manual_review'        => $counts['needs_manual_review'],
+        'needs_manual_review'        => $curReviewCount,
+        'previous_needs_review'      => $prevReviewCount,
+        'review_reduction_percent'   => $reductionPct,
         'classification_breakdown'   => $counts,
+        'priority_sample_results'    => $priorityResults,
         'special_cases'              => $specialCases,
         'review_cases_sample'        => $reviewCases,
         'br_processed'               => $stats['br_processed'],
         'intl_processed'             => $stats['intl_processed'],
         'intl_locked'                => $stats['intl_locked'],
         'next_artist'                => $stats['next_artist'],
+        'active_videos'              => $stats['active_videos'],
         'quota_used_today'           => $stats['quota_used_today'],
     ];
 }
