@@ -13,36 +13,49 @@
 require_once __DIR__ . '/polaris_music_video.php';
 require_once __DIR__ . '/polaris_music_br.php';
 
+function polaris_video_quota_date(): string
+{
+    try {
+        return (new DateTimeImmutable('now', new DateTimeZone('America/Los_Angeles')))->format('Y-m-d');
+    } catch (Throwable $e) {
+        return gmdate('Y-m-d', time() - 28800);
+    }
+}
+
 function polaris_video_discovery_default_state(): array
 {
     return [
-        'status'              => 'idle', // idle | paused | paused_quality_anomaly | quota_exceeded | completed
-        'phase'               => 'brazilian', // brazilian | international
-        'cursor_artist_idx'   => 0,
-        'next_page_token'     => '',
-        'next_artist'         => null,
-        'eligible_br_total'     => 0,
-        'eligible_intl_total'   => 0,
-        'br_processed'          => 0,
-        'br_remaining'          => 0,
-        'intl_processed'        => 0,
-        'intl_remaining'        => 0,
-        'intl_locked'           => true,
-        'last_artist_processed' => null,
-        'scanned_artists'     => [],
-        'queries_executed'    => 0,
-        'duplicates_avoided'  => 0,
-        'rejected_count'      => 0,
-        'quality_anomalies'   => 0,
-        'rejected_artists'    => [],
-        'rejected_log'        => [],
-        'queries_history'     => [],
-        'quota_date'          => date('Y-m-d'),
-        'quota_used_today'    => 0,
-        'quota_daily_limit'   => 10000,
-        'quota_safety_margin' => 1000,
-        'last_updated'        => null,
-        'last_error'          => null,
+        'status'                 => 'idle', // idle | paused | paused_quality_anomaly | quota_exceeded | br_completed | completed
+        'phase'                  => 'brazilian', // brazilian | international
+        'cursor_artist_idx'      => 0,
+        'next_page_token'        => '',
+        'next_artist'            => null,
+        'eligible_br_total'      => 0,
+        'eligible_intl_total'    => 0,
+        'br_intl_overlap'        => 0,
+        'br_intl_overlap_sample' => [],
+        'br_processed'           => 0,
+        'br_remaining'           => 0,
+        'intl_processed'         => 0,
+        'intl_remaining'         => 0,
+        'intl_locked'            => true,
+        'last_artist_processed'  => null,
+        'scanned_artists'        => [],
+        'scanned_artists_meta'   => [],
+        'queries_executed'       => 0,
+        'duplicates_avoided'     => 0,
+        'rejected_count'         => 0,
+        'quality_anomalies'      => 0,
+        'rejected_artists'       => [],
+        'rejected_log'           => [],
+        'queries_history'        => [],
+        'quota_timezone'         => 'America/Los_Angeles',
+        'quota_date'             => polaris_video_quota_date(),
+        'quota_used_today'       => 0,
+        'quota_daily_limit'      => 10000,
+        'quota_safety_margin'    => 1000,
+        'last_updated'           => null,
+        'last_error'             => null,
     ];
 }
 
@@ -382,6 +395,8 @@ function polaris_video_catalog_stats(array $videos, array $state): array
         'rejected_count'           => (int)($state['rejected_count'] ?? 0),
         'quality_anomalies'        => (int)($state['quality_anomalies'] ?? 0),
         'queries_executed'         => (int)($state['queries_executed'] ?? 0),
+        'quota_timezone'           => $state['quota_timezone'] ?? 'America/Los_Angeles',
+        'quota_date'               => $state['quota_date'] ?? polaris_video_quota_date(),
         'quota_used_today'         => $used,
         'quota_daily_limit'        => $limit,
         'quota_safety_margin'      => $margin,
@@ -391,6 +406,8 @@ function polaris_video_catalog_stats(array $videos, array $state): array
         'eligible_artists_total'   => $eligibleTotal,
         'eligible_br_total'        => $brTotal,
         'eligible_intl_total'      => $intlTotal,
+        'br_intl_overlap'          => (int)($state['br_intl_overlap'] ?? 0),
+        'br_intl_overlap_sample'   => $state['br_intl_overlap_sample'] ?? [],
         'artists_processed'        => $scannedCount,
         'br_processed'             => $brProcessed,
         'br_remaining'             => $brRemaining,
@@ -474,25 +491,73 @@ function polaris_video_reconcile_state_array(
     array $intlEligible,
     bool $allowInternational = false
 ): void {
-    $scannedMap = is_array($state['scanned_artists'] ?? null) ? $state['scanned_artists'] : [];
+    $scannedMap  = is_array($state['scanned_artists'] ?? null) ? $state['scanned_artists'] : [];
+    $scannedMeta = is_array($state['scanned_artists_meta'] ?? null) ? $state['scanned_artists_meta'] : [];
 
-    // Backfill from queries_history if any scanned artist wasn't recorded in scanned_artists
+    $brKeyToName = [];
+    foreach ($brEligible as $ba) {
+        $bk = polaris_video_normalize($ba['name'] ?? '');
+        if ($bk !== '') $brKeyToName[$bk] = $ba['name'];
+    }
+    $intlKeyToName = [];
+    foreach ($intlEligible as $ia) {
+        $ik = polaris_video_normalize($ia['name'] ?? '');
+        if ($ik !== '') $intlKeyToName[$ik] = $ia['name'];
+    }
+
+    // Backfill from queries_history preserving exact queue origin
     foreach ($state['queries_history'] ?? [] as $qh) {
         $qStr = trim((string)($qh['q'] ?? ''));
+        $isIntlQuery = (bool)preg_match('/\bofficial music$/iu', $qStr);
         $qBase = preg_replace('/\s+(m[úu]sica oficial|official music)$/iu', '', $qStr);
         $qk = polaris_video_normalize((string)$qBase);
-        if ($qk !== '' && !isset($scannedMap[$qk])) {
-            $scannedMap[$qk] = $qh['at'] ?? date('c');
+        if ($qk === '') continue;
+        $ts = $qh['at'] ?? date('c');
+        if (!isset($scannedMap[$qk])) {
+            $scannedMap[$qk] = $ts;
+        }
+        if (!isset($scannedMeta[$qk])) {
+            $scannedMeta[$qk] = [
+                'at'           => $ts,
+                'origin_queue' => $isIntlQuery ? 'international' : 'brazilian',
+                'artist_id'    => 'pm_art_' . substr(md5($qk), 0, 12),
+                'name'         => $brKeyToName[$qk] ?? ($intlKeyToName[$qk] ?? (string)$qBase),
+            ];
         }
     }
+
+    // Ensure every legacy scanned_artists entry has origin_queue metadata
+    foreach ($scannedMap as $sk => $ts) {
+        if (!isset($scannedMeta[$sk])) {
+            $originQueue = isset($brKeyToName[$sk]) ? 'brazilian' : (isset($intlKeyToName[$sk]) ? 'international' : 'brazilian');
+            $scannedMeta[$sk] = [
+                'at'           => $ts,
+                'origin_queue' => $originQueue,
+                'artist_id'    => 'pm_art_' . substr(md5($sk), 0, 12),
+                'name'         => $brKeyToName[$sk] ?? ($intlKeyToName[$sk] ?? $sk),
+            ];
+        }
+    }
+
+    // Overlap between BR and Intl eligibility sets (never double-counted)
+    $overlapKeys = array_values(array_intersect(array_keys($brKeyToName), array_keys($intlKeyToName)));
+    $overlapSample = [];
+    foreach ($overlapKeys as $okKey) {
+        if ($okKey === 'kevin macleod') {
+            array_unshift($overlapSample, $brKeyToName[$okKey]);
+        } else {
+            $overlapSample[] = $brKeyToName[$okKey];
+        }
+    }
+    $overlapSample = array_slice(array_values(array_unique($overlapSample)), 0, 15);
 
     $brProcessed = 0;
     $firstUnscannedBrIdx = null;
     foreach ($brEligible as $idx => $ba) {
         $bk = polaris_video_normalize($ba['name'] ?? '');
-        if ($bk !== '' && isset($scannedMap[$bk])) {
+        if ($bk !== '' && isset($scannedMeta[$bk]) && ($scannedMeta[$bk]['origin_queue'] ?? 'brazilian') === 'brazilian') {
             $brProcessed++;
-        } elseif ($firstUnscannedBrIdx === null) {
+        } elseif ($bk !== '' && !isset($scannedMap[$bk]) && $firstUnscannedBrIdx === null) {
             $firstUnscannedBrIdx = $idx;
         }
     }
@@ -501,9 +566,9 @@ function polaris_video_reconcile_state_array(
     $firstUnscannedIntlIdx = null;
     foreach ($intlEligible as $idx => $ia) {
         $ik = polaris_video_normalize($ia['name'] ?? '');
-        if ($ik !== '' && isset($scannedMap[$ik])) {
+        if ($ik !== '' && isset($scannedMeta[$ik]) && ($scannedMeta[$ik]['origin_queue'] ?? '') === 'international') {
             $intlProcessed++;
-        } elseif ($firstUnscannedIntlIdx === null) {
+        } elseif ($ik !== '' && !isset($scannedMap[$ik]) && $firstUnscannedIntlIdx === null) {
             $firstUnscannedIntlIdx = $idx;
         }
     }
@@ -525,25 +590,22 @@ function polaris_video_reconcile_state_array(
             }
         }
         if ($latestKey !== '') {
-            foreach (array_merge($brEligible, $intlEligible) as $el) {
-                if (polaris_video_normalize($el['name'] ?? '') === $latestKey) {
-                    $lastArtist = $el['name'];
-                    break;
-                }
-            }
-            if ($lastArtist === null) $lastArtist = $latestKey;
+            $lastArtist = $scannedMeta[$latestKey]['name'] ?? ($brKeyToName[$latestKey] ?? ($intlKeyToName[$latestKey] ?? $latestKey));
         }
     }
 
-    $state['scanned_artists']       = $scannedMap;
-    $state['eligible_br_total']     = $brTotal;
-    $state['eligible_intl_total']   = $intlTotal;
-    $state['br_processed']          = $brProcessed;
-    $state['br_remaining']          = $brRemaining;
-    $state['intl_processed']        = $intlProcessed;
-    $state['intl_remaining']        = $intlRemaining;
-    $state['intl_locked']           = $intlLocked;
-    $state['last_artist_processed'] = $lastArtist;
+    $state['scanned_artists']        = $scannedMap;
+    $state['scanned_artists_meta']   = $scannedMeta;
+    $state['eligible_br_total']      = $brTotal;
+    $state['eligible_intl_total']    = $intlTotal;
+    $state['br_intl_overlap']        = count($overlapKeys);
+    $state['br_intl_overlap_sample'] = $overlapSample;
+    $state['br_processed']           = $brProcessed;
+    $state['br_remaining']           = $brRemaining;
+    $state['intl_processed']         = $intlProcessed;
+    $state['intl_remaining']         = $intlRemaining;
+    $state['intl_locked']            = $intlLocked;
+    $state['last_artist_processed']  = $lastArtist;
 
     if ($brRemaining > 0) {
         $state['phase'] = 'brazilian';
@@ -659,6 +721,9 @@ function polaris_video_integrity_audit(string $dataDir): array
         'eligible_br_total'       => $state['eligible_br_total'],
         'br_coverage_percent'     => $state['eligible_br_total'] > 0 ? round(($state['br_processed'] / $state['eligible_br_total']) * 100, 2) : 0.0,
         'intl_processed'          => $state['intl_processed'],
+        'intl_remaining'          => $state['intl_remaining'],
+        'br_intl_overlap'         => $state['br_intl_overlap'],
+        'br_intl_overlap_sample'  => $state['br_intl_overlap_sample'],
         'intl_locked'             => $state['intl_locked'],
         'outside_br_queue_count'  => count($outsideBr),
         'outside_br_queue'        => $outsideBr,
@@ -698,8 +763,9 @@ function polaris_video_discover_batch(
             is_file($stateFile) ? (json_decode((string)@file_get_contents($stateFile), true) ?: []) : []
         );
 
-        if (($state['quota_date'] ?? '') !== date('Y-m-d')) {
-            $state['quota_date'] = date('Y-m-d');
+        $apiQuotaDate = polaris_video_quota_date();
+        if (($state['quota_date'] ?? '') !== $apiQuotaDate) {
+            $state['quota_date'] = $apiQuotaDate;
             $state['quota_used_today'] = 0;
             if ($state['status'] === 'quota_exceeded') $state['status'] = 'idle';
         }
@@ -761,7 +827,8 @@ function polaris_video_discover_batch(
         foreach ($videos as $v) {
             if (!empty($v['video_id'])) $seen[$v['video_id']] = true;
         }
-        $scannedMap = is_array($state['scanned_artists'] ?? null) ? $state['scanned_artists'] : [];
+        $scannedMap  = is_array($state['scanned_artists'] ?? null) ? $state['scanned_artists'] : [];
+        $scannedMeta = is_array($state['scanned_artists_meta'] ?? null) ? $state['scanned_artists_meta'] : [];
 
         $processed = 0; $added = 0; $nowIso = date('c');
         $batchFetched = 0; $batchRejected = 0; $anomalyTriggered = false;
@@ -933,6 +1000,12 @@ function polaris_video_discover_batch(
             }
 
             $scannedMap[$artNorm] = $nowIso;
+            $scannedMeta[$artNorm] = [
+                'at'           => $nowIso,
+                'origin_queue' => $phase,
+                'artist_id'    => $art['artist_id'] ?? ('pm_art_' . substr(md5($artNorm), 0, 12)),
+                'name'         => $artName,
+            ];
             if (empty($requestedArtists)) {
                 if ($phase === 'international') {
                     $state['intl_processed'] = (int)($state['intl_processed'] ?? 0) + 1;
@@ -958,8 +1031,9 @@ function polaris_video_discover_batch(
             }
         }
 
-        $state['scanned_artists'] = $scannedMap;
-        $state['last_updated'] = $nowIso;
+        $state['scanned_artists']      = $scannedMap;
+        $state['scanned_artists_meta'] = $scannedMeta;
+        $state['last_updated']         = $nowIso;
 
         if (!$anomalyTriggered && $state['status'] !== 'quota_exceeded') {
             $state['status'] = 'idle';
