@@ -868,10 +868,14 @@ switch ($action) {
         $art    = trim($_GET['artist'] ?? '');
         $genreF = trim($_GET['genre'] ?? '');
         $fmt    = trim($_GET['format'] ?? 'all');
+        $verifF = trim($_GET['verification'] ?? '');
+        $incFlg = ($_GET['include_flagged'] ?? '0') === '1';
         $page   = max(1, (int)($_GET['page'] ?? 1));
         $limit  = 24;
-        $filtered = array_values(array_filter($videos, function ($v) use ($q, $art, $genreF, $fmt) {
+        $filtered = array_values(array_filter($videos, function ($v) use ($q, $art, $genreF, $fmt, $verifF, $incFlg) {
+            if (!$incFlg && ($v['audit_status'] ?? 'approved') === 'flagged') return false;
             if ($fmt !== '' && $fmt !== 'all' && ($v['format_type'] ?? '') !== $fmt) return false;
+            if ($verifF !== '' && ($v['verification_status'] ?? '') !== $verifF) return false;
             if ($art !== '' && polaris_lower(trim($v['artist'] ?? '')) !== polaris_lower($art)) return false;
             if ($genreF !== '' && stripos(($v['genre'] ?? ''), $genreF) === false) return false;
             if ($q !== '' && stripos(($v['title'] ?? '') . ' ' . ($v['artist'] ?? '') . ' ' . ($v['channel'] ?? ''), $q) === false) return false;
@@ -890,8 +894,21 @@ switch ($action) {
         $limit = max(1, min(10, (int)($_GET['limit'] ?? 5)));
         $pages = max(1, min(2, (int)($_GET['pages'] ?? 1)));
         $mode  = trim($_GET['mode'] ?? 'run');
-        $res   = polaris_video_discover_batch($dataDir, fn(string $u, int $to) => http_get_json($u, $to), $limit, $pages, $mode);
+        $rawArtists = trim($_GET['artists'] ?? '');
+        $reqArtists = $rawArtists !== '' ? array_values(array_filter(array_map('trim', explode(',', $rawArtists)))) : [];
+        $res   = polaris_video_discover_batch($dataDir, fn(string $u, int $to) => http_get_json($u, $to), $limit, $pages, $mode, $reqArtists);
         json_out($res);
+
+    case 'video_catalog_audit':
+        $audit = polaris_video_audit_existing($dataDir);
+        $videosFile = $dataDir . '/videos_index.json';
+        $stateFile  = $dataDir . '/video_discovery_state.json';
+        $videos = is_file($videosFile) ? (json_decode((string)@file_get_contents($videosFile), true) ?: []) : [];
+        $state  = array_merge(
+            polaris_video_discovery_default_state(),
+            is_file($stateFile) ? (json_decode((string)@file_get_contents($stateFile), true) ?: []) : []
+        );
+        json_out(['ok' => true, 'audit' => $audit, 'stats' => polaris_video_catalog_stats($videos, $state)]);
 
     case 'video_discovery_status':
         $videosFile = $dataDir . '/videos_index.json';
@@ -1078,7 +1095,7 @@ switch ($action) {
         $prof = polaris_discovery_artist_profile($indexed, $name);
         $vFile = $dataDir . '/videos_index.json';
         $allV  = is_file($vFile) ? (json_decode((string)@file_get_contents($vFile), true) ?: []) : [];
-        $prof['videos'] = array_values(array_filter($allV, fn($v) => polaris_lower(trim($v['artist'] ?? '')) === polaris_lower($name)));
+        $prof['videos'] = array_values(array_filter($allV, fn($v) => ($v['audit_status'] ?? 'approved') !== 'flagged' && polaris_lower(trim($v['artist'] ?? '')) === polaris_lower($name)));
         json_out(['ok' => true, 'artist' => $prof]);
 
     case 'discovery_overview':

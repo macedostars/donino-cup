@@ -1636,7 +1636,7 @@
                 React.createElement("img", { src: safeCover(v.thumbnail), alt: v.title, className: "pm-cover", onError: (e) => handleCoverError(e, v.thumbnail) }),
                 React.createElement("div", { className: "pm-card-title", title: v.title }, v.title),
                 React.createElement("div", { className: "pm-card-sub" }, v.channel),
-                React.createElement("span", { className: "pm-badge" }, (v.format_type || "oficial").toUpperCase() + " • " + v.source),
+                React.createElement("span", { className: "pm-badge" }, (v.classification_label || (v.format_type || "oficial").toUpperCase()) + " • " + v.source),
                 React.createElement("button", { className: "pm-btn", onClick: () => playVideoSynced(v) }, "🎬 Assistir")
               )
             )
