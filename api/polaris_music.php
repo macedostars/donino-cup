@@ -894,9 +894,10 @@ switch ($action) {
         $limit = max(1, min(20, (int)($_GET['limit'] ?? 20)));
         $pages = max(1, min(2, (int)($_GET['pages'] ?? 1)));
         $mode  = trim($_GET['mode'] ?? 'run');
+        $strictQ = ($_GET['strict_quota'] ?? '0') === '1';
         $rawArtists = trim($_GET['artists'] ?? '');
         $reqArtists = $rawArtists !== '' ? array_values(array_filter(array_map('trim', explode(',', $rawArtists)))) : [];
-        $res   = polaris_video_discover_batch($dataDir, fn(string $u, int $to) => http_get_json($u, $to), $limit, $pages, $mode, $reqArtists);
+        $res   = polaris_video_discover_batch($dataDir, fn(string $u, int $to) => http_get_json($u, $to), $limit, $pages, $mode, $reqArtists, false, $strictQ);
         json_out($res);
 
     case 'video_catalog_audit':
@@ -909,6 +910,9 @@ switch ($action) {
             is_file($stateFile) ? (json_decode((string)@file_get_contents($stateFile), true) ?: []) : []
         );
         json_out(['ok' => true, 'audit' => $audit, 'stats' => polaris_video_catalog_stats($videos, $state)]);
+
+    case 'video_integrity_audit':
+        json_out(polaris_video_integrity_audit($dataDir));
 
     case 'video_reconcile_counters':
         json_out(polaris_video_reconcile_counters($dataDir, false));
