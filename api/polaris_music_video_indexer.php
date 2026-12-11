@@ -21,10 +21,14 @@ function polaris_video_discovery_default_state(): array
         'cursor_artist_idx'   => 0,
         'next_page_token'     => '',
         'next_artist'         => null,
-        'eligible_br_total'   => 0,
-        'eligible_intl_total' => 0,
-        'br_processed'        => 0,
-        'intl_processed'      => 0,
+        'eligible_br_total'     => 0,
+        'eligible_intl_total'   => 0,
+        'br_processed'          => 0,
+        'br_remaining'          => 0,
+        'intl_processed'        => 0,
+        'intl_remaining'        => 0,
+        'intl_locked'           => true,
+        'last_artist_processed' => null,
         'scanned_artists'     => [],
         'queries_executed'    => 0,
         'duplicates_avoided'  => 0,
@@ -42,6 +46,17 @@ function polaris_video_discovery_default_state(): array
     ];
 }
 
+function polaris_video_has_br_genre(array $artist): bool
+{
+    $g = polaris_lower(implode(' ', $artist['genres'] ?? []));
+    foreach (['sertanejo', 'funk brasileiro', 'pagode', 'samba', 'mpb', 'forró', 'forro', 'pop nacional', 'música brasileira', 'musica brasileira', 'brasileira', 'axé', 'axe', 'bossa nova'] as $brg) {
+        if (str_contains($g, $brg)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function polaris_video_eligible_artists(array $catalog, string $phase = 'brazilian'): array
 {
     $subset = array_values(array_filter($catalog, function ($t) use ($phase) {
@@ -50,7 +65,11 @@ function polaris_video_eligible_artists(array $catalog, string $phase = 'brazili
     }));
     $dir = polaris_build_artists_directory($subset);
     $valid = array_values(array_filter($dir, fn($a) => polaris_video_is_valid_artist($a)['valid']));
-    usort($valid, function ($a, $b) {
+    usort($valid, function ($a, $b) use ($phase) {
+        if ($phase === 'brazilian') {
+            $brGenCmp = (int)polaris_video_has_br_genre($b) <=> (int)polaris_video_has_br_genre($a);
+            if ($brGenCmp !== 0) return $brGenCmp;
+        }
         $albCmp = count($b['albums'] ?? []) <=> count($a['albums'] ?? []);
         if ($albCmp !== 0) return $albCmp;
         $trCmp = ($b['track_count'] ?? 0) <=> ($a['track_count'] ?? 0);
@@ -339,9 +358,12 @@ function polaris_video_catalog_stats(array $videos, array $state): array
     if ($brProcessed === 0 && ($state['phase'] ?? 'brazilian') === 'brazilian' && $scannedCount > 0) {
         $brProcessed = min($brTotal > 0 ? $brTotal : $scannedCount, $scannedCount);
     }
-    $covPct     = $eligibleTotal > 0 ? round(min(100, ($scannedCount / $eligibleTotal) * 100), 2) : 0.0;
-    $brCovPct   = $brTotal > 0 ? round(min(100, ($brProcessed / $brTotal) * 100), 2) : 0.0;
-    $intlCovPct = $intlTotal > 0 ? round(min(100, ($intlProcessed / $intlTotal) * 100), 2) : 0.0;
+    $brRemaining   = max(0, $brTotal - $brProcessed);
+    $intlRemaining = max(0, $intlTotal - $intlProcessed);
+    $intlLocked    = array_key_exists('intl_locked', $state) ? (bool)$state['intl_locked'] : ($brRemaining > 0);
+    $covPct        = $eligibleTotal > 0 ? round(min(100, ($scannedCount / $eligibleTotal) * 100), 2) : 0.0;
+    $brCovPct      = $brTotal > 0 ? round(min(100, ($brProcessed / $brTotal) * 100), 2) : 0.0;
+    $intlCovPct    = $intlTotal > 0 ? round(min(100, ($intlProcessed / $intlTotal) * 100), 2) : 0.0;
 
     return [
         'total_videos'             => count($videos),
@@ -371,11 +393,15 @@ function polaris_video_catalog_stats(array $videos, array $state): array
         'eligible_intl_total'      => $intlTotal,
         'artists_processed'        => $scannedCount,
         'br_processed'             => $brProcessed,
+        'br_remaining'             => $brRemaining,
         'br_coverage_percent'      => $brCovPct,
         'intl_processed'           => $intlProcessed,
+        'intl_remaining'           => $intlRemaining,
         'intl_coverage_percent'    => $intlCovPct,
+        'intl_locked'              => $intlLocked,
         'coverage_percent'         => $covPct,
         'next_artist'              => $state['next_artist'] ?? null,
+        'last_artist_processed'    => $state['last_artist_processed'] ?? null,
         'status'                   => $state['status'] ?? 'idle',
         'cursor_artist_idx'        => (int)($state['cursor_artist_idx'] ?? 0),
         'last_updated'             => $state['last_updated'] ?? null,
@@ -441,13 +467,130 @@ function polaris_video_audit_existing(string $dataDir): array
     ];
 }
 
+function polaris_video_reconcile_state_array(
+    array &$state,
+    array $videos,
+    array $brEligible,
+    array $intlEligible,
+    bool $allowInternational = false
+): void {
+    $scannedMap = is_array($state['scanned_artists'] ?? null) ? $state['scanned_artists'] : [];
+
+    // Backfill from queries_history if any scanned artist wasn't recorded in scanned_artists
+    foreach ($state['queries_history'] ?? [] as $qh) {
+        $qStr = trim((string)($qh['q'] ?? ''));
+        $qBase = preg_replace('/\s+(m[úu]sica oficial|official music)$/iu', '', $qStr);
+        $qk = polaris_video_normalize((string)$qBase);
+        if ($qk !== '' && !isset($scannedMap[$qk])) {
+            $scannedMap[$qk] = $qh['at'] ?? date('c');
+        }
+    }
+
+    $brProcessed = 0;
+    $firstUnscannedBrIdx = null;
+    foreach ($brEligible as $idx => $ba) {
+        $bk = polaris_video_normalize($ba['name'] ?? '');
+        if ($bk !== '' && isset($scannedMap[$bk])) {
+            $brProcessed++;
+        } elseif ($firstUnscannedBrIdx === null) {
+            $firstUnscannedBrIdx = $idx;
+        }
+    }
+
+    $intlProcessed = 0;
+    $firstUnscannedIntlIdx = null;
+    foreach ($intlEligible as $idx => $ia) {
+        $ik = polaris_video_normalize($ia['name'] ?? '');
+        if ($ik !== '' && isset($scannedMap[$ik])) {
+            $intlProcessed++;
+        } elseif ($firstUnscannedIntlIdx === null) {
+            $firstUnscannedIntlIdx = $idx;
+        }
+    }
+
+    $brTotal       = count($brEligible);
+    $intlTotal     = count($intlEligible);
+    $brRemaining   = max(0, $brTotal - $brProcessed);
+    $intlRemaining = max(0, $intlTotal - $intlProcessed);
+    $intlLocked    = ($brRemaining > 0) || !$allowInternational;
+
+    $lastArtist = $state['last_artist_processed'] ?? null;
+    if (!empty($scannedMap)) {
+        $latestTs = '';
+        $latestKey = '';
+        foreach ($scannedMap as $k => $ts) {
+            if ((string)$ts >= $latestTs) {
+                $latestTs = (string)$ts;
+                $latestKey = $k;
+            }
+        }
+        if ($latestKey !== '') {
+            foreach (array_merge($brEligible, $intlEligible) as $el) {
+                if (polaris_video_normalize($el['name'] ?? '') === $latestKey) {
+                    $lastArtist = $el['name'];
+                    break;
+                }
+            }
+            if ($lastArtist === null) $lastArtist = $latestKey;
+        }
+    }
+
+    $state['scanned_artists']       = $scannedMap;
+    $state['eligible_br_total']     = $brTotal;
+    $state['eligible_intl_total']   = $intlTotal;
+    $state['br_processed']          = $brProcessed;
+    $state['br_remaining']          = $brRemaining;
+    $state['intl_processed']        = $intlProcessed;
+    $state['intl_remaining']        = $intlRemaining;
+    $state['intl_locked']           = $intlLocked;
+    $state['last_artist_processed'] = $lastArtist;
+
+    if ($brRemaining > 0) {
+        $state['phase'] = 'brazilian';
+        $state['cursor_artist_idx'] = $firstUnscannedBrIdx ?? 0;
+        $state['next_artist'] = $brEligible[$state['cursor_artist_idx']]['name'] ?? null;
+    } elseif ($allowInternational && $intlRemaining > 0) {
+        $state['phase'] = 'international';
+        $state['cursor_artist_idx'] = $firstUnscannedIntlIdx ?? 0;
+        $state['next_artist'] = $intlEligible[$state['cursor_artist_idx']]['name'] ?? null;
+    } else {
+        $state['next_artist'] = null;
+        if (($state['status'] ?? 'idle') === 'idle') {
+            $state['status'] = $intlLocked ? 'br_completed' : 'completed';
+        }
+    }
+}
+
+function polaris_video_reconcile_counters(string $dataDir, bool $allowInternational = false): array
+{
+    $videosFile = $dataDir . '/videos_index.json';
+    $stateFile  = $dataDir . '/video_discovery_state.json';
+    $catFile    = $dataDir . '/catalog_index.json';
+
+    $videos  = is_file($videosFile) ? (json_decode((string)@file_get_contents($videosFile), true) ?: []) : [];
+    $catalog = is_file($catFile) ? (json_decode((string)@file_get_contents($catFile), true) ?: []) : [];
+    $state   = array_merge(
+        polaris_video_discovery_default_state(),
+        is_file($stateFile) ? (json_decode((string)@file_get_contents($stateFile), true) ?: []) : []
+    );
+
+    $brEligible   = polaris_video_eligible_artists($catalog, 'brazilian');
+    $intlEligible = polaris_video_eligible_artists($catalog, 'international');
+
+    polaris_video_reconcile_state_array($state, $videos, $brEligible, $intlEligible, $allowInternational);
+    @file_put_contents($stateFile, json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+
+    return ['ok' => true, 'stats' => polaris_video_catalog_stats($videos, $state)];
+}
+
 function polaris_video_discover_batch(
     string $dataDir,
     callable $httpGetJson,
     int $artistLimit = 20,
     int $pagesPerArtist = 1,
     string $mode = 'run',
-    array $requestedArtists = []
+    array $requestedArtists = [],
+    bool $allowInternational = false
 ): array {
     $videosFile = $dataDir . '/videos_index.json';
     $stateFile  = $dataDir . '/video_discovery_state.json';
@@ -495,8 +638,7 @@ function polaris_video_discover_batch(
 
         $brEligible   = polaris_video_eligible_artists($catalog, 'brazilian');
         $intlEligible = polaris_video_eligible_artists($catalog, 'international');
-        $state['eligible_br_total']   = count($brEligible);
-        $state['eligible_intl_total'] = count($intlEligible);
+        polaris_video_reconcile_state_array($state, $videos, $brEligible, $intlEligible, $allowInternational);
 
         $dirMap = [];
         foreach (array_merge($brEligible, $intlEligible) as $da) {
@@ -519,11 +661,9 @@ function polaris_video_discover_batch(
             $startIdx = 0;
             $artistLimit = count($artists);
         } else {
-            if ($phase === 'brazilian' && (int)($state['cursor_artist_idx'] ?? 0) >= count($brEligible) && count($intlEligible) > 0) {
-                $phase = 'international';
-                $state['phase'] = 'international';
-                $state['cursor_artist_idx'] = 0;
-                $state['next_page_token'] = '';
+            if ($phase === 'international' && $state['intl_locked']) {
+                $phase = 'brazilian';
+                $state['phase'] = 'brazilian';
             }
             $artists  = ($phase === 'international') ? $intlEligible : $brEligible;
             $startIdx = (int)($state['cursor_artist_idx'] ?? 0);
@@ -539,8 +679,12 @@ function polaris_video_discover_batch(
         $batchFetched = 0; $batchRejected = 0; $anomalyTriggered = false;
         $batchReport = [];
         $batchQuotaCap = max(0, (int)($state['quota_daily_limit'] ?? 10000) - (int)($state['quota_safety_margin'] ?? 1000));
+        if ($state['quota_used_today'] + 100 > $batchQuotaCap) {
+            $state['status'] = 'quota_exceeded';
+            $state['last_error'] = 'Margem de segurança da cota diária atingida (reservado para buscas manuais).';
+        }
 
-        for ($i = $startIdx; $i < count($artists) && $processed < $artistLimit; $i++) {
+        for ($i = $startIdx; $i < count($artists) && $processed < $artistLimit && $state['status'] !== 'quota_exceeded'; $i++) {
             $art     = $artists[$i];
             $artName = trim((string)($art['name'] ?? ''));
             $artNorm = polaris_video_normalize($artName);
@@ -706,30 +850,10 @@ function polaris_video_discover_batch(
         $state['scanned_artists'] = $scannedMap;
         $state['last_updated'] = $nowIso;
 
-        if ($anomalyTriggered) {
-            $nextIdx = (int)($state['cursor_artist_idx'] ?? 0);
-            $state['next_artist'] = $artists[$nextIdx]['name'] ?? null;
-        } elseif (empty($requestedArtists)) {
-            $nextIdx = (int)$state['cursor_artist_idx'];
-            if ($phase === 'brazilian' && $nextIdx >= count($brEligible) && count($intlEligible) > 0) {
-                $state['phase'] = 'international';
-                $state['cursor_artist_idx'] = 0;
-                $state['next_artist'] = $intlEligible[0]['name'] ?? null;
-                if ($state['status'] !== 'quota_exceeded') $state['status'] = 'idle';
-            } elseif ($nextIdx < count($artists)) {
-                $state['next_artist'] = $artists[$nextIdx]['name'] ?? null;
-                if ($state['status'] !== 'quota_exceeded') $state['status'] = 'idle';
-            } else {
-                $state['next_artist'] = null;
-                if ($state['status'] !== 'quota_exceeded') $state['status'] = 'completed';
-            }
-        } else {
-            // Update next_artist from current progressive queue if not set
-            $curQueue = ($phase === 'international') ? $intlEligible : $brEligible;
-            $curIdx   = (int)($state['cursor_artist_idx'] ?? 0);
-            $state['next_artist'] = $curQueue[$curIdx]['name'] ?? null;
-            if ($state['status'] !== 'quota_exceeded') $state['status'] = 'idle';
+        if (!$anomalyTriggered && $state['status'] !== 'quota_exceeded') {
+            $state['status'] = 'idle';
         }
+        polaris_video_reconcile_state_array($state, $videos, $brEligible, $intlEligible, $allowInternational);
 
         @file_put_contents($videosFile, json_encode($videos, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         @file_put_contents($stateFile, json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));

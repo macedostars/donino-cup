@@ -39,14 +39,14 @@ assert($r1['stats']['artists_processed'] === 1, '1 artist processed');
 assert($r1['stats']['next_artist'] === 'Jorge & Mateus', 'Next artist in queue is Jorge & Mateus');
 assert($r1['stats']['quota_batch_available'] === 8900, 'Safety margin 1000 reserved from 10000');
 
-// Cycle 2: finishes BR (Jorge & Mateus) and transitions to international (Coldplay)
-$r2 = polaris_video_discover_batch($tmp, $mockApi, 1, 1, 'run');
+// Cycle 2: finishes BR (Jorge & Mateus) and transitions to international (Coldplay) when explicitly enabled
+$r2 = polaris_video_discover_batch($tmp, $mockApi, 1, 1, 'run', [], true);
 assert($r2['ok'] === true && $r2['artists_scanned'] === 1, 'Cycle 2 scans Jorge & Mateus');
 assert($r2['stats']['phase'] === 'international', 'Transitions to international after BR finishes');
 assert($r2['stats']['next_artist'] === 'Coldplay', 'Next artist is Coldplay');
 
 // Cycle 3: scans Coldplay
-$r3 = polaris_video_discover_batch($tmp, $mockApi, 1, 1, 'run');
+$r3 = polaris_video_discover_batch($tmp, $mockApi, 1, 1, 'run', [], true);
 assert($r3['ok'] === true && $r3['artists_scanned'] === 1, 'Cycle 3 scans Coldplay');
 assert($r3['stats']['coverage_percent'] === 100.0, '100% coverage reached');
 assert($r3['stats']['status'] === 'completed', 'Status completed');

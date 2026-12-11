@@ -910,6 +910,9 @@ switch ($action) {
         );
         json_out(['ok' => true, 'audit' => $audit, 'stats' => polaris_video_catalog_stats($videos, $state)]);
 
+    case 'video_reconcile_counters':
+        json_out(polaris_video_reconcile_counters($dataDir, false));
+
     case 'video_verify_availability':
         @set_time_limit(120);
         $maxV = max(1, min(500, (int)($_GET['max'] ?? 250)));
