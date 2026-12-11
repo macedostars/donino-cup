@@ -890,8 +890,8 @@ switch ($action) {
         ]);
 
     case 'video_discover_batch':
-        @set_time_limit(120);
-        $limit = max(1, min(10, (int)($_GET['limit'] ?? 5)));
+        @set_time_limit(180);
+        $limit = max(1, min(20, (int)($_GET['limit'] ?? 20)));
         $pages = max(1, min(2, (int)($_GET['pages'] ?? 1)));
         $mode  = trim($_GET['mode'] ?? 'run');
         $rawArtists = trim($_GET['artists'] ?? '');
