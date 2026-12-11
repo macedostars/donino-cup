@@ -911,6 +911,9 @@ switch ($action) {
         );
         json_out(['ok' => true, 'audit' => $audit, 'stats' => polaris_video_catalog_stats($videos, $state)]);
 
+    case 'video_identity_audit':
+        json_out(polaris_video_identity_audit($dataDir));
+
     case 'video_integrity_audit':
         json_out(polaris_video_integrity_audit($dataDir));
 
