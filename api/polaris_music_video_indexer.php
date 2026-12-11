@@ -16,17 +16,20 @@ require_once __DIR__ . '/polaris_music_br.php';
 function polaris_video_discovery_default_state(): array
 {
     return [
-        'status'              => 'idle', // idle | paused | quota_exceeded | completed
+        'status'              => 'idle', // idle | paused | paused_quality_anomaly | quota_exceeded | completed
         'phase'               => 'brazilian', // brazilian | international
         'cursor_artist_idx'   => 0,
         'next_page_token'     => '',
         'next_artist'         => null,
         'eligible_br_total'   => 0,
         'eligible_intl_total' => 0,
+        'br_processed'        => 0,
+        'intl_processed'      => 0,
         'scanned_artists'     => [],
         'queries_executed'    => 0,
         'duplicates_avoided'  => 0,
         'rejected_count'      => 0,
+        'quality_anomalies'   => 0,
         'rejected_artists'    => [],
         'rejected_log'        => [],
         'queries_history'     => [],
@@ -293,11 +296,15 @@ function polaris_video_catalog_stats(array $videos, array $state): array
         'cover'                    => 0,
         'unverified'               => 0,
     ];
-    $flagged = 0;
+    $flagged = 0; $unavailable = 0;
 
     foreach ($videos as $v) {
         if (($v['audit_status'] ?? 'approved') === 'flagged') {
             $flagged++;
+            continue;
+        }
+        if (($v['available'] ?? true) === false) {
+            $unavailable++;
             continue;
         }
         $art = trim($v['artist'] ?? 'Outros');
@@ -319,7 +326,7 @@ function polaris_video_catalog_stats(array $videos, array $state): array
     $used   = (int)($state['quota_used_today'] ?? 0);
     $limit  = (int)($state['quota_daily_limit'] ?? 10000);
     $margin = (int)($state['quota_safety_margin'] ?? 1000);
-    $activeTotal = count($videos) - $flagged;
+    $activeTotal = max(0, count($videos) - $flagged - $unavailable);
     $brTotal     = (int)($state['eligible_br_total'] ?? 0);
     $intlTotal   = (int)($state['eligible_intl_total'] ?? 0);
     $eligibleTotal = $brTotal + $intlTotal;
@@ -327,11 +334,19 @@ function polaris_video_catalog_stats(array $videos, array $state): array
     if ($scannedCount === 0) {
         $scannedCount = count($byArtist);
     }
-    $covPct = $eligibleTotal > 0 ? round(min(100, ($scannedCount / $eligibleTotal) * 100), 2) : 0.0;
+    $brProcessed   = (int)($state['br_processed'] ?? 0);
+    $intlProcessed = (int)($state['intl_processed'] ?? 0);
+    if ($brProcessed === 0 && ($state['phase'] ?? 'brazilian') === 'brazilian' && $scannedCount > 0) {
+        $brProcessed = min($brTotal > 0 ? $brTotal : $scannedCount, $scannedCount);
+    }
+    $covPct     = $eligibleTotal > 0 ? round(min(100, ($scannedCount / $eligibleTotal) * 100), 2) : 0.0;
+    $brCovPct   = $brTotal > 0 ? round(min(100, ($brProcessed / $brTotal) * 100), 2) : 0.0;
+    $intlCovPct = $intlTotal > 0 ? round(min(100, ($intlProcessed / $intlTotal) * 100), 2) : 0.0;
 
     return [
         'total_videos'             => count($videos),
         'active_videos'            => $activeTotal,
+        'unavailable_count'        => $unavailable,
         'flagged_existing_count'   => $flagged,
         'official_confirmed'       => $counts['official_confirmed'],
         'official_verified'        => $counts['official_confirmed'],
@@ -343,6 +358,7 @@ function polaris_video_catalog_stats(array $videos, array $state): array
         'unverified_count'         => $counts['unverified'],
         'duplicates_avoided'       => (int)($state['duplicates_avoided'] ?? 0),
         'rejected_count'           => (int)($state['rejected_count'] ?? 0),
+        'quality_anomalies'        => (int)($state['quality_anomalies'] ?? 0),
         'queries_executed'         => (int)($state['queries_executed'] ?? 0),
         'quota_used_today'         => $used,
         'quota_daily_limit'        => $limit,
@@ -354,6 +370,10 @@ function polaris_video_catalog_stats(array $videos, array $state): array
         'eligible_br_total'        => $brTotal,
         'eligible_intl_total'      => $intlTotal,
         'artists_processed'        => $scannedCount,
+        'br_processed'             => $brProcessed,
+        'br_coverage_percent'      => $brCovPct,
+        'intl_processed'           => $intlProcessed,
+        'intl_coverage_percent'    => $intlCovPct,
         'coverage_percent'         => $covPct,
         'next_artist'              => $state['next_artist'] ?? null,
         'status'                   => $state['status'] ?? 'idle',
@@ -516,6 +536,7 @@ function polaris_video_discover_batch(
         $scannedMap = is_array($state['scanned_artists'] ?? null) ? $state['scanned_artists'] : [];
 
         $processed = 0; $added = 0; $nowIso = date('c');
+        $batchFetched = 0; $batchRejected = 0; $anomalyTriggered = false;
         $batchReport = [];
         $batchQuotaCap = max(0, (int)($state['quota_daily_limit'] ?? 10000) - (int)($state['quota_safety_margin'] ?? 1000));
 
@@ -657,18 +678,38 @@ function polaris_video_discover_batch(
             }
 
             $scannedMap[$artNorm] = $nowIso;
+            if (empty($requestedArtists)) {
+                if ($phase === 'international') {
+                    $state['intl_processed'] = (int)($state['intl_processed'] ?? 0) + 1;
+                } else {
+                    $state['br_processed'] = (int)($state['br_processed'] ?? 0) + 1;
+                }
+            }
+            $batchFetched  += $artStats['fetched'];
+            $batchRejected += $artStats['rejected'];
             $batchReport[] = $artStats;
             if (empty($requestedArtists)) {
                 $state['next_page_token'] = '';
                 $state['cursor_artist_idx'] = $i + 1;
             }
             $processed++;
+
+            if ($processed >= 5 && $batchFetched >= 40 && ($batchRejected / $batchFetched) > 0.75) {
+                $state['status'] = 'paused_quality_anomaly';
+                $state['quality_anomalies'] = (int)($state['quality_anomalies'] ?? 0) + 1;
+                $state['last_error'] = 'Anomalia de qualidade detectada (>75% rejeição no lote). Lote interrompido para auditoria.';
+                $anomalyTriggered = true;
+                break;
+            }
         }
 
         $state['scanned_artists'] = $scannedMap;
         $state['last_updated'] = $nowIso;
 
-        if (empty($requestedArtists)) {
+        if ($anomalyTriggered) {
+            $nextIdx = (int)($state['cursor_artist_idx'] ?? 0);
+            $state['next_artist'] = $artists[$nextIdx]['name'] ?? null;
+        } elseif (empty($requestedArtists)) {
             $nextIdx = (int)$state['cursor_artist_idx'];
             if ($phase === 'brazilian' && $nextIdx >= count($brEligible) && count($intlEligible) > 0) {
                 $state['phase'] = 'international';
@@ -697,6 +738,7 @@ function polaris_video_discover_batch(
             'ok'              => true,
             'artists_scanned' => $processed,
             'videos_added'    => $added,
+            'anomaly_paused'  => $anomalyTriggered,
             'batch_report'    => $batchReport,
             'stats'           => polaris_video_catalog_stats($videos, $state),
         ];
@@ -706,4 +748,87 @@ function polaris_video_discover_batch(
             @fclose($lockFp);
         }
     }
+}
+
+function polaris_video_verify_availability(string $dataDir, callable $httpGetJson, int $maxVideos = 250): array
+{
+    $videosFile = $dataDir . '/videos_index.json';
+    $stateFile  = $dataDir . '/video_discovery_state.json';
+    $videos = is_file($videosFile) ? (json_decode((string)@file_get_contents($videosFile), true) ?: []) : [];
+    $state  = array_merge(
+        polaris_video_discovery_default_state(),
+        is_file($stateFile) ? (json_decode((string)@file_get_contents($stateFile), true) ?: []) : []
+    );
+
+    $apiKey = getenv('YOUTUBE_API_KEY') ?: (defined('YOUTUBE_API_KEY') ? (string)YOUTUBE_API_KEY : '');
+    if ($apiKey === '') {
+        return ['ok' => false, 'error' => 'YOUTUBE_API_KEY não configurada.'];
+    }
+
+    $candidates = [];
+    foreach ($videos as $idx => $v) {
+        if (($v['audit_status'] ?? 'approved') === 'flagged') continue;
+        if (!empty($v['availability_checked_at'])) continue;
+        if (!empty($v['video_id'])) {
+            $candidates[$v['video_id']] = $idx;
+        }
+        if (count($candidates) >= $maxVideos) break;
+    }
+
+    if (empty($candidates)) {
+        return ['ok' => true, 'checked' => 0, 'available' => 0, 'unavailable' => 0, 'stats' => polaris_video_catalog_stats($videos, $state)];
+    }
+
+    $checked = 0; $avail = 0; $unavail = 0; $nowIso = date('c');
+    $batchQuotaCap = max(0, (int)($state['quota_daily_limit'] ?? 10000) - (int)($state['quota_safety_margin'] ?? 1000));
+
+    foreach (array_chunk(array_keys($candidates), 50) as $chunk) {
+        if (($state['quota_used_today'] ?? 0) + 1 > $batchQuotaCap) {
+            break;
+        }
+        $url = 'https://www.googleapis.com/youtube/v3/videos?' . http_build_query([
+            'part' => 'status',
+            'id'   => implode(',', $chunk),
+            'key'  => $apiKey,
+        ]);
+        $res = $httpGetJson($url, 8);
+        $state['queries_executed']++;
+        $state['quota_used_today']++; // videos.list costs 1 unit per call
+        if (!is_array($res) || !empty($res['error'])) {
+            break;
+        }
+
+        $statusById = [];
+        foreach ($res['items'] ?? [] as $it) {
+            if (!empty($it['id'])) {
+                $statusById[$it['id']] = $it['status'] ?? [];
+            }
+        }
+
+        foreach ($chunk as $vid) {
+            $idx = $candidates[$vid];
+            $st  = $statusById[$vid] ?? null;
+            $isOk = is_array($st)
+                && (($st['embeddable'] ?? true) === true)
+                && in_array($st['privacyStatus'] ?? 'public', ['public', 'unlisted'], true);
+
+            $videos[$idx]['available'] = $isOk;
+            $videos[$idx]['availability_checked_at'] = $nowIso;
+            $checked++;
+            if ($isOk) $avail++;
+            else $unavail++;
+        }
+    }
+
+    $state['last_updated'] = $nowIso;
+    @file_put_contents($videosFile, json_encode($videos, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    @file_put_contents($stateFile, json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+
+    return [
+        'ok'          => true,
+        'checked'     => $checked,
+        'available'   => $avail,
+        'unavailable' => $unavail,
+        'stats'       => polaris_video_catalog_stats($videos, $state),
+    ];
 }

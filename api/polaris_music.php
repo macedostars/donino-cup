@@ -873,7 +873,7 @@ switch ($action) {
         $page   = max(1, (int)($_GET['page'] ?? 1));
         $limit  = 24;
         $filtered = array_values(array_filter($videos, function ($v) use ($q, $art, $genreF, $fmt, $verifF, $incFlg) {
-            if (!$incFlg && ($v['audit_status'] ?? 'approved') === 'flagged') return false;
+            if (!$incFlg && (($v['audit_status'] ?? 'approved') === 'flagged' || ($v['available'] ?? true) === false)) return false;
             if ($fmt !== '' && $fmt !== 'all' && ($v['format_type'] ?? '') !== $fmt) return false;
             if ($verifF !== '' && ($v['verification_status'] ?? '') !== $verifF) return false;
             if ($art !== '' && polaris_lower(trim($v['artist'] ?? '')) !== polaris_lower($art)) return false;
@@ -909,6 +909,11 @@ switch ($action) {
             is_file($stateFile) ? (json_decode((string)@file_get_contents($stateFile), true) ?: []) : []
         );
         json_out(['ok' => true, 'audit' => $audit, 'stats' => polaris_video_catalog_stats($videos, $state)]);
+
+    case 'video_verify_availability':
+        @set_time_limit(120);
+        $maxV = max(1, min(500, (int)($_GET['max'] ?? 250)));
+        json_out(polaris_video_verify_availability($dataDir, fn(string $u, int $to) => http_get_json($u, $to), $maxV));
 
     case 'video_discovery_status':
         $videosFile = $dataDir . '/videos_index.json';
@@ -1095,7 +1100,7 @@ switch ($action) {
         $prof = polaris_discovery_artist_profile($indexed, $name);
         $vFile = $dataDir . '/videos_index.json';
         $allV  = is_file($vFile) ? (json_decode((string)@file_get_contents($vFile), true) ?: []) : [];
-        $prof['videos'] = array_values(array_filter($allV, fn($v) => ($v['audit_status'] ?? 'approved') !== 'flagged' && polaris_lower(trim($v['artist'] ?? '')) === polaris_lower($name)));
+        $prof['videos'] = array_values(array_filter($allV, fn($v) => ($v['audit_status'] ?? 'approved') !== 'flagged' && ($v['available'] ?? true) !== false && polaris_lower(trim($v['artist'] ?? '')) === polaris_lower($name)));
         json_out(['ok' => true, 'artist' => $prof]);
 
     case 'discovery_overview':
