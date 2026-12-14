@@ -774,6 +774,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             echo json_encode(['ok' => false, 'allowed' => false, 'erro' => $resLogin['erro']]);
             exit;
         }
+        if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
+            $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+            @session_set_cookie_params([
+                'httponly' => true,
+                'samesite' => 'Lax',
+                'secure'   => $isHttps,
+            ]);
+            @session_start();
+        }
+        if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
+            @session_regenerate_id(true);
+        }
+        $_SESSION['polaris_user_id'] = (string)$resLogin['token'];
         echo json_encode(['ok' => true, 'allowed' => true, 'token' => $resLogin['token']]);
         exit;
     }

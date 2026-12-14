@@ -91,6 +91,9 @@ class MetaSocialConnector implements ConnectorInterface
             $verifyToken = WebhookSecurity::secretConfigured('WHATSAPP_VERIFY_TOKEN');
             $provided = is_string($_GET['hub_verify_token'] ?? null) ? trim((string)$_GET['hub_verify_token']) : null;
             if ($verifyToken !== null && WebhookSecurity::verifySharedSecret($provided, $verifyToken)) {
+                if (!headers_sent()) {
+                    header('Content-Type: text/plain; charset=utf-8');
+                }
                 echo (string)($_GET['hub_challenge'] ?? '');
                 exit;
             }

@@ -1406,8 +1406,12 @@ if (($_GET['acao'] ?? $_POST['acao'] ?? '') === 'status') {
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['hub_mode'])) {
     if (($_GET['hub_mode'] ?? '') === 'subscribe'
         && polaris_conector_configurado('WHATSAPP_VERIFY_TOKEN')
-        && ($_GET['hub_verify_token'] ?? '') === WHATSAPP_VERIFY_TOKEN) {
-        echo $_GET['hub_challenge'] ?? '';
+        && is_string($_GET['hub_verify_token'] ?? null)
+        && hash_equals((string)WHATSAPP_VERIFY_TOKEN, (string)$_GET['hub_verify_token'])) {
+        if (!headers_sent()) {
+            header('Content-Type: text/plain; charset=utf-8');
+        }
+        echo (string)($_GET['hub_challenge'] ?? '');
         exit;
     }
     http_response_code(403);

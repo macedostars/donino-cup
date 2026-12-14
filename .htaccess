@@ -44,6 +44,13 @@
 
 <IfModule mod_headers.c>
 
+  # -- Cabeçalhos de segurança HTTP (Ordem 46 — não invasivos) -------------
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+  Header always set Content-Security-Policy-Report-Only "default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com;"
+
   # -- O app, os guias, o manifest: conferir SEMPRE ------------------------
   # no-cache não quer dizer "não guarde". Quer dizer "pode guardar, mas
   # pergunte antes de usar". Com o Last-Modified que o Apache já manda
