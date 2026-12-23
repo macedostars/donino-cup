@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin — Domino Cup</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top, #172554 0%, var(--bg) 60%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    .hidden { display: none !important; }
+
+    header {
+      background: rgba(17, 24, 39, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+    }
+
+    .brand {
+      font-size: 1.2rem;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .brand span { color: var(--amber); }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-weight: 600;
+      font-size: 0.85rem;
+      transition: all 0.15s ease;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-green { background: var(--green); color: #052e16; }
+    .btn-danger { background: var(--red); color: #fff; }
+    .btn-amber { background: var(--amber); color: #451a03; }
+    .btn-outline {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .btn-outline:hover { background: var(--surface-2); }
+    .btn-sm { padding: 5px 10px; font-size: 0.78rem; }
+
+    /* Login */
+    .login-wrap {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .login-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      width: 100%;
+      max-width: 400px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    }
+    .login-card h2 { margin-bottom: 8px; }
+    .login-card p { color: var(--muted); font-size: 0.9rem; margin-bottom: 18px; }
+
+    input[type="password"], input[type="number"], input[type="text"] {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.95rem;
+      outline: none;
+      margin-bottom: 14px;
+    }
+    input:focus { border-color: var(--primary); }
+
+    /* Dashboard */
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+    }
+
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .stat-card small {
+      color: var(--muted);
+      display: block;
+      font-size: 0.8rem;
+      margin-bottom: 6px;
+    }
+    .stat-card .value {
+      font-size: 1.5rem;
+      font-weight: 800;
+    }
+    .stat-card .sub {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .text-green { color: var(--green); }
+    .text-amber { color: var(--amber); }
+    .text-blue { color: #60a5fa; }
+
+    .section-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+    }
+    .section-card h3 {
+      margin-bottom: 14px;
+      font-size: 1.1rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    tr:last-child td { border-bottom: none; }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+    .badge-PAID { background: rgba(16, 185, 129, 0.2); color: var(--green); }
+    .badge-PROCESSING { background: rgba(245, 158, 11, 0.2); color: var(--amber); }
+    .badge-PENDING { background: rgba(59, 130, 246, 0.2); color: #60a5fa; }
+    .badge-REJECTED { background: rgba(239, 68, 68, 0.2); color: var(--red); }
+
+    .empty-msg {
+      color: var(--muted);
+      text-align: center;
+      padding: 20px;
+      font-size: 0.9rem;
+    }
+
+    .actions-cell {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.72);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px;
+      width: 100%;
+      max-width: 380px;
+    }
+    .modal h3 { margin-bottom: 10px; }
+    .modal p { color: var(--muted); font-size: 0.85rem; margin-bottom: 14px; }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: var(--surface-2);
+      border: 1px solid var(--primary);
+      color: var(--text);
+      padding: 12px 18px;
+      border-radius: 10px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+      z-index: 200;
+      font-size: 0.88rem;
+    }
+    .toast.error { border-color: var(--red); }
+  </style>
+</head>
+<body>
+
+  <!-- TELA DE LOGIN ADMIN -->
+  <section id="adminLoginScreen" class="login-wrap">
+    <div class="login-card">
+      <h2>🔐 Painel Administrativo</h2>
+      <p>Informe a senha de administrador para acessar o gerenciamento do Domino Cup.</p>
+      <input id="adminPasswordInput" type="password" placeholder="Senha do administrador" onkeydown="if(event.key==='Enter') adminLogin()" />
+      <button class="btn-primary" style="width:100%" onclick="adminLogin()">Entrar no Painel</button>
+    </div>
+  </section>
+
+  <!-- PAINEL PRINCIPAL -->
+  <div id="adminDashboard" class="hidden">
+    <header>
+      <div class="brand">🛡️ Domino<span>Cup</span> <small style="color:var(--muted);font-size:0.8rem;font-weight:500">Admin</small></div>
+      <div class="header-actions">
+        <span id="lastRefreshEl" style="color:var(--muted);font-size:0.8rem">Auto-atualização: 5s</span>
+        <button class="btn-primary" onclick="fetchDashboard()">Atualizar Dados</button>
+        <button class="btn-outline" onclick="adminLogout()">Sair</button>
+      </div>
+    </header>
+
+    <div class="container">
+      <!-- CARDS DE RESUMO -->
+      <div class="stats-grid">
+        <div class="stat-card">
+          <small>Lucro Líquido da Casa (Rake 15%)</small>
+          <div id="statHouseProfit" class="value text-green">R$ 0,00</div>
+          <div class="sub">Acumulado no system_ledger</div>
+        </div>
+        <div class="stat-card">
+          <small>Total Depositado via Pix</small>
+          <div id="statTotalDeposited" class="value text-blue">R$ 0,00</div>
+          <div id="statUserCount" class="sub">0 usuários cadastrados</div>
+        </div>
+        <div class="stat-card">
+          <small>Saques Pendentes</small>
+          <div id="statPendingWithdraws" class="value text-amber">0 (R$ 0,00)</div>
+          <div id="statTotalWithdrawn" class="sub">Total já pago: R$ 0,00</div>
+        </div>
+        <div class="stat-card">
+          <small>Salas Ativas / Fila Atual</small>
+          <div id="statLive" class="value">0 salas / 0 na fila</div>
+          <div id="statTourneys" class="sub">0 torneios em andamento</div>
+        </div>
+      </div>
+
+      <!-- SEÇÃO 1: SAQUES PIX PENDENTES -->
+      <div class="section-card">
+        <h3>💸 Saques Pix Pendentes (Ação Rápida)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Jogador</th>
+                <th>Chave Pix</th>
+                <th>Valor</th>
+                <th>Data</th>
+                <th>Ações</th>
+              </tr>
+            </thead>
+            <tbody id="pendingWithdrawsBody">
+              <tr><td colspan="5" class="empty-msg">Nenhum saque pendente.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- SEÇÃO 2: USUÁRIOS & SALDOS -->
+      <div class="section-card">
+        <h3>👥 Usuários &amp; Saldos</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Apelido</th>
+                <th>CPF</th>
+                <th>ID</th>
+                <th>Saldo Atual</th>
+                <th>Ajuste</th>
+              </tr>
+            </thead>
+            <tbody id="usersBody">
+              <tr><td colspan="5" class="empty-msg">Nenhum usuário cadastrado.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- SEÇÃO 3: HISTÓRICO GERAL DE TRANSAÇÕES -->
+      <div class="section-card">
+        <h3>📜 Histórico Geral de Transações (Últimas 30)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Jogador</th>
+                <th>Tipo</th>
+                <th>Valor</th>
+                <th>Status</th>
+                <th>Chave Pix</th>
+                <th>Data</th>
+              </tr>
+            </thead>
+            <tbody id="recentTxBody">
+              <tr><td colspan="7" class="empty-msg">Nenhuma transação registrada.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL AJUSTE DE SALDO -->
+  <div id="balanceModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3>Ajustar Saldo</h3>
+      <p id="balanceModalUserInfo">Jogador: -</p>
+      <input id="balanceDeltaInput" type="number" step="0.01" placeholder="Ex: 10 ou -5" />
+      <button class="btn-green" style="width:100%;margin-bottom:8px" onclick="submitBalanceAdjust()">Aplicar Ajuste</button>
+      <button class="btn-outline" style="width:100%" onclick="closeBalanceModal()">Cancelar</button>
+    </div>
+  </div>
+
+  <div id="toastEl" class="toast hidden"></div>
+
+  <script>
+    const STORAGE_KEY = 'domino_admin_pwd';
+    let refreshTimer = null;
+    let adjustUserId = null;
+
+    function formatBRL(val) {
+      return 'R$ ' + Number(val || 0).toFixed(2).replace('.', ',');
+    }
+
+    function formatDate(dt) {
+      if (!dt) return '-';
+      const d = new Date(dt.replace(' ', 'T') + (dt.includes('Z') ? '' : 'Z'));
+      if (isNaN(d.getTime())) return dt;
+      return d.toLocaleString('pt-BR');
+    }
+
+    function showToast(msg, isError = false) {
+      const el = document.getElementById('toastEl');
+      el.textContent = msg;
+      el.className = 'toast' + (isError ? ' error' : '');
+      el.classList.remove('hidden');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+
+    function getAdminPwd() {
+      return sessionStorage.getItem(STORAGE_KEY) || '';
+    }
+
+    async function adminLogin() {
+      const password = document.getElementById('adminPasswordInput').value;
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return showToast(data.error || 'Senha incorreta.', true);
+      }
+
+      sessionStorage.setItem(STORAGE_KEY, password);
+      enterDashboard();
+    }
+
+    function adminLogout() {
+      sessionStorage.removeItem(STORAGE_KEY);
+      if (refreshTimer) clearInterval(refreshTimer);
+      document.getElementById('adminDashboard').classList.add('hidden');
+      document.getElementById('adminLoginScreen').classList.remove('hidden');
+    }
+
+    function enterDashboard() {
+      document.getElementById('adminLoginScreen').classList.add('hidden');
+      document.getElementById('adminDashboard').classList.remove('hidden');
+      fetchDashboard();
+      if (refreshTimer) clearInterval(refreshTimer);
+      refreshTimer = setInterval(fetchDashboard, 5000);
+    }
+
+    async function adminFetch(url, options = {}) {
+      const res = await fetch(url, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-password': getAdminPwd(),
+          ...(options.headers || {})
+        }
+      });
+      if (res.status === 401) {
+        adminLogout();
+        showToast('Sessão expirada ou senha inválida.', true);
+        return null;
+      }
+      return res;
+    }
+
+    async function fetchDashboard() {
+      const res = await adminFetch('/api/admin/dashboard');
+      if (!res) return;
+      const data = await res.json();
+      if (!res.ok) return showToast(data.error || 'Erro ao carregar painel', true);
+
+      const { stats, pendingWithdraws, recentTransactions, users, live } = data;
+
+      document.getElementById('statHouseProfit').textContent = formatBRL(stats.houseProfit);
+      document.getElementById('statTotalDeposited').textContent = formatBRL(stats.totalDeposited);
+      document.getElementById('statUserCount').textContent = `${stats.userCount} usuários cadastrados`;
+      document.getElementById('statPendingWithdraws').textContent =
+        `${stats.pendingWithdrawCount} (${formatBRL(stats.pendingWithdrawAmount)})`;
+      document.getElementById('statTotalWithdrawn').textContent =
+        `Total já pago: ${formatBRL(stats.totalWithdrawn)}`;
+      document.getElementById('statLive').textContent =
+        `${live.activeMatches.length} salas / ${live.queueCount} na fila`;
+      document.getElementById('statTourneys').textContent =
+        `${live.activeTournaments.length} torneios em andamento`;
+
+      document.getElementById('lastRefreshEl').textContent =
+        `Atualizado às ${new Date().toLocaleTimeString('pt-BR')} (5s)`;
+
+      renderPendingWithdraws(pendingWithdraws);
+      renderUsers(users);
+      renderRecentTx(recentTransactions);
+    }
+
+    function renderPendingWithdraws(list) {
+      const tbody = document.getElementById('pendingWithdrawsBody');
+      if (!list || list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="empty-msg">Nenhum saque pendente no momento.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = '';
+      list.forEach((w) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><strong>${escapeHtml(w.user_name)}</strong></td>
+          <td>
+            <span style="font-family:monospace">${escapeHtml(w.pix_key)}</span>
+            <button class="btn-outline btn-sm" style="margin-left:6px" onclick="copyText('${escapeAttr(w.pix_key)}')">Copiar Chave</button>
+          </td>
+          <td><strong class="text-amber">${formatBRL(w.amount)}</strong></td>
+          <td>${formatDate(w.created_at)}</td>
+          <td class="actions-cell">
+            <button class="btn-green btn-sm" onclick="approveWithdraw('${escapeAttr(w.id)}')">Aprovar (Pago)</button>
+            <button class="btn-danger btn-sm" onclick="rejectWithdraw('${escapeAttr(w.id)}')">Recusar e Estornar</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderUsers(list) {
+      const tbody = document.getElementById('usersBody');
+      if (!list || list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="empty-msg">Nenhum usuário cadastrado.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = '';
+      list.forEach((u) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><strong>${escapeHtml(u.name)}</strong></td>
+          <td style="font-family:monospace;color:var(--muted)">${escapeHtml(u.maskedCpf || '-')}</td>
+          <td style="font-family:monospace;color:var(--muted)">${escapeHtml(u.id)}</td>
+          <td><strong class="text-green">${formatBRL(u.balance)}</strong></td>
+          <td>
+            <button class="btn-amber btn-sm" onclick="openBalanceModal('${escapeAttr(u.id)}', '${escapeAttr(u.name)}', ${u.balance})">+/- Saldo</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderRecentTx(list) {
+      const tbody = document.getElementById('recentTxBody');
+      if (!list || list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="empty-msg">Nenhuma transação registrada.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = '';
+      list.forEach((t) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td style="font-family:monospace;color:var(--muted)">${escapeHtml(t.id)}</td>
+          <td>${escapeHtml(t.user_name || t.user_id)}</td>
+          <td>${escapeHtml(t.type)}</td>
+          <td><strong>${formatBRL(t.amount)}</strong></td>
+          <td><span class="badge badge-${escapeAttr(t.status)}">${escapeHtml(t.status)}</span></td>
+          <td style="font-family:monospace">${escapeHtml(t.pix_key || '-')}</td>
+          <td>${formatDate(t.created_at)}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function approveWithdraw(id) {
+      const res = await adminFetch(`/api/admin/withdraw/${encodeURIComponent(id)}/approve`, { method: 'POST' });
+      if (!res) return;
+      const data = await res.json();
+      if (!res.ok) return showToast(data.error || 'Erro ao aprovar saque', true);
+      showToast('Saque aprovado como PAID!');
+      fetchDashboard();
+    }
+
+    async function rejectWithdraw(id) {
+      const res = await adminFetch(`/api/admin/withdraw/${encodeURIComponent(id)}/reject`, { method: 'POST' });
+      if (!res) return;
+      const data = await res.json();
+      if (!res.ok) return showToast(data.error || 'Erro ao recusar saque', true);
+      showToast('Saque recusado e saldo estornado!');
+      fetchDashboard();
+    }
+
+    function openBalanceModal(userId, name, balance) {
+      adjustUserId = userId;
+      document.getElementById('balanceModalUserInfo').textContent =
+        `Jogador: ${name} (Saldo atual: ${formatBRL(balance)})`;
+      document.getElementById('balanceDeltaInput').value = '';
+      document.getElementById('balanceModal').classList.remove('hidden');
+    }
+
+    function closeBalanceModal() {
+      adjustUserId = null;
+      document.getElementById('balanceModal').classList.add('hidden');
+    }
+
+    async function submitBalanceAdjust() {
+      if (!adjustUserId) return;
+      const delta = Number(document.getElementById('balanceDeltaInput').value);
+      if (!Number.isFinite(delta) || delta === 0) {
+        return showToast('Informe um valor diferente de zero (ex: 10 ou -5).', true);
+      }
+
+      const res = await adminFetch(`/api/admin/users/${encodeURIComponent(adjustUserId)}/balance`, {
+        method: 'POST',
+        body: JSON.stringify({ delta })
+      });
+      if (!res) return;
+      const data = await res.json();
+      if (!res.ok) return showToast(data.error || 'Erro ao ajustar saldo', true);
+
+      closeBalanceModal();
+      showToast(`Saldo atualizado para ${formatBRL(data.user.balance)}!`);
+      fetchDashboard();
+    }
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast('Chave Pix copiada!');
+      } catch {
+        showToast('Não foi possível copiar automaticamente.', true);
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function escapeAttr(str) {
+      return escapeHtml(str).replace(/'/g, '&#39;');
+    }
+
+    // Auto-login se já houver senha salva na sessão
+    if (getAdminPwd()) {
+      enterDashboard();
+    }
+  </script>
+</body>
+</html>

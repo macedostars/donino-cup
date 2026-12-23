@@ -45,3 +45,9 @@ scratch/
 meu-projeto-driving-v2/
 php_server/
 demonstracao_real_urso_3d_stars_polaris_1080p.mp4
+
+# Banco de dados local SQLite / libSQL
+database.sqlite
+database.sqlite-journal
+database.sqlite-wal
+database.sqlite-shm

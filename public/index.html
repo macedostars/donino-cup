@@ -1,0 +1,1612 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Domino Cup — Salão PvP (Dominó &amp; Truco)</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    :root {
+      --bg: #090d16;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #2d3b4e;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --green: #10b981;
+      --green-glow: rgba(16, 185, 129, 0.4);
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --tile-bg: #f8fafc;
+      --tile-pip: #0f172a;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top, #131f3a 0%, var(--bg) 65%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .hidden { display: none !important; }
+
+    /* NAVBAR FIXA ESTILO SALÃO */
+    header {
+      background: rgba(13, 19, 33, 0.94);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      position: sticky;
+      top: 0;
+      z-index: 50;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 1.25rem;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+    }
+    .brand span { color: var(--amber); }
+
+    .nav-menu { display: flex; flex-wrap: wrap; gap: 6px; }
+    .nav-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      padding: 7px 13px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .nav-btn:hover { color: var(--text); background: var(--surface-2); }
+    .nav-btn.active { color: var(--text); background: var(--surface-2); border-color: var(--primary); }
+
+    .header-right { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .pill {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.88rem;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pill strong { color: var(--green); }
+
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 16px;
+      font-weight: 600;
+      font-size: 0.88rem;
+      transition: all 0.15s ease;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-green { background: var(--green); color: #052e16; }
+    .btn-green:hover { filter: brightness(1.1); }
+    .btn-amber { background: var(--amber); color: #451a03; }
+    .btn-amber:hover { filter: brightness(1.1); }
+    .btn-danger { background: var(--red); color: #fff; }
+    .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
+    .btn-outline:hover { background: var(--surface-2); }
+    .btn-sm { padding: 6px 12px; font-size: 0.8rem; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    main {
+      flex: 1;
+      width: 100%;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 24px 20px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .center-wrap { flex: 1; display: flex; align-items: center; justify-content: center; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 26px;
+      width: 100%;
+      max-width: 480px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    }
+    .card h2 { margin-bottom: 8px; font-size: 1.45rem; }
+    .card p.sub { color: var(--muted); margin-bottom: 18px; font-size: 0.92rem; }
+
+    .auth-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+    .auth-tab {
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 9px;
+      border-radius: 8px;
+      font-weight: 700;
+    }
+    .auth-tab.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+
+    .form-group { margin-bottom: 14px; }
+    .form-group label { display: block; font-size: 0.84rem; color: var(--muted); margin-bottom: 6px; }
+    input[type="text"], input[type="password"], input[type="number"], select {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.95rem;
+      outline: none;
+    }
+    input:focus, select:focus { border-color: var(--primary); }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.86rem;
+      color: var(--muted);
+      margin-bottom: 16px;
+      cursor: pointer;
+    }
+
+    /* SALÃO */
+    .salon-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .salon-header h2 { font-size: 1.4rem; }
+    .salon-header p { color: var(--muted); font-size: 0.9rem; margin-top: 2px; }
+
+    .game-filter {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+    .filter-pill {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-weight: 700;
+    }
+    .filter-pill.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    .tables-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+      gap: 16px;
+    }
+
+    .table-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: border-color 0.15s ease, transform 0.15s ease;
+    }
+    .table-card:hover { border-color: var(--primary); transform: translateY(-2px); }
+    .tc-top { display: flex; justify-content: space-between; align-items: center; }
+    .tc-badge {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(59, 130, 246, 0.18);
+      color: #60a5fa;
+    }
+    .tc-badge.tourney { background: rgba(245, 158, 11, 0.18); color: var(--amber); }
+    .tc-badge.truco { background: rgba(16, 185, 129, 0.18); color: var(--green); }
+    .tc-slots { font-weight: 800; font-size: 0.95rem; }
+    .tc-prize-row {
+      display: flex;
+      justify-content: space-between;
+      background: var(--surface-2);
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 0.86rem;
+    }
+    .tc-prize-row strong { color: var(--green); font-size: 1rem; }
+    .tc-players { font-size: 0.82rem; color: var(--muted); min-height: 20px; }
+
+    .empty-state {
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: 14px;
+      padding: 36px 20px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    /* TABELAS */
+    .split-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; }
+    .panel-box { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px; }
+    .panel-box h3 { margin-bottom: 14px; font-size: 1.08rem; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 0.76rem; text-transform: uppercase; }
+    tr:last-child td { border-bottom: none; }
+
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
+    .badge-PAID, .badge-WIN { background: rgba(16, 185, 129, 0.2); color: var(--green); }
+    .badge-PROCESSING { background: rgba(245, 158, 11, 0.2); color: var(--amber); }
+    .badge-PENDING { background: rgba(59, 130, 246, 0.2); color: #60a5fa; }
+    .badge-REJECTED, .badge-LOSS { background: rgba(239, 68, 68, 0.2); color: var(--red); }
+
+    /* MESA DE JOGO (DOMINÓ E TRUCO) */
+    .table-container {
+      width: 100%;
+      max-width: 1050px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .match-topbar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .stage-badge { background: var(--amber); color: #451a03; font-weight: 800; padding: 4px 12px; border-radius: 999px; font-size: 0.8rem; }
+    .turn-indicator { padding: 6px 14px; border-radius: 999px; font-weight: 700; font-size: 0.88rem; }
+    .turn-mine { background: rgba(16, 185, 129, 0.2); color: var(--green); border: 1px solid var(--green); }
+    .turn-opp { background: rgba(148, 163, 184, 0.15); color: var(--muted); border: 1px solid var(--border); }
+
+    .timer-wrapper {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 14px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .timer-label { font-size: 0.85rem; font-weight: 700; min-width: 72px; }
+    .timer-bar-bg { flex: 1; height: 10px; background: var(--bg); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+    .timer-bar-fill { height: 100%; width: 100%; background: var(--green); transition: width 0.1s linear, background-color 0.2s ease; }
+    .timer-bar-fill.warn { background: var(--amber); }
+    .timer-bar-fill.danger { background: var(--red); }
+
+    .opp-hand { display: flex; align-items: center; gap: 6px; justify-content: center; }
+    .tile-back { width: 22px; height: 36px; background: linear-gradient(135deg, #1e3a8a, #1e293b); border: 1px solid #60a5fa; border-radius: 4px; }
+
+    .board-area {
+      background: radial-gradient(circle, #064e3b 0%, #022c22 100%);
+      border: 4px solid #1e293b;
+      border-radius: 18px;
+      min-height: 220px;
+      padding: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      overflow-x: auto;
+      gap: 4px;
+      box-shadow: inset 0 0 40px rgba(0,0,0,0.6);
+    }
+    .board-empty { width: 100%; text-align: center; color: rgba(255,255,255,0.55); }
+    .action-log { text-align: center; color: var(--muted); font-size: 0.9rem; min-height: 20px; }
+
+    .domino { background: var(--tile-bg); border: 2px solid #cbd5e1; border-radius: 6px; display: flex; flex-shrink: 0; box-shadow: 0 4px 8px rgba(0,0,0,0.4); user-select: none; }
+    .domino.vertical { flex-direction: column; width: 40px; height: 76px; }
+    .domino.vertical .half:first-child { border-bottom: 2px solid #94a3b8; }
+    .domino.horizontal { flex-direction: row; width: 76px; height: 40px; }
+    .domino.horizontal .half:first-child { border-right: 2px solid #94a3b8; }
+    .half { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); padding: 4px; place-items: center; }
+    .pip { width: 6px; height: 6px; background: var(--tile-pip); border-radius: 50%; }
+
+    .player-controls { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+    .hand-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+    .hand-tiles { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; padding: 6px 0; }
+
+    .domino.in-hand { flex-direction: column; width: 46px; height: 88px; cursor: pointer; transition: transform 0.15s ease, box-shadow 0.15s ease; }
+    .domino.in-hand .half:first-child { border-bottom: 2px solid #94a3b8; border-right: none; }
+    .domino.in-hand:hover { transform: translateY(-4px); }
+    .domino.in-hand.playable { border: 3px solid var(--green); box-shadow: 0 0 16px var(--green-glow); }
+    .domino.in-hand.selected { transform: translateY(-8px); border-color: var(--amber); }
+
+    .side-picker {
+      display: flex; align-items: center; justify-content: center; gap: 12px;
+      background: var(--surface-2); padding: 10px 16px; border-radius: 10px; border: 1px solid var(--amber);
+    }
+
+    /* TRUCO PAULISTA UI */
+    .truco-scoreboard {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface-2);
+      padding: 12px 18px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+    .truco-score-box { font-size: 1.15rem; font-weight: 800; }
+    .truco-score-box span { color: var(--green); }
+    .truco-vazas { display: flex; gap: 6px; align-items: center; }
+    .vaza-dot {
+      width: 26px; height: 26px; border-radius: 50%;
+      background: var(--bg); border: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 800;
+    }
+    .vaza-dot.YOU { background: var(--green); color: #052e16; border-color: var(--green); }
+    .vaza-dot.OPP { background: var(--red); color: #fff; border-color: var(--red); }
+    .vaza-dot.TIE { background: var(--amber); color: #451a03; border-color: var(--amber); }
+
+    .truco-felt {
+      background: radial-gradient(circle, #065f46 0%, #022c22 100%);
+      border: 4px solid #1e293b;
+      border-radius: 18px;
+      min-height: 230px;
+      padding: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      box-shadow: inset 0 0 40px rgba(0,0,0,0.6);
+    }
+    .truco-vira-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      background: rgba(0,0,0,0.28);
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.12);
+    }
+    .truco-center-cards {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+    .playing-card {
+      width: 68px;
+      height: 100px;
+      background: #f8fafc;
+      color: #0f172a;
+      border: 2px solid #cbd5e1;
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 6px 8px;
+      font-weight: 800;
+      box-shadow: 0 6px 14px rgba(0,0,0,0.45);
+      user-select: none;
+    }
+    .playing-card.red { color: #dc2626; }
+    .playing-card.manilha { border: 3px solid var(--amber); box-shadow: 0 0 16px rgba(245, 158, 11, 0.55); }
+    .playing-card.card-back {
+      background: linear-gradient(135deg, #1e3a8a, #0f172a);
+      border-color: #60a5fa;
+      color: #93c5fd;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.5rem;
+    }
+    .playing-card.in-hand { cursor: pointer; transition: transform 0.15s ease; }
+    .playing-card.in-hand:hover { transform: translateY(-6px); }
+    .card-corner { font-size: 0.95rem; line-height: 1; }
+    .card-center { font-size: 1.6rem; text-align: center; }
+
+    .truco-call-banner {
+      background: rgba(245, 158, 11, 0.14);
+      border: 2px solid var(--amber);
+      border-radius: 12px;
+      padding: 14px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    /* RODAPÉ */
+    footer {
+      background: rgba(13, 19, 33, 0.9);
+      border-top: 1px solid var(--border);
+      padding: 16px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .footer-links { display: flex; gap: 16px; }
+    .footer-links a { color: var(--muted); text-decoration: none; cursor: pointer; }
+    .footer-links a:hover { color: var(--text); text-decoration: underline; }
+    .age-badge { border: 1px solid var(--red); color: var(--red); padding: 2px 8px; border-radius: 6px; font-weight: 800; margin-right: 6px; }
+
+    /* MODAIS */
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.75); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 100; }
+    .modal { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 24px; width: 100%; max-width: 440px; max-height: 88vh; overflow-y: auto; }
+    .modal h3 { margin-bottom: 12px; }
+    .modal p, .modal li { color: var(--muted); font-size: 0.88rem; line-height: 1.5; margin-bottom: 8px; }
+    .modal ul { padding-left: 18px; margin-bottom: 12px; }
+    .qr-wrapper { display: flex; justify-content: center; margin: 12px 0; }
+    .qr-wrapper img { width: 180px; height: 180px; border-radius: 8px; background: #fff; padding: 6px; }
+    .pix-code { background: var(--bg); border: 1px solid var(--border); padding: 10px; border-radius: 8px; font-family: monospace; font-size: 0.78rem; word-break: break-all; color: var(--muted); margin: 10px 0; }
+    .cpf-lock-box { background: var(--surface-2); border: 1px solid var(--amber); border-radius: 8px; padding: 10px 12px; font-size: 0.82rem; color: var(--text); margin-bottom: 12px; }
+
+    .toast { position: fixed; bottom: 20px; right: 20px; background: var(--surface-2); border: 1px solid var(--primary); color: var(--text); padding: 12px 18px; border-radius: 10px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); z-index: 200; font-size: 0.88rem; }
+    .toast.error { border-color: var(--red); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">🎲 Domino<span>Cup</span></div>
+
+    <nav id="mainNav" class="nav-menu hidden">
+      <button class="nav-btn active" data-tab="openTablesTab" onclick="switchTab('openTablesTab')">Mesas Abertas</button>
+      <button class="nav-btn" data-tab="tournamentsTab" onclick="switchTab('tournamentsTab')">Torneios</button>
+      <button class="nav-btn" data-tab="rankingTab" onclick="switchTab('rankingTab')">Ranking</button>
+      <button class="nav-btn" data-tab="trainingTab" onclick="switchTab('trainingTab')">Treino Grátis</button>
+      <button class="nav-btn" data-tab="walletTab" onclick="switchTab('walletTab')">Carteira &amp; Histórico</button>
+    </nav>
+
+    <div id="userHeaderControls" class="header-right hidden">
+      <div class="pill">👤 <span id="userNameEl">-</span> | Saldo: <strong id="userBalanceEl">R$ 0,00</strong></div>
+      <button id="devTestBtn" class="btn-amber btn-sm hidden" onclick="addTestBalance()">Adicionar R$ 20 Teste</button>
+      <button class="btn-green" onclick="openModal('depositModal')">Depositar</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- TELA DE LOGIN / CADASTRO -->
+    <section id="loginScreen" class="center-wrap">
+      <div class="card">
+        <div class="auth-tabs">
+          <button id="tabBtnLogin" class="auth-tab active" onclick="switchAuthTab('login')">Entrar</button>
+          <button id="tabBtnRegister" class="auth-tab" onclick="switchAuthTab('register')">Criar Conta (18+)</button>
+        </div>
+
+        <!-- FORM LOGIN -->
+        <div id="loginForm">
+          <h2>Entrar no Salão</h2>
+          <p class="sub">Acesse sua conta com seu Apelido ou CPF e senha.</p>
+          <div class="form-group">
+            <label>Apelido ou CPF</label>
+            <input id="loginIdentifierInput" type="text" placeholder="Apelido ou 000.000.000-00" />
+          </div>
+          <div class="form-group">
+            <label>Senha</label>
+            <input id="loginPasswordInput" type="password" placeholder="Sua senha" onkeydown="if(event.key==='Enter') doLogin()" />
+          </div>
+          <button class="btn-primary" style="width:100%" onclick="doLogin()">Entrar no Salão</button>
+        </div>
+
+        <!-- FORM CADASTRO -->
+        <div id="registerForm" class="hidden">
+          <h2>Criar Conta (18+)</h2>
+          <p class="sub">Cadastro seguro com CPF obrigatório para saques via Pix.</p>
+          <div class="form-group">
+            <label>Apelido (2 a 24 caracteres)</label>
+            <input id="regNameInput" type="text" placeholder="Ex: MestreDoDomino" maxlength="24" />
+          </div>
+          <div class="form-group">
+            <label>CPF do Titular</label>
+            <input id="regCpfInput" type="text" placeholder="000.000.000-00" maxlength="14" oninput="maskCpfInput(this)" />
+          </div>
+          <div class="form-group">
+            <label>Senha (mínimo 4 caracteres)</label>
+            <input id="regPasswordInput" type="password" placeholder="Crie uma senha" />
+          </div>
+          <label class="checkbox-row">
+            <input id="regAdultCheck" type="checkbox" />
+            <span>Confirmo que tenho 18 anos ou mais e aceito os Termos de Uso.</span>
+          </label>
+          <button class="btn-green" style="width:100%" onclick="doRegister()">Criar Conta</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 1: MESAS ABERTAS (DOMINÓ E TRUCO 100% PvP) -->
+    <section id="openTablesTab" class="hidden">
+      <div class="salon-header">
+        <div>
+          <h2>Salão de Mesas Abertas (100% PvP)</h2>
+          <p>Escolha a modalidade, entre em uma mesa ou crie a sua. Sem bots nas partidas pagas.</p>
+        </div>
+        <button class="btn-green" onclick="openCreateTableModal('1V1')">+ Criar Nova Mesa</button>
+      </div>
+      <div class="game-filter">
+        <button class="filter-pill active" data-filter="ALL" onclick="setGameFilter('ALL')">Todos os Jogos</button>
+        <button class="filter-pill" data-filter="DOMINO" onclick="setGameFilter('DOMINO')">🎲 Dominó</button>
+        <button class="filter-pill" data-filter="TRUCO" onclick="setGameFilter('TRUCO')">🃏 Truco Paulista (1x1)</button>
+      </div>
+      <div id="openTablesGrid" class="tables-grid"></div>
+    </section>
+
+    <!-- ABA 2: TORNEIOS 4J -->
+    <section id="tournamentsTab" class="hidden">
+      <div class="salon-header">
+        <div>
+          <h2>Torneios Mata-Mata de Dominó (4 Jogadores)</h2>
+          <p>2 Semifinais simultâneas e 1 Grande Final. O campeão leva 85% do pote líquido.</p>
+        </div>
+        <button class="btn-amber" onclick="openCreateTableModal('TOURNEY4')">+ Criar Torneio 4J</button>
+      </div>
+      <div id="tournamentsGrid" class="tables-grid"></div>
+    </section>
+
+    <!-- ABA 3: RANKING -->
+    <section id="rankingTab" class="hidden">
+      <div class="salon-header">
+        <div>
+          <h2>🏆 Ranking Top 20</h2>
+          <p>Jogadores com maior número de vitórias e premiação acumulada (Dominó &amp; Truco).</p>
+        </div>
+        <button class="btn-outline btn-sm" onclick="loadRanking()">Atualizar</button>
+      </div>
+      <div class="panel-box">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>#</th><th>Jogador</th><th>Vitórias</th><th>Premiação Acumulada</th></tr>
+            </thead>
+            <tbody id="rankingBody">
+              <tr><td colspan="4" style="text-align:center;color:var(--muted)">Carregando...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 4: TREINO GRÁTIS (DOMINÓ E TRUCO CONTRA BOT) -->
+    <section id="trainingTab" class="hidden center-wrap">
+      <div class="card" style="text-align:center;max-width:540px">
+        <h2>🤖 Modo Treino (Grátis)</h2>
+        <p class="sub">Pratique contra nossa Inteligência Artificial sem gastar saldo real e sem afetar o ranking.</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <button class="btn-primary" onclick="startTraining('DOMINO')">🎲 Treinar Dominó</button>
+          <button class="btn-green" onclick="startTraining('TRUCO')">🃏 Treinar Truco Paulista</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 5: CARTEIRA & HISTÓRICO -->
+    <section id="walletTab" class="hidden">
+      <div class="salon-header">
+        <div>
+          <h2>Carteira &amp; Histórico</h2>
+          <p>Gerencie depósitos/saques via Pix e acompanhe suas últimas partidas.</p>
+        </div>
+        <div style="display:flex;gap:10px">
+          <button class="btn-green" onclick="openModal('depositModal')">+ Depositar Pix</button>
+          <button class="btn-outline" onclick="openWithdrawModal()">Sacar via Pix</button>
+        </div>
+      </div>
+      <div class="split-grid">
+        <div class="panel-box">
+          <h3>💸 Extrato Pix (Depósitos &amp; Saques)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Tipo</th><th>Valor</th><th>Status</th><th>Data</th></tr></thead>
+              <tbody id="walletTxBody"><tr><td colspan="4" style="text-align:center;color:var(--muted)">Carregando...</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel-box">
+          <h3>🎲 Histórico de Partidas</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Jogo/Modo</th><th>Resultado</th><th>Prêmio</th><th>Data</th></tr></thead>
+              <tbody id="matchHistoryBody"><tr><td colspan="4" style="text-align:center;color:var(--muted)">Carregando...</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TELA DE STATUS -->
+    <section id="statusScreen" class="center-wrap hidden">
+      <div class="card" style="text-align:center">
+        <h2 id="statusTitle">Status da Partida</h2>
+        <p id="statusMessage" class="sub" style="margin-top:12px"></p>
+        <button id="backToLobbyBtn" class="btn-primary hidden" onclick="returnToSalon()">Voltar ao Salão</button>
+      </div>
+    </section>
+
+    <!-- TELA DA MESA (DOMINÓ OU TRUCO) -->
+    <section id="tableScreen" class="table-container hidden">
+      <div class="match-topbar">
+        <div style="display:flex;align-items:center;gap:10px">
+          <span id="matchStageBadge" class="stage-badge">PARTIDA</span>
+          <span id="dominoBoneyardPill">Monte: <strong id="boneyardCountEl">14</strong></span>
+        </div>
+
+        <div class="opp-hand">
+          <span style="margin-right:6px">Oponente (<strong id="oppNameEl">-</strong>):</span>
+          <div id="oppTilesEl" style="display:flex;gap:4px"></div>
+        </div>
+
+        <div id="turnBadge" class="turn-indicator turn-opp">Aguardando...</div>
+      </div>
+
+      <div id="timerWrapper" class="timer-wrapper">
+        <span id="timerTextEl" class="timer-label">⏱️ 15.0s</span>
+        <div class="timer-bar-bg">
+          <div id="timerBarFill" class="timer-bar-fill"></div>
+        </div>
+      </div>
+
+      <!-- ÁREA DO DOMINÓ -->
+      <div id="dominoArea">
+        <div id="boardArea" class="board-area">
+          <div class="board-empty">Mesa vazia — jogue a primeira pedra!</div>
+        </div>
+        <div id="actionLog" class="action-log" style="margin:10px 0"></div>
+        <div id="sidePicker" class="side-picker hidden" style="margin-bottom:10px">
+          <span>Esta peça encaixa nos dois lados! Escolha onde jogar:</span>
+          <button class="btn-amber" onclick="confirmSide('left')">Jogar na Esquerda</button>
+          <button class="btn-amber" onclick="confirmSide('right')">Jogar na Direita</button>
+          <button class="btn-outline" onclick="cancelSideChoice()">Cancelar</button>
+        </div>
+        <div class="player-controls">
+          <div class="hand-header">
+            <strong>Sua Mão (<span id="myHandCountEl">0</span> peças)</strong>
+            <button id="drawPassBtn" class="btn-primary" onclick="drawOrPass()" disabled>Comprar / Passar</button>
+          </div>
+          <div id="handTilesEl" class="hand-tiles"></div>
+        </div>
+      </div>
+
+      <!-- ÁREA DO TRUCO PAULISTA -->
+      <div id="trucoArea" class="hidden" style="display:flex;flex-direction:column;gap:12px">
+        <div class="truco-scoreboard">
+          <div class="truco-score-box">Placar: <span id="trucoScoreYou">0</span> x <span id="trucoScoreOpp" style="color:var(--red)">0</span> (até 12)</div>
+          <div class="pill" style="border-color:var(--amber)">Valendo: <strong id="trucoHandVal" style="color:var(--amber)">1 pt</strong></div>
+          <div class="truco-vazas">
+            <span style="font-size:0.82rem;color:var(--muted);margin-right:4px">Vazas:</span>
+            <div id="vaza1" class="vaza-dot">1ª</div>
+            <div id="vaza2" class="vaza-dot">2ª</div>
+            <div id="vaza3" class="vaza-dot">3ª</div>
+          </div>
+        </div>
+
+        <div id="trucoCallBanner" class="truco-call-banner hidden">
+          <strong id="trucoCallText">Oponente pediu TRUCO!</strong>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn-green" onclick="respondTruco('accept')">Aceitar</button>
+            <button id="trucoRaiseBtn" class="btn-amber" onclick="respondTruco('raise')">Aumentar</button>
+            <button class="btn-danger" onclick="respondTruco('run')">Correr</button>
+          </div>
+        </div>
+
+        <div id="mao11Banner" class="truco-call-banner hidden">
+          <strong>⚡ MÃO DE 11! Você está com 11 pontos. Deseja jogar valendo 3 pontos?</strong>
+          <div style="display:flex;gap:8px">
+            <button class="btn-green" onclick="respondMao11('play')">Jogar (Vale 3 pts)</button>
+            <button class="btn-danger" onclick="respondMao11('run')">Correr (+1 pt Oponente)</button>
+          </div>
+        </div>
+
+        <div class="truco-felt">
+          <div class="truco-vira-box">
+            <small style="color:var(--amber);font-weight:700">VIRA</small>
+            <div id="trucoViraCard"></div>
+            <small id="trucoManilhaLabel" style="color:var(--text);font-weight:700">Manilha: -</small>
+          </div>
+          <div id="trucoCenterCards" class="truco-center-cards">
+            <span style="color:rgba(255,255,255,0.6)">Aguardando cartas da vaza...</span>
+          </div>
+        </div>
+
+        <div id="trucoActionLog" class="action-log"></div>
+
+        <div class="player-controls">
+          <div class="hand-header">
+            <strong>Suas Cartas</strong>
+            <button id="trucoCallBtn" class="btn-amber" onclick="callTruco()" disabled>PEDIR TRUCO!</button>
+          </div>
+          <div id="trucoHandEl" class="hand-tiles"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div>
+      <span class="age-badge">18+</span>
+      Jogue com responsabilidade. Proibido para menores de 18 anos.
+    </div>
+    <div class="footer-links">
+      <a onclick="openModal('rulesModal')">Regras do Dominó &amp; Truco</a>
+      <a onclick="openModal('termsModal')">Termos de Uso</a>
+    </div>
+  </footer>
+
+  <!-- MODAL CRIAR NOVA MESA -->
+  <div id="createTableModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3>Criar Nova Mesa PvP</h3>
+      <div class="form-group">
+        <label>Jogo e Formato</label>
+        <select id="createTableMode" onchange="updateFeeOptions()">
+          <option value="1V1">🎲 Dominó — Duelo 1x1 (2 Jogadores)</option>
+          <option value="TOURNEY4">🎲 Dominó — Torneio Mata-Mata (4 Jogadores)</option>
+          <option value="TRUCO_1V1">🃏 Truco Paulista — Duelo 1x1 (2 Jogadores)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Valor da Entrada</label>
+        <select id="createTableFee"></select>
+      </div>
+      <p id="createTableSummary" style="color:var(--green);font-size:0.88rem;margin-bottom:14px"></p>
+      <button class="btn-green" style="width:100%" onclick="submitCreateTable()">Criar e Entrar na Mesa</button>
+      <button class="btn-outline" style="width:100%;margin-top:8px" onclick="closeModal('createTableModal')">Cancelar</button>
+    </div>
+  </div>
+
+  <!-- MODAL DEPÓSITO PIX -->
+  <div id="depositModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3>Depositar via Pix</h3>
+      <div class="form-group">
+        <label>Valor (mínimo R$ 5,00)</label>
+        <input id="depositAmountInput" type="number" min="5" step="1" value="20" />
+      </div>
+      <button class="btn-green" style="width:100%" onclick="createPixDeposit()">Gerar Cobrança Pix</button>
+      <div id="pixResultBox" class="hidden" style="margin-top:16px">
+        <div id="pixQrWrapper" class="qr-wrapper hidden"><img id="pixQrImg" alt="QR Code Pix" /></div>
+        <small style="color:var(--muted)">Pix Copia e Cola:</small>
+        <div id="pixPayloadEl" class="pix-code"></div>
+        <button id="simulateWebhookBtn" class="btn-amber" style="width:100%" onclick="simulatePixWebhook()">Simular Pagamento (Webhook)</button>
+      </div>
+      <button class="btn-outline" style="width:100%;margin-top:10px" onclick="closeModal('depositModal')">Fechar</button>
+    </div>
+  </div>
+
+  <!-- MODAL SAQUE PIX (COM TRAVA DE CPF E SENHA) -->
+  <div id="withdrawModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3>Sacar via Pix</h3>
+      <div class="cpf-lock-box">
+        🔒 <strong>CPF do Titular:</strong> <span id="withdrawCpfDisplay">-</span><br/>
+        <small style="color:var(--muted)">Por segurança, a chave Pix de destino deve pertencer ao mesmo CPF cadastrado.</small>
+      </div>
+      <div class="form-group">
+        <label>Chave Pix (CPF, E-mail ou Aleatória do mesmo titular)</label>
+        <input id="withdrawKeyInput" type="text" placeholder="exemplo@email.com" />
+      </div>
+      <div class="form-group">
+        <label>Valor (mínimo R$ 10,00)</label>
+        <input id="withdrawAmountInput" type="number" min="10" step="1" value="10" />
+      </div>
+      <div class="form-group">
+        <label>Confirme sua Senha</label>
+        <input id="withdrawPasswordInput" type="password" placeholder="Digite sua senha da conta" />
+      </div>
+      <button class="btn-primary" style="width:100%" onclick="requestWithdraw()">Confirmar Saque</button>
+      <button class="btn-outline" style="width:100%;margin-top:10px" onclick="closeModal('withdrawModal')">Cancelar</button>
+    </div>
+  </div>
+
+  <!-- MODAL REGRAS -->
+  <div id="rulesModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3>📖 Regras dos Jogos</h3>
+      <p><strong>Dominó:</strong> 28 peças, 7 por jogador. 15s por jogada (3 estouros = W.O.). Se trancar, vence a menor pontuação.</p>
+      <p><strong>Truco Paulista 1x1:</strong> Baralho limpo de 40 cartas até 12 pontos. Manilha é a carta seguinte ao Vira (Zape ♣ &gt; Copas ♥ &gt; Espadilha ♠ &gt; Ouros ♦). Mão de 11 vale 3 pontos; 11x11 é Mão de Ferro no escuro.</p>
+      <button class="btn-primary" style="width:100%" onclick="closeModal('rulesModal')">Entendi</button>
+    </div>
+  </div>
+
+  <!-- MODAL TERMOS -->
+  <div id="termsModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3>⚖️ Termos de Uso</h3>
+      <p>Plataforma destinada exclusivamente a maiores de 18 anos. Cada conta exige CPF válido e único para segurança financeira e prevenção a fraudes.</p>
+      <p>Nas mesas pagas (100% PvP), a plataforma retém 15% de taxa administrativa sobre o pote total e paga 85% ao vencedor.</p>
+      <button class="btn-primary" style="width:100%" onclick="closeModal('termsModal')">Fechar</button>
+    </div>
+  </div>
+
+  <div id="toastEl" class="toast hidden"></div>
+
+  <script>
+    const socket = io();
+    let currentUser = null;
+    let isDevMode = false;
+    let currentTxId = null;
+    let currentMatch = null;
+    let pendingTileIndex = null;
+    let timerInterval = null;
+    let activeTab = 'openTablesTab';
+    let gameFilter = 'ALL';
+    let cachedTables = [];
+
+    const TURN_DURATION_MS = 15000;
+    const PIP_POSITIONS = {
+      0: [], 1: [4], 2: [0, 8], 3: [0, 4, 8],
+      4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8]
+    };
+
+    function formatBRL(val) {
+      return 'R$ ' + Number(val || 0).toFixed(2).replace('.', ',');
+    }
+
+    function formatDate(dt) {
+      if (!dt) return '-';
+      const d = new Date(dt.replace(' ', 'T') + (dt.includes('Z') ? '' : 'Z'));
+      return isNaN(d.getTime()) ? dt : d.toLocaleString('pt-BR');
+    }
+
+    function maskCpfInput(input) {
+      let v = input.value.replace(/\D/g, '').slice(0, 11);
+      v = v.replace(/(\d{3})(\d)/, '$1.$2');
+      v = v.replace(/(\d{3})(\d)/, '$1.$2');
+      v = v.replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+      input.value = v;
+    }
+
+    function showToast(msg, isError = false) {
+      const el = document.getElementById('toastEl');
+      el.textContent = msg;
+      el.className = 'toast' + (isError ? ' error' : '');
+      el.classList.remove('hidden');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.add('hidden'), 3500);
+    }
+
+    const ALL_VIEWS = [
+      'loginScreen', 'openTablesTab', 'tournamentsTab',
+      'rankingTab', 'trainingTab', 'walletTab',
+      'statusScreen', 'tableScreen'
+    ];
+
+    function showOnlyView(viewId) {
+      ALL_VIEWS.forEach((id) => {
+        document.getElementById(id).classList.toggle('hidden', id !== viewId);
+      });
+      if (viewId !== 'tableScreen') stopTimerLoop();
+    }
+
+    function switchTab(tabId) {
+      if (!currentUser) return;
+      activeTab = tabId;
+      document.querySelectorAll('.nav-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.tab === tabId);
+      });
+      showOnlyView(tabId);
+      if (tabId === 'rankingTab') loadRanking();
+      if (tabId === 'walletTab') loadWalletAndHistory();
+    }
+
+    function returnToSalon() {
+      switchTab(activeTab || 'openTablesTab');
+    }
+
+    function openModal(id) {
+      if (id === 'depositModal') {
+        document.getElementById('pixResultBox').classList.add('hidden');
+        document.getElementById('pixQrWrapper').classList.add('hidden');
+        currentTxId = null;
+      }
+      document.getElementById(id).classList.remove('hidden');
+    }
+
+    function openWithdrawModal() {
+      if (!currentUser) return;
+      document.getElementById('withdrawCpfDisplay').textContent = currentUser.maskedCpf || '-';
+      document.getElementById('withdrawPasswordInput').value = '';
+      openModal('withdrawModal');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    // ==================== AUTH ====================
+
+    function switchAuthTab(tab) {
+      document.getElementById('tabBtnLogin').classList.toggle('active', tab === 'login');
+      document.getElementById('tabBtnRegister').classList.toggle('active', tab === 'register');
+      document.getElementById('loginForm').classList.toggle('hidden', tab !== 'login');
+      document.getElementById('registerForm').classList.toggle('hidden', tab !== 'register');
+    }
+
+    function finishAuthSuccess(data) {
+      currentUser = data.user;
+      isDevMode = Boolean(data.isDev);
+      document.getElementById('userNameEl').textContent = currentUser.name;
+      document.getElementById('userBalanceEl').textContent = formatBRL(currentUser.balance);
+      document.getElementById('mainNav').classList.remove('hidden');
+      document.getElementById('userHeaderControls').classList.remove('hidden');
+      document.getElementById('devTestBtn').classList.toggle('hidden', !isDevMode);
+
+      socket.emit('register', { userId: currentUser.id });
+      switchTab('openTablesTab');
+    }
+
+    async function doLogin() {
+      const login = document.getElementById('loginIdentifierInput').value.trim();
+      const password = document.getElementById('loginPasswordInput').value;
+      if (!login || !password) return showToast('Informe apelido/CPF e senha.', true);
+
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ login, password })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.error || 'Erro no login', true);
+      finishAuthSuccess(data);
+    }
+
+    async function doRegister() {
+      const name = document.getElementById('regNameInput').value.trim();
+      const cpf = document.getElementById('regCpfInput').value.trim();
+      const password = document.getElementById('regPasswordInput').value;
+      const adultConfirmed = document.getElementById('regAdultCheck').checked;
+
+      if (!adultConfirmed) return showToast('Confirme ter 18 anos ou mais.', true);
+
+      const res = await fetch('/api/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, cpf, password, adultConfirmed })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.error || 'Erro ao criar conta', true);
+      showToast('Conta criada com sucesso!');
+      finishAuthSuccess(data);
+    }
+
+    async function addTestBalance() {
+      if (!currentUser) return;
+      const res = await fetch('/api/dev/add-test-balance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: currentUser.id })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.error || 'Erro', true);
+      showToast('R$ 20,00 de teste adicionados!');
+    }
+
+    // ==================== MESAS ABERTAS & TORNEIOS ====================
+
+    function setGameFilter(filter) {
+      gameFilter = filter;
+      document.querySelectorAll('.filter-pill').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.filter === filter);
+      });
+      renderAllTables();
+    }
+
+    function openCreateTableModal(defaultMode) {
+      document.getElementById('createTableMode').value = defaultMode || '1V1';
+      updateFeeOptions();
+      openModal('createTableModal');
+    }
+
+    function updateFeeOptions() {
+      const mode = document.getElementById('createTableMode').value;
+      const feeSelect = document.getElementById('createTableFee');
+      const fees = mode === 'TOURNEY4' ? [5, 10, 25] : [2, 5, 10, 25, 50];
+      feeSelect.innerHTML = '';
+      fees.forEach((f) => {
+        const opt = document.createElement('option');
+        opt.value = f;
+        opt.textContent = formatBRL(f);
+        feeSelect.appendChild(opt);
+      });
+      feeSelect.onchange = updateCreateSummary;
+      updateCreateSummary();
+    }
+
+    function updateCreateSummary() {
+      const mode = document.getElementById('createTableMode').value;
+      const fee = Number(document.getElementById('createTableFee').value);
+      const players = mode === 'TOURNEY4' ? 4 : 2;
+      const pot = fee * players;
+      const prize = pot * 0.85;
+      document.getElementById('createTableSummary').textContent =
+        `Pote Total: ${formatBRL(pot)} | Prêmio Líquido (85%): ${formatBRL(prize)}`;
+    }
+
+    function submitCreateTable() {
+      if (!currentUser) return;
+      const mode = document.getElementById('createTableMode').value;
+      const entryFee = Number(document.getElementById('createTableFee').value);
+      socket.emit('create_table', { userId: currentUser.id, mode, entryFee });
+      closeModal('createTableModal');
+    }
+
+    function joinTable(tableId) {
+      if (!currentUser) return;
+      socket.emit('join_table', { userId: currentUser.id, tableId });
+    }
+
+    function cancelTable(tableId) {
+      if (!currentUser) return;
+      socket.emit('cancel_table', { userId: currentUser.id, tableId });
+    }
+
+    function renderTablesList(tables, containerId, emptyMsg) {
+      const grid = document.getElementById(containerId);
+      if (!tables || tables.length === 0) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${emptyMsg}</div>`;
+        return;
+      }
+
+      grid.innerHTML = '';
+      tables.forEach((t) => {
+        const isCreator = currentUser && t.creatorId === currentUser.id;
+        const isInside = currentUser && t.players.some((p) => p.id === currentUser.id);
+        const names = t.players.map((p) => p.name).join(', ');
+
+        let badgeClass = '';
+        let badgeLabel = '🎲 Dominó 1x1';
+        if (t.mode === 'TOURNEY4') {
+          badgeClass = 'tourney';
+          badgeLabel = '🏆 Dominó 4J';
+        } else if (t.mode === 'TRUCO_1V1') {
+          badgeClass = 'truco';
+          badgeLabel = '🃏 Truco 1x1';
+        }
+
+        const card = document.createElement('div');
+        card.className = 'table-card';
+        card.innerHTML = `
+          <div class="tc-top">
+            <span class="tc-badge ${badgeClass}">${badgeLabel}</span>
+            <span class="tc-slots">${t.players.length} / ${t.maxPlayers}</span>
+          </div>
+          <div>
+            <div style="font-size:1.25rem;font-weight:800">Entrada: ${formatBRL(t.entryFee)}</div>
+            <div style="font-size:0.82rem;color:var(--muted)">Criada por: <strong>${escapeHtml(t.creatorName)}</strong></div>
+          </div>
+          <div class="tc-prize-row">
+            <span>Prêmio Líquido (85%)</span>
+            <strong>${formatBRL(t.prizePool)}</strong>
+          </div>
+          <div class="tc-players">Na mesa: ${escapeHtml(names)}</div>
+        `;
+
+        const btn = document.createElement('button');
+        if (isCreator) {
+          btn.className = 'btn-danger';
+          btn.textContent = 'Cancelar Mesa (Estornar)';
+          btn.onclick = () => cancelTable(t.id);
+        } else if (isInside) {
+          btn.className = 'btn-outline';
+          btn.textContent = 'Sair da Mesa';
+          btn.onclick = () => cancelTable(t.id);
+        } else {
+          btn.className = 'btn-green';
+          btn.textContent = `Entrar na Mesa (${formatBRL(t.entryFee)})`;
+          btn.onclick = () => joinTable(t.id);
+        }
+        card.appendChild(btn);
+        grid.appendChild(card);
+      });
+    }
+
+    function renderAllTables() {
+      const filtered = gameFilter === 'ALL'
+        ? cachedTables
+        : cachedTables.filter((t) => t.game === gameFilter);
+
+      renderTablesList(
+        filtered,
+        'openTablesGrid',
+        'Nenhuma mesa aberta no momento. Clique em "+ Criar Nova Mesa" para começar!'
+      );
+      renderTablesList(
+        cachedTables.filter((t) => t.mode === 'TOURNEY4'),
+        'tournamentsGrid',
+        'Nenhum torneio 4J aberto no momento. Clique em "+ Criar Torneio 4J"!'
+      );
+    }
+
+    socket.on('tables_update', (data) => {
+      cachedTables = data.tables || [];
+      renderAllTables();
+    });
+
+    // ==================== TREINO, RANKING, CARTEIRA & PIX ====================
+
+    function startTraining(game) {
+      if (!currentUser) return;
+      socket.emit('start_training', { userId: currentUser.id, game });
+    }
+
+    async function loadRanking() {
+      const res = await fetch('/api/ranking');
+      const data = await res.json();
+      const tbody = document.getElementById('rankingBody');
+      if (!data.ranking || data.ranking.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--muted)">Nenhuma partida finalizada ainda.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = '';
+      data.ranking.forEach((r, idx) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><strong>#${idx + 1}</strong></td>
+          <td>${escapeHtml(r.name)}</td>
+          <td>${r.wins}</td>
+          <td style="color:var(--green);font-weight:700">${formatBRL(r.total_prize)}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function loadWalletAndHistory() {
+      if (!currentUser) return;
+      const [txRes, histRes] = await Promise.all([
+        fetch(`/api/transactions/${encodeURIComponent(currentUser.id)}`),
+        fetch(`/api/matches/history/${encodeURIComponent(currentUser.id)}`)
+      ]);
+      const txData = await txRes.json();
+      const histData = await histRes.json();
+
+      const txBody = document.getElementById('walletTxBody');
+      if (!txData.transactions || txData.transactions.length === 0) {
+        txBody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--muted)">Nenhuma movimentação Pix.</td></tr>';
+      } else {
+        txBody.innerHTML = '';
+        txData.transactions.forEach((t) => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td>${t.type === 'DEPOSIT' ? 'Depósito' : 'Saque'}</td>
+            <td><strong>${formatBRL(t.amount)}</strong></td>
+            <td><span class="badge badge-${t.status}">${t.status}</span></td>
+            <td>${formatDate(t.created_at)}</td>
+          `;
+          txBody.appendChild(tr);
+        });
+      }
+
+      const histBody = document.getElementById('matchHistoryBody');
+      if (!histData.history || histData.history.length === 0) {
+        histBody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--muted)">Nenhuma partida disputada ainda.</td></tr>';
+      } else {
+        histBody.innerHTML = '';
+        histData.history.forEach((m) => {
+          const won = m.winner_id === currentUser.id;
+          const modeLabel = m.mode === 'TRUCO_1V1' ? 'Truco 1x1' : (m.mode === 'TOURNEY4' ? 'Dominó 4J' : 'Dominó 1x1');
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td>${modeLabel}</td>
+            <td><span class="badge ${won ? 'badge-WIN' : 'badge-LOSS'}">${won ? 'Vitória' : 'Derrota'}</span></td>
+            <td><strong>${won ? formatBRL(m.prize_paid) : formatBRL(-m.entry_fee)}</strong></td>
+            <td>${formatDate(m.created_at)}</td>
+          `;
+          histBody.appendChild(tr);
+        });
+      }
+    }
+
+    async function createPixDeposit() {
+      const amount = Number(document.getElementById('depositAmountInput').value);
+      const res = await fetch('/api/pix/deposit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: currentUser.id, amount })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.error || 'Erro ao gerar Pix', true);
+
+      currentTxId = data.txId;
+      document.getElementById('pixPayloadEl').textContent = data.qr_code || data.payload;
+      const qrWrapper = document.getElementById('pixQrWrapper');
+      const qrImg = document.getElementById('pixQrImg');
+      if (data.qr_code_base64) {
+        qrImg.src = `data:image/png;base64,${data.qr_code_base64}`;
+        qrWrapper.classList.remove('hidden');
+      } else {
+        qrWrapper.classList.add('hidden');
+      }
+      document.getElementById('simulateWebhookBtn').classList.toggle('hidden', data.mode === 'mercadopago');
+      document.getElementById('pixResultBox').classList.remove('hidden');
+      showToast(`Pix de ${formatBRL(data.amount)} gerado!`);
+      if (activeTab === 'walletTab') loadWalletAndHistory();
+    }
+
+    async function simulatePixWebhook() {
+      if (!currentTxId) return;
+      const res = await fetch('/api/pix/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ txId: currentTxId })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.error || 'Erro no webhook', true);
+      closeModal('depositModal');
+      showToast(`Depósito de ${formatBRL(data.amount)} confirmado!`);
+      if (activeTab === 'walletTab') loadWalletAndHistory();
+    }
+
+    async function requestWithdraw() {
+      const pixKey = document.getElementById('withdrawKeyInput').value.trim();
+      const amount = Number(document.getElementById('withdrawAmountInput').value);
+      const password = document.getElementById('withdrawPasswordInput').value;
+
+      const res = await fetch('/api/pix/withdraw', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: currentUser.id, pixKey, amount, password })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.error || 'Erro no saque', true);
+
+      closeModal('withdrawModal');
+      showToast(`Saque de ${formatBRL(data.amount)} em processamento para ${data.pixKey}!`);
+      if (activeTab === 'walletTab') loadWalletAndHistory();
+    }
+
+    socket.on('wallet_update', (data) => {
+      if (currentUser && data.userId === currentUser.id) {
+        currentUser.balance = data.balance;
+        document.getElementById('userBalanceEl').textContent = formatBRL(data.balance);
+        if (activeTab === 'walletTab') loadWalletAndHistory();
+      }
+    });
+
+    socket.on('tournament_status', (data) => {
+      showOnlyView('statusScreen');
+      const titleEl = document.getElementById('statusTitle');
+      const msgEl = document.getElementById('statusMessage');
+      const backBtn = document.getElementById('backToLobbyBtn');
+
+      msgEl.textContent = data.message;
+      if (data.status === 'WAITING_FINAL') {
+        titleEl.textContent = '⏳ Aguardando Grande Final';
+        backBtn.classList.add('hidden');
+      } else if (data.status === 'CHAMPION') {
+        titleEl.textContent = '🏆 Vitória!';
+        backBtn.classList.remove('hidden');
+      } else if (data.status === 'TRAINING_WIN') {
+        titleEl.textContent = '🤖 Vitória no Treino!';
+        backBtn.classList.remove('hidden');
+      } else if (data.status === 'TRAINING_LOSS') {
+        titleEl.textContent = '🤖 Fim do Treino';
+        backBtn.classList.remove('hidden');
+      } else if (data.status === 'RUNNER_UP') {
+        titleEl.textContent = '🥈 Vice-Campeão';
+        backBtn.classList.remove('hidden');
+      } else {
+        titleEl.textContent = 'Fim da Partida';
+        backBtn.classList.remove('hidden');
+      }
+    });
+
+    socket.on('error_msg', (msg) => showToast(msg, true));
+
+    // ==================== CRONÔMETRO ====================
+
+    function stopTimerLoop() {
+      if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+    }
+
+    function startTimerLoop(deadline) {
+      stopTimerLoop();
+      const textEl = document.getElementById('timerTextEl');
+      const barEl = document.getElementById('timerBarFill');
+      if (!deadline) { textEl.textContent = '⏱️ --'; barEl.style.width = '0%'; return; }
+
+      const update = () => {
+        const remaining = Math.max(0, deadline - Date.now());
+        const pct = Math.max(0, Math.min(100, (remaining / TURN_DURATION_MS) * 100));
+        textEl.textContent = `⏱️ ${(remaining / 1000).toFixed(1)}s`;
+        barEl.style.width = pct + '%';
+        barEl.className = 'timer-bar-fill' + (pct <= 25 ? ' danger' : pct <= 50 ? ' warn' : '');
+        if (remaining <= 0) stopTimerLoop();
+      };
+      update();
+      timerInterval = setInterval(update, 100);
+    }
+
+    // ==================== RENDERIZAÇÃO DOMINÓ ====================
+
+    function createHalfEl(value) {
+      const half = document.createElement('div');
+      half.className = 'half';
+      const activePips = PIP_POSITIONS[value] || [];
+      for (let i = 0; i < 9; i++) {
+        const cell = document.createElement('div');
+        if (activePips.includes(i)) cell.className = 'pip';
+        half.appendChild(cell);
+      }
+      return half;
+    }
+
+    function createTileEl(tile, orientationClass) {
+      const el = document.createElement('div');
+      el.className = `domino ${orientationClass}`;
+      el.appendChild(createHalfEl(tile[0]));
+      el.appendChild(createHalfEl(tile[1]));
+      return el;
+    }
+
+    function canFitLeft(tile, match) {
+      if (match.board.length === 0) return true;
+      return tile[0] === match.leftEnd || tile[1] === match.leftEnd;
+    }
+
+    function canFitRight(tile, match) {
+      if (match.board.length === 0) return true;
+      return tile[0] === match.rightEnd || tile[1] === match.rightEnd;
+    }
+
+    function onTileClick(idx) {
+      if (!currentMatch || currentMatch.turn !== currentUser.id) return;
+      const tile = currentMatch.hand[idx];
+      const fitsL = canFitLeft(tile, currentMatch);
+      const fitsR = canFitRight(tile, currentMatch);
+      if (!fitsL && !fitsR) return showToast('Essa peça não encaixa nas pontas da mesa.', true);
+
+      if (currentMatch.board.length === 0) {
+        socket.emit('play_tile', { matchId: currentMatch.matchId, tileIndex: idx, side: 'right' });
+        return;
+      }
+      if (fitsL && fitsR && currentMatch.leftEnd !== currentMatch.rightEnd) {
+        pendingTileIndex = idx;
+        document.getElementById('sidePicker').classList.remove('hidden');
+        renderDominoMatch(currentMatch);
+        return;
+      }
+      socket.emit('play_tile', { matchId: currentMatch.matchId, tileIndex: idx, side: fitsL ? 'left' : 'right' });
+    }
+
+    function confirmSide(side) {
+      if (pendingTileIndex === null || !currentMatch) return;
+      const idx = pendingTileIndex;
+      pendingTileIndex = null;
+      document.getElementById('sidePicker').classList.add('hidden');
+      socket.emit('play_tile', { matchId: currentMatch.matchId, tileIndex: idx, side });
+    }
+
+    function cancelSideChoice() {
+      pendingTileIndex = null;
+      document.getElementById('sidePicker').classList.add('hidden');
+      if (currentMatch) renderDominoMatch(currentMatch);
+    }
+
+    function drawOrPass() {
+      if (!currentMatch || currentMatch.turn !== currentUser.id) return;
+      socket.emit('draw_or_pass', { matchId: currentMatch.matchId });
+    }
+
+    function renderDominoMatch(state) {
+      document.getElementById('dominoArea').classList.remove('hidden');
+      document.getElementById('trucoArea').classList.add('hidden');
+      document.getElementById('dominoBoneyardPill').classList.remove('hidden');
+
+      document.getElementById('boneyardCountEl').textContent = state.boneyardCount;
+      document.getElementById('actionLog').textContent = state.lastAction || '';
+
+      const boardArea = document.getElementById('boardArea');
+      boardArea.innerHTML = '';
+      if (state.board.length === 0) {
+        boardArea.innerHTML = '<div class="board-empty">Mesa vazia — jogue a primeira pedra!</div>';
+      } else {
+        state.board.forEach((tile) => {
+          boardArea.appendChild(createTileEl(tile, tile[0] === tile[1] ? 'vertical' : 'horizontal'));
+        });
+      }
+
+      const isMyTurn = state.turn === currentUser.id && state.status === 'ACTIVE';
+      document.getElementById('myHandCountEl').textContent = state.hand.length;
+      const handEl = document.getElementById('handTilesEl');
+      handEl.innerHTML = '';
+
+      state.hand.forEach((tile, idx) => {
+        const el = createTileEl(tile, 'in-hand');
+        if (isMyTurn && (canFitLeft(tile, state) || canFitRight(tile, state))) el.classList.add('playable');
+        if (pendingTileIndex === idx) el.classList.add('selected');
+        el.onclick = () => onTileClick(idx);
+        handEl.appendChild(el);
+      });
+
+      const drawBtn = document.getElementById('drawPassBtn');
+      drawBtn.disabled = !(isMyTurn && !state.hasValidMove);
+      drawBtn.textContent = state.boneyardCount > 0 ? `Comprar do Monte (${state.boneyardCount})` : 'Passar a Vez';
+    }
+
+    // ==================== RENDERIZAÇÃO TRUCO PAULISTA ====================
+
+    function createPlayingCardEl(card, manilhaRank, interactive = false) {
+      const el = document.createElement('div');
+      if (card.hidden) {
+        el.className = 'playing-card card-back' + (interactive ? ' in-hand' : '');
+        el.textContent = '🂠';
+        return el;
+      }
+      const isRed = card.suit === '♥' || card.suit === '♦';
+      const isManilha = card.rank === manilhaRank;
+      el.className = `playing-card ${isRed ? 'red' : ''} ${isManilha ? 'manilha' : ''} ${interactive ? 'in-hand' : ''}`;
+      el.innerHTML = `
+        <div class="card-corner">${card.rank}${card.suit}</div>
+        <div class="card-center">${card.suit}</div>
+        <div class="card-corner" style="text-align:right">${card.rank}${card.suit}</div>
+      `;
+      return el;
+    }
+
+    function playTrucoCard(idx) {
+      if (!currentMatch || currentMatch.turn !== currentUser.id) return;
+      socket.emit('truco_play_card', { matchId: currentMatch.matchId, cardIndex: idx });
+    }
+
+    function callTruco() {
+      if (!currentMatch) return;
+      socket.emit('truco_call', { matchId: currentMatch.matchId });
+    }
+
+    function respondTruco(choice) {
+      if (!currentMatch) return;
+      socket.emit('truco_response', { matchId: currentMatch.matchId, choice });
+    }
+
+    function respondMao11(choice) {
+      if (!currentMatch) return;
+      socket.emit('mao11_response', { matchId: currentMatch.matchId, choice });
+    }
+
+    function renderTrucoMatch(state) {
+      document.getElementById('dominoArea').classList.add('hidden');
+      document.getElementById('trucoArea').classList.remove('hidden');
+      document.getElementById('dominoBoneyardPill').classList.add('hidden');
+
+      document.getElementById('trucoScoreYou').textContent = state.scores.you;
+      document.getElementById('trucoScoreOpp').textContent = state.scores.opp;
+      document.getElementById('trucoHandVal').textContent = `${state.handValue} pt${state.handValue > 1 ? 's' : ''}`;
+      document.getElementById('trucoActionLog').textContent = state.lastAction || '';
+
+      for (let i = 0; i < 3; i++) {
+        const dot = document.getElementById(`vaza${i + 1}`);
+        const res = state.trickResults[i];
+        dot.className = 'vaza-dot' + (res ? ` ${res}` : '');
+        dot.textContent = res === 'YOU' ? '✓' : res === 'OPP' ? '✗' : res === 'TIE' ? '=' : `${i + 1}ª`;
+      }
+
+      const viraContainer = document.getElementById('trucoViraCard');
+      viraContainer.innerHTML = '';
+      if (state.vira) viraContainer.appendChild(createPlayingCardEl(state.vira, null, false));
+      document.getElementById('trucoManilhaLabel').textContent = `Manilha: ${state.manilhaRank || '-'}`;
+
+      const centerEl = document.getElementById('trucoCenterCards');
+      centerEl.innerHTML = '';
+      if (!state.trickCards || state.trickCards.length === 0) {
+        centerEl.innerHTML = '<span style="color:rgba(255,255,255,0.6)">Aguardando cartas da vaza...</span>';
+      } else {
+        state.trickCards.forEach((item) => {
+          const wrap = document.createElement('div');
+          wrap.style.textAlign = 'center';
+          const lbl = document.createElement('div');
+          lbl.style.fontSize = '0.75rem';
+          lbl.style.marginBottom = '4px';
+          lbl.style.color = 'rgba(255,255,255,0.8)';
+          lbl.textContent = item.playerId === currentUser.id ? 'Você' : state.opponent.name;
+          wrap.appendChild(lbl);
+          wrap.appendChild(createPlayingCardEl(item.card, state.manilhaRank, false));
+          centerEl.appendChild(wrap);
+        });
+      }
+
+      const callBanner = document.getElementById('trucoCallBanner');
+      if (state.pendingCall && state.pendingCall.isResponder) {
+        callBanner.classList.remove('hidden');
+        document.getElementById('trucoCallText').textContent =
+          `🔥 ${state.pendingCall.callerName} pediu ${state.pendingCall.targetValue} pontos!`;
+        document.getElementById('trucoRaiseBtn').classList.toggle('hidden', !state.pendingCall.canRaise);
+      } else {
+        callBanner.classList.add('hidden');
+      }
+
+      const mao11Banner = document.getElementById('mao11Banner');
+      mao11Banner.classList.toggle('hidden', !state.isMaoDe11Decision);
+
+      const callBtn = document.getElementById('trucoCallBtn');
+      callBtn.disabled = !state.canCallTruco;
+      const nextVal = state.nextTrucoValue;
+      callBtn.textContent = nextVal === 3 ? 'PEDIR TRUCO!' : nextVal ? `PEDIR ${nextVal}!` : 'MÁXIMO (12)';
+
+      const handEl = document.getElementById('trucoHandEl');
+      handEl.innerHTML = '';
+      state.hand.forEach((card, idx) => {
+        const el = createPlayingCardEl(card, state.manilhaRank, true);
+        el.onclick = () => playTrucoCard(idx);
+        handEl.appendChild(el);
+      });
+    }
+
+    socket.on('match_state', (state) => {
+      pendingTileIndex = null;
+      document.getElementById('sidePicker').classList.add('hidden');
+      currentMatch = state;
+      showOnlyView('tableScreen');
+
+      document.getElementById('matchStageBadge').textContent = state.stage || 'PARTIDA';
+      document.getElementById('oppNameEl').textContent = state.opponent.name;
+
+      const isMyTurn = state.turn === currentUser.id && state.status === 'ACTIVE';
+      const turnBadge = document.getElementById('turnBadge');
+      turnBadge.textContent = isMyTurn ? '🟢 Sua Vez!' : `⏳ Vez de ${state.opponent.name}`;
+      turnBadge.className = 'turn-indicator ' + (isMyTurn ? 'turn-mine' : 'turn-opp');
+
+      if (state.status === 'ACTIVE' && state.turnDeadline) startTimerLoop(state.turnDeadline);
+      else stopTimerLoop();
+
+      const oppTilesEl = document.getElementById('oppTilesEl');
+      oppTilesEl.innerHTML = '';
+      for (let i = 0; i < state.oppCount; i++) {
+        const back = document.createElement('div');
+        back.className = 'tile-back';
+        oppTilesEl.appendChild(back);
+      }
+
+      if (state.game === 'TRUCO') renderTrucoMatch(state);
+      else renderDominoMatch(state);
+    });
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+  </script>
+</body>
+</html>

@@ -1,11 +1,15 @@
 {
-  "name": "polaris-backend-v2-tools",
-  "private": true,
-  "description": "Ferramentas de build locais (não afeta o app em produção, que continua sendo HTML/PHP estático servido direto). O build usa ferramentas/compilar-index.js; scripts/compilar-producao.js é o ancestral dele, mantido como registro de onde a ideia nasceu e da medição original (788ms de Babel no navegador).",
-  "devDependencies": {
-    "@babel/standalone": "^7.28.4"
-  },
+  "name": "domino-cup",
+  "version": "1.0.0",
+  "description": "Salão PvP de Dominó e Truco Paulista com carteira interna, rake de 15% e Pix",
+  "main": "server.js",
   "scripts": {
-    "build": "node ferramentas/compilar-index.js index-integrado.html build/index.html"
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.14.0",
+    "dotenv": "^16.4.5",
+    "express": "^4.18.2",
+    "socket.io": "^4.7.5"
   }
 }
